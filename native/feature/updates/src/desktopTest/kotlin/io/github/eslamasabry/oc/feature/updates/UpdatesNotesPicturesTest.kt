@@ -243,6 +243,24 @@ internal fun ComposeUiTest.assertNoteLinkShown(at: String): DrawnLink {
     return link
 }
 
+/** The words of every text the screen cuts short right now: clipped, or ended with an ellipsis. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.cutTexts(): List<String> =
+    onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+        .fetchSemanticsNodes()
+        .flatMap { node ->
+            val results = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+            results
+        }
+        .filter { it.hasVisualOverflow || (0 until it.lineCount).any(it::isLineEllipsized) }
+        .map { it.layoutInput.text.text }
+
+/** Nothing on the 360 dp page is cut: no clipped text and no ellipsis. [at] names the picture in the failure. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.assertNothingCut(at: String) =
+    assertEquals(emptyList(), cutTexts(), "$at: text is cut at 360 dp")
+
 /** Writes BEFORE (plain KitText) and AFTER (KitMarkdown) pictures of UpdatesScreen at 360 dp. */
 @OptIn(ExperimentalTestApi::class)
 class UpdatesNotesPicturesTest {
@@ -351,7 +369,10 @@ class UpdatesNotesPicturesTest {
             capture(
                 File(out, "after-updates-whats-new-360-${v.tag}.png"),
                 v,
-                assertions = { assertNoteLinkShown(v.tag) },
+                assertions = {
+                    assertNoteLinkShown(v.tag)
+                    assertNothingCut(v.tag)
+                },
             ) {
                 UpdatesScreen(available, NoopActions)
             }

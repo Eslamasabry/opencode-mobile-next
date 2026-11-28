@@ -531,6 +531,7 @@ class UpdatesScreenUiTest {
                 setContent { Phone(v) { UpdatesScreen(updatesUi(withNotes, now), actions) } }
                 waitForIdle()
                 val link = assertNoteLinkShown(v.tag)
+                assertNothingCut(v.tag)
                 onRoot().performTouchInput { click(link.tap) }
                 waitForIdle()
                 assertEquals(listOf("noteLink:$NOTE_LINK_URL"), actions.calls, "${v.tag}: a tap on the link")
