@@ -8,6 +8,9 @@ object LinuxFastRetry {
     /** Which of the app's own long-running programs run in compatible mode now. */
     data class Running(val openCodeCompatible: Boolean, val helperCompatible: Boolean)
 
+    /** Nothing runs in compatible mode. */
+    val NOTHING = Running(openCodeCompatible = false, helperCompatible = false)
+
     /**
      * [probe]: fast mode is tested now; false refuses the tap and leaves the saved mode alone. [restartOpenCode] and
      * [restartHelper]: what has to start again before the phone runs in fast mode.
@@ -18,13 +21,15 @@ object LinuxFastRetry {
      * What runs in compatible mode, read before the saved mode is touched. OpenCode: the kernel shows it without
      * proot's filter ([liveProotMode] "ptrace"), or the kernel does not say and the saved mode ([compatMarker])
      * decides. The agents' helper: always by the saved mode, the only record of how it was started (it keeps that
-     * mode until its next start).
+     * mode until its next start). [left] (what an earlier passed test left running in compatible mode, its restart
+     * waiting) is not read yet.
      */
     fun running(
         compatMarker: Boolean,
         liveProotMode: String?,
         openCodeRunning: Boolean,
         helperRunning: Boolean,
+        @Suppress("UNUSED_PARAMETER") left: Running = NOTHING,
     ): Running =
         Running(
             openCodeCompatible = openCodeRunning && (compatMarker || liveProotMode == "ptrace"),

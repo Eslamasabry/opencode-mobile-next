@@ -1347,73 +1347,61 @@ private class AndroidLinuxSpeedSetting(
         }
     }
 
-    /** What runs in compatible mode, read before the saved mode is touched; null when Linux is not installed. */
-    private suspend fun compatibleRunning(): Outcome<LinuxFastRetry.Running?> =
-        withContext(dispatchers.io) {
-            attempt(::classifyRuntime) {
-                val linux = io.github.eslamasabry.opencode_mobile.BuiltinLinux.get(application)
-                if (linux.installed) linux.compatibleRunning() else null
+    /** The phone as the retry's steps reach it ([LinuxFastRetryRun]); every read of its Linux runs on IO. */
+    private val phone =
+        object : LinuxFastRetryRun.Phone {
+            private val linux
+                get() = io.github.eslamasabry.opencode_mobile.BuiltinLinux.get(application)
+
+            override suspend fun running(): Outcome<LinuxFastRetry.Running?> =
+                withContext(dispatchers.io) {
+                    attempt(::classifyRuntime) { if (linux.installed) linux.compatibleRunning() else null }
+                }
+
+            override suspend fun idle(): Boolean = builtinRuntime.value.mayUpdate()
+
+            override suspend fun probe():
+                Outcome<io.github.eslamasabry.opencode_mobile.BuiltinLinux.FastModeRetry> =
+                withContext(dispatchers.io) { attempt(::classifyRuntime) { linux.retryFastProotMode() } }
+
+            // OpenCode starts again only when the phone's work is still idle, as before.
+            override suspend fun restartOpenCode(): Boolean {
+                val runtime = builtinRuntime.value
+                return runtime.mayUpdate() &&
+                    runtime.stopToReplace() is Outcome.Ok &&
+                    runtime.startServer() is Outcome.Ok
+            }
+
+            // The helper's own start refuses while an agent works.
+            override suspend fun restartHelper(): Boolean = agentHost.value.restartForFolder() is Outcome.Ok
+
+            // Something stays in compatible mode, so the saved mode says compatible again.
+            override suspend fun restartWaits(left: LinuxFastRetry.Running) {
+                withContext(dispatchers.io) { linux.keepCompatibleMode() }
             }
         }
+
+    private val retry = LinuxFastRetryRun(phone)
 
     override suspend fun tryFastMode():
         Outcome<io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode> =
-        when (val before = compatibleRunning()) {
-            is Outcome.Failed -> before
-            is Outcome.Ok -> {
-                // Decided before anything is touched: what runs compatible, and whether the phone's work is idle.
-                val plan = before.value?.let { LinuxFastRetry.plan(it, builtinRuntime.value.mayUpdate()) }
-                when {
-                    plan == null -> notTested()
-                    !plan.probe -> keptCompatible()
-                    else -> afterProbe(plan)
+        when (val end = retry.run()) {
+            is Outcome.Failed -> end
+            is Outcome.Ok ->
+                when (end.value) {
+                    LinuxFastRetryRun.End.Fast, LinuxFastRetryRun.End.Waiting ->
+                        switched(io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode.Fast)
+                    LinuxFastRetryRun.End.Compatible ->
+                        switched(io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode.Compatible)
+                    LinuxFastRetryRun.End.Busy -> keptCompatible()
+                    LinuxFastRetryRun.End.NotTested -> notTested()
                 }
-            }
         }
 
-    private suspend fun afterProbe(plan: LinuxFastRetry.Plan):
-        Outcome<io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode> {
-        val probe =
-            withContext(dispatchers.io) {
-                attempt(::classifyRuntime) {
-                    io.github.eslamasabry.opencode_mobile.BuiltinLinux.get(application).retryFastProotMode()
-                }
-            }
-        if (probe is Outcome.Failed) return probe
-        return when ((probe as Outcome.Ok).value) {
-            io.github.eslamasabry.opencode_mobile.BuiltinLinux.FastModeRetry.Fast -> restarted(plan)
-            io.github.eslamasabry.opencode_mobile.BuiltinLinux.FastModeRetry.Compatible -> {
-                val mode = io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode.Compatible
-                mutable.value = mutable.value.copy(installed = true, mode = mode)
-                Outcome.Ok(mode)
-            }
-            else -> notTested()
-        }
-    }
-
-    /**
-     * The test passed: what ran in compatible mode starts again, OpenCode first (when the phone's work is idle, as
-     * before) and then a helper that was running. The row reads Fast only when all of it did ([LinuxFastRetry]):
-     * a restart that did not happen leaves something in compatible mode, so the saved mode says so again and the
-     * tap is answered like a busy phone's.
-     */
-    private suspend fun restarted(plan: LinuxFastRetry.Plan):
-        Outcome<io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode> {
-        val runtime = builtinRuntime.value
-        val openCodeRestarted =
-            plan.restartOpenCode &&
-                runtime.mayUpdate() &&
-                runtime.stopToReplace() is Outcome.Ok &&
-                runtime.startServer() is Outcome.Ok
-        val helperRestarted =
-            plan.restartHelper && agentHost.value.restartForFolder() is Outcome.Ok
-        if (!LinuxFastRetry.fastReached(plan, openCodeRestarted, helperRestarted)) {
-            withContext(dispatchers.io) {
-                io.github.eslamasabry.opencode_mobile.BuiltinLinux.get(application).keepCompatibleMode()
-            }
-            return keptCompatible()
-        }
-        val mode = io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode.Fast
+    /** The test gave its answer: the row reads [mode]. */
+    private fun switched(
+        mode: io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode,
+    ): Outcome<io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode> {
         mutable.value = mutable.value.copy(installed = true, mode = mode)
         return Outcome.Ok(mode)
     }

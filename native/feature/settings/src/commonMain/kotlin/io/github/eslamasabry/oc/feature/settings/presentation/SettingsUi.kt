@@ -390,4 +390,9 @@ public data class LinuxSpeedFacts(
     val mode: LinuxSpeedMode = LinuxSpeedMode.Fast,
     val checking: Boolean = false,
     val lastOutcome: LinuxSpeedOutcome? = null,
+    /**
+     * Fast mode was tested and works, but something still runs in compatible mode until it next starts (its restart
+     * had to wait for work in progress).
+     */
+    val fastWaiting: Boolean = false,
 )
