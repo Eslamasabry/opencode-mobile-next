@@ -279,6 +279,8 @@ private fun UpdatesCheckControls(
             title = stringResource(Res.string.appUpdateCheckSwitch),
             checked = state.checksOn,
             supporting = stringResource(Res.string.appUpdateCheckSwitchBody),
+            // The whole sentence stays readable at 360 dp with text at 1.3: two lines cut it mid-word.
+            supportingMaxLines = 4,
             onCheckedChange = actions::onChecks,
         )
         KitTip(
