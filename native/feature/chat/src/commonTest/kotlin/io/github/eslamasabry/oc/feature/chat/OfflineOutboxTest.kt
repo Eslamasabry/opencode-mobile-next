@@ -6,6 +6,7 @@ import io.github.eslamasabry.oc.core.common.NetworkWhy
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.RefusalReason
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
+import io.github.eslamasabry.oc.core.common.ids.MessageId
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.core.data.kv.FlutterPrefsCodec
@@ -31,8 +32,10 @@ import io.github.eslamasabry.oc.core.model.ServerOrigin
 import io.github.eslamasabry.oc.core.model.ServerPage
 import io.github.eslamasabry.oc.core.model.ServerProfile
 import io.github.eslamasabry.oc.core.model.Session
+import io.github.eslamasabry.oc.core.model.SessionRevert
 import io.github.eslamasabry.oc.core.model.SessionTime
 import io.github.eslamasabry.oc.core.model.StreamStatus
+import io.github.eslamasabry.oc.core.security.Redactor
 import io.github.eslamasabry.oc.core.model.transcript.MessageInfo
 import io.github.eslamasabry.oc.core.model.transcript.MessageWithParts
 import io.github.eslamasabry.oc.core.model.transcript.Part
@@ -76,6 +79,7 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -117,11 +121,13 @@ class OfflineOutboxTest {
             url = "data:image/png;base64," + Base64.encode(byteArrayOf(1, 2, 3, 4)),
         )
 
-    /** One prompt went out in all and no second waiting bubble appeared after [what]. */
-    private fun assertNoReadoptedManualSend(f: Fixture, world: ChatWorld, what: String) {
-        assertEquals(1, f.gateway.promptAttempts.size, "$what must never resend an unconfirmed prompt")
-        assertEquals(null, world.pending.value.waitingBubble(), "$what must not adopt a second waiting bubble")
-    }
+    /** What a restart would find in the saved queue (read only). */
+    private fun saved(f: Fixture): List<QueuedPrompt> =
+        assertIs<QueueRead.Readable>(OfflineQueueStore(f.kv, f.storage.lanes.app).load()).entries
+
+    /** The engine queue of [f]'s connection: what the waiting-sends page and a move write through. */
+    private fun queueOf(f: Fixture) =
+        (f.registry.graphFor(ref) as ChatGraphAccessors).chatDelivery.queue!!
 
     private class Stores(
         val prefsBackend: InMemoryPrefsBackend = InMemoryPrefsBackend(),
@@ -512,12 +518,13 @@ class OfflineOutboxTest {
         }
 
     @Test
-    fun `B-500 non-queue backend unconfirmed manual flush never resends on reconnect or restart`() =
+    fun `B-500 non-queue backend unconfirmed send stays saved across restart and Send again sends it once`() =
         runTest {
             val stores = Stores()
             val f = Fixture(this, stores = stores, offlineQueueCapable = false)
             f.openOnline()
             f.goOffline()
+            assertIs<Outcome.Ok<Unit>>(f.world.replaceAttachments(listOf(image("trace.png"))))
             f.world.draftChanged("Survive uncertain wire drop")
             assertIs<Outcome.Ok<Unit>>(f.world.send("Survive uncertain wire drop"))
             runCurrent()
@@ -532,41 +539,205 @@ class OfflineOutboxTest {
                 f.world.pending.value.single().state,
                 "uncertain post-wire drop must stay unconfirmed instead of auto-replaying",
             )
-            val afterUnconfirmed =
-                assertIs<QueueRead.Readable>(OfflineQueueStore(f.kv, f.storage.lanes.app).load())
-            assertTrue(
-                afterUnconfirmed.entries.isEmpty(),
-                "unconfirmed manual flush must remove the undispatched saved copy",
-            )
+            assertEquals(1, saved(f).size, "an unconfirmed send keeps its saved copy: it may have arrived")
+            assertNotNull(saved(f).single().dispatchedAt, "the kept copy carries its attempt marker")
 
-            f.gateway.onPrompt = null
+            // The process dies; nothing of this app instance runs again.
+            f.worlds.release(f.world)
             f.registry.close(profile.id)
             runCurrent()
-            f.registry.open(profile)
-            advanceTimeBy(1_000)
-            runCurrent()
-            assertNoReadoptedManualSend(f, f.world, "replacing connection graph")
-
-            f.worlds.release(f.world)
-            val reopenedWorld = f.worlds.open(ref)
-            advanceTimeBy(1_000)
-            runCurrent()
-            assertNoReadoptedManualSend(f, reopenedWorld, "reopening the world")
-
-            val fresh = Fixture(this, stores = stores, offlineQueueCapable = false)
-            fresh.openOnline()
+            val reopened = Fixture(this, stores = stores, offlineQueueCapable = false)
+            reopened.openOnline()
             advanceTimeBy(1_000)
             runCurrent()
             assertTrue(
-                fresh.gateway.promptAttempts.isEmpty(),
-                "fresh restart must send nothing more after unconfirmed manual flush",
+                reopened.gateway.promptAttempts.isEmpty(),
+                "nothing is sent again by itself after a restart",
             )
+            val restored = reopened.world.pending.value.single()
+            assertEquals(PendingState.Unconfirmed, restored.state, "restored as delivery unconfirmed")
+            assertEquals("Survive uncertain wire drop", restored.text)
+            assertEquals(listOf("trace.png"), restored.files.map { it.name }, "its files come back with it")
+            assertEquals(false, restored.reviewable, "without the server queue the bubble offers Send again itself")
+
+            assertIs<Outcome.Ok<Unit>>(reopened.world.retrySend(restored.localId))
+            advanceTimeBy(1_000)
+            runCurrent()
             assertEquals(
-                null,
-                fresh.world.pending.value.waitingBubble(),
-                "fresh restart must not adopt a waiting bubble",
+                listOf("Survive uncertain wire drop"),
+                reopened.base.sentPrompts.map { it.second.text },
+                "Send again sends the saved message exactly once",
             )
+            assertEquals(listOf("trace.png"), reopened.base.sentPrompts.single().second.attachments.map { it.filename })
+            reopened.echoUser("u-again", "Survive uncertain wire drop")
+            assertTrue(reopened.world.pending.value.isEmpty(), "the bubble settles once the server shows it")
+            assertTrue(saved(reopened).isEmpty(), "the saved copy leaves only after the server took it")
+
+            reopened.worlds.release(reopened.world)
+            reopened.registry.close(profile.id)
+            runCurrent()
+            val third = Fixture(this, stores = stores, offlineQueueCapable = false)
+            third.openOnline()
+            advanceTimeBy(1_000)
+            runCurrent()
+            assertTrue(third.gateway.promptAttempts.isEmpty(), "nothing is left to send after another restart")
+            assertTrue(third.world.pending.value.isEmpty(), "no bubble comes back after another restart")
         }
+
+    @Test
+    fun `B-500 non-queue backend death after dispatch restores unconfirmed message and never replays`() = runTest {
+        val stores = Stores()
+        val first = Fixture(this, stores = stores, offlineQueueCapable = false)
+        first.openOnline()
+        first.goOffline()
+        assertIs<Outcome.Ok<Unit>>(first.world.replaceAttachments(listOf(image("trace.png"))))
+        first.world.draftChanged("Arrived, maybe")
+        assertIs<Outcome.Ok<Unit>>(first.world.send("Arrived, maybe"))
+        runCurrent()
+
+        val onTheWire = CompletableDeferred<Unit>()
+        val neverAnswered = CompletableDeferred<Unit>()
+        first.gateway.onPrompt = { _, _ ->
+            onTheWire.complete(Unit)
+            neverAnswered.await()
+            null
+        }
+        first.reconnect()
+        runCurrent()
+        onTheWire.await()
+        assertNotNull(
+            saved(first).single().dispatchedAt,
+            "the attempt must be on disk before anything can leave the device",
+        )
+
+        // The process dies with the request on the wire.
+        first.worlds.release(first.world)
+        first.registry.close(profile.id)
+        runCurrent()
+        val fresh = Fixture(this, stores = stores, offlineQueueCapable = false)
+        fresh.openOnline()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertTrue(
+            fresh.gateway.promptAttempts.isEmpty(),
+            "a message that may have arrived is never sent again by itself",
+        )
+        val restored = fresh.world.pending.value.single()
+        assertEquals(PendingState.Unconfirmed, restored.state, "restored as delivery unconfirmed")
+        assertEquals("Arrived, maybe", restored.text)
+        assertEquals(listOf("trace.png"), restored.files.map { it.name })
+        assertEquals(false, restored.reviewable, "without the server queue the bubble offers Send again itself")
+        assertNotNull(saved(fresh).single().dispatchedAt, "the marker stays until the person decides")
+    }
+
+    @Test
+    fun `B-500 moved waiting entry leaves its old chat and cancel there keeps it`() = runTest {
+        val f = Fixture(this, offlineQueueCapable = false)
+        f.openOnline()
+        f.goOffline()
+        f.world.draftChanged("Moved to another conversation")
+        assertIs<Outcome.Ok<Unit>>(f.world.send("Moved to another conversation"))
+        runCurrent()
+        val bubble = assertNotNull(f.world.pending.value.waitingBubble())
+        val entryId = queueOf(f).entries().single { it.text == "Moved to another conversation" }.id
+        val elsewhere = ConversationRef(ref.profileId, SessionId("s2"))
+        assertEquals(
+            Outcome.Ok(true),
+            queueOf(f).move(entryId, ref, elsewhere, emptySet(), emptySet(), Redactor()),
+        )
+        runCurrent()
+
+        assertTrue(
+            f.world.pending.value.none { it.text == "Moved to another conversation" },
+            "the old chat no longer shows a message that belongs to another conversation",
+        )
+        assertIs<Outcome.Ok<Unit>>(f.world.cancelWaitingSend(bubble.localId))
+        runCurrent()
+        val moved = saved(f).single()
+        assertEquals(elsewhere, moved.ref, "Cancel in the old chat must not remove the moved message")
+        assertFalse(moved.dispatched)
+
+        f.reconnect()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertTrue(f.gateway.promptAttempts.isEmpty(), "nothing is sent into the old conversation on reconnect")
+        assertEquals(listOf(moved), saved(f), "the moved message still waits for its own conversation")
+    }
+
+    @Test
+    fun `B-500 entry removed elsewhere around another entry's flush is dropped, never stuck sending`() = runTest {
+        val f = Fixture(this)
+        f.openOnline()
+        f.goOffline()
+        f.world.draftChanged("Sent by the flush")
+        assertIs<Outcome.Ok<Unit>>(f.world.send("Sent by the flush"))
+        runCurrent()
+        f.reconnect()
+        advanceTimeBy(1_000)
+        runCurrent()
+        f.echoUser("u-flushed", "Sent by the flush")
+        assertTrue(f.world.pending.value.isEmpty())
+        assertEquals(1, queueOf(f).state.value.lastFlushedCount, "a flush of another entry has happened")
+
+        f.goOffline()
+        f.world.draftChanged("Removed elsewhere")
+        assertIs<Outcome.Ok<Unit>>(f.world.send("Removed elsewhere"))
+        runCurrent()
+        assertNotNull(f.world.pending.value.waitingBubble())
+        // The screen is closed; meanwhile the waiting-sends page removes the entry.
+        f.worlds.release(f.world)
+        val removed = queueOf(f).entries().single { it.text == "Removed elsewhere" }.id
+        assertEquals(Outcome.Ok(true), queueOf(f).remove(removed))
+        runCurrent()
+
+        // Reopened: the chat learns of the removal together with the earlier flush's result.
+        val reopened = f.worlds.open(ref)
+        runCurrent()
+        assertTrue(
+            reopened.pending.value.none { it.text == "Removed elsewhere" },
+            "an entry removed elsewhere must not turn into an endless Sending bubble",
+        )
+        assertTrue(reopened.pending.value.isEmpty(), "nothing of the removed entry is left to show")
+    }
+
+    @Test
+    fun `B-500 held message waiting for an undo says so and goes once the undo is resolved`() = runTest {
+        val f = Fixture(this, offlineQueueCapable = false)
+        f.openOnline()
+        f.goOffline()
+        f.world.draftChanged("After the undo")
+        assertIs<Outcome.Ok<Unit>>(f.world.send("After the undo"))
+        runCurrent()
+
+        // A staged undo waits for the person while the connection is back.
+        f.base.sessionList =
+            persistentListOf(
+                Session(
+                    ref.sessionId,
+                    time = SessionTime(idleMs = 20),
+                    stagedRevert = SessionRevert(MessageId("m-undo"), null, null, null),
+                )
+            )
+        f.reconnect()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertTrue(f.gateway.promptAttempts.isEmpty(), "nothing is sent into a conversation whose undo waits")
+        assertTrue(saved(f).none { it.dispatched }, "a send that certainly did not leave carries no marker")
+        assertEquals(
+            "WaitingForUndo",
+            f.world.pending.value.single().state.name,
+            "the bubble says what the message waits for, not that it waits for a connection",
+        )
+
+        // The undo is resolved and the conversation is opened again: the message goes by itself.
+        f.base.sessionList = persistentListOf(Session(ref.sessionId, time = SessionTime(idleMs = 20)))
+        assertIs<Outcome.Ok<Unit>>(f.world.reload())
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(listOf("After the undo"), f.base.sentPrompts.map { it.second.text })
+        f.echoUser("u-after-undo", "After the undo")
+        assertTrue(f.world.pending.value.isEmpty(), "the bubble settles once the server shows it")
+    }
 
     @Test
     fun `B-500 non-queue backend honors disabled automatic queued sends policy`() = runTest {
@@ -592,7 +763,23 @@ class OfflineOutboxTest {
             f.base.sentPrompts.isEmpty(),
             "disabled reconcileQueuedSends must not auto-send on reconnect",
         )
-        assertNotNull(f.world.pending.value.waitingBubble(), "message must remain waiting")
+        val saved = assertNotNull(f.world.pending.value.singleOrNull(), "message must remain saved")
+        assertEquals(
+            "SavedAutomaticOff",
+            saved.state.name,
+            "with the connection up and automatic sending off, the bubble says so and never waits for a connection",
+        )
+
+        assertIs<Outcome.Ok<Unit>>(f.world.retrySend(saved.localId))
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(
+            listOf("Respect policy off"),
+            f.base.sentPrompts.map { it.second.text },
+            "Send now sends the saved message once, whatever the automatic choice is",
+        )
+        f.echoUser("u-send-now", "Respect policy off")
+        assertTrue(f.world.pending.value.isEmpty(), "the bubble settles once the server shows it")
     }
 
     @Test
