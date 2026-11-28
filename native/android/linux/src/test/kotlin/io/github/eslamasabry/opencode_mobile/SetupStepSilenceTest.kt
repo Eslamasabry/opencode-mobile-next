@@ -1,5 +1,7 @@
 package io.github.eslamasabry.opencode_mobile
 
+import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -500,6 +502,134 @@ class SetupStepSilenceTest {
             ),
         )
         assertTrue("pre-existing compat marker must not be cleared", persistedCompat)
+    }
+
+    private fun withRootfs(block: (File) -> Unit) {
+        val rootfs = Files.createTempDirectory("oc-rootfs").toFile()
+        try {
+            block(rootfs)
+        } finally {
+            rootfs.deleteRecursively()
+        }
+    }
+
+    /** What the Node install's `oc_node_save` leaves when Node only ran with the proot in compatibility mode. */
+    private fun nodeSaves(rootfs: File, mode: String) {
+        File(rootfs, NodeCompatState.STATE_PATH).apply { parentFile.mkdirs() }.writeText("$mode\nproot-compat\n")
+    }
+
+    /** One setup step over a real [rootfs], wired to the saved Linux mode the way SetupRunner wires it. */
+    private fun runOverRootfs(
+        rootfs: File,
+        stepId: String,
+        modes: MutableList<Boolean>,
+        attempt: (Int) -> SetupCompatFallback.StepAttempt,
+    ): String? {
+        val notes = mutableListOf<String>()
+        val hooks =
+            SetupCompatFallback.hooks(
+                isCancelled = { false },
+                persistCompat = { NodeCompatState.writeProotCompat(rootfs) },
+                clearCompat = { NodeCompatState.clearProotCompat(rootfs) },
+                onCompatRetry = { notes += it },
+                runOnce = { compat ->
+                    modes += compat
+                    attempt(modes.size)
+                },
+            )
+        return SetupCompatFallback.runRetrying(
+            stepId = stepId,
+            currentCompat = { NodeCompatState.prootCompat(rootfs) },
+            hooks = hooks,
+            logDetail = { notes += it },
+            onInterruptRetry = { notes += "retry $it" },
+        )
+    }
+
+    private val crashed = SetupCompatFallback.StepAttempt("Segmentation fault", SetupStepRetry.SEGFAULT_EXIT, false)
+    private val killed = SetupCompatFallback.StepAttempt("proot info: vpid 1: terminated with signal 15", 143, false)
+    private val silent = SetupCompatFallback.StepAttempt("stalled", exitCode = null, stalled = true)
+    private val finished = SetupCompatFallback.StepAttempt(null, exitCode = 0, stalled = false)
+
+    @Test
+    fun `B-SETUP-041 node step that only runs in compatible mode keeps the proot-compat marker it saved`() {
+        for (mode in listOf("none", "armcap")) {
+            withRootfs { rootfs ->
+                val modes = mutableListOf<Boolean>()
+                val failure =
+                    runOverRootfs(rootfs, "node", modes) { turn ->
+                        if (turn == 1) {
+                            crashed
+                        } else {
+                            nodeSaves(rootfs, mode)
+                            finished
+                        }
+                    }
+
+                assertNull(failure)
+                assertEquals(listOf(false, true), modes)
+                assertTrue(
+                    "the marker the Node install saved ($mode) must outlive the compatible retry (issue #117)",
+                    NodeCompatState.prootCompat(rootfs),
+                )
+                assertEquals("$mode\nproot-compat\n", File(rootfs, NodeCompatState.STATE_PATH).readText())
+            }
+        }
+    }
+
+    @Test
+    fun `B-SETUP-042 node step interrupted in compatible mode keeps the marker saved by its retry`() {
+        for (mode in listOf("none", "armcap")) {
+            withRootfs { rootfs ->
+                val modes = mutableListOf<Boolean>()
+                val failure =
+                    runOverRootfs(rootfs, "node", modes) { turn ->
+                        when (turn) {
+                            1 -> crashed
+                            2 -> killed
+                            else -> {
+                                nodeSaves(rootfs, mode)
+                                finished
+                            }
+                        }
+                    }
+
+                assertNull(failure)
+                assertEquals(listOf(false, true, true), modes)
+                assertTrue(
+                    "the marker the Node install saved ($mode) must outlive the interrupt retry (issue #117)",
+                    NodeCompatState.prootCompat(rootfs),
+                )
+                assertEquals("$mode\nproot-compat\n", File(rootfs, NodeCompatState.STATE_PATH).readText())
+            }
+        }
+    }
+
+    @Test
+    fun `B-SETUP-043 step that saves no Linux mode never leaves a proot-compat marker behind`() {
+        withRootfs { rootfs ->
+            val modes = mutableListOf<Boolean>()
+            val markerWhileRunning = mutableListOf<Boolean>()
+            val failure =
+                runOverRootfs(rootfs, "essentials", modes) { turn ->
+                    markerWhileRunning += NodeCompatState.prootCompat(rootfs)
+                    if (turn == 1) silent else finished
+                }
+
+            assertNull(failure)
+            assertEquals(listOf(false, true), modes)
+            assertEquals(
+                "the compatible retry of one step must not mark the whole phone as compatible-only",
+                listOf(false, false),
+                markerWhileRunning,
+            )
+            assertFalse(NodeCompatState.prootCompat(rootfs))
+            assertFalse(File(rootfs, NodeCompatState.STATE_PATH).exists())
+
+            val nextModes = mutableListOf<Boolean>()
+            assertNull(runOverRootfs(rootfs, "git", nextModes) { finished })
+            assertEquals("the next step starts in normal mode again", listOf(false), nextModes)
+        }
     }
 
     @Test
