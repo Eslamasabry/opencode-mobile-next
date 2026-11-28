@@ -13,4 +13,5 @@
     <string name="helpLinuxSpeedTryFast">再次尝试快速模式</string>
     <string name="helpLinuxSpeedTryFastSummary">测试快速模式，如不适用将自动切回。</string>
     <string name="helpLinuxSpeedTryingFast">正在此手机上测试快速模式…</string>
+    <string name="helpLinuxSpeedFastWaiting">快速模式可用。手机上的 Linux 下次重启时会启用，也可以在没有代理工作时再次测试。</string>
 </resources>

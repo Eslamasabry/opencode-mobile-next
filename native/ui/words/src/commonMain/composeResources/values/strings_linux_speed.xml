@@ -9,6 +9,7 @@
     <string name="helpLinuxSpeedCompatibleSummary">Fell back to compatible mode, so agents start slower.</string>
     <string name="helpLinuxSpeedStayedCompatible">This phone still needs compatible mode.</string>
     <string name="helpLinuxSpeedRetryFailed">Could not test fast mode right now. Compatible mode is kept.</string>
+    <string name="helpLinuxSpeedFastWaiting">Fast mode works. It starts the next time the phone's Linux restarts, or test again when no agent is working.</string>
     <string name="helpLinuxSpeedTryFast">Try fast mode again</string>
     <string name="helpLinuxSpeedTryFastSummary">Tests fast mode and switches back automatically if needed.</string>
     <string name="helpLinuxSpeedTryingFast">Testing fast mode on this phone…</string>

@@ -75,8 +75,8 @@ internal class LinuxFastRetryRun(private val phone: Phone) {
 
     /**
      * The test passed: what ran in compatible mode starts again, OpenCode first and then a helper that was running.
-     * A restart that did not happen leaves something in compatible mode: the phone is told what ([Phone.restartWaits])
-     * and the tap is answered like a busy phone's.
+     * A restart that did not happen (work began meanwhile) stops nothing: the phone is told what still runs in
+     * compatible mode ([Phone.restartWaits]) and the tap ends [End.Waiting], since the test itself passed.
      */
     private suspend fun restarted(plan: LinuxFastRetry.Plan): End {
         val openCodeRestarted = plan.restartOpenCode && phone.restartOpenCode()
@@ -88,6 +88,6 @@ internal class LinuxFastRetryRun(private val phone: Phone) {
                 helperCompatible = plan.restartHelper && !helperRestarted,
             )
         )
-        return End.Busy
+        return End.Waiting
     }
 }

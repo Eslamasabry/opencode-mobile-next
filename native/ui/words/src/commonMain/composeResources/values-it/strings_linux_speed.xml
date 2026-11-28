@@ -13,4 +13,5 @@
     <string name="helpLinuxSpeedTryFast">Riprova la modalità veloce</string>
     <string name="helpLinuxSpeedTryFastSummary">Testa la modalità veloce e torna indietro automaticamente se serve.</string>
     <string name="helpLinuxSpeedTryingFast">Test della modalità veloce su questo telefono…</string>
+    <string name="helpLinuxSpeedFastWaiting">La modalità veloce funziona. Si avvia al prossimo riavvio di Linux sul telefono, oppure ripeti il test quando nessun agente sta lavorando.</string>
 </resources>

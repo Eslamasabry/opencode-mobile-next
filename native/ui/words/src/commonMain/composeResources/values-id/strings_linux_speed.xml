@@ -13,4 +13,5 @@
     <string name="helpLinuxSpeedTryFast">Coba mode cepat lagi</string>
     <string name="helpLinuxSpeedTryFastSummary">Menguji mode cepat dan kembali otomatis jika diperlukan.</string>
     <string name="helpLinuxSpeedTryingFast">Menguji mode cepat di ponsel ini…</string>
+    <string name="helpLinuxSpeedFastWaiting">Mode cepat berfungsi. Mode ini mulai saat Linux ponsel dimulai ulang berikutnya, atau uji lagi saat tidak ada agen yang bekerja.</string>
 </resources>

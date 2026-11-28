@@ -13,4 +13,5 @@
     <string name="helpLinuxSpeedTryFast">Попробовать быстрый режим снова</string>
     <string name="helpLinuxSpeedTryFastSummary">Проверит быстрый режим и автоматически вернётся назад при необходимости.</string>
     <string name="helpLinuxSpeedTryingFast">Проверка быстрого режима на этом телефоне…</string>
+    <string name="helpLinuxSpeedFastWaiting">Быстрый режим работает. Он включится при следующем перезапуске Linux на телефоне. Или проверьте снова, когда ни один агент не занят.</string>
 </resources>

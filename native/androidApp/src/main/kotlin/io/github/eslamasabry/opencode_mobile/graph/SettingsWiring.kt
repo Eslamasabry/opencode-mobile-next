@@ -1330,21 +1330,25 @@ private class AndroidLinuxSpeedSetting(
         mutable.asStateFlow()
 
     override fun refresh() {
-        scope.launch {
-            val read =
-                withContext(dispatchers.io) {
-                    val linux = io.github.eslamasabry.opencode_mobile.BuiltinLinux.get(application)
-                    val installed = linux.installed
-                    val mode =
-                        if (installed && linux.isLinuxCompatibleMode()) {
-                            io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode.Compatible
-                        } else {
-                            io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode.Fast
-                        }
-                    installed to mode
-                }
-            mutable.value = mutable.value.copy(installed = read.first, mode = read.second)
-        }
+        scope.launch { read() }
+    }
+
+    /**
+     * Reads the row from the phone: whether its Linux is there, the mode, and whether fast mode works but waits for
+     * something to start again. Answers the mode read.
+     */
+    private suspend fun read(): io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode {
+        val read =
+            withContext(dispatchers.io) {
+                val linux = io.github.eslamasabry.opencode_mobile.BuiltinLinux.get(application)
+                val installed = linux.installed
+                Triple(installed, installed && linux.isLinuxCompatibleMode(), installed && linux.fastModeWaiting())
+            }
+        val mode =
+            if (read.second) io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode.Compatible
+            else io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode.Fast
+        mutable.value = mutable.value.copy(installed = read.first, mode = mode, fastWaiting = read.third)
+        return mode
     }
 
     /** The phone as the retry's steps reach it ([LinuxFastRetryRun]); every read of its Linux runs on IO. */
@@ -1375,9 +1379,9 @@ private class AndroidLinuxSpeedSetting(
             // The helper's own start refuses while an agent works.
             override suspend fun restartHelper(): Boolean = agentHost.value.restartForFolder() is Outcome.Ok
 
-            // Something stays in compatible mode, so the saved mode says compatible again.
+            // Nothing is stopped and the saved mode stays fast: what is left is remembered until its next start.
             override suspend fun restartWaits(left: LinuxFastRetry.Running) {
-                withContext(dispatchers.io) { linux.keepCompatibleMode() }
+                withContext(dispatchers.io) { linux.fastModeWaits(left) }
             }
         }
 
@@ -1389,8 +1393,11 @@ private class AndroidLinuxSpeedSetting(
             is Outcome.Failed -> end
             is Outcome.Ok ->
                 when (end.value) {
-                    LinuxFastRetryRun.End.Fast, LinuxFastRetryRun.End.Waiting ->
+                    LinuxFastRetryRun.End.Fast ->
                         switched(io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode.Fast)
+                    // The test passed but a restart waits: the row is read from the phone again. It stays
+                    // Compatible while what was left runs, and says fast mode works and when it starts.
+                    LinuxFastRetryRun.End.Waiting -> Outcome.Ok(read())
                     LinuxFastRetryRun.End.Compatible ->
                         switched(io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode.Compatible)
                     LinuxFastRetryRun.End.Busy -> keptCompatible()
@@ -1402,7 +1409,7 @@ private class AndroidLinuxSpeedSetting(
     private fun switched(
         mode: io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode,
     ): Outcome<io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode> {
-        mutable.value = mutable.value.copy(installed = true, mode = mode)
+        mutable.value = mutable.value.copy(installed = true, mode = mode, fastWaiting = false)
         return Outcome.Ok(mode)
     }
 

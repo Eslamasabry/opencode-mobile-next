@@ -13,4 +13,5 @@
     <string name="helpLinuxSpeedTryFast">高速モードをもう一度試す</string>
     <string name="helpLinuxSpeedTryFastSummary">高速モードをテストし、必要なら自動で元に戻します。</string>
     <string name="helpLinuxSpeedTryingFast">このスマートフォンで高速モードをテストしています…</string>
+    <string name="helpLinuxSpeedFastWaiting">高速モードは使えます。スマートフォンのLinuxが次に再起動したときに有効になります。エージェントが作業していないときに、もう一度テストすることもできます。</string>
 </resources>

@@ -13,4 +13,5 @@
     <string name="helpLinuxSpeedTryFast">Thử lại chế độ nhanh</string>
     <string name="helpLinuxSpeedTryFastSummary">Kiểm tra chế độ nhanh và tự động quay lại nếu cần.</string>
     <string name="helpLinuxSpeedTryingFast">Đang thử chế độ nhanh trên điện thoại này…</string>
+    <string name="helpLinuxSpeedFastWaiting">Chế độ nhanh hoạt động được. Chế độ này sẽ bật khi Linux trên điện thoại khởi động lại lần tới, hoặc hãy thử lại khi không có tác nhân nào đang làm việc.</string>
 </resources>

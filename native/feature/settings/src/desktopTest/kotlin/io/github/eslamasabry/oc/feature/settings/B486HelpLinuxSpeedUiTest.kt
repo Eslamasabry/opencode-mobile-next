@@ -28,6 +28,8 @@ import io.github.eslamasabry.oc.feature.settings.presentation.SettingsGroupId
 import io.github.eslamasabry.oc.feature.settings.presentation.SettingsPage
 import io.github.eslamasabry.oc.feature.settings.presentation.SettingsPresenter
 import io.github.eslamasabry.oc.feature.settings.ui.SettingsScreen
+import io.github.eslamasabry.oc.ui.words.res.Res
+import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedFastWaiting
 import java.io.File
 import java.util.Locale
 import javax.imageio.ImageIO
@@ -37,6 +39,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * B-486: proves Settings > Help displays phone Linux speed mode in plain words, hides the row
@@ -76,8 +79,8 @@ class B486HelpLinuxSpeedUiTest {
 
     /** The Help page over [port], built the way the app builds it. */
     @Composable
-    private fun HelpPage(port: LinuxSpeedSetting, dark: Boolean, scale: Float) {
-        SettingsThemed(dark = dark, locale = "en", fontScale = scale, width = 360f) {
+    private fun HelpPage(port: LinuxSpeedSetting, dark: Boolean, scale: Float, locale: String = "en") {
+        SettingsThemed(dark = dark, locale = locale, fontScale = scale, width = 360f) {
             val scope = rememberCoroutineScope()
             val presenter =
                 remember {
@@ -134,6 +137,34 @@ class B486HelpLinuxSpeedUiTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `B-SET-486 the waiting words are drawn whole in every language at 360 dp and large text`() {
+        val waiting = LinuxSpeedFacts(installed = true, mode = LinuxSpeedMode.Compatible, fastWaiting = true)
+        val cut = mutableListOf<String>()
+        for (tag in LANGUAGES) {
+            Locale.setDefault(Locale.forLanguageTag(tag))
+            runDesktopComposeUiTest(360, 800) {
+                var words = ""
+                setContent {
+                    words = stringResource(Res.string.helpLinuxSpeedFastWaiting)
+                    HelpPage(FakeLinuxSpeed(waiting), dark = false, scale = 1.3f, locale = tag)
+                }
+                waitForIdle()
+                if (tag != "en") assertTrue(words != WAITING_WORDS, "$tag still reads the English words")
+                if (!drawnWhole(words)) cut += tag
+                // One long language beside the English pictures, for a person to look at.
+                if (tag == "ru") {
+                    ImageIO.write(
+                        onRoot().captureToImage().toAwtImage(),
+                        "png",
+                        File(out, "after-help-waiting-ru-light-13.png"),
+                    )
+                }
+            }
+        }
+        assertEquals(emptyList(), cut, "the waiting words are cut at 360 dp, text 1.3")
     }
 
     @Test
@@ -359,5 +390,8 @@ class B486HelpLinuxSpeedUiTest {
         const val WAITING_WORDS =
             "Fast mode works. It starts the next time the phone's Linux restarts, " +
                 "or test again when no agent is working."
+
+        /** English and every language the words are translated into. */
+        val LANGUAGES = listOf("en", "ar", "es", "fr", "id", "it", "ja", "pt", "ru", "vi", "zh")
     }
 }

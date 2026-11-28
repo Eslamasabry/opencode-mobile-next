@@ -2905,11 +2905,17 @@ class BuiltinLinux(private val context: Context) {
         Failed,
     }
 
-    /** Whether built-in Linux is currently in compatible (slower, no-seccomp) fallback mode. */
+    /**
+     * Whether built-in Linux is currently in compatible (slower, no-seccomp) fallback mode: by the saved mode, by
+     * what the kernel shows of OpenCode, or by what a fast test that passed left running that way ([fastModeWaits]).
+     */
     fun isLinuxCompatibleMode(): Boolean {
         if (!installed) return false
         val liveMode = performance()["prootMode"] as? String
-        return LinuxProotProbe.isCompatibleFallback(serverCompat(), liveMode)
+        val left = leftRunning()
+        return LinuxProotProbe.isCompatibleFallback(serverCompat(), liveMode) ||
+            left.openCodeCompatible ||
+            left.helperCompatible
     }
 
     /**
@@ -2921,14 +2927,50 @@ class BuiltinLinux(private val context: Context) {
             compatMarker = serverCompat(),
             liveProotMode = performance()["prootMode"] as? String,
             openCodeRunning = serverRunning,
-            helperRunning = runningServices().any { it.startsWith("agent-host.") },
+            helperRunning = runningServices().any { it.startsWith(AGENT_HOST_SERVICE) },
+            left = leftRunning(),
         )
 
     /**
-     * B-486: a restart that did not happen leaves something in compatible mode, so the saved mode says compatible
-     * again: the next start of anything is compatible, and the Help row reads so.
+     * B-486: the programs a fast test that passed left running in compatible mode, because their restart had to
+     * wait for work in progress. By identity and in memory only: true exactly as long as those programs live.
      */
-    fun keepCompatibleMode(): Boolean = NodeCompatState.writeProotCompat(rootfs)
+    private val leftCompatible = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Process, Boolean>())
+
+    /** Which of [leftCompatible] still run: OpenCode, the agents' helper. */
+    @Synchronized
+    private fun leftRunning(): LinuxFastRetry.Running {
+        leftCompatible.removeAll { !it.isAlive }
+        return LinuxFastRetry.Running(
+            openCodeCompatible = services[SERVER]?.process?.let { it in leftCompatible } == true,
+            helperCompatible =
+                services.any { (name, service) ->
+                    name.startsWith(AGENT_HOST_SERVICE) && service.process in leftCompatible
+                },
+        )
+    }
+
+    /**
+     * B-486: a fast test passed, but [left] could not start again yet (work was in progress). The saved mode stays
+     * fast, so its next start is fast; until then it is remembered as running in compatible mode and the Help row
+     * reads so ([isLinuxCompatibleMode], [fastModeWaiting]). Nothing is stopped.
+     */
+    @Synchronized
+    fun fastModeWaits(left: LinuxFastRetry.Running) {
+        for ((name, service) in services) {
+            val counts =
+                if (name == SERVER) left.openCodeCompatible
+                else name.startsWith(AGENT_HOST_SERVICE) && left.helperCompatible
+            if (counts && service.process.isAlive) leftCompatible.add(service.process)
+        }
+    }
+
+    /** B-486: fast mode works and is saved, but something still runs in compatible mode until its next start. */
+    fun fastModeWaiting(): Boolean {
+        if (!installed || serverCompat()) return false
+        val left = leftRunning()
+        return left.openCodeCompatible || left.helperCompatible
+    }
 
     /**
      * B-486: Clears the saved compatibility fallback marker and tests fast (normal) proot mode
@@ -7438,6 +7480,9 @@ exec gc supervisor run
 
         /** The OpenCode server's service name. */
         const val SERVER = "server"
+
+        /** The agents' helper runs as the service `agent-host.<profile>`. */
+        private const val AGENT_HOST_SERVICE = "agent-host."
 
         /** The shared-folder check runs a short shell; a slow phone still answers well within this. */
         private const val FOLDER_CHECK_SECONDS = 20L

@@ -13,4 +13,5 @@
     <string name="helpLinuxSpeedTryFast">جرّب الوضع السريع مرة أخرى</string>
     <string name="helpLinuxSpeedTryFastSummary">يختبر الوضع السريع ويعود تلقائيًا إذا لزم الأمر.</string>
     <string name="helpLinuxSpeedTryingFast">جارٍ اختبار الوضع السريع على هذا الهاتف…</string>
+    <string name="helpLinuxSpeedFastWaiting">الوضع السريع يعمل. سيبدأ عند إعادة تشغيل Linux على الهاتف في المرة القادمة، أو اختبره مرة أخرى عندما لا يعمل أي وكيل.</string>
 </resources>

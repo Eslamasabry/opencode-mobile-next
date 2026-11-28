@@ -21,6 +21,7 @@ import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedCompatibleSummary
 import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedFast
 import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedFastRestored
 import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedFastSummary
+import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedFastWaiting
 import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedRetryFailed
 import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedStayedCompatible
 import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedTitle
@@ -121,7 +122,8 @@ internal fun GroupLinuxSpeed(state: SettingsUi, actions: SettingsActions, page: 
             modifier = Modifier.testTag("settings-help-linux-speed"),
             leading = KitRowLeading.Glyph(KitIcons.speed),
             supporting = linuxSpeedSummary(speed),
-            supportingMaxLines = 3,
+            // The longest words here (fast mode waits for a restart) are never cut at 360 dp and large text.
+            supportingMaxLines = LINUX_SPEED_LINES,
             trailing = KitRowTrailing.Value(linuxSpeedLabel(speed), chevron = false),
         )
         if (speed.mode == LinuxSpeedMode.Compatible) {
@@ -141,6 +143,9 @@ internal fun GroupLinuxSpeed(state: SettingsUi, actions: SettingsActions, page: 
     }
 }
 
+/** The speed row's summary may take this many lines before it is cut (the kit's rows default to fewer). */
+private const val LINUX_SPEED_LINES = 8
+
 @Composable
 private fun linuxSpeedLabel(speed: LinuxSpeedFacts): String =
     stringResource(
@@ -159,6 +164,8 @@ private fun linuxSpeedSummary(speed: LinuxSpeedFacts): String =
             speed.mode == LinuxSpeedMode.Fast && speed.lastOutcome == LinuxSpeedOutcome.SwitchedToFast ->
                 Res.string.helpLinuxSpeedFastRestored
             speed.mode == LinuxSpeedMode.Fast -> Res.string.helpLinuxSpeedFastSummary
+            // Tested and it works: what still runs in compatible mode keeps it only until its next start.
+            speed.fastWaiting -> Res.string.helpLinuxSpeedFastWaiting
             speed.lastOutcome == LinuxSpeedOutcome.StayedCompatible -> Res.string.helpLinuxSpeedStayedCompatible
             speed.lastOutcome == LinuxSpeedOutcome.Failed -> Res.string.helpLinuxSpeedRetryFailed
             else -> Res.string.helpLinuxSpeedCompatibleSummary

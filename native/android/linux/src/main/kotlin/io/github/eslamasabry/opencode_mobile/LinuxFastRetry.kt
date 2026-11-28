@@ -21,19 +21,20 @@ object LinuxFastRetry {
      * What runs in compatible mode, read before the saved mode is touched. OpenCode: the kernel shows it without
      * proot's filter ([liveProotMode] "ptrace"), or the kernel does not say and the saved mode ([compatMarker])
      * decides. The agents' helper: always by the saved mode, the only record of how it was started (it keeps that
-     * mode until its next start). [left] (what an earlier passed test left running in compatible mode, its restart
-     * waiting) is not read yet.
+     * mode until its next start). [left]: what an earlier test that passed left running in compatible mode because
+     * its restart had to wait; the saved mode is fast by then, so only this says it still runs the slow way.
      */
     fun running(
         compatMarker: Boolean,
         liveProotMode: String?,
         openCodeRunning: Boolean,
         helperRunning: Boolean,
-        @Suppress("UNUSED_PARAMETER") left: Running = NOTHING,
+        left: Running = NOTHING,
     ): Running =
         Running(
-            openCodeCompatible = openCodeRunning && (compatMarker || liveProotMode == "ptrace"),
-            helperCompatible = helperRunning && compatMarker,
+            openCodeCompatible =
+                openCodeRunning && (compatMarker || liveProotMode == "ptrace" || left.openCodeCompatible),
+            helperCompatible = helperRunning && (compatMarker || left.helperCompatible),
         )
 
     /**
