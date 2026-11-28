@@ -3432,7 +3432,8 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
             return Outcome.Ok(Unit)
         }
         val sent = currentAttachedDelivery()?.queue?.retry(entryId) == true
-        return if (sent) Outcome.Ok(Unit) else Failure.Refused(RefusalReason.DispatchUncertain).failed()
+        if (sent) return Outcome.Ok(Unit)
+        return Outcome.Failed(Failure.Refused(RefusalReason.DispatchUncertain))
     }
 
     /** Coalesces read-only checks; neither an event nor the timer can repeat a send. */

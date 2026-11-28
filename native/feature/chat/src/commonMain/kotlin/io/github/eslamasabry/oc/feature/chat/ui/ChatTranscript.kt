@@ -183,10 +183,10 @@ import io.github.eslamasabry.oc.ui.words.res.chatHomeSeconds
 import io.github.eslamasabry.oc.ui.words.res.chatReceiptCheckAgain
 import io.github.eslamasabry.oc.ui.words.res.chatReceiptChecking
 import io.github.eslamasabry.oc.ui.words.res.chatReceiptLastChecked
-import io.github.eslamasabry.oc.ui.words.res.chatSavedAutomaticOff
-import io.github.eslamasabry.oc.ui.words.res.chatSavedSendNow
 import io.github.eslamasabry.oc.ui.words.res.chatWaitingForConnection
 import io.github.eslamasabry.oc.ui.words.res.chatWaitingForConnectionCancel
+import io.github.eslamasabry.oc.ui.words.res.chatSavedAutomaticOff
+import io.github.eslamasabry.oc.ui.words.res.chatSavedSendNow
 import io.github.eslamasabry.oc.ui.words.res.chatWaitingForUndo
 import io.github.eslamasabry.oc.ui.words.res.kitCopy
 import io.github.eslamasabry.oc.ui.words.res.liveFailedStillWorking
@@ -1248,10 +1248,11 @@ private fun PendingBubbleStatus(
         PendingState.Sending -> PendingStatusLine(words.sending)
         // B-500: held on this phone. The line says what it waits for, with Cancel; Send now where that is the way on.
         PendingState.WaitingForConnection ->
-            HeldLine(p.localId, chatWaitingForConnection, actions.onCancel, onSendNow = null)
-        PendingState.WaitingForUndo -> HeldLine(p.localId, chatWaitingForUndo, actions.onCancel, onSendNow = null)
+            HeldLine(p.localId, Res.string.chatWaitingForConnection, actions.onCancel, onSendNow = null)
+        PendingState.WaitingForUndo ->
+            HeldLine(p.localId, Res.string.chatWaitingForUndo, actions.onCancel, onSendNow = null)
         PendingState.SavedAutomaticOff ->
-            HeldLine(p.localId, chatSavedAutomaticOff, actions.onCancel, onSendNow = actions.onRetry)
+            HeldLine(p.localId, Res.string.chatSavedAutomaticOff, actions.onCancel, onSendNow = actions.onRetry)
         // Review opens the waiting-sends page, which lists only sends with a record: without one it would
         // open empty (Paseo fault 2), so the bubble offers Send again itself.
         PendingState.Unconfirmed ->
@@ -1308,8 +1309,8 @@ private fun HeldLine(
     onCancel: (() -> Unit)?,
     onSendNow: (() -> Unit)?,
 ) {
-    val cancelLabel = stringResource(chatWaitingForConnectionCancel)
-    val sendNowLabel = stringResource(chatSavedSendNow)
+    val cancelLabel = stringResource(Res.string.chatWaitingForConnectionCancel)
+    val sendNowLabel = stringResource(Res.string.chatSavedSendNow)
     Column(Modifier.padding(horizontal = Space.S4.dp).testTag("chat-waiting-$localId")) {
         KitNotice(
             message = stringResource(message),
@@ -1333,7 +1334,6 @@ private fun HeldLine(
                 ),
         )
     }
-}
 }
 
 /**
