@@ -7,8 +7,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithText
@@ -137,7 +137,7 @@ class OfflineOutboxRenders {
         words: ChatListWords = listWords,
         tapped: MutableLong? = null,
         cancelled: MutableLong? = null,
-        check: SemanticsNodeInteractionsProvider.() -> Unit = {},
+        check: ComposeUiTest.() -> Unit = {},
     ) {
         Locale.setDefault(Locale.forLanguageTag("en"))
         kitUiTest(945, 900) {
