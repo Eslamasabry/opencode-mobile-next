@@ -130,6 +130,14 @@ class AgentUpdateSheetRedrawTest {
                     override fun proceedAgentUpdates(submit: AgentUpdateSubmit) {
                         model.applyChoices(submit)
                     }
+
+                    override fun confirmAgentRemoval() {
+                        model.confirmRemoval()
+                    }
+
+                    override fun cancelAgentRemoval() {
+                        model.cancelRemoval()
+                    }
                 }
         }
 
@@ -277,7 +285,7 @@ class AgentUpdateSheetRedrawTest {
     }
 
     @Test
-    fun `B-UPD-015 on Wi-Fi the Wi-Fi only row is absent and decides without waiting`() {
+    fun `B-UPD-015 on Wi-Fi the Wi-Fi only row is absent and withholds mobile consent`() {
         val offered = RedrawOffered(redrawOneOffer())
         runSheet(redrawOneOffer(), offered = offered) {
             onNodeWithText("Wi-Fi only").assertDoesNotExist()
@@ -285,7 +293,7 @@ class AgentUpdateSheetRedrawTest {
             onAllNodes(isToggleable()).assertCountEquals(1)
             onNodeWithText("Update all · ${PhoneSizes.text(422_000_000L)}").performClick()
             waitUntil(timeoutMillis = 2_000) { offered.lastWaitForWifi != null }
-            assertEquals(false, offered.lastWaitForWifi)
+            assertEquals(true, offered.lastWaitForWifi)
         }
     }
 
@@ -632,6 +640,13 @@ class AgentUpdateSheetRedrawTest {
         }
     }
 
+    @Test
+    fun `B-UPD-030 remembered Remove row stays off with versions, size, spoken pair and confirm`() {
+        val offer = rememberedRemoveOffer()
+        val offered = RedrawOffered(offer)
+        runSheet(offer, offered = offered) { verifyRememberedRemove(offered) }
+    }
+
     private fun KitUiTest.switchOff(name: String) {
         onNode(isToggleable() and hasText(name, substring = true)).performScrollTo().performClick()
         waitForIdle()
@@ -723,6 +738,48 @@ private fun alwaysNeededOffer(): AgentUpdateOffer =
             )
         offer.copy(items = listOf(helper, node) + offer.items.drop(1))
     }
+
+private fun rememberedRemoveOffer(): AgentUpdateOffer =
+    redrawFiveOffer().let { offer ->
+        offer.copy(
+            answered = true,
+            sheetDue = true,
+            items =
+                offer.items.map { item ->
+                    when {
+                        item.group != AgentUpdateGroup.Optional -> item
+                        item.id == AgentId("codex") -> item.copy(choice = AgentUpdateChoice.Remove)
+                        else -> item.copy(choice = AgentUpdateChoice.Update)
+                    }
+                },
+        )
+    }
+
+@OptIn(ExperimentalTestApi::class)
+private fun KitUiTest.verifyRememberedRemove(offered: RedrawOffered) {
+    val codex = onNode(isToggleable() and hasText("Codex", substring = true))
+    codex.performScrollTo()
+    waitForIdle()
+    codex.assertIsOff()
+    val pair = onNodeWithText("0.171.0", substring = true, useUnmergedTree = true).fetchSemanticsNode()
+    onNodeWithText("0.174.0", substring = true, useUnmergedTree = true).assertExists()
+    onNodeWithText(PhoneSizes.text(48_000_000L), substring = true, useUnmergedTree = true).assertExists()
+    val spoken = spokenLabel(pair)
+    assertTrue(
+        spoken.contains("From 0.171.0 to 0.174.0", ignoreCase = true),
+        "expected spoken 'From 0.171.0 to 0.174.0' on remembered Remove row, got: '$spoken'",
+    )
+    onNodeWithText("Space freed", useUnmergedTree = true).performScrollTo().assertExists()
+    onNodeWithText("About ${PhoneSizes.text(96_000_000L)}", useUnmergedTree = true).assertExists()
+    onNodeWithText("Update 4, remove 1").performClick()
+    waitForIdle()
+    onNodeWithText("Remove Codex?").assertExists()
+    onNodeWithText("Frees about ${PhoneSizes.text(96_000_000L)}", substring = true).assertExists()
+    mainClock.advanceTimeBy(1_500)
+    onNodeWithText("Remove Codex").performClick()
+    waitUntil(timeoutMillis = 2_000) { offered.lastChoices != null }
+    assertEquals(AgentUpdateChoice.Remove, offered.lastChoices?.get(AgentId("codex")))
+}
 
 private fun spokenLabel(node: SemanticsNode): String =
     node.config

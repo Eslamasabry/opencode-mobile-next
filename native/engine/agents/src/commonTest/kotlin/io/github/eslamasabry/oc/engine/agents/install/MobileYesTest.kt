@@ -112,6 +112,18 @@ class MobileYesTest {
         assertEquals(listOf(claude), jobs.started, "codex was not named by the yes")
     }
 
+    private fun assertNoNetworkType(lines: List<String>) {
+        assertTrue(lines.isNotEmpty(), "expected updater log output on waiting path")
+        val forbidden = listOf("metered", "wifi", "wi-fi", "mobile", "cellular")
+        lines.forEach { line ->
+            val lower = line.lowercase()
+            assertFalse(
+                forbidden.any { it in lower },
+                "updater log must not name a network type: $line",
+            )
+        }
+    }
+
     @Test
     fun `B-DL-448 on mobile data waitForWifi holds updates until unmetered then starts them`() = runTest {
         val engine = AgentUpdateChoiceEngine("app1", FakeAgentPrefs(), disk)
@@ -123,15 +135,15 @@ class MobileYesTest {
         assertFalse(engine.mobile.covers(codex))
         var metered = true
         val jobs = Jobs()
-        val updater = AgentAutoUpdater(host(engine, setOf(claude, codex), meteredNow = { metered }), jobs) { false }
+        val logs = mutableListOf<String>()
+        val updater =
+            AgentAutoUpdater(host(engine, setOf(claude, codex), meteredNow = { metered }), jobs, log = logs::add) {
+                false
+            }
         updater.changed()
         assertEquals(emptyList(), jobs.started)
         assertEquals(AgentUpdateStep.WaitingMetered, updater.decision.value.step)
-        val waitLine = updater.decision.value.line().lowercase()
-        assertFalse(
-            listOf("metered", "wifi", "wi-fi", "mobile", "cellular").any { it in waitLine },
-            "wait log must not name a network type: $waitLine",
-        )
+        assertNoNetworkType(logs + updater.decision.value.line())
         metered = false
         updater.changed()
         updater.changed()
@@ -153,15 +165,17 @@ class MobileYesTest {
         assertFalse(restarted.mobile.covers(claude))
         var metered = true
         val jobs = Jobs()
-        val updater = AgentAutoUpdater(host(restarted, setOf(claude, codex), meteredNow = { metered }), jobs) { false }
+        val logs = mutableListOf<String>()
+        val updater =
+            AgentAutoUpdater(
+                host(restarted, setOf(claude, codex), meteredNow = { metered }),
+                jobs,
+                log = logs::add,
+            ) { false }
         updater.changed()
         assertEquals(emptyList(), jobs.started)
         assertEquals(AgentUpdateStep.WaitingMetered, updater.decision.value.step)
-        val waitLine = updater.decision.value.line().lowercase()
-        assertFalse(
-            listOf("metered", "wifi", "wi-fi", "mobile", "cellular").any { it in waitLine },
-            "wait log must not name a network type: $waitLine",
-        )
+        assertNoNetworkType(logs + updater.decision.value.line())
         metered = false
         updater.changed()
         updater.changed()
@@ -183,7 +197,7 @@ class MobileYesTest {
 
         val wifiEngine = AgentUpdateChoiceEngine("app1", FakeAgentPrefs(), diskFor(AgentUpdateNetwork.Unmetered))
         wifiEngine.refresh()
-        assertTrue(wifiEngine.decide(chosen, waitForWifi = false) is Outcome.Ok)
+        assertTrue(wifiEngine.decide(chosen, waitForWifi = true) is Outcome.Ok)
         assertFalse(wifiEngine.mobile.covers(claude))
         val wifiJobs = Jobs()
         val wifiUpdater =
@@ -199,5 +213,28 @@ class MobileYesTest {
         assertTrue(failed is Outcome.Failed && failed.failure is Failure.StorageRefused)
         assertFalse(failEngine.allowed(claude))
         assertFalse(failEngine.mobile.covers(claude))
+    }
+
+    @Test
+    fun `B-DL-451 unmetered offer rechecks network at download start and waits if metered`() = runTest {
+        val engine = AgentUpdateChoiceEngine("app1", FakeAgentPrefs(), diskFor(AgentUpdateNetwork.Unmetered))
+        engine.refresh()
+        val chosen = mapOf(claude to AgentUpdateChoice.Update, codex to AgentUpdateChoice.Update)
+        assertTrue(engine.decide(chosen, waitForWifi = true) is Outcome.Ok)
+        var metered = false
+        val jobs = Jobs()
+        val logs = mutableListOf<String>()
+        val base = host(engine, setOf(claude, codex), meteredNow = { metered })
+        val switchingHost =
+            object : AgentUpdateHost by base {
+                override suspend fun refresh() {
+                    metered = true
+                }
+            }
+        val updater = AgentAutoUpdater(switchingHost, jobs, log = logs::add) { false }
+        updater.changed()
+        assertEquals(emptyList(), jobs.started, "must not start download after network turned metered")
+        assertEquals(AgentUpdateStep.WaitingMetered, updater.decision.value.step)
+        assertNoNetworkType(logs + updater.decision.value.line())
     }
 }
