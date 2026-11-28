@@ -61,10 +61,11 @@ public object QueueErrors {
     /** The server's refusal a stored reason stands for ([of]), for a screen that shows it; null for any other. */
     public fun failureOf(error: String?): Failure? {
         val reason = error ?: return null
-        val status = reason.substringAfter(':', "").toIntOrNull()?.takeIf { it != 0 } ?: return null
-        return when (reason.substringBefore(':')) {
-            "Server" -> Failure.Server(status)
-            "Rejected" -> Failure.Rejected(status)
+        val status = reason.substringAfter(':', "").toIntOrNull()?.takeIf { it != 0 }
+        return when {
+            status == null -> null
+            reason.startsWith("Server:") -> Failure.Server(status)
+            reason.startsWith("Rejected:") -> Failure.Rejected(status)
             else -> null
         }
     }
@@ -1132,16 +1133,16 @@ public class OfflineQueue(
         changes.withLock { replaceLocked(id, update) }
 
     /** [replace] for a caller that already holds [changes]. */
-    private suspend fun replaceLocked(id: String, update: (QueuedPrompt) -> QueuedPrompt): Boolean? {
+    private suspend fun replaceLocked(id: String, update: (QueuedPrompt) -> QueuedPrompt): Boolean? = run {
         val q = queue()
         val index = q.indexOfFirst { it.id == id }
-        if (index < 0) return null
+        if (index < 0) return@run null
         val next = q.toMutableList().also { it[index] = update(q[index]) }
-        if (!store.save(next)) return false
+        if (!store.save(next)) return@run false
         cache = next
         cacheStamp = store.loadedStamp
         publish()
-        return true
+        true
     }
 
     /**
@@ -1151,15 +1152,15 @@ public class OfflineQueue(
     private suspend fun persistRemoval(id: String): Boolean = changes.withLock { persistRemovalLocked(id) }
 
     /** [persistRemoval] for a caller that already holds [changes]. */
-    private suspend fun persistRemovalLocked(id: String): Boolean {
+    private suspend fun persistRemovalLocked(id: String): Boolean = run {
         val q = queue()
         val kept = q.filter { it.id != id }
-        if (kept.size == q.size) return true
-        if (!store.save(kept)) return false
+        if (kept.size == q.size) return@run true
+        if (!store.save(kept)) return@run false
         cache = kept
         cacheStamp = store.loadedStamp
         publish()
-        return true
+        true
     }
 
     private fun publish() {

@@ -2726,14 +2726,16 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
      * keeps what it says.
      */
     private fun heldStateNow(gateway: ServerGateway, entry: QueuedPrompt?): PendingState? {
-        if (gateway.events.status.value != StreamStatus.Connected || mutableLink.value != ChatLink.Live)
-            return PendingState.WaitingForConnection
         val caps = gateway.capabilities.value
-        if (caps == ServerCapabilities.Unknown) return null
-        if (!automaticSendingAllowed()) return PendingState.SavedAutomaticOff
-        if (QueueErrors.failureOf(entry?.error) != null) return PendingState.Failed
-        if (entry?.error == QueueErrors.SESSION_REVERT_PENDING) return PendingState.WaitingForUndo
-        return null
+        return when {
+            gateway.events.status.value != StreamStatus.Connected || mutableLink.value != ChatLink.Live ->
+                PendingState.WaitingForConnection
+            caps == ServerCapabilities.Unknown -> null
+            !automaticSendingAllowed() -> PendingState.SavedAutomaticOff
+            QueueErrors.failureOf(entry?.error) != null -> PendingState.Failed
+            entry?.error == QueueErrors.SESSION_REVERT_PENDING -> PendingState.WaitingForUndo
+            else -> null
+        }
     }
 
     /**
@@ -2753,20 +2755,21 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
     /** B-500: every held bubble of a saved entry says what that entry waits for now. */
     private fun refreshHeldStates() {
         for (bubble in mutablePending.value) {
-            if (!bubble.state.held || bubble.localId in flushingOutbox) continue
-            val entry = savedEntryOf(bubble.localId) ?: continue
-            relabelHeld(bubble.localId, entry)
+            if (bubble.state.held && bubble.localId !in flushingOutbox) {
+                savedEntryOf(bubble.localId)?.let { relabelHeld(bubble.localId, it) }
+            }
         }
     }
 
     private fun relabelHeld(localId: Long, entry: QueuedPrompt) {
-        val bubble = mutablePending.value.firstOrNull { it.localId == localId } ?: return
-        if (!bubble.state.held) return
-        val a = currentAttached() ?: return
+        val bubble = mutablePending.value.firstOrNull { it.localId == localId }
+        val a = currentAttached()
+        if (bubble == null || !bubble.state.held || a == null) return
         val target = heldStateNow(a.gateway, entry)
-        if (target == null || target == bubble.state) return
-        setPending(localId) {
-            it.copy(state = target, failure = if (target == PendingState.Failed) failureOf(entry) else null)
+        if (target != null && target != bubble.state) {
+            setPending(localId) {
+                it.copy(state = target, failure = if (target == PendingState.Failed) failureOf(entry) else null)
+            }
         }
     }
 
@@ -2968,26 +2971,41 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         var settledAny = false
         for ((entryId, localId) in outboxIds.toList()) {
             if (entryId in cancellingOutbox) continue
-            val entry = entriesById[entryId]
-            if (entry != null && entry.ref != ref) {
-                // Moved to another conversation: no longer this chat's to show, send or cancel.
-                outboxIds.remove(entryId)
-                dropped += localId
-                continue
-            }
-            when (syncOutboxEntry(entryId, localId, entry, queue)) {
-                OutboxSyncOutcome.Dropped -> dropped += localId
+            when (syncTrackedEntry(entryId, localId, entriesById[entryId], queue)) {
+                OutboxSyncOutcome.Dropped -> {
+                    outboxIds.remove(entryId)
+                    dropped += localId
+                }
                 OutboxSyncOutcome.Settled -> settledAny = true
                 OutboxSyncOutcome.Unchanged -> Unit
             }
         }
-        if (readoptSentAgain(queue)) {
-            val a = currentAttached()
-            if (a != null && sendsItself(a.gateway.capabilities.value)) flushManualOutbox(a.graph, a.gateway)
-        }
+        if (readoptSentAgain(queue)) flushSentAgain()
         if (dropped.isNotEmpty()) dropOutboxBubbles(dropped)
         if (settledAny) settleBubbles(mutableTranscript.value)
         refreshReviewFlags()
+    }
+
+    /**
+     * One waiting entry as this chat shows it. B-500: an entry is matched by its id and its conversation (a move keeps
+     * the id); one that belongs to another conversation now is no longer this chat's to show, send or cancel.
+     */
+    private fun syncTrackedEntry(
+        entryId: String,
+        localId: Long,
+        entry: QueuedPrompt?,
+        queue: QueueState,
+    ): OutboxSyncOutcome =
+        when {
+            entry == null -> syncMissingOutboxEntry(entryId, localId, queue)
+            entry.ref != ref -> OutboxSyncOutcome.Dropped
+            else -> syncPresentOutboxEntry(entryId, localId, entry, queue)
+        }
+
+    /** The server without the offline queue flushes nothing: the chat sends what the page asked for again itself. */
+    private fun flushSentAgain() {
+        val a = currentAttached() ?: return
+        if (sendsItself(a.gateway.capabilities.value)) flushManualOutbox(a.graph, a.gateway)
     }
 
     private enum class OutboxSyncOutcome {
@@ -2996,15 +3014,6 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         Settled,
     }
 
-    private fun syncOutboxEntry(
-        entryId: String,
-        localId: Long,
-        entry: QueuedPrompt?,
-        queue: QueueState,
-    ): OutboxSyncOutcome =
-        if (entry != null) syncPresentOutboxEntry(entryId, localId, entry, queue)
-        else syncMissingOutboxEntry(entryId, localId, queue)
-
     /**
      * B-500: the person's Send again on the waiting-sends page cleared the marker of an entry this chat sends itself:
      * the chat takes it back as waiting. True when one came back; the caller sends it now (the person asked for it).
@@ -3012,8 +3021,8 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
     private fun readoptSentAgain(queue: QueueState): Boolean {
         var again = false
         for (entry in queue.entries) {
-            if (entry.id !in manualUnconfirmed || entry.dispatched || entry.id in cancellingOutbox) continue
-            val localId = recoveryIds.remove(entry.id) ?: continue
+            val localId = sentAgainBubble(entry) ?: continue
+            recoveryIds.remove(entry.id)
             manualUnconfirmed -= entry.id
             outboxIds[entry.id] = localId
             setPending(localId) {
@@ -3023,6 +3032,11 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         }
         return again
     }
+
+    /** The bubble of a marked entry the waiting-sends page just cleared, when this chat sends the entry itself. */
+    private fun sentAgainBubble(entry: QueuedPrompt): Long? =
+        if (entry.id !in manualUnconfirmed || entry.dispatched || entry.id in cancellingOutbox) null
+        else recoveryIds[entry.id]
 
     private fun refreshWaitingOutboxBaselines(s: TranscriptState) {
         if (outboxIds.isEmpty()) return
@@ -3132,9 +3146,10 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         graph.scope.launch(registry.mainContext) {
             try {
                 for ((entryId, localId) in outboxIds.toList()) {
-                    val attachedNow = connectedAttached(graph, gateway) ?: break
-                    if (entryId in cancellingOutbox) continue
-                    flushManualOutboxEntry(entryId, localId, attachedNow, Ask.Flush)
+                    val attachedNow = connectedAttached(graph, gateway) ?: return@launch
+                    if (entryId !in cancellingOutbox) {
+                        flushManualOutboxEntry(entryId, localId, attachedNow, Ask.Flush)
+                    }
                 }
             } finally {
                 flushingManualOutbox = false
@@ -3171,28 +3186,11 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         attachedNow: Attached,
         ask: Ask,
     ) {
-        val bubble =
-            mutablePending.value.firstOrNull {
-                it.localId == localId &&
-                    when (ask) {
-                        Ask.Flush -> it.state.held
-                        Ask.Explicit -> it.state.held || it.state == PendingState.Failed
-                        Ask.Again -> it.state == PendingState.Unconfirmed
-                    }
-            }
-        if (bubble == null) return
-        val outbox = offlineOutbox ?: return
+        val outbox = offlineOutbox
+        val bubble = outbox?.let { bubbleFor(localId, ask) }
+        if (outbox == null || bubble == null || bubble.localId in flushingOutbox) return
         val delivery = (attachedNow.graph as ChatGraphAccessors).chatDelivery
-        if (bubble.localId in flushingOutbox) return
-        val entry =
-            when (val marked = outbox.attempt(entryId, ref, again = ask == Ask.Again, delivery.queue)) {
-                is Outcome.Failed -> {
-                    // The record could not be written: nothing is sent, and the person sees why it still waits.
-                    revertFailedManualFlush(localId, null, marked.failure)
-                    return
-                }
-                is Outcome.Ok -> marked.value ?: return
-            }
+        val entry = recordedEntry(outbox, entryId, localId, again = ask == Ask.Again, delivery.queue) ?: return
         manualFlushEntries[localId] = entryId
         flushingOutbox += localId
         sentSnapshots[localId] =
@@ -3208,8 +3206,40 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
     }
 
     /**
-     * B-500: the chat's own send of saved entry [entryId] (null when none was recorded) certainly did not leave.
-     * The marker goes and the entry waits again, recoverable; the bubble then says what it waits for ([heldStateAfter]).
+     * The bubble [ask] is about: a held one, a refused one the person retries, or an unconfirmed one they send again.
+     */
+    private fun bubbleFor(localId: Long, ask: Ask): PendingSend? =
+        mutablePending.value.firstOrNull {
+            it.localId == localId &&
+                when (ask) {
+                    Ask.Flush -> it.state.held
+                    Ask.Explicit -> it.state.held || it.state == PendingState.Failed
+                    Ask.Again -> it.state == PendingState.Unconfirmed
+                }
+        }
+
+    /**
+     * B-500: the attempt record of [entryId], exactly what was saved and marked. Null when nothing may be sent: the
+     * entry is gone, moved or on its way, or storage refused the record (then the bubble says why it still waits).
+     */
+    private suspend fun recordedEntry(
+        outbox: OfflineOutbox,
+        entryId: String,
+        localId: Long,
+        again: Boolean,
+        queue: io.github.eslamasabry.oc.engine.delivery.queue.OfflineQueue?,
+    ): QueuedPrompt? =
+        when (val marked = outbox.attempt(entryId, ref, again, queue)) {
+            is Outcome.Failed -> {
+                revertFailedManualFlush(localId, null, marked.failure)
+                null
+            }
+            is Outcome.Ok -> marked.value
+        }
+
+    /**
+     * B-500: the chat's own send of saved entry [entryId] (null when none was recorded) did not leave: the marker
+     * goes and the entry waits again, recoverable; the bubble then says what it waits for.
      */
     private fun revertFailedManualFlush(localId: Long, entryId: String?, failure: Failure) {
         flushingOutbox -= localId
@@ -3429,14 +3459,19 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
      */
     private suspend fun sendSavedEntry(entryId: String, localId: Long, state: PendingState): Outcome<Unit> {
         val a = currentAttached() ?: return Outcome.Failed(Failure.Network(NetworkWhy.Offline))
-        if (sendsItself(a.gateway.capabilities.value)) {
-            val ask = if (state == PendingState.Unconfirmed) Ask.Again else Ask.Explicit
-            flushManualOutboxEntry(entryId, localId, a, ask)
-            return Outcome.Ok(Unit)
+        return when {
+            !sendsItself(a.gateway.capabilities.value) ->
+                if (currentAttachedDelivery()?.queue?.retry(entryId) == true) Outcome.Ok(Unit)
+                else Outcome.Failed(Failure.Refused(RefusalReason.DispatchUncertain))
+            state == PendingState.Unconfirmed -> {
+                flushManualOutboxEntry(entryId, localId, a, Ask.Again)
+                Outcome.Ok(Unit)
+            }
+            else -> {
+                flushManualOutboxEntry(entryId, localId, a, Ask.Explicit)
+                Outcome.Ok(Unit)
+            }
         }
-        val sent = currentAttachedDelivery()?.queue?.retry(entryId) == true
-        if (sent) return Outcome.Ok(Unit)
-        return Outcome.Failed(Failure.Refused(RefusalReason.DispatchUncertain))
     }
 
     /** Coalesces read-only checks; neither an event nor the timer can repeat a send. */

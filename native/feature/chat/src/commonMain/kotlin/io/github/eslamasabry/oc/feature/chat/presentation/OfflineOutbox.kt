@@ -64,13 +64,10 @@ internal class OfflineOutbox(
     private var seq = 0L
 
     /** Read-only snapshot of unsent waiting entries for [ref], oldest first. Never mutates disk. */
-    fun readWaiting(ref: ConversationRef): List<QueuedPrompt> = saved(ref).filter { !it.dispatched }
+    fun readWaiting(ref: ConversationRef): List<QueuedPrompt> = reader.savedOf(ref).filter { !it.dispatched }
 
     /** Read-only snapshot of [ref]'s entries that carry a marker: a send that may have left. Never mutates disk. */
-    fun readMarked(ref: ConversationRef): List<QueuedPrompt> = saved(ref).filter { it.dispatched }
-
-    private fun saved(ref: ConversationRef): List<QueuedPrompt> =
-        (reader.load() as? QueueRead.Readable)?.entries?.filter { it.ref == ref }.orEmpty()
+    fun readMarked(ref: ConversationRef): List<QueuedPrompt> = reader.savedOf(ref).filter { it.dispatched }
 
     /**
      * Honors the user's `reconcileQueuedSends` automation consent for [profileId]. Absent uses the
@@ -154,27 +151,32 @@ internal class OfflineOutbox(
         return id
     }
 
-    private suspend fun enqueueWithQueue(
-        queue: OfflineQueue,
-        entry: QueuedPrompt,
-    ): Outcome<QueuedPrompt> =
-        when (val result = queue.queuePrompt(entry)) {
-            is Outcome.Failed -> result
-            is Outcome.Ok ->
-                when (result.value) {
-                    null -> Outcome.Ok(entry)
-                    QueueRefusal.Closed ->
-                        Outcome.Failed(Failure.Refused(RefusalReason.ProfileClosing))
-                    QueueRefusal.TooLarge,
-                    QueueRefusal.NoRoom,
-                    QueueRefusal.DuplicateId ->
-                        Outcome.Failed(Failure.Refused(RefusalReason.OfflineQueueFull))
-                }
-        }
-
     companion object {
         /** A deleted conversation cannot accept offline sends; a network failure can. */
         fun isOfflineSendAllowed(load: ChatLoad): Boolean =
             !(load is ChatLoad.Failed && load.failure is Failure.NotFound)
     }
 }
+
+/** [ref]'s entries as they are saved right now, read through the engine's store; never writes. */
+private fun OfflineQueueStore.savedOf(ref: ConversationRef): List<QueuedPrompt> =
+    (load() as? QueueRead.Readable)?.entries?.filter { it.ref == ref }.orEmpty()
+
+/** The queue's answer to an enqueue, in the chat's words: `Ok(null)` queued, a refusal, or a refused write. */
+private suspend fun enqueueWithQueue(
+    queue: OfflineQueue,
+    entry: QueuedPrompt,
+): Outcome<QueuedPrompt> =
+    when (val result = queue.queuePrompt(entry)) {
+        is Outcome.Failed -> result
+        is Outcome.Ok ->
+            when (result.value) {
+                null -> Outcome.Ok(entry)
+                QueueRefusal.Closed ->
+                    Outcome.Failed(Failure.Refused(RefusalReason.ProfileClosing))
+                QueueRefusal.TooLarge,
+                QueueRefusal.NoRoom,
+                QueueRefusal.DuplicateId ->
+                    Outcome.Failed(Failure.Refused(RefusalReason.OfflineQueueFull))
+            }
+    }
