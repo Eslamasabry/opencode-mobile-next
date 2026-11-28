@@ -1,10 +1,13 @@
 package io.github.eslamasabry.oc.feature.settings
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -14,6 +17,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.RuntimeProblem
@@ -67,6 +71,91 @@ class B486HelpLinuxSpeedUiTest {
                 flow.value = flow.value.copy(installed = true, mode = result.value)
             }
             return result
+        }
+    }
+
+    /** The Help page over [port], built the way the app builds it. */
+    @Composable
+    private fun HelpPage(port: LinuxSpeedSetting, dark: Boolean, scale: Float) {
+        SettingsThemed(dark = dark, locale = "en", fontScale = scale, width = 360f) {
+            val scope = rememberCoroutineScope()
+            val presenter =
+                remember {
+                    SettingsPresenter(
+                        scope,
+                        MutableStateFlow(phoneFacts()),
+                        FakeChoices(),
+                        RecordingOpeners(),
+                    ).also {
+                        it.bindLinuxSpeed(port)
+                        it.onOpen(SettingsPage.Group(SettingsGroupId.Help))
+                    }
+                }
+            val state by presenter.state.collectAsState()
+            SettingsScreen(state, presenter)
+        }
+    }
+
+    /** Whether [text] is drawn whole: no line cut and no "…". */
+    private fun ComposeUiTest.drawnWhole(text: String): Boolean {
+        val node = onNodeWithText(text, useUnmergedTree = true).performScrollTo().fetchSemanticsNode()
+        val results = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action!!(results)
+        val layout = results.single()
+        return !layout.hasVisualOverflow && (0 until layout.lineCount).none(layout::isLineEllipsized)
+    }
+
+    @Test
+    fun `B-SET-486 Help says fast mode works and starts later when a restart had to wait`() {
+        Locale.setDefault(Locale.ENGLISH)
+        val variants =
+            listOf(
+                Triple("light-10", false, 1.0f),
+                Triple("dark-10", true, 1.0f),
+                Triple("light-13", false, 1.3f),
+                Triple("dark-13", true, 1.3f),
+            )
+        for ((name, dark, scale) in variants) {
+            val waiting = LinuxSpeedFacts(installed = true, mode = LinuxSpeedMode.Compatible, fastWaiting = true)
+            val port = FakeLinuxSpeed(waiting)
+            runDesktopComposeUiTest(360, 800) {
+                setContent { HelpPage(port, dark, scale) }
+                waitForIdle()
+                // Still Compatible: something runs that way until its next start. The words say what is true.
+                onNodeWithText("Compatible (slower)").performScrollTo().assertIsDisplayed()
+                onNodeWithText(WAITING_WORDS).performScrollTo().assertIsDisplayed()
+                assertTrue(drawnWhole(WAITING_WORDS), "the words are cut at 360 dp, text $scale")
+                onNodeWithText("Could not test fast mode right now. Compatible mode is kept.").assertDoesNotExist()
+                onNodeWithText("Try fast mode again").performScrollTo().assertIsDisplayed()
+                ImageIO.write(
+                    onRoot().captureToImage().toAwtImage(),
+                    "png",
+                    File(out, "after-help-waiting-$name.png"),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `B-SET-486 a passed test whose restart waits is not answered as could not test or still needed`() {
+        Locale.setDefault(Locale.ENGLISH)
+        lateinit var port: FakeLinuxSpeed
+        port =
+            FakeLinuxSpeed(LinuxSpeedFacts(installed = true, mode = LinuxSpeedMode.Compatible)) {
+                // The adapter's answer for this case: the row stays Compatible and says fast mode waits.
+                port.flow.value = port.flow.value.copy(fastWaiting = true)
+                Outcome.Ok(LinuxSpeedMode.Compatible)
+            }
+        runDesktopComposeUiTest(360, 800) {
+            setContent { HelpPage(port, dark = false, scale = 1.0f) }
+            waitForIdle()
+            onNodeWithText("Try fast mode again").performScrollTo().performClick()
+            waitForIdle()
+            assertEquals(1, port.retryCalls)
+            onNodeWithText(WAITING_WORDS).performScrollTo().assertIsDisplayed()
+            onNodeWithText("This phone still needs compatible mode.").assertDoesNotExist()
+            onNodeWithText("Could not test fast mode right now. Compatible mode is kept.").assertDoesNotExist()
+            onNodeWithText("Try fast mode again").performScrollTo().assertIsDisplayed()
         }
     }
 
@@ -264,5 +353,11 @@ class B486HelpLinuxSpeedUiTest {
             waitForIdle()
             onNodeWithTag("settings-help-linux-speed").assertDoesNotExist()
         }
+    }
+
+    private companion object {
+        const val WAITING_WORDS =
+            "Fast mode works. It starts the next time the phone's Linux restarts, " +
+                "or test again when no agent is working."
     }
 }

@@ -157,6 +157,42 @@ class B486LinuxSpeedRetryTest {
     }
 
     @Test
+    fun `B-LINUX-486 what a passed test left running in compatible mode still counts after the mode is saved fast`() {
+        // The test passed, so the saved mode is fast again, but a restart had to wait: what was left running is
+        // still in compatible mode whatever the kernel says, and only while it runs.
+        assertEquals(
+            running(openCode = true, helper = true),
+            LinuxFastRetry.running(
+                compatMarker = false,
+                liveProotMode = "unknown",
+                openCodeRunning = true,
+                helperRunning = true,
+                left = running(openCode = true, helper = true),
+            ),
+        )
+        assertEquals(
+            running(openCode = false, helper = true),
+            LinuxFastRetry.running(
+                compatMarker = false,
+                liveProotMode = "seccomp",
+                openCodeRunning = true,
+                helperRunning = true,
+                left = running(openCode = false, helper = true),
+            ),
+        )
+        assertEquals(
+            running(openCode = false, helper = false),
+            LinuxFastRetry.running(
+                compatMarker = false,
+                liveProotMode = null,
+                openCodeRunning = false,
+                helperRunning = false,
+                left = running(openCode = true, helper = true),
+            ),
+        )
+    }
+
+    @Test
     fun `B-LINUX-486 what was started under the saved compatible mode counts as running compatible`() {
         // The kernel does not always say how OpenCode runs (no filter count before Linux 5.9): the saved mode decides.
         assertEquals(
