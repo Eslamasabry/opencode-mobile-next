@@ -298,10 +298,6 @@ internal object SetupCompatFallback {
     interface Hooks {
         fun isCancelled(): Boolean
 
-        fun persistCompat()
-
-        fun clearCompat()
-
         fun onCompatRetry(reasonLine: String)
 
         fun runOnce(compatible: Boolean): StepAttempt
@@ -309,15 +305,11 @@ internal object SetupCompatFallback {
 
     fun hooks(
         isCancelled: () -> Boolean,
-        persistCompat: () -> Unit,
-        clearCompat: () -> Unit,
         onCompatRetry: (String) -> Unit,
         runOnce: (Boolean) -> StepAttempt,
     ): Hooks =
         object : Hooks {
             override fun isCancelled(): Boolean = isCancelled()
-            override fun persistCompat() = persistCompat()
-            override fun clearCompat() = clearCompat()
             override fun onCompatRetry(reasonLine: String) = onCompatRetry(reasonLine)
             override fun runOnce(compatible: Boolean): StepAttempt = runOnce(compatible)
         }
@@ -343,6 +335,10 @@ internal object SetupCompatFallback {
     /**
      * Runs [run] across outer interruption retries (up to [SetupStepRetry.ATTEMPTS]), ensuring compatible-mode
      * fallback runs at most once even if a compatible attempt ends with SIGTERM/SIGKILL or an interrupt exception.
+     *
+     * The step's Linux mode lives in memory only: it starts from [currentCompat] (the saved state) and is promoted
+     * to compatible when the fallback runs. This never writes or clears `/etc/oc-setup/node-compat`, so the marker
+     * the Node install saves itself (issue #117) survives, and no other step leaves one behind.
      */
     fun runRetrying(
         stepId: String,
@@ -350,47 +346,30 @@ internal object SetupCompatFallback {
         hooks: Hooks,
         logDetail: (String) -> Unit,
         onInterruptRetry: (Int) -> Unit,
-    ): String? {
-        val tracker = CompatRetryTracker(hooks)
-        return try {
-            runRetryingLoop(stepId, currentCompat, tracker, logDetail, onInterruptRetry)
-        } finally {
-            tracker.clearTemporaryCompat()
-        }
-    }
+    ): String? = runRetryingLoop(stepId, CompatRetryTracker(hooks, currentCompat()), logDetail, onInterruptRetry)
 }
 
 private const val MAX_DETAIL_SUFFIX_CHARS: Int = 200
 
+/** One step's Linux mode and whether its single compatible fallback was spent, across interruption retries. */
 private class CompatRetryTracker(
     private val delegate: SetupCompatFallback.Hooks,
+    initialCompat: Boolean,
 ) : SetupCompatFallback.Hooks by delegate {
+    var compatible: Boolean = initialCompat
+        private set
     var fallbackUsed: Boolean = false
-    private var temporaryPersisted: Boolean = false
-
-    override fun persistCompat() {
-        temporaryPersisted = true
-        delegate.persistCompat()
-    }
-
-    override fun clearCompat() {
-        temporaryPersisted = false
-        delegate.clearCompat()
-    }
+        private set
 
     override fun onCompatRetry(reasonLine: String) {
         fallbackUsed = true
+        compatible = true
         delegate.onCompatRetry(reasonLine)
-    }
-
-    fun clearTemporaryCompat() {
-        if (temporaryPersisted) clearCompat()
     }
 }
 
 private fun runRetryingLoop(
     stepId: String,
-    currentCompat: () -> Boolean,
     tracker: CompatRetryTracker,
     logDetail: (String) -> Unit,
     onInterruptRetry: (Int) -> Unit,
@@ -399,8 +378,7 @@ private fun runRetryingLoop(
     while (true) {
         try {
             val outcome =
-                SetupCompatFallback.run(stepId, currentCompat(), tracker, allowCompatRetry = !tracker.fallbackUsed)
-            if (outcome.retriedInCompat) tracker.fallbackUsed = true
+                SetupCompatFallback.run(stepId, tracker.compatible, tracker, allowCompatRetry = !tracker.fallbackUsed)
             outcome.terminalDetail?.let(logDetail)
             val interrupted = SetupStepRetry.interrupted(outcome.failure)
             if (!SetupStepRetry.again(attempt, tracker.isCancelled(), interrupted)) return outcome.failure
@@ -417,7 +395,6 @@ private fun retryOnceInCompat(
     first: SetupCompatFallback.StepAttempt,
     hooks: SetupCompatFallback.Hooks,
 ): SetupCompatFallback.Outcome {
-    hooks.persistCompat()
     val reason =
         if (first.stalled) {
             "[oc] Step $stepId stopped making progress in normal mode; trying compatibility mode"
@@ -427,12 +404,9 @@ private fun retryOnceInCompat(
     hooks.onCompatRetry(reason)
     val second = hooks.runOnce(true)
     return when {
-        hooks.isCancelled() -> {
-            hooks.clearCompat()
+        hooks.isCancelled() ->
             SetupCompatFallback.Outcome("cancelled", usedCompat = true, retriedInCompat = true, listOf(reason), null)
-        }
         second.failure == null && !second.stalled -> {
-            hooks.clearCompat()
             val doneLine = SetupCompatFallback.linuxModeDetail(stepId, compatible = true, outcome = "finished")
             SetupCompatFallback.Outcome(
                 null,
@@ -442,7 +416,7 @@ private fun retryOnceInCompat(
                 doneLine,
             )
         }
-        else -> compatRetryFailure(stepId, first, second, reason, hooks)
+        else -> compatRetryFailure(stepId, first, second, reason)
     }
 }
 
@@ -451,10 +425,7 @@ private fun compatRetryFailure(
     first: SetupCompatFallback.StepAttempt,
     second: SetupCompatFallback.StepAttempt,
     reason: String,
-    hooks: SetupCompatFallback.Hooks,
 ): SetupCompatFallback.Outcome {
-    val keepForInterruptRetry = !first.stalled && !second.stalled && SetupStepRetry.interrupted(second.failure)
-    if (!keepForInterruptRetry) hooks.clearCompat()
     val failure =
         if (first.stalled || second.stalled) SetupCompatFallback.stalledFailure(compatible = true) else second.failure
     val outcomeWord = if (second.stalled) "stopped making progress" else "failed"

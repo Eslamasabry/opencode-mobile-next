@@ -2842,10 +2842,6 @@ class BuiltinLinux(private val context: Context) {
      */
     fun serverCompat(): Boolean = NodeCompatState.prootCompat(rootfs)
 
-    internal fun persistProotCompat(): Boolean = NodeCompatState.writeProotCompat(rootfs)
-
-    internal fun clearProotCompat() = NodeCompatState.clearProotCompat(rootfs)
-
     /** Live PID of [process] plus its descendants (by parent or proot tracer), or empty when exited. */
     internal fun processTreePids(process: Process): List<Int> {
         val root = if (process.isAlive) pidOf(process) else null

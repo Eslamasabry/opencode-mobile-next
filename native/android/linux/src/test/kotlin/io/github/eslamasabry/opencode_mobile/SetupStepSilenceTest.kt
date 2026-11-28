@@ -16,18 +16,8 @@ class SetupStepSilenceTest {
     ) : SetupCompatFallback.Hooks {
         val modes = mutableListOf<Boolean>()
         val retryReasons = mutableListOf<String>()
-        var persisted = false
-        var cleared = false
 
         override fun isCancelled(): Boolean = cancelled()
-
-        override fun persistCompat() {
-            persisted = true
-        }
-
-        override fun clearCompat() {
-            cleared = true
-        }
 
         override fun onCompatRetry(reasonLine: String) {
             retryReasons += reasonLine
@@ -67,7 +57,7 @@ class SetupStepSilenceTest {
     }
 
     @Test
-    fun `B-SETUP-023 silent step in normal mode retries once in compatible mode and clears temp marker on finish`() {
+    fun `B-SETUP-023 silent step in normal mode retries once in compatible mode and finishes`() {
         val hooks =
             FakeHooks { compatible ->
                 if (!compatible) SetupCompatFallback.StepAttempt("stalled", exitCode = null, stalled = true)
@@ -80,10 +70,9 @@ class SetupStepSilenceTest {
         assertTrue(outcome.usedCompat)
         assertTrue(outcome.retriedInCompat)
         assertEquals(listOf(false, true), hooks.modes)
-        assertTrue(hooks.persisted)
-        assertTrue(hooks.cleared)
         assertEquals(1, hooks.retryReasons.size)
         assertTrue(hooks.retryReasons.single().contains("compatibility mode"))
+        assertTrue(outcome.terminalDetail?.contains("Linux mode: compatible") == true)
     }
 
     @Test
@@ -101,8 +90,7 @@ class SetupStepSilenceTest {
         assertTrue(outcome.usedCompat)
         assertTrue(outcome.retriedInCompat)
         assertEquals(listOf(false, true), hooks.modes)
-        assertTrue(hooks.persisted)
-        assertTrue(hooks.cleared)
+        assertEquals(1, hooks.retryReasons.size)
         assertTrue(outcome.detailLines.any { it.contains("Linux mode: compatible") })
         assertTrue(outcome.terminalDetail?.contains("Linux mode: compatible") == true)
     }
@@ -124,8 +112,8 @@ class SetupStepSilenceTest {
         assertTrue(outcome.usedCompat)
         assertTrue(outcome.retriedInCompat)
         assertEquals(listOf(false, true), hooks.modes)
-        assertTrue(hooks.persisted)
-        assertTrue(hooks.cleared)
+        assertEquals(1, hooks.retryReasons.size)
+        assertTrue(hooks.retryReasons.single().contains("crashed in normal mode"))
     }
 
     @Test
@@ -140,7 +128,7 @@ class SetupStepSilenceTest {
         assertEquals("cancelled", outcome.failure)
         assertFalse(outcome.retriedInCompat)
         assertEquals(listOf(false), hooks.modes)
-        assertFalse(hooks.persisted)
+        assertTrue(hooks.retryReasons.isEmpty())
     }
 
     @Test
@@ -366,15 +354,13 @@ class SetupStepSilenceTest {
 
     @Test
     fun `B-SETUP-036 outer interrupt retries never trigger a second compatible fallback cycle`() {
-        var serverCompat = false
         val modes = mutableListOf<Boolean>()
         var compatRetries = 0
         var interruptRetries = 0
+        var savedModeReads = 0
         val hooks =
             SetupCompatFallback.hooks(
                 isCancelled = { false },
-                persistCompat = { serverCompat = true },
-                clearCompat = { serverCompat = false },
                 onCompatRetry = { compatRetries++ },
                 runOnce = { compat ->
                     modes += compat
@@ -399,7 +385,10 @@ class SetupStepSilenceTest {
         val failure =
             SetupCompatFallback.runRetrying(
                 stepId = "node",
-                currentCompat = { serverCompat },
+                currentCompat = {
+                    savedModeReads++
+                    false
+                },
                 hooks = hooks,
                 logDetail = { logged += it },
                 onInterruptRetry = { interruptRetries++ },
@@ -408,20 +397,17 @@ class SetupStepSilenceTest {
         assertEquals("compat fallback must run at most once across outer retries", 1, compatRetries)
         assertEquals(1, interruptRetries)
         assertEquals(listOf(false, true, true), modes)
-        assertFalse("temporary compat marker must be cleared when step finishes failing", serverCompat)
+        assertEquals("the step's Linux mode is held in memory, read from the saved state once", 1, savedModeReads)
     }
 
     @Test
-    fun `B-SETUP-039 interrupt exception during compat attempt keeps compat on retry and clears temp marker`() {
-        var serverCompat = false
+    fun `B-SETUP-039 interrupt exception during compat attempt keeps compat on retry without a second fallback`() {
         var compatRetries = 0
         val modes = mutableListOf<Boolean>()
         val logged = mutableListOf<String>()
         val hooks =
             SetupCompatFallback.hooks(
                 isCancelled = { false },
-                persistCompat = { serverCompat = true },
-                clearCompat = { serverCompat = false },
                 onCompatRetry = { compatRetries++ },
                 runOnce = { compat ->
                     modes += compat
@@ -439,7 +425,7 @@ class SetupStepSilenceTest {
         val failure =
             SetupCompatFallback.runRetrying(
                 stepId = "essentials",
-                currentCompat = { serverCompat },
+                currentCompat = { false },
                 hooks = hooks,
                 logDetail = { logged += it },
                 onInterruptRetry = { logged += "retry" },
@@ -447,19 +433,17 @@ class SetupStepSilenceTest {
         assertTrue(SetupCompatFallback.isStalled(failure))
         assertEquals(1, compatRetries)
         assertEquals(listOf(false, true, true), modes)
-        assertFalse("temporary compat marker must be cleared after final failure", serverCompat)
+        assertEquals(1, logged.count { it == "retry" })
+        assertTrue(logged.any { it.contains("Linux mode: compatible") })
     }
 
     @Test
-    fun `B-SETUP-040 temporary compat marker clears after step succeeds while pre-existing marker stays`() {
-        var serverCompat = false
+    fun `B-SETUP-040 compatible retry ends with its step while a saved marker stays and is followed`() {
         val modes = mutableListOf<Boolean>()
         val logged = mutableListOf<String>()
         val hooks =
             SetupCompatFallback.hooks(
                 isCancelled = { false },
-                persistCompat = { serverCompat = true },
-                clearCompat = { serverCompat = false },
                 onCompatRetry = { logged += it },
                 runOnce = { compat ->
                     modes += compat
@@ -473,35 +457,34 @@ class SetupStepSilenceTest {
             )
         val failure =
             SetupCompatFallback.runRetrying(
-                stepId = "node",
-                currentCompat = { serverCompat },
+                stepId = "essentials",
+                currentCompat = { false },
                 hooks = hooks,
                 logDetail = { logged += it },
                 onInterruptRetry = { logged += "retry" },
             )
         assertNull(failure)
         assertEquals(listOf(false, true, true), modes)
-        assertFalse("temporary compat marker must be cleared once step finishes", serverCompat)
 
-        var persistedCompat = true
-        val preExistingHooks =
-            SetupCompatFallback.hooks(
-                isCancelled = { false },
-                persistCompat = { persistedCompat = true },
-                clearCompat = { persistedCompat = false },
-                onCompatRetry = { logged += it },
-                runOnce = { SetupCompatFallback.StepAttempt(null, exitCode = 0, stalled = false) },
-            )
         assertNull(
             SetupCompatFallback.runRetrying(
-                stepId = "node",
-                currentCompat = { persistedCompat },
-                hooks = preExistingHooks,
+                stepId = "git",
+                currentCompat = { false },
+                hooks = hooks,
                 logDetail = { logged += it },
                 onInterruptRetry = { logged += "retry" },
             ),
         )
-        assertTrue("pre-existing compat marker must not be cleared", persistedCompat)
+        assertFalse("a later step must not stay in the slower compatible mode", modes.last())
+        assertEquals(4, modes.size)
+
+        withRootfs { rootfs ->
+            nodeSaves(rootfs, "none")
+            val savedModes = mutableListOf<Boolean>()
+            assertNull(runOverRootfs(rootfs, "git", savedModes) { finished })
+            assertEquals("a saved marker makes the step run in compatible mode", listOf(true), savedModes)
+            assertTrue("pre-existing compat marker must not be cleared", NodeCompatState.prootCompat(rootfs))
+        }
     }
 
     private fun withRootfs(block: (File) -> Unit) {
@@ -529,8 +512,6 @@ class SetupStepSilenceTest {
         val hooks =
             SetupCompatFallback.hooks(
                 isCancelled = { false },
-                persistCompat = { NodeCompatState.writeProotCompat(rootfs) },
-                clearCompat = { NodeCompatState.clearProotCompat(rootfs) },
                 onCompatRetry = { notes += it },
                 runOnce = { compat ->
                     modes += compat

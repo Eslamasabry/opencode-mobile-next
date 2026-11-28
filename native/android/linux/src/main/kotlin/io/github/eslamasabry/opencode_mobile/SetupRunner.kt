@@ -468,8 +468,6 @@ class SetupRunner private constructor(private val context: Context) {
     private fun compatHooks(spec: Spec, component: SetupComponentStatus): SetupCompatFallback.Hooks =
         SetupCompatFallback.hooks(
             isCancelled = { cancelled },
-            persistCompat = { linux.persistProotCompat() },
-            clearCompat = { linux.clearProotCompat() },
             onCompatRetry = { reason -> notifyCompatRetry(spec, component, reason) },
             runOnce = { compat -> runAttempt(spec, component, compat) },
         )
