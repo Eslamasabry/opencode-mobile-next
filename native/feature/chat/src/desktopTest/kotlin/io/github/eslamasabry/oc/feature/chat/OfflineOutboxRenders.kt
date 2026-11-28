@@ -225,6 +225,7 @@ class OfflineOutboxRenders {
                 render(unconfirmedBubble, mode, scale, name("unconfirmed", mode, scale)) {
                     onNodeWithText("We couldn't confirm your message arrived.").assertIsDisplayed()
                     onNodeWithText("Send again").assertIsDisplayed().performClick()
+                    waitForIdle()
                     onNodeWithText("It may already have reached OpenCode. Sending again can duplicate it.")
                         .assertExists()
                 }

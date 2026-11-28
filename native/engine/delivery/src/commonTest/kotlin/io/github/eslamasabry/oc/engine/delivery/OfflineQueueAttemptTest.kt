@@ -105,6 +105,11 @@ class OfflineQueueAttemptTest {
         w.queue.flush()
         runCurrent()
         assertEquals(listOf("refused by the server"), w.link.deliveredTexts(), "only the unmarked entry flushes")
+        assertEquals(
+            setOf("a"),
+            w.queue.state.value.accepted,
+            "a flush names the entry it saw the server take, whatever its count",
+        )
         assertNull(QueueErrors.failureOf("Refused"))
         assertNull(QueueErrors.failureOf(null))
     }
@@ -118,6 +123,7 @@ class OfflineQueueAttemptTest {
 
         assertEquals(Outcome.Ok(true), w.queue.endAttempt("a", AttemptOutcome.Accepted))
         assertEquals(listOf("also taken"), saved(w).map { it.text }, "only the accepted entry leaves")
+        assertEquals(setOf("a"), w.queue.state.value.accepted, "the queue remembers which entry the server took")
 
         w.queue.beginAttempt("b", REF, again = false)
         w.disk.refuseQueueWrites()

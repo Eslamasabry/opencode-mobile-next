@@ -3044,10 +3044,13 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         queue: QueueState,
     ): OutboxSyncOutcome {
         outboxIds.remove(entryId)
-        // Only this entry's own time on the wire says it was sent: another entry's flush in the same update
-        // proves nothing about it (B-500), so an entry removed elsewhere simply goes.
+        // Only this entry's own proof says it was sent: its time on the wire, or the server taking it (another
+        // entry's flush in the same update proves nothing about it, B-500), so an entry removed elsewhere goes.
         val wasFlushed =
-            entryId in queue.sending || flushingOutbox.remove(localId) || localId in admitted
+            entryId in queue.sending ||
+                entryId in queue.accepted ||
+                flushingOutbox.remove(localId) ||
+                localId in admitted
         return if (!wasFlushed) {
             OutboxSyncOutcome.Dropped
         } else {
@@ -3699,6 +3702,8 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
             }
         }
         val queuedLocalIds = ArrayList<Long>()
+        // B-500: the chat's own send of a saved entry once its result was read: no later sync reads that result again.
+        val consumed = ArrayList<Long>()
         for ((localId, id) in deliveryIds) {
             val bubble = engine.pending.value.firstOrNull { it.localId == id }
             if (voiceProof?.localId == localId && bubble != null) {
@@ -3745,6 +3750,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                             voiceProof = voiceProof?.copy(uncertain = true)
                         outcome.reviewId?.let { recoveryIds[it] = localId }
                         shownOutcomes += ref to outcome.id
+                        if (localId in manualFlushEntries) consumed += localId
                         markManualOutboxUnconfirmed(localId, outcome.reason?.let(QueueErrors::of))
                         setPending(localId) {
                             it.copy(state = PendingState.Unconfirmed, failure = outcome.reason)
@@ -3765,6 +3771,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                         if (voiceProof?.localId == localId)
                             voiceProof = voiceProof?.copy(uncertain = true)
                         shownOutcomes += ref to outcome.id
+                        if (localId in manualFlushEntries) consumed += localId
                         applyPutBack(localId, outcome.reason, queuedLocalIds)
                     }
                 else -> Unit
@@ -3775,6 +3782,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                 markVanishedSendUnconfirmed(localId, QueueErrors.UNCONFIRMED)
             }
         }
+        for (localId in consumed) deliveryIds.remove(localId)
         if (queuedLocalIds.isNotEmpty()) {
             for (localId in queuedLocalIds) {
                 deliveryIds.remove(localId)

@@ -1039,14 +1039,17 @@ class OfflineOutboxTest {
         assertEquals(PendingState.Unconfirmed, f.world.pending.value.single().state)
         val entryId = saved(f).single().id
 
+        // The connection is fine again; only the person's word is needed.
+        f.gateway.onPrompt = null
         assertEquals(Outcome.Ok(true), queueOf(f).resend(entryId))
         advanceTimeBy(1_000)
         runCurrent()
         assertEquals(
-            listOf("Decided after review", "Decided after review"),
-            f.gateway.promptAttempts.map { it.text },
-            "the page's Send again makes the chat send the saved entry exactly once more",
+            listOf("Decided after review"),
+            f.base.sentPrompts.map { it.second.text },
+            "the page's Send again makes the chat send the saved entry exactly once",
         )
+        assertEquals(2, f.gateway.promptAttempts.size, "the first try and the Send again, nothing more")
         f.echoUser("u-reviewed", "Decided after review")
         assertTrue(f.world.pending.value.isEmpty(), "the bubble settles once the server shows it")
         assertTrue(saved(f).isEmpty(), "the saved copy leaves only after the server took it")

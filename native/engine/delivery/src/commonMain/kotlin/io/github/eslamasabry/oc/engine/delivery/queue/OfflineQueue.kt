@@ -82,6 +82,9 @@ public enum class AttemptOutcome {
     Unconfirmed,
 }
 
+/** B-500: how many taken entry ids [OfflineQueue] remembers for [QueueState.accepted]. */
+private const val MAX_ACCEPTED = 64
+
 /** Everything the screens read about the queue. */
 public data class QueueState(
     val entries: ImmutableList<QueuedPrompt> = persistentListOf(),
@@ -91,6 +94,11 @@ public data class QueueState(
      * the wire right now: cannot be removed or resent (B-STATE-045).
      */
     val sending: ImmutableSet<String> = persistentSetOf(),
+    /**
+     * B-500: the entries the server took in this process and the queue then removed, newest last (bounded): the one
+     * proof that a missing entry was sent. [lastFlushedCount] counts a batch and proves nothing for one entry.
+     */
+    val accepted: ImmutableSet<String> = persistentSetOf(),
     /**
      * The server accepted these, but the device could not record it. Resending would be a certain
      * duplicate.
@@ -173,6 +181,11 @@ public class OfflineQueue(
      * B-500: waiting entries the chat itself is sending: their marker is on disk, so every fence sees them on the wire.
      */
     private val attempts = LinkedHashSet<String>()
+    /**
+     * B-500: the entries the server took and the queue removed, for [QueueState.accepted]; the newest
+     * [MAX_ACCEPTED].
+     */
+    private val accepted = LinkedHashSet<String>()
     private val acceptedUnrecorded = LinkedHashSet<String>()
     private val explicitResends = LinkedHashSet<String>()
     private val closedProfiles = HashSet<ProfileId>()
@@ -695,7 +708,10 @@ public class OfflineQueue(
      * The server took the entry: it leaves the queue. A refused removal keeps it marked: a resend would duplicate it.
      */
     private suspend fun acceptAttempt(id: String): Outcome<Boolean> {
-        if (persistRemovalLocked(id)) return true.ok()
+        if (persistRemovalLocked(id)) {
+            noteAccepted(id)
+            return true.ok()
+        }
         acceptedUnrecorded += id
         replaceLocked(id) { it.withError(QueueErrors.ACCEPTED_UNRECORDED) }
         return false.ok()
@@ -708,6 +724,12 @@ public class OfflineQueue(
             false -> Failure.StorageRefused().failed()
             true -> true.ok()
         }
+
+    /** B-500: remembers that the server took this very entry, for the chat that may not have seen it on the wire. */
+    private fun noteAccepted(id: String) {
+        accepted += id
+        while (accepted.size > MAX_ACCEPTED) accepted.remove(accepted.first())
+    }
 
     // ---------------------------------------------------------------- profile removal
     // (B-STATE-062, 066 partly)
@@ -1013,6 +1035,7 @@ public class OfflineQueue(
                     // a refusal or a death
                     // here can only cost a review, never a duplicate.
                     if (persistRemoval(entry.id)) {
+                        noteAccepted(entry.id)
                         Step.Sent
                     } else {
                         acceptedUnrecorded += entry.id
@@ -1148,6 +1171,7 @@ public class OfflineQueue(
                 entries = entries.toImmutableList(),
                 readable = lastReadable,
                 sending = (listOfNotNull(inFlight) + onlineInFlight + attempts).toImmutableSet(),
+                accepted = accepted.toImmutableSet(),
                 acceptedUnrecorded = acceptedUnrecorded.toImmutableSet(),
                 eviction = eviction,
                 flushRevision = flushRevision,
