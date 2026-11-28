@@ -299,10 +299,17 @@ public interface ChatWorld {
             Failure.Unavailable(io.github.eslamasabry.oc.core.common.FeatureId("draftRepeat"))
         )
 
-    /** The person's own Try again on a failed bubble: one new dispatch of the same words. */
+    /**
+     * The person's own Try again on a failed bubble: one new dispatch of the same words. On a held bubble
+     * ([PendingState.held]) it is Send now; on an unconfirmed one without a record on the waiting-sends page it is
+     * Send again, the person's explicit answer to "it may already have arrived".
+     */
     public suspend fun retrySend(localId: Long): Outcome<Unit>
 
-    /** B-500: cancels a message waiting for connection so reconnect sends nothing. */
+    /**
+     * B-500: cancels a message held on this phone, so nothing sends it later. Only the entry that is still this
+     * conversation's goes: one moved to another conversation (it keeps its id) stays.
+     */
     public suspend fun cancelWaitingSend(localId: Long): Outcome<Unit> = Outcome.Ok(Unit)
 
     /** B-STATE-046: eviction decided while no connection was live; cleared once dismissed. */
@@ -533,8 +540,14 @@ public enum class PendingState {
     /** On its way; the bubble shows at once (bubble first). */
     Sending,
 
-    /** B-500: held while offline; sends automatically once the connection returns. */
+    /** B-500: held while the connection is offline; sends automatically once it returns. */
     WaitingForConnection,
+
+    /** B-500: held while a staged undo waits for the person; goes by itself once it is resolved. */
+    WaitingForUndo,
+
+    /** B-500: saved, and the person turned automatic sending off: Send now sends it. */
+    SavedAutomaticOff,
 
     /**
      * The server did not confirm it; it may already be in the conversation. Never resent on its
@@ -545,6 +558,13 @@ public enum class PendingState {
     /** It did not leave; Try again sends it once more. */
     Failed,
 }
+
+/** B-500: held on this phone, nothing left yet: the bubble says what it waits for and offers Cancel. */
+public val PendingState.held: Boolean
+    get() =
+        this == PendingState.WaitingForConnection ||
+            this == PendingState.WaitingForUndo ||
+            this == PendingState.SavedAutomaticOff
 
 /** [text] is the composer's; [saved] is the last stored draft ("" when none). */
 public data class DraftFacts(

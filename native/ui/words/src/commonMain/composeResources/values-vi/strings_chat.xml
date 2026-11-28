@@ -1254,4 +1254,7 @@
     <string name="chatModelReplacedNotice">%1$s không còn khả dụng. Đang dùng %2$s.</string>
     <string name="chatWaitingForConnection">Đang chờ kết nối — sẽ gửi khi có mạng trở lại</string>
     <string name="chatWaitingForConnectionCancel">Hủy</string>
+    <string name="chatWaitingForUndo">Đang chờ hoàn tác xong</string>
+    <string name="chatSavedAutomaticOff">Đã lưu · gửi tự động đang tắt</string>
+    <string name="chatSavedSendNow">Gửi ngay</string>
 </resources>

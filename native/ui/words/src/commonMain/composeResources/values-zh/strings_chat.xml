@@ -1255,4 +1255,7 @@
     <string name="chatModelReplacedNotice">%1$s 已不可用。正在使用 %2$s。</string>
     <string name="chatWaitingForConnection">等待连接 — 恢复联网后自动发送</string>
     <string name="chatWaitingForConnectionCancel">取消</string>
+    <string name="chatWaitingForUndo">等待撤销完成</string>
+    <string name="chatSavedAutomaticOff">已保存 · 自动发送已关闭</string>
+    <string name="chatSavedSendNow">立即发送</string>
 </resources>

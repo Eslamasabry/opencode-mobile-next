@@ -1565,4 +1565,7 @@
     <string name="chatModelReplacedNotice">لم يعد %1$s متاحًا. يُستخدم %2$s.</string>
     <string name="chatWaitingForConnection">بانتظار الاتصال — سيُرسل عند عودة الاتصال</string>
     <string name="chatWaitingForConnectionCancel">إلغاء</string>
+    <string name="chatWaitingForUndo">بانتظار اكتمال التراجع</string>
+    <string name="chatSavedAutomaticOff">محفوظة · الإرسال التلقائي متوقف</string>
+    <string name="chatSavedSendNow">إرسال الآن</string>
 </resources>

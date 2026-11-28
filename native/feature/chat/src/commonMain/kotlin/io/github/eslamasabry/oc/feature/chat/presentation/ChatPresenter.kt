@@ -27,6 +27,7 @@ import io.github.eslamasabry.oc.feature.chat.world.ChatWorld
 import io.github.eslamasabry.oc.feature.chat.world.ChatUndone
 import io.github.eslamasabry.oc.feature.chat.world.PendingSend
 import io.github.eslamasabry.oc.feature.chat.world.PendingState
+import io.github.eslamasabry.oc.feature.chat.world.held
 import io.github.eslamasabry.oc.feature.chat.world.ReplacedModel
 import io.github.eslamasabry.oc.feature.chat.world.TurnFeed
 import io.github.eslamasabry.oc.feature.chat.world.TurnFeedSource
@@ -582,7 +583,7 @@ public class ChatPresenter(
                         if (
                             kept != null ||
                                 (load.failure !is Failure.NotFound &&
-                                    pending.any { it.state == PendingState.WaitingForConnection })
+                                    pending.any { it.state.held })
                         )
                             ChatPhase.Live
                         else ChatPhase.Failed(load.failure, loadAgent())
@@ -876,9 +877,7 @@ public class ChatPresenter(
         fun shown(p: PendingSend): Boolean {
             val key =
                 p.serverRowKey?.takeIf {
-                    p.state != PendingState.Failed &&
-                        p.state != PendingState.WaitingForConnection &&
-                        it !in l.withdrawn
+                    p.state != PendingState.Failed && !p.state.held && it !in l.withdrawn
                 } ?: return false
             val row = t.indexOf(key).takeIf { it >= 0 }?.let(t.rows::getOrNull) ?: return false
             return !(l.hiddenStopNote != null && row is PromptRow && row.text.trim() == l.hiddenStopNote)

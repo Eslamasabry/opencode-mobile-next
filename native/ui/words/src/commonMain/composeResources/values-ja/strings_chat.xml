@@ -1253,4 +1253,7 @@
     <string name="chatModelReplacedNotice">%1$sは利用できなくなりました。%2$sを使用します。</string>
     <string name="chatWaitingForConnection">接続を待っています — オンラインに戻ると送信されます</string>
     <string name="chatWaitingForConnectionCancel">キャンセル</string>
+    <string name="chatWaitingForUndo">取り消しが終わるまで待っています</string>
+    <string name="chatSavedAutomaticOff">保存済み · 自動送信はオフです</string>
+    <string name="chatSavedSendNow">今すぐ送信</string>
 </resources>

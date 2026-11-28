@@ -1441,4 +1441,7 @@
     <string name="chatModelReplacedNotice">Модель %1$s больше недоступна. Используется %2$s.</string>
     <string name="chatWaitingForConnection">Ожидание подключения — отправится при восстановлении сети</string>
     <string name="chatWaitingForConnectionCancel">Отмена</string>
+    <string name="chatWaitingForUndo">Ожидание завершения отката</string>
+    <string name="chatSavedAutomaticOff">Сохранено · автоматическая отправка выключена</string>
+    <string name="chatSavedSendNow">Отправить сейчас</string>
 </resources>

@@ -1317,4 +1317,9 @@
     <string name="chatRequestAnswerRequired">Answer the required questions first.</string>
     <string name="chatWaitingForConnection">Waiting for connection — sends when back online</string>
     <string name="chatWaitingForConnectionCancel">Cancel</string>
+    <!-- B-500: a message held for a staged undo; it goes by itself once the undo is resolved. -->
+    <string name="chatWaitingForUndo">Waiting for undo to finish</string>
+    <!-- B-500: a saved message nobody sends by itself; the bubble's action sends it now. -->
+    <string name="chatSavedAutomaticOff">Saved · automatic sending is off</string>
+    <string name="chatSavedSendNow">Send now</string>
 </resources>

@@ -1379,4 +1379,7 @@
     <string name="chatModelReplacedNotice">%1$s non è più disponibile. Uso %2$s.</string>
     <string name="chatWaitingForConnection">In attesa di connessione — invio al ritorno online</string>
     <string name="chatWaitingForConnectionCancel">Annulla</string>
+    <string name="chatWaitingForUndo">In attesa della fine dell'annullamento</string>
+    <string name="chatSavedAutomaticOff">Salvato · l'invio automatico è disattivato</string>
+    <string name="chatSavedSendNow">Invia ora</string>
 </resources>

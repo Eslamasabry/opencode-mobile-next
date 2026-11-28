@@ -76,6 +76,7 @@ import io.github.eslamasabry.oc.feature.chat.presentation.lastBlockKeys
 import io.github.eslamasabry.oc.feature.chat.presentation.workOf
 import io.github.eslamasabry.oc.feature.chat.world.PendingSend
 import io.github.eslamasabry.oc.feature.chat.world.PendingState
+import io.github.eslamasabry.oc.feature.chat.world.held
 import io.github.eslamasabry.oc.ui.design.effects.KitSurfaceStyle
 import io.github.eslamasabry.oc.ui.design.tokens.Space
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatActions
@@ -182,8 +183,11 @@ import io.github.eslamasabry.oc.ui.words.res.chatHomeSeconds
 import io.github.eslamasabry.oc.ui.words.res.chatReceiptCheckAgain
 import io.github.eslamasabry.oc.ui.words.res.chatReceiptChecking
 import io.github.eslamasabry.oc.ui.words.res.chatReceiptLastChecked
+import io.github.eslamasabry.oc.ui.words.res.chatSavedAutomaticOff
+import io.github.eslamasabry.oc.ui.words.res.chatSavedSendNow
 import io.github.eslamasabry.oc.ui.words.res.chatWaitingForConnection
 import io.github.eslamasabry.oc.ui.words.res.chatWaitingForConnectionCancel
+import io.github.eslamasabry.oc.ui.words.res.chatWaitingForUndo
 import io.github.eslamasabry.oc.ui.words.res.kitCopy
 import io.github.eslamasabry.oc.ui.words.res.liveFailedStillWorking
 import io.github.eslamasabry.oc.ui.words.res.liveFailedStopped
@@ -206,6 +210,7 @@ import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -1172,8 +1177,8 @@ private fun PendingBubble(
             photos = sent.photos,
             attachments = sent.attachments,
         )
-        val inTransit =
-            p.state == PendingState.Sending || p.state == PendingState.WaitingForConnection
+        // B-500: held on this phone too (nothing left yet): its line says what it waits for, never a failure.
+        val inTransit = p.state == PendingState.Sending || p.state.held
         val setUp = p.setUp?.takeIf { actions.onSetUp != null && !inTransit }
         val signInNeed = p.signIn?.takeIf { !inTransit && words.signInAgainAction.isNotEmpty() }
         // Set up at first use: the agent was never set up, so the one way on is its set-up (the words stay above).
@@ -1241,9 +1246,12 @@ private fun PendingBubbleStatus(
     when (p.state) {
         // One status slot (F28): "Sending" and the live words ("Thinking…") take this same line in turn.
         PendingState.Sending -> PendingStatusLine(words.sending)
-        // B-500: held while offline; shows plain waiting status with a Cancel action.
+        // B-500: held on this phone. The line says what it waits for, with Cancel; Send now where that is the way on.
         PendingState.WaitingForConnection ->
-            WaitingForConnectionLine(p.localId, actions.onCancel)
+            HeldLine(p.localId, chatWaitingForConnection, actions.onCancel, onSendNow = null)
+        PendingState.WaitingForUndo -> HeldLine(p.localId, chatWaitingForUndo, actions.onCancel, onSendNow = null)
+        PendingState.SavedAutomaticOff ->
+            HeldLine(p.localId, chatSavedAutomaticOff, actions.onCancel, onSendNow = actions.onRetry)
         // Review opens the waiting-sends page, which lists only sends with a record: without one it would
         // open empty (Paseo fault 2), so the bubble offers Send again itself.
         PendingState.Unconfirmed ->
@@ -1289,20 +1297,32 @@ private fun PendingSendFailed(
 @Immutable
 private class FailedSendAction(val label: String, val onAction: () -> Unit, val tag: String)
 
-/** B-500: plain waiting notice under a message held offline, with a Cancel action. */
+/**
+ * B-500: the one notice under a message held on this phone: what it waits for, with Cancel (it has not left, so the
+ * person can still take it back), and Send now where the person's own choice is what holds it.
+ */
 @Composable
-private fun WaitingForConnectionLine(
+private fun HeldLine(
     localId: Long,
+    message: StringResource,
     onCancel: (() -> Unit)?,
+    onSendNow: (() -> Unit)?,
 ) {
-    val waiting = stringResource(Res.string.chatWaitingForConnection)
-    val cancelLabel = stringResource(Res.string.chatWaitingForConnectionCancel)
+    val cancelLabel = stringResource(chatWaitingForConnectionCancel)
+    val sendNowLabel = stringResource(chatSavedSendNow)
     Column(Modifier.padding(horizontal = Space.S4.dp).testTag("chat-waiting-$localId")) {
         KitNotice(
-            message = waiting,
+            message = stringResource(message),
             tone = StatusTone.Neutral,
             actions =
                 listOfNotNull(
+                    onSendNow?.let {
+                        KitLineAction(
+                            sendNowLabel,
+                            it,
+                            testTag = "chat-waiting-send-now-$localId",
+                        )
+                    },
                     onCancel?.let {
                         KitLineAction(
                             cancelLabel,
@@ -1313,6 +1333,7 @@ private fun WaitingForConnectionLine(
                 ),
         )
     }
+}
 }
 
 /**

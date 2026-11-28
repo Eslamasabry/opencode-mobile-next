@@ -105,7 +105,9 @@ internal object AgentSetUpRules {
             PendingState.Unconfirmed ->
                 !bubble.reviewable && failure is Failure.ComputerDidNotAnswer && failure.details != null
             PendingState.Sending,
-            PendingState.WaitingForConnection -> false
+            PendingState.WaitingForConnection,
+            PendingState.WaitingForUndo,
+            PendingState.SavedAutomaticOff -> false
         }
     }
 }

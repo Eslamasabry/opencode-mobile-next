@@ -1757,6 +1757,8 @@ chatRunShellEmpty	e07a5b9d2a
 chatRunShellHelper	98e16fd3b1
 chatRunShellHint	b73d5e4a05
 chatRunShellLabel	5a448d3f99
+chatSavedAutomaticOff	9d295bc4ce
+chatSavedSendNow	15e47c1763
 chatSendFailed	fc77bf38bf
 chatSendFailedChanged	b454ab34bd
 chatSendFailedKept	ac32656806
@@ -2215,6 +2217,7 @@ chatUiYourOriginalComposerDraftAndAttachmentsWill	560fc0219e
 chatWaitingForAnswerAbove	841f880119
 chatWaitingForConnection	1c4b3bff3b
 chatWaitingForConnectionCancel	ef133eb749
+chatWaitingForUndo	f7b448e3e7
 chatWatchBackToTask	362b57bd6f
 chatWatchBackToWorker	2ae49f37e6
 chatWatchEmptyBody	e7f81036b3

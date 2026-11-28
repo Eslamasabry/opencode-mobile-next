@@ -57,6 +57,29 @@ public object QueueErrors {
             is Failure.StagedRevert -> SESSION_REVERT_PENDING
             else -> failure::class.simpleName ?: "Failure"
         }
+
+    /** The server's refusal a stored reason stands for ([of]), for a screen that shows it; null for any other. */
+    public fun failureOf(error: String?): Failure? {
+        val reason = error ?: return null
+        val status = reason.substringAfter(':', "").toIntOrNull()?.takeIf { it != 0 } ?: return null
+        return when (reason.substringBefore(':')) {
+            "Server" -> Failure.Server(status)
+            "Rejected" -> Failure.Rejected(status)
+            else -> null
+        }
+    }
+}
+
+/** What the chat learned about the one entry it sent itself (B-500, [OfflineQueue.endAttempt]). */
+public enum class AttemptOutcome {
+    /** The server took this very entry. */
+    Accepted,
+
+    /** Nothing left the device, or the server refused it before admission. */
+    NotSent,
+
+    /** It may have arrived: the entry waits for the person, never for a flush. */
+    Unconfirmed,
 }
 
 /** Everything the screens read about the queue. */
@@ -64,8 +87,8 @@ public data class QueueState(
     val entries: ImmutableList<QueuedPrompt> = persistentListOf(),
     val readable: Boolean = true,
     /**
-     * Ids a flush or an online send has on the wire right now: cannot be removed or resent
-     * (B-STATE-045).
+     * Ids a flush, an online send or the chat's own send of a waiting entry ([OfflineQueue.beginAttempt]) has on
+     * the wire right now: cannot be removed or resent (B-STATE-045).
      */
     val sending: ImmutableSet<String> = persistentSetOf(),
     /**
@@ -115,9 +138,12 @@ public enum class QueueRefusal {
  * 4. A failure after dispatch never auto-retries; only the person's explicit resend clears the
  *    marker (durably, first).
  * 5. A corrupt queue fails closed.
+ * 6. B-500: a send the chat starts itself for a waiting entry ([beginAttempt]) writes the same marker
+ *    first and ends for that one entry ([endAttempt]): accepted removes it, certainly not sent clears
+ *    the marker, unknown keeps it.
  *
  * Every queue change runs inside [changes] (Dart's `_serializeQueueChange`); network calls never
- * hold it.
+ * hold it. The changes mutex is the one [OfflineQueueWriter] every queue over this storage shares.
  */
 public class OfflineQueue(
     private val store: OfflineQueueStore,
@@ -137,12 +163,16 @@ public class OfflineQueue(
      * engine lane.
      */
     internal val lane = dispatchers.serial("delivery")
-    private val changes = Mutex()
+    private val changes: Mutex = store.writer.changes
     private var cache: List<QueuedPrompt>? = null
     private var cacheStamp: io.github.eslamasabry.oc.core.data.kv.PrefValue? = null
     private var lastReadable = true
     private var inFlight: String? = null
     private val onlineInFlight = LinkedHashSet<String>()
+    /**
+     * B-500: waiting entries the chat itself is sending: their marker is on disk, so every fence sees them on the wire.
+     */
+    private val attempts = LinkedHashSet<String>()
     private val acceptedUnrecorded = LinkedHashSet<String>()
     private val explicitResends = LinkedHashSet<String>()
     private val closedProfiles = HashSet<ProfileId>()
@@ -180,7 +210,7 @@ public class OfflineQueue(
 
     public fun entries(): List<QueuedPrompt> = queue()
 
-    public fun sending(id: String): Boolean = inFlight == id || id in onlineInFlight
+    public fun sending(id: String): Boolean = inFlight == id || id in onlineInFlight || id in attempts
 
     public fun acceptedUnrecorded(id: String): Boolean = id in acceptedUnrecorded
 
@@ -247,20 +277,31 @@ public class OfflineQueue(
      * Removes an entry. `Ok(false)` when it is on the wire right now (the decision was made against
      * a bubble that said "queued"). B-STATE-035, 045.
      */
-    public suspend fun remove(id: String): Outcome<Boolean> = withContext(lane) { removeOnLane(id) }
+    public suspend fun remove(id: String): Outcome<Boolean> = withContext(lane) { removeOnLane(id, null) }
 
-    private suspend fun removeOnLane(id: String): Outcome<Boolean> = changes.withLock {
-        if (sending(id)) return@withLock false.ok()
-        val kept = queue().filter { it.id != id }
-        if (kept.size == queue().size) return@withLock true.ok()
-        if (!store.save(kept)) return@withLock Failure.StorageRefused().failed()
-        cache = kept
-        cacheStamp = store.loadedStamp
-        acceptedUnrecorded -= id
-        explicitResends -= id
-        publish()
-        true.ok()
-    }
+    /**
+     * Removes the entry [id] only while it is still [expected]'s (B-500: a move keeps the id). `Ok(false)`
+     * when it belongs to another conversation now, or is on the wire; the caller revalidates it there.
+     */
+    public suspend fun remove(id: String, expected: ConversationRef): Outcome<Boolean> =
+        withContext(lane) { removeOnLane(id, expected) }
+
+    private suspend fun removeOnLane(id: String, expected: ConversationRef?): Outcome<Boolean> =
+        changes.withLock {
+            if (sending(id)) return@withLock false.ok()
+            val current = queue()
+            val entry = current.firstOrNull { it.id == id }
+            if (entry == null) return@withLock true.ok()
+            if (expected != null && entry.ref != expected) return@withLock false.ok()
+            val kept = current.filter { it.id != id }
+            if (!store.save(kept)) return@withLock Failure.StorageRefused().failed()
+            cache = kept
+            cacheStamp = store.loadedStamp
+            acceptedUnrecorded -= id
+            explicitResends -= id
+            publish()
+            true.ok()
+        }
 
     /**
      * Moves only an unsent record. The destination's current catalog is supplied after a real read;
@@ -412,7 +453,7 @@ public class OfflineQueue(
     public suspend fun clearAll(): Boolean = withContext(lane) { clearAllOnLane() }
 
     private suspend fun clearAllOnLane(): Boolean = changes.withLock {
-        if (inFlight != null || onlineInFlight.isNotEmpty()) return@withLock false
+        if (inFlight != null || onlineInFlight.isNotEmpty() || attempts.isNotEmpty()) return@withLock false
         if (queue().isEmpty() && store.readable) return@withLock true
         if (!store.save(emptyList())) return@withLock false
         cache = emptyList()
@@ -582,6 +623,91 @@ public class OfflineQueue(
             }
         }
     }
+
+    // ---------------------------------------------------------------- the chat's own send of a saved entry (B-500)
+
+    /**
+     * B-500: the durable attempt record of the waiting entry [id] of [expected], written before the chat itself puts
+     * it on the wire (a server without the offline queue flushes nothing). The entry keeps its words, files, mentions,
+     * choice and destination, and one write sets its marker: a death from here on leaves "possibly sent", never an
+     * entry a later flush would send again. From this moment the id is on the wire for every fence ([sending]):
+     * removal, a move and every flush refuse it until [endAttempt]. `Ok(null)` when there is nothing to attempt
+     * (gone, moved to another conversation, on its way, already marked, or held by a receipt). [again] is the person's
+     * explicit Send again of a marked entry: the new marker replaces the old one in the same write. `Failed` when
+     * storage refused the record or the profile is closing: nothing may be sent.
+     */
+    public suspend fun beginAttempt(
+        id: String,
+        expected: ConversationRef,
+        again: Boolean,
+    ): Outcome<QueuedPrompt?> =
+        withContext(lane) {
+            changes.withLock {
+                if (sending(id)) return@withLock null.ok()
+                val entry = queue().firstOrNull { it.id == id && it.ref == expected } ?: return@withLock null.ok()
+                if (entry.dispatched && !again) return@withLock null.ok()
+                if (entry.profileId in closedProfiles)
+                    return@withLock Failure.Refused(RefusalReason.ProfileClosing).failed()
+                when (val used = commandIdUsed(entry)) {
+                    is Outcome.Failed -> return@withLock used
+                    is Outcome.Ok -> if (used.value) return@withLock null.ok()
+                }
+                val marked = entry.copy(error = null, dispatchedAt = clock.now().toEpochMilliseconds())
+                if (replaceLocked(id) { marked } != true) return@withLock Failure.StorageRefused().failed()
+                attempts += id
+                explicitResends -= id
+                publish()
+                marked.ok()
+            }
+        }
+
+    /**
+     * B-500: ends the attempt [beginAttempt] began, with what the chat learned about that one entry.
+     * [AttemptOutcome.Accepted]: the server took it and the entry leaves the queue (a refused removal keeps it marked
+     * as accepted-but-unrecorded; it is never resent). [AttemptOutcome.NotSent]: nothing left the device or the
+     * server refused it: the marker goes and the entry waits again, with [error] as its reason.
+     * [AttemptOutcome.Unconfirmed]: it may have arrived: the marker stays with [error] for the person.
+     * `Ok(false)` when this queue holds no such attempt or the entry is gone; `Failed` when storage refused.
+     */
+    public suspend fun endAttempt(
+        id: String,
+        outcome: AttemptOutcome,
+        error: String? = null,
+    ): Outcome<Boolean> =
+        withContext(lane) {
+            changes.withLock {
+                if (id !in attempts) return@withLock false.ok()
+                val settled =
+                    when (outcome) {
+                        AttemptOutcome.Accepted -> acceptAttempt(id)
+                        AttemptOutcome.NotSent ->
+                            written(replaceLocked(id) { it.copy(error = error, dispatchedAt = null) })
+                        AttemptOutcome.Unconfirmed ->
+                            written(replaceLocked(id) { it.withError(error ?: QueueErrors.UNCONFIRMED) })
+                    }
+                attempts -= id
+                publish()
+                settled
+            }
+        }
+
+    /**
+     * The server took the entry: it leaves the queue. A refused removal keeps it marked: a resend would duplicate it.
+     */
+    private suspend fun acceptAttempt(id: String): Outcome<Boolean> {
+        if (persistRemovalLocked(id)) return true.ok()
+        acceptedUnrecorded += id
+        replaceLocked(id) { it.withError(QueueErrors.ACCEPTED_UNRECORDED) }
+        return false.ok()
+    }
+
+    /** A locked write's `Boolean?` as an outcome: null = the entry is gone, false = storage refused. */
+    private fun written(result: Boolean?): Outcome<Boolean> =
+        when (result) {
+            null -> false.ok()
+            false -> Failure.StorageRefused().failed()
+            true -> true.ok()
+        }
 
     // ---------------------------------------------------------------- profile removal
     // (B-STATE-062, 066 partly)
@@ -980,31 +1106,37 @@ public class OfflineQueue(
      * when persisted.
      */
     private suspend fun replace(id: String, update: (QueuedPrompt) -> QueuedPrompt): Boolean? =
-        changes.withLock {
-            val q = queue()
-            val index = q.indexOfFirst { it.id == id }
-            if (index < 0) return@withLock null
-            val next = q.toMutableList().also { it[index] = update(q[index]) }
-            if (!store.save(next)) return@withLock false
-            cache = next
-            cacheStamp = store.loadedStamp
-            publish()
-            true
-        }
+        changes.withLock { replaceLocked(id, update) }
+
+    /** [replace] for a caller that already holds [changes]. */
+    private suspend fun replaceLocked(id: String, update: (QueuedPrompt) -> QueuedPrompt): Boolean? {
+        val q = queue()
+        val index = q.indexOfFirst { it.id == id }
+        if (index < 0) return null
+        val next = q.toMutableList().also { it[index] = update(q[index]) }
+        if (!store.save(next)) return false
+        cache = next
+        cacheStamp = store.loadedStamp
+        publish()
+        return true
+    }
 
     /**
      * A stale in-memory removal is never applied over a persisted entry: it would resend after a
      * restart.
      */
-    private suspend fun persistRemoval(id: String): Boolean = changes.withLock {
+    private suspend fun persistRemoval(id: String): Boolean = changes.withLock { persistRemovalLocked(id) }
+
+    /** [persistRemoval] for a caller that already holds [changes]. */
+    private suspend fun persistRemovalLocked(id: String): Boolean {
         val q = queue()
         val kept = q.filter { it.id != id }
-        if (kept.size == q.size) return@withLock true
-        if (!store.save(kept)) return@withLock false
+        if (kept.size == q.size) return true
+        if (!store.save(kept)) return false
         cache = kept
         cacheStamp = store.loadedStamp
         publish()
-        true
+        return true
     }
 
     private fun publish() {
@@ -1015,7 +1147,7 @@ public class OfflineQueue(
             QueueState(
                 entries = entries.toImmutableList(),
                 readable = lastReadable,
-                sending = (listOfNotNull(inFlight) + onlineInFlight).toImmutableSet(),
+                sending = (listOfNotNull(inFlight) + onlineInFlight + attempts).toImmutableSet(),
                 acceptedUnrecorded = acceptedUnrecorded.toImmutableSet(),
                 eviction = eviction,
                 flushRevision = flushRevision,

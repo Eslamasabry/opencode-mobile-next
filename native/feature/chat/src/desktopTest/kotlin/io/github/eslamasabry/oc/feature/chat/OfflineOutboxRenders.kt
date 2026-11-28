@@ -44,9 +44,10 @@ import kotlin.test.assertEquals
 import kotlinx.collections.immutable.persistentListOf
 
 /**
- * B-500 before/after 360 dp renders (light & dark, text 1.0 & 1.3) for the offline outbox bubble,
- * plus visible copy & Cancel interaction checks. Writes PNGs to
- * `native/feature/chat/build/renders/offline-outbox-keep-message/`.
+ * B-500 360 dp renders (light & dark, text 1.0 & 1.3) of the offline outbox bubble: before (a failed offline send) and
+ * after (held for the connection), and each state the held message can show: waiting for an undo, saved with
+ * automatic sending off, delivery unconfirmed, and an online refusal. Plus visible copy and action checks. Writes
+ * PNGs to `native/feature/chat/build/renders/offline-outbox-keep-message/`.
  */
 @OptIn(ExperimentalTestApi::class)
 class OfflineOutboxRenders {
@@ -76,32 +77,68 @@ class OfflineOutboxRenders {
             sendFailure = { "Not connected to the server right now." },
         )
 
+    /** The same words with the reason a server gives when it refuses a message. */
+    private val refusedWords =
+        ChatListWords(
+            messageActions = "Message actions",
+            working = "Working",
+            stopping = "Stopping",
+            sending = "Sending",
+            notSent = "Not sent",
+            unconfirmed = "Not confirmed",
+            tryAgain = "Try again",
+            sendFailure = { "The server refused the message." },
+        )
+
+    private val words = "Please run the checkout suite and post the failing trace."
+    private val files = listOf(PendingFile("trace-log.txt", "text/plain", null))
+
     private val beforeBubble =
         PendingSend(
             localId = 1L,
-            text = "Please run the checkout suite and post the failing trace.",
+            text = words,
             state = PendingState.Failed,
             failure = Failure.Network(NetworkWhy.Offline),
-            files = listOf(PendingFile("trace-log.txt", "text/plain", null)),
+            files = files,
         )
 
     private val afterBubble =
         PendingSend(
             localId = 2L,
-            text = "Please run the checkout suite and post the failing trace.",
+            text = words,
             state = PendingState.WaitingForConnection,
-            files = listOf(PendingFile("trace-log.txt", "text/plain", null)),
+            files = files,
         )
 
-    private fun renderScene(
+    private val undoBubble = PendingSend(localId = 3L, text = words, state = PendingState.WaitingForUndo, files = files)
+
+    private val savedBubble =
+        PendingSend(localId = 4L, text = words, state = PendingState.SavedAutomaticOff, files = files)
+
+    /** What a restart shows for a send that may have arrived: no record the waiting-sends page could resend. */
+    private val unconfirmedBubble =
+        PendingSend(localId = 5L, text = words, state = PendingState.Unconfirmed, files = files)
+
+    private val refusedBubble =
+        PendingSend(
+            localId = 6L,
+            text = words,
+            state = PendingState.Failed,
+            failure = Failure.Rejected(status = 400),
+            files = files,
+        )
+
+    private fun render(
         bubble: PendingSend,
         mode: AppearanceMode,
         scale: Float,
         fileName: String,
-        checkCancel: Boolean = false,
+        words: ChatListWords = listWords,
+        tapped: MutableLong? = null,
+        cancelled: MutableLong? = null,
+        check: () -> Unit = {},
     ) {
         Locale.setDefault(Locale.forLanguageTag("en"))
-        var cancelledId: Long? = null
         kitUiTest(945, 900) {
             setContent {
                 CompositionLocalProvider(LocalDensity provides Density(2.625f, scale)) {
@@ -123,13 +160,13 @@ class OfflineOutboxRenders {
                                     live = null,
                                     pending = persistentListOf(bubble),
                                     words = Words,
-                                    listWords = listWords,
+                                    listWords = words,
                                     list = rememberTranscriptListState(),
                                     reveal = rememberRevealRegistry(),
                                     motion = KitMotionLevel.Off,
                                     onOpenMenu = null,
-                                    onRetrySend = {},
-                                    onCancelWaiting = { cancelledId = it },
+                                    onRetrySend = { tapped?.value = it },
+                                    onCancelWaiting = { cancelled?.value = it },
                                 )
                             }
                         }
@@ -140,29 +177,61 @@ class OfflineOutboxRenders {
             mainClock.advanceTimeBy(500)
             waitForIdle()
             ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(out, fileName))
-            if (checkCancel) {
-                onNodeWithText("Waiting for connection — sends when back online").assertIsDisplayed()
-                onNodeWithText("Cancel").assertIsDisplayed().performClick()
-                waitForIdle()
-                assertEquals(bubble.localId, cancelledId)
+            check()
+        }
+    }
+
+    private class MutableLong(var value: Long = -1L)
+
+    private val themes = listOf(AppearanceMode.Light, AppearanceMode.Dark)
+    private val scales = listOf(1.0f, 1.3f)
+
+    private fun name(state: String, mode: AppearanceMode, scale: Float): String =
+        "$state-360-${mode.name.lowercase()}-t${(scale * 10).toInt()}.png"
+
+    @Test
+    fun `B-500 offline outbox before and after renders at 360dp`() {
+        for (mode in themes) {
+            for (scale in scales) {
+                render(beforeBubble, mode, scale, name("before", mode, scale))
+                val cancelled = MutableLong()
+                render(afterBubble, mode, scale, name("after", mode, scale), cancelled = cancelled) {
+                    onNodeWithText("Waiting for connection — sends when back online").assertIsDisplayed()
+                    onNodeWithText("Cancel").assertIsDisplayed().performClick()
+                    assertEquals(2L, cancelled.value, "Cancel names this very message")
+                }
             }
         }
     }
 
     @Test
-    fun `B-500 offline outbox before and after renders at 360dp`() {
-        for (mode in listOf(AppearanceMode.Light, AppearanceMode.Dark)) {
-            val theme = mode.name.lowercase()
-            for (scale in listOf(1.0f, 1.3f)) {
-                val t = "t${(scale * 10).toInt()}"
-                renderScene(beforeBubble, mode, scale, "before-360-$theme-$t.png")
-                renderScene(
-                    afterBubble,
-                    mode,
-                    scale,
-                    "after-360-$theme-$t.png",
-                    checkCancel = mode == AppearanceMode.Light && scale == 1.0f,
-                )
+    fun `B-500 held message states render at 360dp`() {
+        for (mode in themes) {
+            for (scale in scales) {
+                val cancelled = MutableLong()
+                render(undoBubble, mode, scale, name("undo", mode, scale), cancelled = cancelled) {
+                    onNodeWithText("Waiting for undo to finish").assertIsDisplayed()
+                    onNodeWithText("Cancel").assertIsDisplayed().performClick()
+                    assertEquals(3L, cancelled.value)
+                }
+                val sentNow = MutableLong()
+                render(savedBubble, mode, scale, name("saved-off", mode, scale), tapped = sentNow) {
+                    onNodeWithText("Saved · automatic sending is off").assertIsDisplayed()
+                    onNodeWithText("Cancel").assertIsDisplayed()
+                    onNodeWithText("Send now").assertIsDisplayed().performClick()
+                    assertEquals(4L, sentNow.value, "Send now asks for this very message")
+                }
+                render(unconfirmedBubble, mode, scale, name("unconfirmed", mode, scale)) {
+                    onNodeWithText("We couldn't confirm your message arrived.").assertIsDisplayed()
+                    onNodeWithText("Send again").assertIsDisplayed().performClick()
+                    onNodeWithText("It may already have reached OpenCode. Sending again can duplicate it.")
+                        .assertExists()
+                }
+                render(refusedBubble, mode, scale, name("refused", mode, scale), words = refusedWords) {
+                    onNodeWithText("Not sent").assertIsDisplayed()
+                    onNodeWithText("The server refused the message.").assertIsDisplayed()
+                    onNodeWithText("Try again").assertIsDisplayed()
+                }
             }
         }
     }

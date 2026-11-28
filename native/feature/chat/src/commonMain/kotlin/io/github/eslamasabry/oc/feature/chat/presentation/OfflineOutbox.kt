@@ -10,6 +10,7 @@ import io.github.eslamasabry.oc.core.model.PromptAgentMention
 import io.github.eslamasabry.oc.core.model.PromptAttachment
 import io.github.eslamasabry.oc.engine.connection.ConnectionRegistry
 import io.github.eslamasabry.oc.engine.delivery.DeliveryStorage
+import io.github.eslamasabry.oc.engine.delivery.queue.AttemptOutcome
 import io.github.eslamasabry.oc.engine.delivery.queue.OfflineQueue
 import io.github.eslamasabry.oc.engine.delivery.queue.OfflineQueueStore
 import io.github.eslamasabry.oc.engine.delivery.queue.QueueEviction
@@ -45,27 +46,31 @@ internal sealed interface AutomationPrefRead {
 /**
  * B-500: durable offline outbox routed exclusively through `:engine:delivery`'s [OfflineQueue].
  *
- * Never writes directly to `oc.offlineQueue`: every enqueue and cancel runs through a real
- * [OfflineQueue] instance (preferring the active connection's queue, then any live connection's
- * queue, then the app-scoped detached [OfflineQueue] over [DeliveryStorage.journals] with
- * compare-and-commit writes on [DeliveryStorage.lanes.app]). Callers read [takeDetachedEviction]
- * so evictions decided while no connection is live still reach the chat once.
+ * Never writes `oc.offlineQueue` itself: every enqueue, cancel, attempt and settle runs through a real [OfflineQueue]
+ * (the active connection's queue, then any live connection's queue, then the app-scoped detached [OfflineQueue] over
+ * [DeliveryStorage.journals]), and every queue over one storage shares the engine's one serialized writer, so the
+ * disconnected path and a live queue never write between each other's read and write. Callers read
+ * [takeDetachedEviction] so evictions decided while no connection is live still reach the chat once.
  */
 internal class OfflineOutbox(
     storage: DeliveryStorage,
     private val registry: ConnectionRegistry,
     private val detachedQueue: OfflineQueue?,
     private val readAutomationPref: (String) -> AutomationPrefRead,
-    private val clock: Clock? = null,
+    /** Stamps every saved entry and every attempt with a real time (the app binds the clock). */
+    private val clock: Clock,
 ) {
     private val reader = OfflineQueueStore(storage.store, storage.lanes.app)
     private var seq = 0L
 
     /** Read-only snapshot of unsent waiting entries for [ref], oldest first. Never mutates disk. */
-    fun readWaiting(ref: ConversationRef): List<QueuedPrompt> {
-        val read = reader.load() as? QueueRead.Readable ?: return emptyList()
-        return read.entries.filter { it.ref == ref && !it.dispatched }
-    }
+    fun readWaiting(ref: ConversationRef): List<QueuedPrompt> = saved(ref).filter { !it.dispatched }
+
+    /** Read-only snapshot of [ref]'s entries that carry a marker: a send that may have left. Never mutates disk. */
+    fun readMarked(ref: ConversationRef): List<QueuedPrompt> = saved(ref).filter { it.dispatched }
+
+    private fun saved(ref: ConversationRef): List<QueuedPrompt> =
+        (reader.load() as? QueueRead.Readable)?.entries?.filter { it.ref == ref }.orEmpty()
 
     /**
      * Honors the user's `reconcileQueuedSends` automation consent for [profileId]. Absent uses the
@@ -82,7 +87,7 @@ internal class OfflineOutbox(
     /** Persists a new waiting prompt through [OfflineQueue.queuePrompt]. */
     suspend fun enqueue(draft: OutboxDraft, queue: OfflineQueue?): Outcome<QueuedPrompt> {
         val target = queueFor(queue) ?: return Outcome.Failed(Failure.StorageRefused())
-        val now = clock?.now()?.toEpochMilliseconds() ?: 0L
+        val now = clock.now().toEpochMilliseconds()
         val existingIds = target.entries().mapTo(HashSet()) { it.id }
         val entry =
             QueuedPrompt(
@@ -103,12 +108,34 @@ internal class OfflineOutbox(
     }
 
     /**
-     * Removes a waiting entry by [entryId] through [OfflineQueue.remove]. Returns `Ok(true)` when
-     * removed (or already absent), `Ok(false)` when on the wire, and `Failed` if storage refused.
+     * Removes the waiting entry [entryId] through [OfflineQueue.remove], only while it is still [ref]'s (B-500: a
+     * move keeps the id). Returns `Ok(true)` when removed (or already absent), `Ok(false)` when it belongs to another
+     * conversation now or is on the wire, and `Failed` if storage refused.
      */
-    suspend fun cancel(entryId: String, queue: OfflineQueue?): Outcome<Boolean> {
+    suspend fun cancel(entryId: String, ref: ConversationRef, queue: OfflineQueue?): Outcome<Boolean> {
         val target = queueFor(queue) ?: return Outcome.Failed(Failure.StorageRefused())
-        return target.remove(entryId)
+        return target.remove(entryId, ref)
+    }
+
+    /**
+     * B-500: the durable attempt record of [ref]'s waiting entry [entryId] before the chat puts it on the wire. What
+     * comes back is exactly what was saved and marked; null when there is nothing to attempt (gone, moved, already on
+     * its way); `Failed` when storage refused: then nothing may be sent.
+     */
+    suspend fun attempt(
+        entryId: String,
+        ref: ConversationRef,
+        again: Boolean,
+        queue: OfflineQueue?,
+    ): Outcome<QueuedPrompt?> {
+        val target = queueFor(queue) ?: return Outcome.Failed(Failure.StorageRefused())
+        return target.beginAttempt(entryId, ref, again)
+    }
+
+    /** B-500: ends that attempt for its one entry with what the chat learned (see [AttemptOutcome]). */
+    suspend fun settle(entryId: String, outcome: AttemptOutcome, error: String?, queue: OfflineQueue?) {
+        val target = queueFor(queue) ?: return
+        target.endAttempt(entryId, outcome, error)
     }
 
     /** Reads and clears any eviction recorded by the detached no-connection queue (shown once). */

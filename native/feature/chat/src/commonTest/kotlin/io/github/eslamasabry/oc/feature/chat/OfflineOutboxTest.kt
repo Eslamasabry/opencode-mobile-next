@@ -989,6 +989,94 @@ class OfflineOutboxTest {
             PendingNotice.unsaid(listOf(held, other), listOf(bubble)),
             "waiting line must not repeat words already shown on a held offline bubble",
         )
+        val forUndo = ChatInboxRow("q3", "After the undo", local = true, dispatched = false)
+        val saved = ChatInboxRow("q4", "Saved for later", local = true, dispatched = false)
+        val bubbles =
+            listOf(
+                PendingSend(2L, "After the undo", PendingState.WaitingForUndo),
+                PendingSend(3L, "Saved for later", PendingState.SavedAutomaticOff),
+            )
+        assertEquals(
+            listOf(other),
+            PendingNotice.unsaid(listOf(forUndo, other, saved), bubbles),
+            "a message held for an undo or by the automatic choice is said by its own bubble too",
+        )
+    }
+
+    @Test
+    fun `B-500 online refusal keeps the message as not sent with its reason`() = runTest {
+        val f = Fixture(this, offlineQueueCapable = false)
+        f.openOnline()
+        f.goOffline()
+        f.world.draftChanged("Refused with a reason")
+        assertIs<Outcome.Ok<Unit>>(f.world.send("Refused with a reason"))
+        runCurrent()
+
+        f.gateway.onPrompt = { _, _ -> Outcome.Failed(Failure.Rejected(status = 400)) }
+        f.reconnect()
+        advanceTimeBy(1_000)
+        runCurrent()
+        val failed = assertNotNull(f.world.pending.value.singleOrNull())
+        assertEquals(PendingState.Failed, failed.state, "an online refusal is a failure with a way on, never a wait")
+        assertIs<Failure.Rejected>(failed.failure, "the reason the server gave stays on the bubble")
+        val kept = saved(f).single()
+        assertEquals("Refused with a reason", kept.text, "the refused message stays saved")
+        assertFalse(kept.dispatched, "it certainly did not leave: nothing is marked, so it can be sent again")
+    }
+
+    @Test
+    fun `B-500 Send again from the waiting sends page sends the saved entry once`() = runTest {
+        val f = Fixture(this, offlineQueueCapable = false)
+        f.openOnline()
+        f.goOffline()
+        f.world.draftChanged("Decided after review")
+        assertIs<Outcome.Ok<Unit>>(f.world.send("Decided after review"))
+        runCurrent()
+        f.gateway.onPrompt = { _, _ -> Outcome.Failed(Failure.Network(NetworkWhy.Offline)) }
+        f.reconnect()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(PendingState.Unconfirmed, f.world.pending.value.single().state)
+        val entryId = saved(f).single().id
+
+        assertEquals(Outcome.Ok(true), queueOf(f).resend(entryId))
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(
+            listOf("Decided after review", "Decided after review"),
+            f.gateway.promptAttempts.map { it.text },
+            "the page's Send again makes the chat send the saved entry exactly once more",
+        )
+        f.echoUser("u-reviewed", "Decided after review")
+        assertTrue(f.world.pending.value.isEmpty(), "the bubble settles once the server shows it")
+        assertTrue(saved(f).isEmpty(), "the saved copy leaves only after the server took it")
+    }
+
+    @Test
+    fun `B-500 held message is stamped with the real clock and a recorded attempt is never replayed`() = runTest {
+        val stores = Stores()
+        val f = Fixture(this, stores = stores, offlineQueueCapable = false)
+        f.world
+        runCurrent()
+        f.world.draftChanged("Stamped when held")
+        assertIs<Outcome.Ok<Unit>>(f.world.send("Stamped when held"))
+        runCurrent()
+        val held = saved(f).single()
+        assertEquals(f.clock.now().toEpochMilliseconds(), held.createdAt, "a saved message carries the real time")
+
+        // Only the attempt record exists (the process died right after it, before anything left).
+        val marked = held.copy(dispatchedAt = f.clock.now().toEpochMilliseconds())
+        assertTrue(OfflineQueueStore(f.kv, f.storage.lanes.app).save(listOf(marked)))
+        f.worlds.release(f.world)
+        runCurrent()
+        val reopened = Fixture(this, stores = stores, offlineQueueCapable = false)
+        reopened.openOnline()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertTrue(reopened.gateway.promptAttempts.isEmpty(), "a marked entry is never sent again by itself")
+        val restored = reopened.world.pending.value.single()
+        assertEquals(PendingState.Unconfirmed, restored.state, "it waits for the person's decision")
+        assertEquals(listOf(reopened.clock.now().toEpochMilliseconds()), saved(reopened).map { it.dispatchedAt })
     }
 
     @Test
