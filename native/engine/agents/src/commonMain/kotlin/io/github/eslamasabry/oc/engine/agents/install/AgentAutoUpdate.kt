@@ -260,13 +260,10 @@ public class AgentAutoUpdater(
                 }
             }
             val key = host.pinKey
-            if (decide(key, explain = true) == null) return
+            if (decide(key) == null) return
             host.refresh()
             val yes = yesCount
-            val target = decide(key) ?: run {
-                decide(key, explain = true)
-                return
-            }
+            val target = decide(key) ?: return
             // A try refused before the job started is not spent: the next look tries again. A started one is spent for
             // that agent and for the helper (its install brings the helper too); another agent behind is next.
             if (jobs.update(target)) {
@@ -349,7 +346,7 @@ public class AgentAutoUpdater(
     }
 
     /** The agent to install now, or null while something holds the update back (or nothing is behind). */
-    private fun decide(key: String, explain: Boolean = false): AgentId? {
+    private fun decide(key: String): AgentId? {
         // One automatic try per agent (and per helper) and pinned set: an agent that was tried is not asked again, and
         // does not keep another agent that is behind from being updated.
         val now = nowMs()
@@ -379,14 +376,12 @@ public class AgentAutoUpdater(
                 metered = metered(target),
                 attemptedThisRun = false,
             )
-        if (explain) {
-            publishDecide(target, busy, running, problem)
-            note(
-                "behind=${behind.size} helperBehind=$helperBehind busy=$busy setupRunning=$running " +
-                    "switchPending=${host.switchPending} installProblem=$problem " +
-                    "tried=${attempted.size} -> ${if (go) "update" else "hold"}",
-            )
-        }
+        publishDecide(target, busy, running, problem)
+        note(
+            "behind=${behind.size} helperBehind=$helperBehind busy=$busy setupRunning=$running " +
+                "switchPending=${host.switchPending} installProblem=$problem " +
+                "tried=${attempted.size} -> ${if (go) "update" else "hold"}",
+        )
         return if (go) target else null
     }
 
