@@ -269,6 +269,91 @@ class SetupScriptsShellTest {
         assertFalse("not-reached" in result.stdout)
     }
 
+    private fun shellFunctionBody(text: String, name: String): List<String> {
+        val lines = text.lines()
+        val start = lines.indexOfFirst { it.trimStart().startsWith("$name()") }
+        assertTrue(start >= 0, "Expected shell function $name() in setup prelude")
+        val end = lines.drop(start + 1).indexOfFirst { it == "}" }
+        assertTrue(end >= 0, "Expected closing brace for $name()")
+        return lines.subList(start + 1, start + 1 + end)
+    }
+
+    @Test
+    fun `B-LINUX-214 repair path wraps every dpkg and apt call with force-not-root`() {
+        val prelude = withSetupPrelude("")
+        val ocDpkg = shellFunctionBody(prelude, "oc_dpkg").joinToString("\n")
+        assertTrue(
+            ocDpkg.contains("dpkg --force-not-root \"\$@\""),
+            "oc_dpkg must run dpkg with --force-not-root",
+        )
+        val ocAptRun = shellFunctionBody(prelude, "oc_apt_run").joinToString("\n")
+        assertTrue(
+            ocAptRun.contains("-o Dpkg::Options::=--force-not-root"),
+            "oc_apt_run must pass -o Dpkg::Options::=--force-not-root to apt-get",
+        )
+        val bareDpkg = Regex("""(^|[!|&;(]\s*)dpkg\s""")
+        val bareApt = Regex("""(^|[!|&;(]\s*)apt-get\s""")
+        val repairFunctions =
+            listOf("oc_apt_failure", "oc_apt_reinstall_required", "oc_apt_repair") +
+                listOf("oc_dpkg_configure").filter { prelude.contains("$it()") }
+        for (fn in repairFunctions) {
+            for (line in shellFunctionBody(prelude, fn)) {
+                val trimmed = line.trim()
+                val isText =
+                    trimmed.startsWith("#") || trimmed.startsWith("echo ") || trimmed.startsWith("printf ")
+                if (isText) continue
+                assertFalse(bareDpkg.containsMatchIn(trimmed), "Bare dpkg in $fn: $trimmed")
+                assertFalse(bareApt.containsMatchIn(trimmed), "Bare apt-get in $fn: $trimmed")
+            }
+        }
+    }
+
+    @Test
+    fun `B-LINUX-214 dash and bash fresh install skips repair when dpkg needs force-not-root`() {
+        val env = aptEnv()
+        for (shell in listOf("dash", "bash")) {
+            aptLog.delete()
+            File("${aptLog.path}.repaired").delete()
+            val result = sh("oc_apt_install git\necho FINISHED", shell = shell, env = env + ("TEST_MODE" to "non-root"))
+            assertEquals(0, result.exitCode, "$shell\n${result.stdout}\n${result.stderr}")
+            assertTrue("FINISHED" in result.stdout, shell)
+            assertFalse("Repairing interrupted package installation" in result.stdout, shell)
+            val calls = aptLog.readLines()
+            assertFalse(calls.any { " -f " in it }, "$shell: $calls")
+            assertTrue("dpkg --force-not-root --configure -a" in calls, "$shell: $calls")
+            assertTrue(
+                calls.any { it.startsWith("apt-get -o APT::Status-Fd=3 -o Dpkg::Options::=--force-not-root ") },
+                "$shell: $calls",
+            )
+        }
+    }
+
+    @Test
+    fun `B-LINUX-214 dash and bash report plain line and details when dpkg is still refused`() {
+        val env = aptEnv()
+        val expectedPlain =
+            "[oc] Setup was not given administrator rights inside the phone's Linux. Retry setup."
+        for (shell in listOf("dash", "bash")) {
+            for (mode in listOf("refused", "refused-after-repair")) {
+                aptLog.delete()
+                File("${aptLog.path}.repaired").delete()
+                val result = sh("oc_apt_install git\necho FINISHED", shell = shell, env = env + ("TEST_MODE" to mode))
+                assertNotEquals(0, result.exitCode, "$shell $mode")
+                assertFalse("FINISHED" in result.stdout, "$shell $mode")
+                assertFalse("Package repair could not finish" in result.stdout, "$shell $mode")
+                if (mode == "refused") {
+                    assertFalse("Repairing interrupted package installation" in result.stdout, "$shell $mode")
+                    assertFalse("apt-get " in aptLog.readText(), "$shell $mode")
+                }
+                val all = "${result.stdout}\n${result.stderr}"
+                assertTrue("[oc] Details: dpkg --configure -a" in all, "$shell $mode\n$all")
+                assertTrue("requested operation requires superuser privilege" in all, "$shell $mode\n$all")
+                val lastLine = result.stdout.lines().lastOrNull { it.isNotBlank() }?.trim()
+                assertEquals(expectedPlain, lastLine, "$shell $mode\n${result.stdout}")
+            }
+        }
+    }
+
     // --- checks ------------------------------------------------------------------------------------------------------
 
     @Test
@@ -389,6 +474,9 @@ s.serve_forever()
             """#!/bin/sh
 echo "apt-get ${'$'}*" >> "${'$'}APT_LOG"
 case " ${'$'}* " in
+  *" -f "*) touch "${'$'}APT_LOG.repaired" ;;
+esac
+case " ${'$'}* " in
   *" update "*)
     echo 'dlstatus:1:40.5:Retrieving file 1 of 2' >&3
     echo 'dlstatus:2:100:Retrieving file 2 of 2' >&3
@@ -414,7 +502,20 @@ esac
         val FAKE_DPKG =
             """#!/bin/sh
 echo "dpkg ${'$'}*" >> "${'$'}APT_LOG"
+saw_force_not_root=0
+while [ "${'$'}{1:-}" = --force-not-root ]; do
+  saw_force_not_root=1
+  shift
+done
 case "${'$'}1" in
+  --configure)
+    if [ "${'$'}{TEST_MODE:-}" = refused ] ||
+      { [ "${'$'}{TEST_MODE:-}" = non-root ] && [ "${'$'}saw_force_not_root" = 0 ]; } ||
+      { [ "${'$'}{TEST_MODE:-}" = refused-after-repair ] && [ -f "${'$'}APT_LOG.repaired" ]; }; then
+      echo 'dpkg: error: requested operation requires superuser privilege' >&2
+      exit 2
+    fi
+    [ "${'$'}{TEST_MODE:-}" != refused-after-repair ] || [ -f "${'$'}APT_LOG.repaired" ] || exit 1 ;;
   -s)
     echo "Package: ${'$'}2"
     echo 'Status: install ok installed' ;;
