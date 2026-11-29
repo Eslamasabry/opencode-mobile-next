@@ -79,15 +79,15 @@ class NewConversationLongDraftTest {
     private class Nav : AppNavigator {
         override val top: StateFlow<AppRoute?> = MutableStateFlow(null)
 
-        override fun open(route: AppRoute) {}
+        override fun open(route: AppRoute) = Unit
 
-        override fun openChat(ref: ConversationRef, focusComposer: Boolean) {}
+        override fun openChat(ref: ConversationRef, focusComposer: Boolean) = Unit
 
-        override fun land() {}
+        override fun land() = Unit
 
-        override fun replaceRoot(root: AppRoute) {}
+        override fun replaceRoot(root: AppRoute) = Unit
 
-        override fun back() {}
+        override fun back() = Unit
     }
 
     /**
@@ -186,7 +186,8 @@ class NewConversationLongDraftTest {
 
     /** One key, as the keyboard sends it: the page takes it in its own frame. */
     private fun ComposeUiTest.type(letter: String) {
-        val insert = onNode(hasSetTextAction()).fetchSemanticsNode().config[SemanticsActions.InsertTextAtCursor].action!!
+        val node = onNode(hasSetTextAction()).fetchSemanticsNode()
+        val insert = node.config[SemanticsActions.InsertTextAtCursor].action!!
         runOnUiThread { insert(AnnotatedString(letter)) }
         waitForIdle()
     }
@@ -217,7 +218,7 @@ class NewConversationLongDraftTest {
             val saved =
                 millis("the box's words are the project's draft", {
                     vm.state.value.text.length == LONG + 1 + BURST && host.drafts[dir] == vm.state.value.text
-                }) {}
+                }) { Unit }
             repeat(BURST) { type("c") }
             val model =
                 millis("the other model is chosen and remembered", {
