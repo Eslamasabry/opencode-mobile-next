@@ -146,18 +146,19 @@ class PolishSheetsColoursTest {
         waitForIdle()
     }
 
-    private fun ComposeUiTest.greenCount(node: SemanticsNodeInteraction): Int {
+    /** Pixels in the Graphite accent's hue: the editorial Indigo, blue well above red and green. */
+    private fun ComposeUiTest.accentCount(node: SemanticsNodeInteraction): Int {
         val map = node.captureToImage().toPixelMap()
-        var green = 0
+        var accent = 0
         for (x in 0 until map.width)
             for (y in 0 until map.height) {
                 val p = map[x, y].toArgb()
                 val r = p shr 16 and 0xFF
                 val g = p shr 8 and 0xFF
                 val b = p and 0xFF
-                if (g - r >= 40 && g - b >= 40) green++
+                if (b - r >= 40 && b - g >= 40) accent++
             }
-        return green
+        return accent
     }
 
     private fun shot(mode: AppearanceMode, scale: Float) {
@@ -179,8 +180,8 @@ class PolishSheetsColoursTest {
         onNode(hasText("Details") and inSheet).assertDoesNotExist()
         onNode(hasText("Details") and inSheet, useUnmergedTree = true).assertDoesNotExist()
         val allow = onNode(hasText("Allow once") and hasClickAction())
-        val green = greenCount(allow)
-        assertTrue(green > 0, "Allow once is the sheet's green answer ($green px)")
+        val accent = accentCount(allow)
+        assertTrue(accent > 0, "Allow once is the sheet's accent answer ($accent px)")
     }
 
     @Test

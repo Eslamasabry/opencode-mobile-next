@@ -116,8 +116,8 @@ class ChatParityMarkdownTest {
             }
             val c = assertNotNull(colors)
             val style = kitMdInlineStyle(c, assertNotNull(mono))
-            assertEquals(c.partner, style.link, "links are roles.partner (#c7a6ff dark), not the accent")
-            assertEquals(Color(0xFFC7A6FF), style.link)
+            assertEquals(c.partner, style.link, "links are roles.partner (#6ba8d9 dark), not the accent")
+            assertEquals(Color(0xFF6BA8D9), style.link)
             assertEquals(c.accent, style.pathLink, "a confirmed path is the accent, as Flutter's path chip")
             assertEquals(13.sp, style.monoSize)
         }

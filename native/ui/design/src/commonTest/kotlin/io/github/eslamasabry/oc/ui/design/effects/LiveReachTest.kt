@@ -39,6 +39,12 @@ class LiveReachTest {
         return (d.fill?.alpha ?: 0) / 255f
     }
 
+    /** The pane's own clear tint before any thickening: the thinnest a pane can be. */
+    private fun baseAlpha(roles: Roles): Float {
+        val request = SurfaceRequest(roles, SurfaceRole.Content, Knobs(), SurfaceLevel.Surface1)
+        return (GlassSpec.resolveClear(request)!!.fill?.alpha ?: 0) / 255f
+    }
+
     @Test
     fun `B-KIT-LIVE-044 a look's spots lie within its reach of the cap, and an unmeasured id keeps the whole cap`() {
         for (pack in PackId.entries) for (dark in listOf(true, false)) {
@@ -68,12 +74,15 @@ class LiveReachTest {
                 assertTrue(a <= guess + 1e-3f, "$pack dark=$dark $id: $a > $guess")
             }
         }
-        // The case the owner asked about: matrix rain's thin glyphs barely move a frosted ground, so its panes stay clear.
+        // The case the owner asked about: matrix rain's thin glyphs barely move a frosted ground, so its panes stay clear:
+        // thinner than the whole-cap guess, or (where even the whole cap needs no thickening, as on the editorial light
+        // ground) at the pane's own clear tint, the thinnest a pane can be.
         for (dark in listOf(true, false)) {
             val roles = roles(PackId.Opencode, dark)
             val matrix = paneAlpha(roles, LiveSpots.forLook(roles, "matrixRain", lens = false))
             val guess = paneAlpha(roles, LiveSpots.of(roles))
-            assertTrue(matrix < guess, "dark=$dark: matrix rain $matrix < whole cap $guess")
+            val clear = baseAlpha(roles)
+            assertTrue(matrix < guess || matrix <= clear + 1e-3f, "dark=$dark: matrix rain $matrix < whole cap $guess")
         }
     }
 

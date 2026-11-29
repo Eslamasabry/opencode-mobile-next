@@ -94,7 +94,7 @@ class EditorialPaletteTest {
             onAccent = argb(0xFFFFFFFF),
             partner = argb(0xFF3071A1),
             onPartner = argb(0xFFFFFFFF),
-            attention = argb(0xFF906102),
+            attention = argb(0xFF6F4A03),
             attentionFill = argb(0xFFE0A23A),
             onAttentionFill = argb(0xFF1F1E1C),
             attentionSurface = argb(0x24E0A23A),
@@ -158,7 +158,8 @@ class EditorialPaletteTest {
             for ((surfaceName, surface) in cardSurfaces(roles)) {
                 recordBelowAa(failures, mode, colors, surfaceName, surface)
             }
-            recordBelowAa(failures, mode, colors.take(3), "surface3", roles.surface3)
+            val sunkenInks = colors.take(3) + ("attention" to roles.attention)
+            recordBelowAa(failures, mode, sunkenInks, "surface3", roles.surface3)
         }
         assertTrue(failures.isEmpty(), failures.joinToString("\n"))
     }
