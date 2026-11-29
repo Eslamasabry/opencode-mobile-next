@@ -66,16 +66,22 @@ internal object RobolectricJars {
         }
     }
 
-    /** One task in the root project fills the folder for every module, so each jar is copied once. */
+    /**
+     * One task in the root project fills the folder for every module, so each jar is copied once. One configuration
+     * per level: in a single one, Gradle's conflict resolution would keep only the highest android-all version.
+     */
     private fun Project.jarsTask(): TaskProvider<Sync> =
         with(rootProject) {
             if (TASK in tasks.names) {
                 tasks.named<Sync>(TASK)
             } else {
-                val sdks = configurations.create("robolectricSdks") { isTransitive = false }
-                BUILDS.values.forEach {
-                    dependencies.add(sdks.name, "org.robolectric:android-all-instrumented:$it-$INSTRUMENTATION")
-                }
+                val sdks =
+                    BUILDS.map { (level, build) ->
+                        val jar = "org.robolectric:android-all-instrumented:$build-$INSTRUMENTATION"
+                        configurations.create("robolectricSdk$level") { isTransitive = false }.also {
+                            dependencies.add(it.name, jar)
+                        }
+                    }
                 tasks.register<Sync>(TASK) {
                     from(sdks)
                     into(layout.buildDirectory.dir(FOLDER))
