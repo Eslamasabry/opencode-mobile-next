@@ -221,13 +221,11 @@ private fun OptionalRow(row: AgentUpdateRowUi, actions: AgentUpdateActions) {
         return
     }
     val updating = row.choice == AgentUpdateChoice.Update
-    val supporting = if (row.choice == AgentUpdateChoice.Remove) frees(row.installedBytes) else facts
-    val spoken = if (row.choice == AgentUpdateChoice.Remove) supporting else spokenFacts
     val maxSupporting = kitRowSupportingLines(kitFontScale(), OPTIONAL_SUPPORTING_LINES)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val minLines =
             kitSwitchSupportingLines(
-                texts = listOf(facts, supporting),
+                texts = listOf(facts),
                 rowWidth = maxWidth,
                 supportingMaxLines = OPTIONAL_SUPPORTING_LINES,
             )
@@ -236,8 +234,8 @@ private fun OptionalRow(row: AgentUpdateRowUi, actions: AgentUpdateActions) {
             checked = updating,
             below = {
                 KitText(
-                    supporting,
-                    Modifier.semantics { contentDescription = spoken },
+                    facts,
+                    Modifier.semantics { contentDescription = spokenFacts },
                     role = TypeRole.Secondary,
                     tone = if (updating) TextTone.Primary else TextTone.Secondary,
                     maxLines = maxSupporting,

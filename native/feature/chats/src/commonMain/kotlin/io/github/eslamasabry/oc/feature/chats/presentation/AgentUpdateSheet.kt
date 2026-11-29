@@ -286,7 +286,7 @@ public class AgentUpdateSheetModel(private val choices: AgentUpdateChoices?, pri
         val engine = choices
         if (now.working || engine == null) return
         val choiceVisible = wifiChoiceVisible(offer, now)
-        val forceWait = offer.network == AgentUpdateNetwork.Metered && !choiceVisible
+        val allowMobile = choiceVisible && !now.wifiOnly
         when (submit) {
             AgentUpdateSubmit.UpdateAll -> {
                 val all = allOptional(offer, AgentUpdateChoice.Update)
@@ -298,18 +298,18 @@ public class AgentUpdateSheetModel(private val choices: AgentUpdateChoices?, pri
                         failure = null,
                     )
                 }
-                start(forceWaitForWifi = forceWait)
+                start(allowMobileData = allowMobile)
             }
             AgentUpdateSubmit.SkipAll -> {
                 val keep = skipAllPicks(offer)
                 if (keep != null) {
                     local.update { it.copy(picked = keep, toConfirm = emptyList(), failure = null) }
-                    start(forceWaitForWifi = forceWait)
+                    start(allowMobileData = false)
                 }
             }
             AgentUpdateSubmit.Chosen -> {
                 val asks = removalAsks(offer, now.picked, engine)
-                if (asks.isEmpty()) start(forceWaitForWifi = forceWait)
+                if (asks.isEmpty()) start(allowMobileData = allowMobile)
                 else local.update { it.copy(toConfirm = asks, failure = null) }
             }
         }
@@ -319,7 +319,10 @@ public class AgentUpdateSheetModel(private val choices: AgentUpdateChoices?, pri
     public fun confirmRemoval() {
         val rest = local.value.toConfirm.drop(1)
         local.update { it.copy(toConfirm = rest) }
-        if (rest.isEmpty()) start()
+        if (rest.isEmpty()) {
+            val allowMobile = offers.value?.let { wifiChoiceVisible(it, local.value) && !local.value.wifiOnly } == true
+            start(allowMobileData = allowMobile)
+        }
     }
 
     /** A removal not confirmed: nothing is decided; the sheet stays as it was. */
@@ -327,11 +330,12 @@ public class AgentUpdateSheetModel(private val choices: AgentUpdateChoices?, pri
         local.update { it.copy(toConfirm = emptyList()) }
     }
 
-    private fun start(forceWaitForWifi: Boolean = false) {
+    private fun start(allowMobileData: Boolean = false) {
         val engine = choices ?: return
         val offer = offers.value ?: return
         val decision = AgentUpdateSheetRules.decision(offer, local.value.picked)
-        val waitForWifi = offer.network == AgentUpdateNetwork.Metered && (forceWaitForWifi || local.value.wifiOnly)
+        // Only grant mobile-data consent when the person saw the choice and turned Wi-Fi only off.
+        val waitForWifi = !allowMobileData
         log.i { "update sheet: decided " + decision.entries.joinToString { "${it.key.raw}=${it.value}" } }
         local.update { it.copy(working = true, failure = null) }
         scope.launch {

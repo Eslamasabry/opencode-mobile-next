@@ -227,6 +227,22 @@ internal fun redrawOneOffer(): AgentUpdateOffer =
         answered = false,
     )
 
+internal fun redrawRemoveOffer(): AgentUpdateOffer =
+    redrawFiveOffer().let { offer ->
+        offer.copy(
+            answered = true,
+            sheetDue = true,
+            items =
+                offer.items.map { item ->
+                    when {
+                        item.group != AgentUpdateGroup.Optional -> item
+                        item.id == AgentId("codex") -> item.copy(choice = AgentUpdateChoice.Remove)
+                        else -> item.copy(choice = AgentUpdateChoice.Update)
+                    }
+                },
+        )
+    }
+
 /**
  * Pictures of the redrawn agents' update sheet, nothing asserted: FIVE on mobile data (dark, light, and text 1.3 dark),
  * FIVE with Wi-Fi only off, FIVE with every agent off (dark) and ONE on Wi-Fi (dark), and a fold strip at Full motion
@@ -344,9 +360,12 @@ class AgentUpdateSheetRedrawRenders {
         val fiveOneOn = sheetState(noLockedFiveOffer(), keepNames = allNames - "Claude Code")
         val fiveTwoOn = sheetState(noLockedFiveOffer(), keepNames = allNames - setOf("Claude Code", "Codex"))
         val fiveAllOff = sheetState(noLockedFiveOffer(), keepNames = allNames)
+        val fiveRemove = sheetState(redrawRemoveOffer())
         val one = sheetState(redrawOneOffer())
         shootMatrix("us-plus-five-agents-mobile-data", five)
         shoot("us-plus-five-agents-mobile-data-wifi-off-text100-dark", fiveWifiOff, dark = true, fontScale = 1f)
+        shoot("us-plus-five-agents-remove-text100-dark", fiveRemove, dark = true, fontScale = 1f)
+        shoot("us-plus-five-agents-remove-text130-dark", fiveRemove, dark = true, fontScale = 1.3f)
         shootMatrix("us-plus-five-agents-one-on", fiveOneOn)
         shootMatrix("us-plus-five-agents-two-on", fiveTwoOn)
         shootMatrix("us-plus-five-agents-all-off", fiveAllOff)

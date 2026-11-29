@@ -263,7 +263,10 @@ public class AgentAutoUpdater(
             if (decide(key, explain = true) == null) return
             host.refresh()
             val yes = yesCount
-            val target = decide(key) ?: return
+            val target = decide(key) ?: run {
+                decide(key, explain = true)
+                return
+            }
             // A try refused before the job started is not spent: the next look tries again. A started one is spent for
             // that agent and for the helper (its install brings the helper too); another agent behind is next.
             if (jobs.update(target)) {
@@ -380,7 +383,7 @@ public class AgentAutoUpdater(
             publishDecide(target, busy, running, problem)
             note(
                 "behind=${behind.size} helperBehind=$helperBehind busy=$busy setupRunning=$running " +
-                    "switchPending=${host.switchPending} installProblem=$problem metered=${host.metered} " +
+                    "switchPending=${host.switchPending} installProblem=$problem " +
                     "tried=${attempted.size} -> ${if (go) "update" else "hold"}",
             )
         }
