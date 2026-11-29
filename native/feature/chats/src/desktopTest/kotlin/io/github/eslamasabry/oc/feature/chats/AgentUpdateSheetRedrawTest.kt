@@ -771,7 +771,7 @@ private fun KitUiTest.verifyRememberedRemove(offered: RedrawOffered) {
     )
     onNodeWithText("Space freed", useUnmergedTree = true).performScrollTo().assertExists()
     onNodeWithText("About ${PhoneSizes.text(96_000_000L)}", useUnmergedTree = true).assertExists()
-    onNodeWithText("Update 4, remove 1").performClick()
+    onNodeWithText("Update 4 and remove 1 agent").performClick()
     waitForIdle()
     onNodeWithText("Remove Codex?").assertExists()
     onNodeWithText("Frees about ${PhoneSizes.text(96_000_000L)}", substring = true).assertExists()
