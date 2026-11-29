@@ -203,7 +203,7 @@ class LinuxFastAutoRetry(
         appScope.launch {
             merge(
                     runtime.workBusy.map { Unit },
-                    visibility.state.distinctUntilChanged().map { Unit },
+                    visibility.state.map { Unit },
                     runtime.serverFacts.map { it.status?.serverRunning }.distinctUntilChanged().map { Unit },
                 )
                 .collect { tryNow() }
