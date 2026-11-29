@@ -66,10 +66,10 @@ class DesignTokensTest {
 
     @Test
     fun `alpha blend matches Flutter for the opaque outline`() {
-        // hairline (white 7 %) over surface1 #141518 → about #252528.
+        // Warm paper hairline (10 %) over surface1 #252420 → about #3A3935.
         val flat = Graphite.dark.hairline.over(Graphite.dark.surface1)
         assertEquals(0xFF, flat.alpha)
-        assertTrue(abs(flat.red - 0x25) <= 1 && abs(flat.blue - 0x28) <= 1, "got $flat")
+        assertTrue(abs(flat.red - 0x3A) <= 1 && abs(flat.blue - 0x35) <= 1, "got $flat")
     }
 
     @Test

@@ -22,13 +22,12 @@ public object Accents {
             AccentSwatch("silver", argb(0xFFB9BDC6), argb(0xFF5A606C)),
         )
 
-    /** Graphite's own main-accent choices: green (the default), blue, teal, violet. */
+    /** Graphite's own main-accent choices: Indigo (the default), Sky and Sage. */
     public val graphite: List<AccentSwatch> =
         listOf(
-            AccentSwatch("green", argb(0xFF3DDC8A), argb(0xFF087F43)),
-            AccentSwatch("blue", argb(0xFF5AB0FF), argb(0xFF1F6FEB)),
-            AccentSwatch("teal", argb(0xFF3CCFCF), argb(0xFF0D7377)),
-            AccentSwatch("violet", argb(0xFFC7A6FF), argb(0xFF6D4AFF)),
+            AccentSwatch("indigo", argb(0xFF7E9AFF), argb(0xFF3A4FD1)),
+            AccentSwatch("sky", argb(0xFF6BA8D9), argb(0xFF3071A1)),
+            AccentSwatch("sage", argb(0xFF90AA8D), argb(0xFF5B7457)),
         )
 
     /** The swatch stored as [id]; null for "Match theme" or an unknown id (Dart `appearanceAccentById`). */
