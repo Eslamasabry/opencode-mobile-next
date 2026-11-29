@@ -90,8 +90,9 @@ import kotlinx.coroutines.launch
  * entry.
  * - [following] is true at open and after the person's own send; their drag turns it off; reaching
  *   the live edge or the jump control turns it back on.
- * - [awayFromLatest] folds the phrase row (the frame draws it) and is read only by that, so scrolling never
- *   recomposes the screen. The docked "Jump to latest" row reads [following], not this.
+ * - [awayFromLatest] reflects the true viewport offset from index 0; the frame folds the phrase row only while
+ *   reading history (`!following && awayFromLatest`), so scrolling or follow-gliding never recomposes the screen.
+ *   The docked "Jump to latest" row reads [following], not this.
  */
 @Stable
 public class TranscriptListState
@@ -322,7 +323,9 @@ public data class KitTranscriptDockLive(
  * while following, the list keeps the prior newest item anchored across the prepend and smoothly
  * glides back to index 0 (coalescing rapid bursts and cancelling on drag), or settles at once under
  * reduced motion, when [smoothFollow] is false (streaming tail / own send), or when a prompt lift
- * is pending. Reading history (not following) never moves.
+ * is pending. Reading history (not following) never moves, and only reading history
+ * (`!following && awayFromLatest`) reports away-from-latest to the screen frame so the phrase row
+ * stays shown throughout a follow glide.
  */
 @Composable
 @Suppress("LongParameterList") // composable part; rule retired for @Composable in the 3.0.1 rule-set review
@@ -358,8 +361,9 @@ public fun KitTranscriptList(
     // Chat edge A (owner 2026-11-09): the frame shows its scrolled-container ground only while older rows lie under the
     // header (the list is reversed: older rows are forward, above).
     KitReportScrolledUnder { state.lazy.canScrollForward }
-    // Reading history: the phrase row folds away, so nothing stands above the message box (owner 2026-11-14).
-    io.github.eslamasabry.oc.ui.kit.frame.KitReportAwayFromLatest { state.awayFromLatest }
+    // Reading history: the phrase row folds away only while not following, so a smooth follow glide never folds it
+    // (owner 2026-11-14).
+    io.github.eslamasabry.oc.ui.kit.frame.KitReportAwayFromLatest { !state.following && state.awayFromLatest }
     val chrome = kitScreenChromePadding()
     // The chrome's padding follows the bottom block's measured height, which moves on every frame the keyboard
     // travels: it is read where the list is measured (its content padding, its pin) and placed (the docked
