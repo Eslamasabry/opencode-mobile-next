@@ -97,6 +97,7 @@ private val packageRepairMarkers =
         "[oc] Some packages are still unfinished.",
         "[oc] Package repair could not finish.",
         "[oc] A required package is not fully installed.",
+        "[oc] Setup was not given administrator rights",
     )
 
 /**
