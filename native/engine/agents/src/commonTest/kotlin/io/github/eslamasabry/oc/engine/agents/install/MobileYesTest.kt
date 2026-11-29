@@ -67,7 +67,8 @@ class MobileYesTest {
     private suspend fun sheetAnswered(): AgentUpdateChoiceEngine {
         val engine = AgentUpdateChoiceEngine("app1", FakeAgentPrefs(), disk)
         engine.refresh()
-        engine.decide(mapOf(claude to AgentUpdateChoice.Update, codex to AgentUpdateChoice.Update))
+        val chosen = mapOf(claude to AgentUpdateChoice.Update, codex to AgentUpdateChoice.Update)
+        engine.decide(chosen, waitForWifi = false)
         return engine
     }
 
@@ -236,5 +237,21 @@ class MobileYesTest {
         assertEquals(emptyList(), jobs.started, "must not start download after network turned metered")
         assertEquals(AgentUpdateStep.WaitingMetered, updater.decision.value.step)
         assertNoNetworkType(logs + updater.decision.value.line())
+    }
+
+    @Test
+    fun `B-DL-452 decide waits for Wi-Fi by default on mobile data unless asked`() = runTest {
+        val engine = AgentUpdateChoiceEngine("app1", FakeAgentPrefs(), disk)
+        engine.refresh()
+        val chosen = mapOf(claude to AgentUpdateChoice.Update, codex to AgentUpdateChoice.Update)
+        assertTrue(engine.decide(chosen) is Outcome.Ok)
+        assertTrue(engine.allowed(claude) && engine.allowed(codex))
+        assertFalse(engine.mobile.covers(claude))
+        assertFalse(engine.mobile.covers(codex))
+        val jobs = Jobs()
+        val updater = AgentAutoUpdater(host(engine, setOf(claude, codex)), jobs) { false }
+        updater.changed()
+        assertEquals(emptyList(), jobs.started)
+        assertEquals(AgentUpdateStep.WaitingMetered, updater.decision.value.step)
     }
 }
