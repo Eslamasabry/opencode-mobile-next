@@ -11,11 +11,11 @@ import org.robolectric.annotation.Config
 
 /**
  * B-CI-343: Robolectric fetched its jar from Maven Central as a test class started, and a failed fetch failed an
- * unrelated class on CI. KMP host tests (core, kit) use SDK 30, 35, 36 and 37: each must start offline from the
- * one folder Gradle fills.
+ * unrelated class on CI. KMP host tests must start offline from the one folder Gradle fills. SDK 36 and 37 need the
+ * JDK opens that only the kit and shell host tests add, so they are proven there (KitEnterKeySourceTest).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [30, 35, 36, 37], application = Application::class)
+@Config(sdk = [30, 35], application = Application::class)
 class RobolectricOfflineTest {
     @Test
     fun `B-CI-343 KMP host tests start Robolectric offline from the fixed jar folder`() {
