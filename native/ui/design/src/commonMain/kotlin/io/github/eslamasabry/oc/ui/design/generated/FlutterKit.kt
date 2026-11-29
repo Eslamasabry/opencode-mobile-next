@@ -334,7 +334,7 @@ public object FlutterKitRoles {
             onAccent = argb(0xFFFFFFFF),
             partner = argb(0xFF3071A1),
             onPartner = argb(0xFFFFFFFF),
-            attention = argb(0xFF906102),
+            attention = argb(0xFF6F4A03),
             attentionFill = argb(0xFFE0A23A),
             onAttentionFill = argb(0xFF1F1E1C),
             attentionSurface = argb(0x24E0A23A),
