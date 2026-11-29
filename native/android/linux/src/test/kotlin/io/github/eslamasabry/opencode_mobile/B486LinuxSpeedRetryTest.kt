@@ -232,4 +232,103 @@ class B486LinuxSpeedRetryTest {
             ),
         )
     }
+
+    @Test
+    fun `B-LINUX-486 autoPlan probes fast mode on next restart when compat marker is set`() {
+        val nothing = running(openCode = false, helper = false)
+        assertEquals(
+            plan(probe = true),
+            LinuxFastRetry.autoPlan(
+                compatMarker = true,
+                running = nothing,
+                fastWaiting = false,
+                idle = false,
+                alreadyTriedThisRun = false,
+            ),
+        )
+        assertEquals(
+            plan(probe = false),
+            LinuxFastRetry.autoPlan(
+                compatMarker = true,
+                running = nothing,
+                fastWaiting = false,
+                idle = true,
+                alreadyTriedThisRun = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `B-LINUX-486 autoPlan probes and restarts when idle and defers when work is active`() {
+        val both = running(openCode = true, helper = true)
+        assertEquals(
+            plan(probe = false),
+            LinuxFastRetry.autoPlan(
+                compatMarker = true,
+                running = both,
+                fastWaiting = false,
+                idle = false,
+                alreadyTriedThisRun = false,
+            ),
+        )
+        assertEquals(
+            plan(probe = true, openCode = true, helper = true),
+            LinuxFastRetry.autoPlan(
+                compatMarker = true,
+                running = both,
+                fastWaiting = false,
+                idle = true,
+                alreadyTriedThisRun = false,
+            ),
+        )
+        assertEquals(
+            plan(probe = false),
+            LinuxFastRetry.autoPlan(
+                compatMarker = true,
+                running = both,
+                fastWaiting = false,
+                idle = true,
+                alreadyTriedThisRun = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `B-LINUX-486 autoPlan restarts waiting compatible process on idle without re-probing`() {
+        val helperOnly = running(openCode = false, helper = true)
+        assertEquals(
+            plan(probe = false),
+            LinuxFastRetry.autoPlan(
+                compatMarker = false,
+                running = helperOnly,
+                fastWaiting = true,
+                idle = false,
+                alreadyTriedThisRun = true,
+            ),
+        )
+        assertEquals(
+            plan(probe = false, helper = true),
+            LinuxFastRetry.autoPlan(
+                compatMarker = false,
+                running = helperOnly,
+                fastWaiting = true,
+                idle = true,
+                alreadyTriedThisRun = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `B-LINUX-486 autoPlan is a no-op when already running in fast mode`() {
+        assertEquals(
+            plan(probe = false),
+            LinuxFastRetry.autoPlan(
+                compatMarker = false,
+                running = running(openCode = false, helper = false),
+                fastWaiting = false,
+                idle = true,
+                alreadyTriedThisRun = false,
+            ),
+        )
+    }
 }
