@@ -38,6 +38,13 @@ object LinuxFastRetry {
         )
 
     /**
+     * Whether a restart is safe. An agent at work is never idle, even when OpenCode itself is stopped. A running
+     * OpenCode must also be idle; a stopped one does not block the retry.
+     */
+    fun phoneIdle(serverRunning: Boolean, serverIdle: Boolean, agentBusy: Boolean): Boolean =
+        !agentBusy && (!serverRunning || serverIdle)
+
+    /**
      * Something that runs in compatible mode has to start again, which is safe only while the phone's work is idle
      * ([idle]): a phone that is not idle refuses the tap and nothing is touched. With nothing to restart, fast mode
      * is tested whatever is running.

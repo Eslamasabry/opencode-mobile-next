@@ -2931,19 +2931,23 @@ class BuiltinLinux(private val context: Context) {
     /**
      * B-486: tries fast (seccomp) proot mode automatically once before the phone's Linux starts
      * when it previously fell back to compatible mode. Already fast -> instant no-op. If fast
-     * mode fails or hangs, falls back to compatible mode silently (never throws). Must be called
-     * outside this instance's monitor so lock order stays strictly [autoFastProbeLock] -> this.
+     * mode fails or hangs, falls back to compatible mode silently (never throws). The tried flag
+     * is set only after the probe, so a parallel start waits on [autoFastProbeLock] until the
+     * mode settles. Must be called outside this instance's monitor so lock order stays strictly
+     * [autoFastProbeLock] -> this.
      */
     fun maybeAutoRetryFastBeforeStart() {
         if (!installed || !serverCompat() || autoFastTried.get()) return
         synchronized(autoFastProbeLock) {
-            if (!installed || !serverCompat() || !autoFastTried.compareAndSet(false, true)) return
+            if (!installed || !serverCompat() || autoFastTried.get()) return
             try {
                 retryFastProotMode()
             } catch (_: java.io.IOException) {
                 NodeCompatState.writeProotCompat(rootfs)
             } catch (_: IllegalStateException) {
                 NodeCompatState.writeProotCompat(rootfs)
+            } finally {
+                autoFastTried.set(true)
             }
         }
     }
@@ -3016,14 +3020,15 @@ class BuiltinLinux(private val context: Context) {
     }
 
     /**
-     * B-486: Clears the saved compatibility fallback marker and tests fast (normal) proot mode
-     * once, automatically falling back and restoring compatible mode if fast mode fails or hangs.
+     * B-486: tests fast (normal) proot mode once, falling back to compatible mode if it fails or
+     * hangs. The compat marker stays until fast mode answers. The probe lock is held for the
+     * whole probe so an idle retry and a cold start cannot race.
      */
     fun retryFastProotMode(
         isCancelled: () -> Boolean = { false },
         onStage: (compatRetry: Boolean) -> Unit = {},
         timeoutMs: Long = LinuxProotProbe.TIMEOUT_MS,
-    ): FastModeRetry {
+    ): FastModeRetry = synchronized(autoFastProbeLock) {
         synchronized(prootProbeLock) { recentProotProbe = null }
         val runner =
             object : LinuxProotProbe.Runner {
@@ -3049,7 +3054,7 @@ class BuiltinLinux(private val context: Context) {
                 if (result is LinuxProotProbe.Result.Cancelled) null
                 else SystemClock.elapsedRealtime() to result
         }
-        return when (result) {
+        when (result) {
             is LinuxProotProbe.Result.Ready ->
                 if (result.mode == LinuxProotProbe.Mode.NORMAL) FastModeRetry.Fast
                 else FastModeRetry.Compatible

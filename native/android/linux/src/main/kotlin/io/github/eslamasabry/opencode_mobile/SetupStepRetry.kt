@@ -159,11 +159,9 @@ internal object LinuxProotProbe {
         compatMarker || liveProotMode == "ptrace"
 
     /**
-     * B-486: User-triggered one-tap retry of fast Linux mode from Settings > Help. Clears any
-     * saved `proot-compat` marker, runs one bounded probe in normal (fast) mode, and keeps fast
-     * mode if it answers. If normal mode hangs or fails, falls back to compat mode and restores
-     * the marker (and also restores it on cancel/failure when it was present before) so a working
-     * compatible install is never left broken.
+     * B-486: automatic retry of fast Linux mode. The saved compat marker stays until normal mode
+     * answers, so a parallel start still sees compatible mode during the probe. A hang, exit,
+     * cancel, or failure never clears a marker that was already there.
      */
     fun retryFast(
         runner: Runner,
@@ -171,13 +169,24 @@ internal object LinuxProotProbe {
         onStage: (compatRetry: Boolean) -> Unit = {},
         killPid: (Int) -> Unit = {},
     ): Result {
-        val hadCompat = runner.hasCompatMarker()
-        runner.clearCompatMarker()
-        val result = runFromNormal(runner, timeoutMs, onStage, killPid)
-        if (hadCompat && (result is Result.Cancelled || result is Result.Failed)) {
-            runner.writeCompatMarker()
+        onStage(false)
+        return when (val first = runner.runOnce(Mode.NORMAL, timeoutMs, killPid)) {
+            Attempt.Answered -> readyFast(runner)
+            Attempt.Cancelled -> Result.Cancelled
+            is Attempt.Hung -> retryInCompat(runner, timeoutMs, "timeout", onStage, killPid)
+            is Attempt.Exited -> retryInCompat(runner, timeoutMs, "exit ${first.exitCode}", onStage, killPid)
         }
-        return result
+    }
+
+    /** Fast mode answered: only then is the saved compat marker cleared. */
+    private fun readyFast(runner: Runner): Result {
+        runner.clearCompatMarker()
+        return Result.Ready(
+            mode = Mode.NORMAL,
+            switchedToCompat = false,
+            skippedNormal = false,
+            detailLine = "[oc] Linux probe ok (mode=normal)",
+        )
     }
 
     fun run(
@@ -248,7 +257,8 @@ internal object LinuxProotProbe {
         onStage: (compatRetry: Boolean) -> Unit,
         killPid: (Int) -> Unit,
     ): Result {
-        runner.writeCompatMarker()
+        val hadMarker = runner.hasCompatMarker()
+        if (!hadMarker) runner.writeCompatMarker()
         onStage(true)
         return when (val second = runner.runOnce(Mode.COMPAT, timeoutMs, killPid)) {
             Attempt.Answered ->
@@ -258,24 +268,32 @@ internal object LinuxProotProbe {
                     skippedNormal = false,
                     detailLine = "[oc] Linux probe ok (mode=compat, after normal $firstReason)",
                 )
-            Attempt.Cancelled -> {
-                runner.clearCompatMarker()
-                Result.Cancelled
-            }
-            is Attempt.Hung -> {
-                runner.clearCompatMarker()
-                Result.Failed(
-                    detailLine = "[oc] Linux probe failed (normal=$firstReason, compat=timeout)",
-                    failure = FAILURE_DETAIL,
+            Attempt.Cancelled -> stoppedCompat(runner, hadMarker, Result.Cancelled)
+            is Attempt.Hung ->
+                stoppedCompat(
+                    runner,
+                    hadMarker,
+                    Result.Failed(
+                        detailLine = "[oc] Linux probe failed (normal=$firstReason, compat=timeout)",
+                        failure = FAILURE_DETAIL,
+                    ),
                 )
-            }
-            is Attempt.Exited -> {
-                runner.clearCompatMarker()
-                Result.Failed(
-                    detailLine = "[oc] Linux probe failed (normal=$firstReason, compat=exit ${second.exitCode})",
-                    failure = FAILURE_DETAIL,
+            is Attempt.Exited ->
+                stoppedCompat(
+                    runner,
+                    hadMarker,
+                    Result.Failed(
+                        detailLine =
+                            "[oc] Linux probe failed (normal=$firstReason, compat=exit ${second.exitCode})",
+                        failure = FAILURE_DETAIL,
+                    ),
                 )
-            }
         }
+    }
+
+    /** A prior compat marker stays; a marker this probe just wrote is dropped when both modes fail. */
+    private fun stoppedCompat(runner: Runner, hadMarker: Boolean, result: Result): Result {
+        if (!hadMarker) runner.clearCompatMarker()
+        return result
     }
 }

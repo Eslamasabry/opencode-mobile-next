@@ -174,7 +174,7 @@ class LinuxFastAutoRetry(
                     }
                 }
 
-            override suspend fun idle(): Boolean = builtinRuntime.value.mayUpdate()
+            override suspend fun idle(): Boolean = phoneIdle()
 
             override suspend fun probe(): Outcome<BuiltinLinux.FastModeRetry> =
                 withContext(dispatchers.io) { attempt(::classifyRuntime) { linux.retryFastProotMode() } }
@@ -186,7 +186,20 @@ class LinuxFastAutoRetry(
                     runtime.startServer() is Outcome.Ok
             }
 
-            override suspend fun restartHelper(): Boolean = agentHost.value.restartForFolder() is Outcome.Ok
+            override suspend fun restartHelper(): Boolean =
+                phoneIdle() && agentHost.value.restartForFolder() is Outcome.Ok
+
+            /** Idle only when no agent works, and a running OpenCode is itself idle. */
+            private suspend fun phoneIdle(): Boolean {
+                val runtime = builtinRuntime.value
+                val status = (runtime.runtimeStatus() as? Outcome.Ok)?.value
+                return status != null &&
+                    LinuxFastRetry.phoneIdle(
+                        serverRunning = status.serverRunning,
+                        serverIdle = runtime.mayUpdate(),
+                        agentBusy = runtime.agentWorkBusy(),
+                    )
+            }
 
             override suspend fun restartWaits(left: LinuxFastRetry.Running) {
                 withContext(dispatchers.io) { linux.fastModeWaits(left) }
