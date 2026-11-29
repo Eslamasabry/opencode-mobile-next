@@ -46,13 +46,13 @@ internal object RobolectricJars {
      */
     private val BUILDS =
         mapOf(
-            23 to "6.0.1_r3-robolectric-r1",
-            26 to "8.0.0_r4-robolectric-r1",
-            30 to "11-robolectric-6757853",
-            32 to "12.1-robolectric-8229987",
-            35 to "15-robolectric-13954326",
-            36 to "16-robolectric-13921718",
-            37 to "17-robolectric-15733970",
+            "23" to "6.0.1_r3-robolectric-r1",
+            "26" to "8.0.0_r4-robolectric-r1",
+            "30" to "11-robolectric-6757853",
+            "32" to "12.1-robolectric-8229987",
+            "35" to "15-robolectric-13954326",
+            "36" to "16-robolectric-13921718",
+            "37" to "17-robolectric-15733970",
         )
 
     /** The test tasks [isRobolectric] picks read the jars only from the fixed folder, which Gradle fills first. */
