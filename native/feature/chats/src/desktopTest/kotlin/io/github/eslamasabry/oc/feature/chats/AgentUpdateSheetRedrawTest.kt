@@ -773,10 +773,11 @@ private fun KitUiTest.verifyRememberedRemove(offered: RedrawOffered) {
     onNodeWithText("About ${PhoneSizes.text(96_000_000L)}", useUnmergedTree = true).assertExists()
     onNodeWithText("Update 4 and remove 1 agent").performClick()
     waitForIdle()
-    onNodeWithText("Remove Codex?").assertExists()
+    val codexName = io.github.eslamasabry.oc.ui.kit.text.KitBidi.auto("Codex")
+    onNodeWithText("Remove $codexName?").assertExists()
     onNodeWithText("Frees about ${PhoneSizes.text(96_000_000L)}", substring = true).assertExists()
     mainClock.advanceTimeBy(1_500)
-    onNodeWithText("Remove Codex").performClick()
+    onNodeWithText("Remove $codexName").performClick()
     waitUntil(timeoutMillis = 2_000) { offered.lastChoices != null }
     assertEquals(AgentUpdateChoice.Remove, offered.lastChoices?.get(AgentId("codex")))
 }
