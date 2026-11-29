@@ -144,8 +144,8 @@ esac
     private fun calls() = log.readLines()
 
     private fun reinstallLine(versioned: Boolean) =
-        "apt -o APT::Status-Fd=3 --reinstall --no-remove install -y " +
-            "--no-install-recommends -o Acquire::Retries=5 " +
+        "apt -o APT::Status-Fd=3 -o Dpkg::Options::=--force-not-root " +
+            "--reinstall --no-remove install -y --no-install-recommends -o Acquire::Retries=5 " +
             if (versioned) "libonig5:amd64=6.9.9-1build1" else "libonig5:amd64"
 
     private fun reset() {
@@ -164,8 +164,8 @@ esac
             val repair = calls.indexOfFirst { it.contains(" --reinstall ") }
             assertTrue(repair > 0, shell)
             assertEquals(reinstallLine(versioned = true), calls[repair], shell)
-            assertEquals("dpkg --configure -a", calls[repair + 1], shell)
-            assertEquals("dpkg --audit", calls[repair + 2], shell)
+            assertEquals("dpkg --force-not-root --configure -a", calls[repair + 1], shell)
+            assertEquals("dpkg --force-not-root --audit", calls[repair + 2], shell)
             assertEquals("dpkg -s test-package", calls.last(), shell)
             assertTrue(result.stdout.contains("missing the list control file"), shell)
             assertTrue(result.stdout.contains("missing the md5sums control file"), shell)
@@ -198,7 +198,7 @@ esac
             val calls = calls()
             val repair = calls.indexOfFirst { it.startsWith("apt ") && it.contains(" -f ") }
             assertTrue(repair > 0, shell)
-            assertEquals("dpkg --configure -a", calls[repair + 1], shell)
+            assertEquals("dpkg --force-not-root --configure -a", calls[repair + 1], shell)
             assertEquals("dpkg -s test-package", calls.last(), shell)
             assertTrue(result.stdout.contains("FINISHED"), shell)
         }
