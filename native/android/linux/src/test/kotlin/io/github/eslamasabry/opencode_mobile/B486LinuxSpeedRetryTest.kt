@@ -17,6 +17,8 @@ class B486LinuxSpeedRetryTest {
         private val onAttempt: (LinuxProotProbe.Mode) -> LinuxProotProbe.Attempt,
     ) : LinuxProotProbe.Runner {
         val modesTried = mutableListOf<LinuxProotProbe.Mode>()
+        var clearCalls = 0
+            private set
 
         override fun hasCompatMarker(): Boolean = NodeCompatState.prootCompat(rootfs)
 
@@ -25,6 +27,7 @@ class B486LinuxSpeedRetryTest {
         }
 
         override fun clearCompatMarker() {
+            clearCalls += 1
             NodeCompatState.clearProotCompat(rootfs)
         }
 
@@ -52,7 +55,12 @@ class B486LinuxSpeedRetryTest {
         withRootfs { rootfs ->
             NodeCompatState.writeProotCompat(rootfs)
             assertTrue(NodeCompatState.prootCompat(rootfs))
-            val runner = FakeRunner(rootfs) { LinuxProotProbe.Attempt.Answered }
+            val runner =
+                FakeRunner(rootfs) { mode ->
+                    assertEquals(LinuxProotProbe.Mode.NORMAL, mode)
+                    assertTrue("compat marker must stay set during the fast probe", NodeCompatState.prootCompat(rootfs))
+                    LinuxProotProbe.Attempt.Answered
+                }
 
             val result = LinuxProotProbe.retryFast(runner)
 
@@ -60,6 +68,7 @@ class B486LinuxSpeedRetryTest {
             assertEquals(LinuxProotProbe.Mode.NORMAL, (result as LinuxProotProbe.Result.Ready).mode)
             assertEquals(listOf(LinuxProotProbe.Mode.NORMAL), runner.modesTried)
             assertFalse("compat marker must stay cleared after fast probe passes", NodeCompatState.prootCompat(rootfs))
+            assertEquals("only the answered fast probe clears the marker", 1, runner.clearCalls)
         }
 
     @Test
@@ -95,12 +104,62 @@ class B486LinuxSpeedRetryTest {
         }
 
     @Test
+    fun `B-LINUX-486 retryFast never clears a prior compat marker on hang exit cancel or failure`() =
+        withRootfs { rootfs ->
+            val attempts =
+                listOf(
+                    LinuxProotProbe.Attempt.Hung(991) to LinuxProotProbe.Attempt.Answered,
+                    LinuxProotProbe.Attempt.Exited(1) to LinuxProotProbe.Attempt.Answered,
+                    LinuxProotProbe.Attempt.Cancelled to LinuxProotProbe.Attempt.Answered,
+                    LinuxProotProbe.Attempt.Exited(1) to LinuxProotProbe.Attempt.Hung(992),
+                    LinuxProotProbe.Attempt.Exited(1) to LinuxProotProbe.Attempt.Cancelled,
+                )
+            for ((normal, compat) in attempts) {
+                NodeCompatState.writeProotCompat(rootfs)
+                val runner =
+                    FakeRunner(rootfs) { mode ->
+                        assertTrue("marker must stay set during $mode", NodeCompatState.prootCompat(rootfs))
+                        if (mode == LinuxProotProbe.Mode.NORMAL) normal else compat
+                    }
+
+                LinuxProotProbe.retryFast(runner)
+
+                assertTrue(
+                    "prior compat marker must survive every unsuccessful probe",
+                    NodeCompatState.prootCompat(rootfs),
+                )
+                assertEquals("an unsuccessful retry must never clear a prior marker", 0, runner.clearCalls)
+            }
+        }
+
+    @Test
     fun `B-LINUX-486 isCompatibleFallback flags persisted marker or live ptrace mode`() {
         assertFalse(LinuxProotProbe.isCompatibleFallback(compatMarker = false, liveProotMode = "seccomp"))
         assertFalse(LinuxProotProbe.isCompatibleFallback(compatMarker = false, liveProotMode = "unknown"))
         assertFalse(LinuxProotProbe.isCompatibleFallback(compatMarker = false, liveProotMode = null))
         assertTrue(LinuxProotProbe.isCompatibleFallback(compatMarker = true, liveProotMode = "unknown"))
         assertTrue(LinuxProotProbe.isCompatibleFallback(compatMarker = false, liveProotMode = "ptrace"))
+    }
+
+    /** Looks up the new rule so the old code fails as a test, rather than failing test compilation. */
+    private fun callPhoneIdle(serverRunning: Boolean, serverIdle: Boolean, agentBusy: Boolean): Boolean {
+        val method =
+            LinuxFastRetry::class.java.getDeclaredMethod(
+                "phoneIdle",
+                Boolean::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType,
+            )
+        return method.invoke(LinuxFastRetry, serverRunning, serverIdle, agentBusy) as Boolean
+    }
+
+    @Test
+    fun `B-LINUX-486 active agent work keeps the phone busy even when OpenCode is stopped`() {
+        assertFalse(callPhoneIdle(serverRunning = false, serverIdle = false, agentBusy = true))
+        assertFalse(callPhoneIdle(serverRunning = true, serverIdle = true, agentBusy = true))
+        assertFalse(callPhoneIdle(serverRunning = true, serverIdle = false, agentBusy = false))
+        assertTrue(callPhoneIdle(serverRunning = true, serverIdle = true, agentBusy = false))
+        assertTrue(callPhoneIdle(serverRunning = false, serverIdle = false, agentBusy = false))
     }
 
     private fun running(openCode: Boolean, helper: Boolean) =
