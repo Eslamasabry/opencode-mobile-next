@@ -736,9 +736,9 @@
     <string name="appUpdateFailNetwork">Tidak dapat menghubungi GitHub, jadi periksa koneksi Anda lalu coba lagi.</string>
     <string name="appUpdateFailNoFile">Rilis ini belum memiliki berkas untuk ponsel Anda, jadi coba lagi nanti.</string>
     <string name="appUpdateFailChecksum">Unduhan tidak cocok dengan checksum-nya, jadi coba unduh ulang.</string>
-    <string name="appUpdateFailSigner">Unduhan ini tidak ditandatangani seperti aplikasi Anda, jadi lihat rilis di GitHub atau pasang versi yang cocok.</string>
-    <string name="appUpdateFailPackage">Unduhan ini untuk aplikasi lain, jadi lihat rilis di GitHub untuk memeriksa paketnya.</string>
-    <string name="appUpdateFailVersion">Unduhan ini tidak lebih baru dari aplikasi Anda, jadi lihat rilis di GitHub untuk memeriksa versinya.</string>
+    <string name="appUpdateFailSigner">Unduhan ini tidak ditandatangani seperti aplikasi Anda, jadi tidak dipasang dan aplikasi akan mencari versi yang cocok di sini.</string>
+    <string name="appUpdateFailPackage">Unduhan ini untuk aplikasi lain, jadi tidak dipasang dan aplikasi akan mencari yang benar di sini.</string>
+    <string name="appUpdateFailVersion">Unduhan ini tidak lebih baru dari aplikasi Anda, jadi tidak dipasang dan aplikasi akan mencari versi yang lebih baru di sini.</string>
     <string name="appUpdateFailStorage">Ruang penyimpanan tidak cukup untuk menyimpan unduhan, jadi kosongkan ruang lalu coba lagi.</string>
     <string name="appUpdateFailInstaller">Android tidak dapat menyelesaikan pemasangan, jadi coba pasang lagi.</string>
     <string name="appUpdateCurrentVersion">Versi %1$s</string>

@@ -78,7 +78,6 @@ import io.github.eslamasabry.oc.ui.words.res.appUpdateInstalling
 import io.github.eslamasabry.oc.ui.words.res.appUpdateNeverChecked
 import io.github.eslamasabry.oc.ui.words.res.appUpdateNoBrowser
 import io.github.eslamasabry.oc.ui.words.res.appUpdateNotInstalled
-import io.github.eslamasabry.oc.ui.words.res.appUpdateOpenRelease
 import io.github.eslamasabry.oc.ui.words.res.appUpdateOwnSignature
 import io.github.eslamasabry.oc.ui.words.res.appUpdatePercent
 import io.github.eslamasabry.oc.ui.words.res.appUpdatePermissionNeeded
@@ -329,12 +328,6 @@ private fun mainAction(action: UpdatesAction, actions: UpdatesActions): KitLineA
             KitLineAction(
                 stringResource(Res.string.appUpdateTryAgain),
                 actions::onTryAgain,
-                testTag = "updates-update",
-            )
-        UpdatesAction.OpenRelease ->
-            KitLineAction(
-                stringResource(Res.string.appUpdateOpenRelease),
-                actions::onOpenRelease,
                 testTag = "updates-update",
             )
         UpdatesAction.Cancel ->

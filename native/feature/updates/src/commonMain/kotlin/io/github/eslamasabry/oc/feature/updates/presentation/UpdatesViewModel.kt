@@ -8,7 +8,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import io.github.eslamasabry.oc.core.common.AppCoroutineScope
-import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.engine.updates.AppUpdates
 import io.github.eslamasabry.oc.engine.updates.UpdatePhase
@@ -77,17 +76,6 @@ public class UpdatesViewModel(
         val now = updates.state.value
         if (now.phase == UpdatePhase.Failed && !now.retryHelps) return
         appScope.launch { updates.updateNow() }
-    }
-
-    override fun onOpenRelease() {
-        val url = updates.state.value.release?.pageUrl.orEmpty()
-        if (url.isEmpty()) return
-        viewModelScope.launch {
-            val result = links.openReleasePage(url)
-            if (result is Outcome.Failed && result.failure is Failure.Device) {
-                localLinks.update { it.copy(noBrowser = true) }
-            }
-        }
     }
 
     override fun onCheckNow() {

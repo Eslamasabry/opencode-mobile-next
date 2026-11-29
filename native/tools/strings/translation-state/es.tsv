@@ -1091,10 +1091,10 @@ appUpdateFailChecksum	34624dd6f4
 appUpdateFailInstaller	4ab737662b
 appUpdateFailNetwork	bef3de33b5
 appUpdateFailNoFile	bc54da1927
-appUpdateFailPackage	09b9dabd1e
-appUpdateFailSigner	52e54dcad1
+appUpdateFailPackage	c4ce6af591
+appUpdateFailSigner	8b90a64aa7
 appUpdateFailStorage	0894ac7581
-appUpdateFailVersion	8bf05ea8c0
+appUpdateFailVersion	d27bcc2b0e
 appUpdateFileSignature	1d1c48b268
 appUpdateInstall	530a7e7430
 appUpdateInstallReadyTitle	96f56d614d

@@ -799,9 +799,9 @@
     <string name="appUpdateFailNetwork">Não foi possível acessar o GitHub, então verifique sua conexão e tente novamente.</string>
     <string name="appUpdateFailNoFile">Esta versão ainda não tem um arquivo para o seu celular, então tente novamente mais tarde.</string>
     <string name="appUpdateFailChecksum">O arquivo baixado não correspondeu ao checksum, então tente baixar novamente.</string>
-    <string name="appUpdateFailSigner">Este arquivo não tem a mesma assinatura do seu app, então veja a versão no GitHub ou instale uma versão compatível.</string>
-    <string name="appUpdateFailPackage">Este arquivo é para outro app, então veja a versão no GitHub para conferir o pacote.</string>
-    <string name="appUpdateFailVersion">Este arquivo não é mais recente que o seu app, então veja a versão no GitHub para conferir a versão.</string>
+    <string name="appUpdateFailSigner">Este arquivo não tem a mesma assinatura do seu app, então não foi instalado e o app vai procurar aqui uma versão compatível.</string>
+    <string name="appUpdateFailPackage">Este arquivo é para outro app, então não foi instalado e o app vai procurar aqui o arquivo certo.</string>
+    <string name="appUpdateFailVersion">Este arquivo não é mais recente que o seu app, então não foi instalado e o app vai procurar aqui uma versão mais nova.</string>
     <string name="appUpdateFailStorage">Não havia espaço suficiente para salvar o arquivo, então libere espaço e tente novamente.</string>
     <string name="appUpdateFailInstaller">O Android não conseguiu concluir a instalação, então tente instalar novamente.</string>
     <string name="appUpdateCurrentVersion">Versão %1$s</string>

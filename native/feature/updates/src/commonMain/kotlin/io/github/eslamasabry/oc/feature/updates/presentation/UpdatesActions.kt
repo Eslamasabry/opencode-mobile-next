@@ -34,9 +34,6 @@ public interface UpdatesActions {
     /** After a failure that another try can fix (network, storage, installer, checksum, no file). */
     public fun onTryAgain()
 
-    /** After a refusal the same file would get again (signer, package, version): the release page on GitHub. */
-    public fun onOpenRelease()
-
     public fun onCheckNow()
 
     /** The "Check GitHub for new versions" switch. */

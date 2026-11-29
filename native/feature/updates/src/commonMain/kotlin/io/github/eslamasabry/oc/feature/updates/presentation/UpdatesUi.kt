@@ -59,7 +59,7 @@ public enum class UpdatesLine {
 }
 
 /** The one main action of the version row (Flutter `_UpdatesBody` `action`). */
-public enum class UpdatesAction { Update, TryAgain, OpenRelease, Cancel, Install }
+public enum class UpdatesAction { Update, TryAgain, Cancel, Install }
 
 /** Parsed certificate fingerprints for a signer-mismatch failure, shown only under Details (B-218). */
 public data class SignerDetails(val own: String, val update: String)
@@ -200,15 +200,9 @@ private fun checkedLineFor(state: AppUpdateState, now: Instant): Pair<UpdatesLin
 private fun actionFor(state: AppUpdateState): UpdatesAction? =
     when (state.phase) {
         UpdatePhase.Available -> if (state.release != null) UpdatesAction.Update else null
-        UpdatePhase.Failed -> {
-            val release = state.release
-            when {
-                release == null -> null
-                state.retryHelps -> UpdatesAction.TryAgain
-                release.pageUrl.isNotEmpty() -> UpdatesAction.OpenRelease
-                else -> null
-            }
-        }
+        // A refusal the same file would get again (signer, package, version) offers no action: people are
+        // never sent to GitHub to update (owner #30); Check now stays on the page.
+        UpdatePhase.Failed -> if (state.release != null && state.retryHelps) UpdatesAction.TryAgain else null
         UpdatePhase.Downloading -> UpdatesAction.Cancel
         UpdatePhase.ReadyToInstall -> UpdatesAction.Install
         UpdatePhase.None, UpdatePhase.Checking, UpdatePhase.Verifying, UpdatePhase.Installing -> null

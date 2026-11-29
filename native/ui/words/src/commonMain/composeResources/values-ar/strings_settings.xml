@@ -853,9 +853,9 @@
     <string name="appUpdateFailNetwork">تعذّر الوصول إلى GitHub، فتحقّق من الاتصال وحاول مجدداً.</string>
     <string name="appUpdateFailNoFile">لا يوجد ملف لهذا الإصدار لهاتفك بعد، فحاول لاحقاً.</string>
     <string name="appUpdateFailChecksum">لم يطابق التنزيل قيمة التحقّق، فأعد التنزيل مرة أخرى.</string>
-    <string name="appUpdateFailSigner">هذا التنزيل ليس موقّعاً مثل تطبيقك، فاعرض الإصدار على GitHub أو ثبّت نسخة مطابقة.</string>
-    <string name="appUpdateFailPackage">هذا التنزيل لتطبيق مختلف، فاعرض الإصدار على GitHub للتحقّق من الحزمة.</string>
-    <string name="appUpdateFailVersion">هذا التنزيل ليس أحدث من تطبيقك، فاعرض الإصدار على GitHub للتحقّق من الإصدار.</string>
+    <string name="appUpdateFailSigner">هذا التنزيل ليس موقّعاً مثل تطبيقك، لذا لم يُثبَّت وسيبحث التطبيق هنا عن نسخة مطابقة.</string>
+    <string name="appUpdateFailPackage">هذا التنزيل لتطبيق مختلف، لذا لم يُثبَّت وسيبحث التطبيق هنا عن التنزيل الصحيح.</string>
+    <string name="appUpdateFailVersion">هذا التنزيل ليس أحدث من تطبيقك، لذا لم يُثبَّت وسيبحث التطبيق هنا عن إصدار أحدث.</string>
     <string name="appUpdateFailStorage">لا توجد مساحة كافية لحفظ التنزيل، فأفرغ مساحة وحاول مجدداً.</string>
     <string name="appUpdateFailInstaller">تعذّر على Android إكمال التثبيت، فحاول التثبيت مجدداً.</string>
     <string name="appUpdateCurrentVersion">نسخة %1$s</string>

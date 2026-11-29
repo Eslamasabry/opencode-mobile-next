@@ -105,7 +105,6 @@ class UpdatesScreenUiTest {
 
         override fun onTryAgain() { calls += "tryAgain" }
 
-        override fun onOpenRelease() { calls += "openRelease" }
 
         override fun onCheckNow() { calls += "checkNow" }
 

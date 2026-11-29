@@ -736,9 +736,9 @@
     <string name="appUpdateFailNetwork">Không thể kết nối GitHub, nên hãy kiểm tra mạng và thử lại.</string>
     <string name="appUpdateFailNoFile">Bản phát hành này chưa có tệp cho điện thoại của bạn, nên hãy thử lại sau.</string>
     <string name="appUpdateFailChecksum">Tệp tải xuống không khớp mã kiểm tra, nên hãy thử tải lại.</string>
-    <string name="appUpdateFailSigner">Tệp tải xuống không có cùng chữ ký với ứng dụng của bạn, nên hãy xem bản phát hành trên GitHub hoặc cài bản tương thích.</string>
-    <string name="appUpdateFailPackage">Tệp tải xuống dành cho ứng dụng khác, nên hãy xem bản phát hành trên GitHub để kiểm tra gói.</string>
-    <string name="appUpdateFailVersion">Tệp tải xuống không mới hơn ứng dụng của bạn, nên hãy xem bản phát hành trên GitHub để kiểm tra phiên bản.</string>
+    <string name="appUpdateFailSigner">Tệp tải xuống không có cùng chữ ký với ứng dụng của bạn, nên chưa được cài đặt và ứng dụng sẽ tìm bản phù hợp tại đây.</string>
+    <string name="appUpdateFailPackage">Tệp tải xuống dành cho ứng dụng khác, nên chưa được cài đặt và ứng dụng sẽ tìm tệp đúng tại đây.</string>
+    <string name="appUpdateFailVersion">Tệp tải xuống không mới hơn ứng dụng của bạn, nên chưa được cài đặt và ứng dụng sẽ tìm phiên bản mới hơn tại đây.</string>
     <string name="appUpdateFailStorage">Không đủ dung lượng để lưu tệp tải xuống, nên hãy giải phóng bộ nhớ và thử lại.</string>
     <string name="appUpdateFailInstaller">Android không thể hoàn tất cài đặt, nên hãy thử cài đặt lại.</string>
     <string name="appUpdateCurrentVersion">Phiên bản %1$s</string>

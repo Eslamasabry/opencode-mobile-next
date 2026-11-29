@@ -806,9 +806,9 @@
     <string name="appUpdateFailNetwork">Не удалось подключиться к GitHub — проверьте соединение и повторите попытку.</string>
     <string name="appUpdateFailNoFile">Для вашего телефона в этом выпуске ещё нет файла, поэтому попробуйте позже.</string>
     <string name="appUpdateFailChecksum">Контрольная сумма файла не совпала, поэтому скачайте его ещё раз.</string>
-    <string name="appUpdateFailSigner">Подпись этого файла отличается от подписи приложения, поэтому откройте выпуск на GitHub или установите совместимую сборку.</string>
-    <string name="appUpdateFailPackage">Этот файл предназначен для другого приложения, поэтому откройте выпуск на GitHub и проверьте пакет.</string>
-    <string name="appUpdateFailVersion">Этот файл не новее вашего приложения, поэтому откройте выпуск на GitHub и проверьте версию.</string>
+    <string name="appUpdateFailSigner">Подпись этого файла отличается от подписи приложения, поэтому он не установлен, и приложение поищет здесь подходящую сборку.</string>
+    <string name="appUpdateFailPackage">Этот файл предназначен для другого приложения, поэтому он не установлен, и приложение поищет здесь нужный.</string>
+    <string name="appUpdateFailVersion">Этот файл не новее вашего приложения, поэтому он не установлен, и приложение поищет здесь более новую версию.</string>
     <string name="appUpdateFailStorage">Недостаточно места для сохранения загрузки — освободите память и повторите попытку.</string>
     <string name="appUpdateFailInstaller">Android не смог завершить установку, поэтому попробуйте установить ещё раз.</string>
     <string name="appUpdateCurrentVersion">Версия %1$s</string>

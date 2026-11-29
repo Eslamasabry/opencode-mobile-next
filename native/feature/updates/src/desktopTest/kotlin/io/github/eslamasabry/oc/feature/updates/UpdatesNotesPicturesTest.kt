@@ -278,7 +278,6 @@ class UpdatesNotesPicturesTest {
 
         override fun onTryAgain() = Unit
 
-        override fun onOpenRelease() = Unit
 
         override fun onCheckNow() = Unit
 

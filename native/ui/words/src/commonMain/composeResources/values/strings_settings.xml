@@ -778,9 +778,9 @@
     <string name="appUpdateFailNetwork">Couldn't reach GitHub, so check your connection and try again.</string>
     <string name="appUpdateFailNoFile">This release has no file for your phone yet, so try again later.</string>
     <string name="appUpdateFailChecksum">The download didn't match its checksum, so try downloading it again.</string>
-    <string name="appUpdateFailSigner">This download isn't signed like your app, so view the release on GitHub or install a matching build.</string>
-    <string name="appUpdateFailPackage">This download is for a different app, so view the release on GitHub to check the package.</string>
-    <string name="appUpdateFailVersion">This download isn't newer than your app, so view the release on GitHub to check the version.</string>
+    <string name="appUpdateFailSigner">This download isn't signed like your app, so it wasn't installed and the app will check here for a matching build.</string>
+    <string name="appUpdateFailPackage">This download is for a different app, so it wasn't installed and the app will check here for the right one.</string>
+    <string name="appUpdateFailVersion">This download isn't newer than your app, so it wasn't installed and the app will check here for a newer one.</string>
     <string name="appUpdateFailStorage">There wasn't enough space to save the download, so free some space and try again.</string>
     <string name="appUpdateFailInstaller">Android couldn't finish the install, so try installing it again.</string>
     <string name="appUpdateCurrentVersion">Version %1$s</string>

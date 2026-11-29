@@ -741,9 +741,9 @@
     <string name="appUpdateFailNetwork">GitHubに接続できなかったため、接続を確認してもう一度お試しください。</string>
     <string name="appUpdateFailNoFile">このリリースにはこのスマートフォン向けのファイルがまだないため、あとでもう一度お試しください。</string>
     <string name="appUpdateFailChecksum">ダウンロードしたファイルのチェックサムが一致しなかったため、もう一度ダウンロードしてください。</string>
-    <string name="appUpdateFailSigner">このダウンロードは現在のアプリと署名が異なるため、GitHubでリリースを確認するか一致するビルドをインストールしてください。</string>
-    <string name="appUpdateFailPackage">このダウンロードは別のアプリ向けのため、GitHubでリリースを開いてパッケージを確認してください。</string>
-    <string name="appUpdateFailVersion">このダウンロードは現在のアプリより新しくないため、GitHubでリリースを開いてバージョンを確認してください。</string>
+    <string name="appUpdateFailSigner">このダウンロードは現在のアプリと署名が異なるためインストールされず、アプリがここで一致するビルドを確認します。</string>
+    <string name="appUpdateFailPackage">このダウンロードは別のアプリ向けのためインストールされず、アプリがここで正しいものを確認します。</string>
+    <string name="appUpdateFailVersion">このダウンロードは現在のアプリより新しくないためインストールされず、アプリがここで新しいバージョンを確認します。</string>
     <string name="appUpdateFailStorage">ダウンロードを保存する空き容量が足りないため、容量を空けてからもう一度お試しください。</string>
     <string name="appUpdateFailInstaller">Androidでインストールを完了できなかったため、もう一度インストールをお試しください。</string>
     <string name="appUpdateCurrentVersion">バージョン%1$s</string>
