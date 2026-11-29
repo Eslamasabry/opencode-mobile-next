@@ -608,8 +608,6 @@ internal constructor(
                                 "runtime" to "openCode2",
                             )
                         val script = PhoneServerScripts.server()
-                        // B-486: try fast mode once before starting Linux if it fell back to compatible mode earlier.
-                        linux.maybeAutoRetryFastBeforeStart()
                         when (mode) {
                             LaunchMode.Manual ->
                                 linux.startServer(script, PhoneServerScripts.PORT, recipe)

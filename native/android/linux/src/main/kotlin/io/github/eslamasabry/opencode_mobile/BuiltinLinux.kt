@@ -2918,39 +2918,6 @@ class BuiltinLinux(private val context: Context) {
     }
 
     private val autoFastProbeLock = Any()
-    private val autoFastTried = java.util.concurrent.atomic.AtomicBoolean(false)
-
-    /** Whether an automatic fast-mode probe has already run during this Linux run. */
-    fun autoFastTriedThisRun(): Boolean = autoFastTried.get()
-
-    /** Records that an automatic fast-mode probe fell back during this Linux run (reset on next restart). */
-    fun markAutoFastTried() {
-        autoFastTried.set(true)
-    }
-
-    /**
-     * B-486: tries fast (seccomp) proot mode automatically once before the phone's Linux starts
-     * when it previously fell back to compatible mode. Already fast -> instant no-op. If fast
-     * mode fails or hangs, falls back to compatible mode silently (never throws). The tried flag
-     * is set only after the probe, so a parallel start waits on [autoFastProbeLock] until the
-     * mode settles. Must be called outside this instance's monitor so lock order stays strictly
-     * [autoFastProbeLock] -> this.
-     */
-    fun maybeAutoRetryFastBeforeStart() {
-        if (!installed || !serverCompat() || autoFastTried.get()) return
-        synchronized(autoFastProbeLock) {
-            if (!installed || !serverCompat() || autoFastTried.get()) return
-            try {
-                retryFastProotMode()
-            } catch (_: java.io.IOException) {
-                NodeCompatState.writeProotCompat(rootfs)
-            } catch (_: IllegalStateException) {
-                NodeCompatState.writeProotCompat(rootfs)
-            } finally {
-                autoFastTried.set(true)
-            }
-        }
-    }
 
     /**
      * Whether built-in Linux is currently in compatible (slower, no-seccomp) fallback mode: by the saved mode, by
@@ -3022,7 +2989,7 @@ class BuiltinLinux(private val context: Context) {
     /**
      * B-486: tests fast (normal) proot mode once, falling back to compatible mode if it fails or
      * hangs. The compat marker stays until fast mode answers. The probe lock is held for the
-     * whole probe so an idle retry and a cold start cannot race.
+     * whole probe so two idle retries cannot race. Cold start does not call this.
      */
     fun retryFastProotMode(
         isCancelled: () -> Boolean = { false },
@@ -6304,8 +6271,6 @@ exec gc supervisor run
 
     @Synchronized
     fun stopServer(forPhoneEngineSetup: Boolean = false) {
-        // B-486: the next Linux start/restart is allowed to try fast mode again on its own.
-        autoFastTried.set(false)
         stoppedPhoneServer = null
         if (forPhoneEngineSetup)
             services[SERVER]

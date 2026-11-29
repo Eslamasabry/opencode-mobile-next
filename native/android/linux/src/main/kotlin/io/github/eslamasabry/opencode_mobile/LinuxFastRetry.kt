@@ -1,5 +1,7 @@
 package io.github.eslamasabry.opencode_mobile
 
+import java.io.File
+
 /**
  * B-486: what one tap on "Try fast mode again" (Settings › Help) may do. Pure: the phone is read elsewhere and the
  * restarts are the app's.
@@ -45,6 +47,99 @@ object LinuxFastRetry {
         !agentBusy && (!serverRunning || serverIdle)
 
     /**
+     * Whether OpenCode may be restarted now. Re-checked immediately before the restart: an agent that started
+     * working after the plan was made still blocks it, and a server that may not be replaced is left alone.
+     */
+    fun openCodeRestartAllowed(agentBusy: Boolean, mayUpdate: Boolean): Boolean = !agentBusy && mayUpdate
+
+    /** How long one automatic fast probe blocks the next, unless the app version changes first. */
+    const val COOLDOWN_WINDOW_MS: Long = 7L * 24 * 60 * 60 * 1000
+
+    /**
+     * Whether an automatic fast probe may run. A saved attempt blocks another while [versionName] and [versionCode]
+     * are unchanged and fewer than [COOLDOWN_WINDOW_MS] have passed. A missing record, a new version, or a week
+     * since the attempt allows one. The record is on disk, so a process kill does not allow another attempt.
+     */
+    fun cooldownAllows(
+        savedVersionName: String?,
+        savedVersionCode: Int,
+        savedAtEpochMs: Long,
+        versionName: String,
+        versionCode: Int,
+        nowEpochMs: Long,
+    ): Boolean {
+        if (savedVersionName.isNullOrEmpty()) return true
+        if (savedVersionName != versionName || savedVersionCode != versionCode) return true
+        return nowEpochMs - savedAtEpochMs >= COOLDOWN_WINDOW_MS
+    }
+
+    /** The on-disk cooldown as `versionName|versionCode|triedAtEpochMs`, or null when it is missing or unreadable. */
+    fun readCooldownText(file: File): String? = CooldownFile.read(file)
+
+    /** Writes the cooldown atomically. A symlink is refused so the write cannot leave the app's folder. */
+    fun writeCooldown(file: File, versionName: String, versionCode: Int, triedAtEpochMs: Long) {
+        CooldownFile.write(file, versionName, versionCode, triedAtEpochMs)
+    }
+
+    private object CooldownFile {
+        private const val MAX_BYTES = 256L
+
+        fun read(file: File): String? =
+            try {
+                val text = raw(file) ?: return null
+                val parts = text.split('|')
+                val wellFormed =
+                    parts.size == 3 &&
+                        parts[0].isNotEmpty() &&
+                        parts[1].toIntOrNull() != null &&
+                        parts[2].toLongOrNull() != null
+                text.takeIf { wellFormed }
+            } catch (_: java.io.IOException) {
+                null
+            } catch (_: SecurityException) {
+                null
+            }
+
+        fun write(file: File, versionName: String, versionCode: Int, triedAtEpochMs: Long) {
+            val parent = file.parentFile
+            val nameSafe = versionName.isNotEmpty() && '|' !in versionName && '\n' !in versionName
+            if (parent != null && nameSafe) writeAt(file, parent, "$versionName|$versionCode|$triedAtEpochMs")
+        }
+
+        private fun raw(file: File): String? {
+            val readable = file.isFile && !isLink(file) && file.length() <= MAX_BYTES
+            return if (readable) file.readText().trim() else null
+        }
+
+        private fun writeAt(file: File, parent: File, text: String) {
+            try {
+                val tmp = File(parent, "${file.name}.new")
+                val ready = !isLink(file) && !isLink(parent) && !isLink(tmp) && (parent.isDirectory || parent.mkdirs())
+                if (ready) replace(file, tmp, text)
+            } catch (_: java.io.IOException) {
+                // A failed write leaves the previous record; the next idle retry can try again.
+            } catch (_: SecurityException) {
+                // A failed write leaves the previous record; the next idle retry can try again.
+            }
+        }
+
+        private fun replace(file: File, tmp: File, text: String) {
+            tmp.writeText(text)
+            if (!tmp.renameTo(file) && !isLink(file)) file.writeText(text)
+            if (tmp.exists()) tmp.delete()
+        }
+
+        private fun isLink(file: File): Boolean =
+            try {
+                java.nio.file.Files.isSymbolicLink(file.toPath())
+            } catch (_: java.io.IOException) {
+                true
+            } catch (_: SecurityException) {
+                true
+            }
+    }
+
+    /**
      * Something that runs in compatible mode has to start again, which is safe only while the phone's work is idle
      * ([idle]): a phone that is not idle refuses the tap and nothing is touched. With nothing to restart, fast mode
      * is tested whatever is running.
@@ -67,8 +162,8 @@ object LinuxFastRetry {
 
     /**
      * B-486: automatic fast-mode retry decision (no user toggle). Decides whether to probe fast mode and/or
-     * restart components running in compatible mode when Linux next restarts or when no agent is working.
-     * Already fast -> no-op; active work -> defer; already fell back this run -> wait for next restart.
+     * restart components running in compatible mode when no agent is working. Already fast -> no-op; active
+     * work -> defer; [alreadyTriedThisRun] (the on-disk cooldown) -> no new probe.
      */
     fun autoPlan(
         compatMarker: Boolean,

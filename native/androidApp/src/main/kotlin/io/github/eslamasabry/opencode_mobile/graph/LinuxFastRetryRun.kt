@@ -12,6 +12,7 @@ import io.github.eslamasabry.oc.core.common.attempt
 import io.github.eslamasabry.oc.core.common.pace.Visibility
 import io.github.eslamasabry.opencode_mobile.BuiltinLinux
 import io.github.eslamasabry.opencode_mobile.LinuxFastRetry
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -177,13 +178,17 @@ class LinuxFastAutoRetry(
             override suspend fun idle(): Boolean = phoneIdle()
 
             override suspend fun probe(): Outcome<BuiltinLinux.FastModeRetry> =
-                withContext(dispatchers.io) { attempt(::classifyRuntime) { linux.retryFastProotMode() } }
+                withContext(dispatchers.io) {
+                    markCooldown()
+                    attempt(::classifyRuntime) { linux.retryFastProotMode() }
+                }
 
             override suspend fun restartOpenCode(): Boolean {
                 val runtime = builtinRuntime.value
-                return runtime.mayUpdate() &&
-                    runtime.stopToReplace() is Outcome.Ok &&
-                    runtime.startServer() is Outcome.Ok
+                val allowed =
+                    LinuxFastRetry.openCodeRestartAllowed(runtime.agentWorkBusy(), runtime.mayUpdate())
+                if (!allowed || runtime.agentWorkBusy()) return false
+                return runtime.stopToReplace() is Outcome.Ok && runtime.startServer() is Outcome.Ok
             }
 
             override suspend fun restartHelper(): Boolean =
@@ -232,11 +237,8 @@ class LinuxFastAutoRetry(
         if (visibility.state.value != Visibility.Foreground) return
         if (!lane.tryLock()) return
         try {
-            val alreadyTried = withContext(dispatchers.io) { linux.autoFastTriedThisRun() }
-            val end = runner.tryAuto(alreadyTriedThisRun = alreadyTried)
-            if (end == LinuxFastRetryRun.End.Fallback && !alreadyTried) {
-                withContext(dispatchers.io) { linux.markAutoFastTried() }
-            }
+            val cooled = withContext(dispatchers.io) { cooldownBlocks() }
+            val end = runner.tryAuto(alreadyTriedThisRun = cooled)
             if (end == LinuxFastRetryRun.End.Fast || end == LinuxFastRetryRun.End.Waiting) {
                 changes.update { it + 1 }
             }
@@ -244,6 +246,44 @@ class LinuxFastAutoRetry(
             lane.unlock()
         }
     }
+
+    private fun cooldownFile(): File = File(application.filesDir, "oc.fast-retry-cooldown")
+
+    /** True when a saved attempt for this app version is still inside the 7-day window. */
+    private fun cooldownBlocks(): Boolean {
+        val version = installedVersion() ?: return true
+        val saved = LinuxFastRetry.readCooldownText(cooldownFile())?.split('|')
+        return !LinuxFastRetry.cooldownAllows(
+            savedVersionName = saved?.getOrNull(0),
+            savedVersionCode = saved?.getOrNull(1)?.toIntOrNull() ?: 0,
+            savedAtEpochMs = saved?.getOrNull(2)?.toLongOrNull() ?: 0L,
+            versionName = version.first,
+            versionCode = version.second,
+            nowEpochMs = System.currentTimeMillis(),
+        )
+    }
+
+    /** Records the attempt before the probe, so a kill during the probe cannot reset the cooldown. */
+    private fun markCooldown() {
+        val version = installedVersion() ?: return
+        LinuxFastRetry.writeCooldown(cooldownFile(), version.first, version.second, System.currentTimeMillis())
+    }
+
+    private fun installedVersion(): Pair<String, Int>? =
+        try {
+            val info = application.packageManager.getPackageInfo(application.packageName, 0)
+            val name = info.versionName?.takeIf { it.isNotEmpty() } ?: return null
+            @Suppress("DEPRECATION")
+            val code =
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    info.longVersionCode.toInt()
+                } else {
+                    info.versionCode
+                }
+            name to code
+        } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+            null
+        }
 }
 
 @ContributesTo(AppScope::class)

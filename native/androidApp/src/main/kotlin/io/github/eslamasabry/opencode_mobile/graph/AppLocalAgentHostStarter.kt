@@ -210,8 +210,6 @@ class AppLocalAgentHostStarter(
                         if (!linux.installed) Outcome.Failed(Failure.Runtime(RuntimeProblem.NotInstalled))
                         else if (phone.state.value.needsRestart) unavailable()
                         else {
-                            // B-486: try fast mode once before starting the helper if Linux fell back earlier.
-                            linux.maybeAutoRetryFastBeforeStart()
                             linux.startPhoneAgentHelper(
                                 owner.raw,
                                 password,
