@@ -202,13 +202,16 @@ class NewConversationLongDraftTest {
     @Test
     fun `B-170-2 with a 100 000 letter draft a key, its saving, a model and an agent each land in bound`() =
         kitUiTest {
-            val host = Host(saveMs = SAVE_MS).apply { drafts[dir] = long }
+            val host =
+                Host(saveMs = SAVE_MS).apply {
+                    drafts[dir] = long
+                    reading.complete(Outcome.Ok(ready))
+                }
             val vm = open(host)
             setContent {
                 val state by vm.state.collectAsState()
                 Themed { NewConversationScreen(state, vm) }
             }
-            host.reading.complete(Outcome.Ok(ready))
             awaitReal("the long draft fills the box") { fieldText()?.length == LONG }
             onNode(hasSetTextAction()).performTouchInput { click() }
             waitForIdle()
