@@ -9,6 +9,12 @@ public data class EditorialScale(
     init {
         require(stops.size == 10) { "An editorial scale has exactly 10 stops" }
     }
+
+    /** Stop 400: the dark-theme accent step. */
+    public val stop400: Argb get() = stops[4]
+
+    /** Stop 600: the light-theme accent step. */
+    public val stop600: Argb get() = stops[6]
 }
 
 /** The owner-approved editorial primitives: ten families, each with ten exact stops. */

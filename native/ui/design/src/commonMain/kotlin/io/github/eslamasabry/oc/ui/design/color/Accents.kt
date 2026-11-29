@@ -25,9 +25,9 @@ public object Accents {
     /** Graphite's own main-accent choices: Indigo (the default), Sky and Sage. */
     public val graphite: List<AccentSwatch> =
         listOf(
-            AccentSwatch("indigo", argb(0xFF7E9AFF), argb(0xFF3A4FD1)),
-            AccentSwatch("sky", argb(0xFF6BA8D9), argb(0xFF3071A1)),
-            AccentSwatch("sage", argb(0xFF90AA8D), argb(0xFF5B7457)),
+            AccentSwatch("indigo", EditorialPalette.indigo.stop400, EditorialPalette.indigo.stop600),
+            AccentSwatch("sky", EditorialPalette.sky.stop400, EditorialPalette.sky.stop600),
+            AccentSwatch("sage", EditorialPalette.sage.stop400, EditorialPalette.sage.stop600),
         )
 
     /** The swatch stored as [id]; null for "Match theme" or an unknown id (Dart `appearanceAccentById`). */

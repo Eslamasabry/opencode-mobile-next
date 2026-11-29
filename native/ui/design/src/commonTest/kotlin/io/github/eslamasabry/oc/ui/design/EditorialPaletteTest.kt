@@ -1,5 +1,6 @@
 package io.github.eslamasabry.oc.ui.design
 
+import io.github.eslamasabry.oc.ui.design.color.Argb
 import io.github.eslamasabry.oc.ui.design.color.EditorialPalette
 import io.github.eslamasabry.oc.ui.design.color.Graphite
 import io.github.eslamasabry.oc.ui.design.color.Roles
@@ -153,36 +154,42 @@ class EditorialPaletteTest {
     fun `B-KIT-003 editorial text and accent roles meet AA on every required surface`() {
         val failures = mutableListOf<String>()
         for ((mode, roles) in listOf("light" to Graphite.light, "dark" to Graphite.dark)) {
-            val surfaces =
-                listOf(
-                    "ground" to roles.ground,
-                    "surface1" to roles.surface1,
-                    "surface2" to roles.surface2,
-                )
-            val colors =
-                listOf(
-                    "text1" to roles.text1,
-                    "text2" to roles.text2,
-                    "text3" to roles.text3,
-                    "accent" to roles.accent,
-                    "partner" to roles.partner,
-                    "attention" to roles.attention,
-                    "success" to roles.success,
-                    "codeKeyword" to roles.codeKeyword,
-                    "codeString" to roles.codeString,
-                    "codeType" to roles.codeType,
-                )
-            for ((surfaceName, surface) in surfaces) {
-                for ((roleName, color) in colors) {
-                    val ratio = wcagContrast(color, surface)
-                    if (ratio < 4.5) failures += "$mode $roleName on $surfaceName: $ratio"
-                }
+            val colors = readableRoles(roles)
+            for ((surfaceName, surface) in cardSurfaces(roles)) {
+                recordBelowAa(failures, mode, colors, surfaceName, surface)
             }
-            for ((roleName, color) in colors.take(3)) {
-                val ratio = wcagContrast(color, roles.surface3)
-                if (ratio < 4.5) failures += "$mode $roleName on surface3: $ratio"
-            }
+            recordBelowAa(failures, mode, colors.take(3), "surface3", roles.surface3)
         }
         assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+    }
+
+    private fun cardSurfaces(roles: Roles): List<Pair<String, Argb>> =
+        listOf("ground" to roles.ground, "surface1" to roles.surface1, "surface2" to roles.surface2)
+
+    private fun readableRoles(roles: Roles): List<Pair<String, Argb>> =
+        listOf(
+            "text1" to roles.text1,
+            "text2" to roles.text2,
+            "text3" to roles.text3,
+            "accent" to roles.accent,
+            "partner" to roles.partner,
+            "attention" to roles.attention,
+            "success" to roles.success,
+            "codeKeyword" to roles.codeKeyword,
+            "codeString" to roles.codeString,
+            "codeType" to roles.codeType,
+        )
+
+    private fun recordBelowAa(
+        failures: MutableList<String>,
+        mode: String,
+        colors: List<Pair<String, Argb>>,
+        surfaceName: String,
+        surface: Argb,
+    ) {
+        for ((roleName, color) in colors) {
+            val ratio = wcagContrast(color, surface)
+            if (ratio < 4.5) failures += "$mode $roleName on $surfaceName: $ratio"
+        }
     }
 }
