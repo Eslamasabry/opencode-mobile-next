@@ -70,7 +70,7 @@ class NewConversationLongDraftTest {
             dir,
             emptyList(),
             listOf(NewConversationModel(first, "First"), NewConversationModel(other, "Other")),
-            listOf("build", "plan", "reviewer"),
+            listOf("build", "plan", "claude"),
             model = first,
             agent = "build",
             modes = listOf("build", "plan"),
@@ -229,9 +229,9 @@ class NewConversationLongDraftTest {
                 }) { runOnUiThread { vm.chooseModel(other) } }
             repeat(BURST) { type("d") }
             val agent =
-                millis("the reviewer agent is chosen and remembered", {
-                    vm.state.value.agent == "reviewer" && host.choices.lastOrNull()?.second == "reviewer"
-                }) { runOnUiThread { vm.chooseAgent("reviewer") } }
+                millis("the claude agent is chosen and remembered", {
+                    vm.state.value.agent == "claude" && host.choices.lastOrNull()?.second == "claude"
+                }) { runOnUiThread { vm.chooseAgent("claude") } }
             val measured = "key $key ms, saved $saved ms, model $model ms, agent $agent ms"
             println("B-170-2 measured with a $LONG letter draft: $measured")
             assertTrue(key <= KEY_BOUND_MS, "a key lands within $KEY_BOUND_MS ms ($measured)")
