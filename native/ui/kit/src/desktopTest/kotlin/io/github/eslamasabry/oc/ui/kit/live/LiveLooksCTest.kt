@@ -73,9 +73,7 @@ class LiveLooksCTest {
             drift = max(drift, channelDelta(ground, rgb))
         }
         assertTrue(worst >= 4.5, "${look.id} dark=$dark x$strength: secondary text contrast $worst")
-        // Per channel: the editorial Indigo accent's blue spans 227 from the dark ground where the old green spanned
-        // 208, so the same share of the way to the accent reads about 5 more; readability above is unchanged.
-        assertTrue(drift <= MAX_DRIFT, "${look.id} dark=$dark x$strength: strays $drift/255 from the ground")
+        assertTrue(drift <= 60, "${look.id} dark=$dark x$strength: strays $drift/255 from the ground")
     }
 
     @Test
@@ -95,9 +93,6 @@ class LiveLooksCTest {
         const val W = 270
         const val H = 600
         const val DENSITY = 2.625f / 4f
-
-        /** The low-contrast range, per channel: 60 under the old green, 64 for the Indigo's wider blue span. */
-        const val MAX_DRIFT = 64
 
         val shared =
             setOf(

@@ -368,9 +368,7 @@ class KitChoiceCardTest {
             val area = (node.boundsInRoot.width * node.boundsInRoot.height).roundToInt()
             val accentPx = boxAccentCount(px, node.boundsInRoot, accent)
             assertTrue(accentPx in 1..(area / 3), "look card check must be bare accent ($accentPx/$area)")
-            // A disc's fill is surface1 itself; the editorial dark surface1 (#252420) sits so near the ground that the
-            // check's faint edge over the ground falls within 0.02 of it, so only a near-exact match counts.
-            val discPx = boxColorCount(px, node.boundsInRoot, surface1, tol = 0.01f)
+            val discPx = boxColorCount(px, node.boundsInRoot, surface1, tol = 0.02f)
             assertEquals(0, discPx, "look card check must draw no surface1 disc behind it")
         }
 

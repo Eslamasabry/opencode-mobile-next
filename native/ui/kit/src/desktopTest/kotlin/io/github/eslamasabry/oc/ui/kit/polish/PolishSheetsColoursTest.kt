@@ -102,6 +102,20 @@ class PolishSheetsColoursTest {
         return accent
     }
 
+    private fun ComposeUiTest.greenCount(node: SemanticsNodeInteraction): Int {
+        val map = node.captureToImage().toPixelMap()
+        var green = 0
+        for (x in 0 until map.width)
+            for (y in 0 until map.height) {
+                val p = map[x, y].toArgb()
+                val r = p shr 16 and 0xFF
+                val g = p shr 8 and 0xFF
+                val b = p and 0xFF
+                if (g - r >= 40 && g - b >= 40) green++
+            }
+        return green
+    }
+
     private fun shot(out: File, mode: AppearanceMode, fontScale: Float, suffix: String) {
         val look = if (mode == AppearanceMode.Dark) "dark" else "light"
         val file = File(out, "5-$PHASE-kit-text-actions-$look-$suffix.png")
@@ -121,6 +135,8 @@ class PolishSheetsColoursTest {
                 val destructive = accentCount(onNodeWithTag("destructive"))
                 assertTrue(control > 0, "[$mode] the control, a plain text action, wears the accent ink ($control px)")
                 assertEquals(0, destructive, "[$mode] a destructive text action wears the accent ($destructive px)")
+                val green = greenCount(onNodeWithTag("destructive"))
+                assertEquals(0, green, "[$mode] a destructive text action wears the green ($green px)")
             }
     }
 
