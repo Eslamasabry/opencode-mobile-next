@@ -264,17 +264,21 @@ class UpdatesScreenUiTest {
     }
 
     @Test
-    fun `B-MIGR-012 a signer failure offers View release on GitHub, not Try again`() = runComposeUiTest {
+    fun `B-MIGR-012 a signer failure stays in the app and never sends to GitHub`() = runComposeUiTest {
+        val detail = "signer BB22, expected AA11"
         val actions =
-            page(available.copy(phase = UpdatePhase.Failed, failure = UpdateFailure.Signer, detail = "signer BB22, expected AA11"))
+            page(available.copy(phase = UpdatePhase.Failed, failure = UpdateFailure.Signer, detail = detail))
         onNodeWithText(
-                "This download isn't signed like your app, so view the release on GitHub or install a matching build.",
+                "This download isn't signed like your app, so it wasn't installed and the app will check " +
+                    "here for a matching build.",
             )
             .assertExists()
         assertTrue(!shows("Try again"))
+        assertTrue(!shows("View release on GitHub"))
+        assertTrue(!shows("Open on GitHub"))
         assertTrue(onAllNodesWithText("BB22", substring = true).fetchSemanticsNodes().isEmpty())
-        onNodeWithText("View release on GitHub").performClick()
-        assertEquals(listOf("openRelease"), actions.calls)
+        onNodeWithText("Check now").performScrollTo().performClick()
+        assertEquals(listOf("checkNow"), actions.calls)
     }
 
     @Test
@@ -454,22 +458,38 @@ class UpdatesScreenUiTest {
     }
 
     @Test
-    fun `B-627 signer failure names what the release action does and failures say why and what next`() =
+    fun `B-627 signer, package and version refusals never send to GitHub and explain what next`() =
         runComposeUiTest {
-            val actions =
-                page(
-                    available.copy(
-                        phase = UpdatePhase.Failed,
-                        failure = UpdateFailure.Signer,
-                        detail = "signer BB22, expected AA11",
-                    ),
-                )
-            assertTrue(!shows("Open on GitHub"), "Open on GitHub does not say what you get there")
-            onNodeWithText("View release on GitHub").performClick()
-            assertEquals(listOf("openRelease"), actions.calls)
-            val failureText = failureWords()
-            assertTrue(". " !in failureText, "expected one plain sentence: $failureText")
-            assertTrue("install" in failureText.lowercase(), "expected next step in: $failureText")
+            val current = mutableStateOf(UpdateFailure.Signer)
+            val actions = Recording()
+            setContent {
+                Themed {
+                    UpdatesScreen(
+                        updatesUi(
+                            available.copy(
+                                phase = UpdatePhase.Failed,
+                                failure = current.value,
+                                detail = "signer BB22, expected AA11",
+                            ),
+                            now,
+                        ),
+                        actions,
+                    )
+                }
+            }
+            for (why in listOf(UpdateFailure.Signer, UpdateFailure.Package, UpdateFailure.Version)) {
+                current.value = why
+                waitForIdle()
+                assertTrue(!shows("Open on GitHub"), "$why must not show Open on GitHub")
+                assertTrue(!shows("View release on GitHub"), "$why must not send to GitHub")
+                assertTrue(!shows("Try again"), "$why must not re-download the same refused file")
+                val failureText = failureWords()
+                assertTrue("github" !in failureText.lowercase(), "$why must not mention GitHub: $failureText")
+                assertTrue(". " !in failureText, "$why expected one plain sentence: $failureText")
+                assertTrue("check" in failureText.lowercase(), "$why expected in-app next step: $failureText")
+            }
+            onNodeWithText("Check now").performScrollTo().performClick()
+            assertEquals(listOf("checkNow"), actions.calls)
         }
 
     @Test

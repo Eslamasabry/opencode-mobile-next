@@ -354,7 +354,22 @@ class UpdatesNotesPicturesTest {
             capture(File(out, "after-updates-test-build-360-${v.tag}.png"), v) {
                 UpdatesScreen(states.testBuild, NoopActions)
             }
-            capture(File(out, "after-updates-signer-failure-360-${v.tag}.png"), v, openDetails = true) {
+            capture(
+                File(out, "after-updates-signer-failure-360-${v.tag}.png"),
+                v,
+                openDetails = true,
+                assertions = {
+                    val words = screenWords()
+                    assertTrue(
+                        words.none {
+                            val lower = it.lowercase()
+                            "view release on github" in lower || "open on github" in lower
+                        },
+                        "${v.tag}: signer failure must never send to GitHub",
+                    )
+                    assertNothingCut("${v.tag}: signer failure")
+                },
+            ) {
                 UpdatesScreen(states.signerFailure, NoopActions)
             }
         }

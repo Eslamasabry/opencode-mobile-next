@@ -126,18 +126,18 @@ class UpdatesViewModelTest {
     }
 
     @Test
-    fun `B-MIGR-012 a signer refusal offers the release page through the link port, never a retry`() = runTest {
+    fun `B-627 a signer refusal stays in the app with no retry and never opens GitHub`() = runTest {
         val rig = UpdateRig(clock)
         rig.platform.signer = "BB22"
         val vm = started(rig)
         vm.onUpdate()
         assertEquals(UpdateFailure.Signer, vm.state.value.failure)
-        assertEquals(UpdatesAction.OpenRelease, vm.state.value.action)
+        assertNull(vm.state.value.action, "signer refusal must not offer a GitHub handoff or retry")
+        assertTrue(vm.state.value.checkNowEnabled, "Check now stays available inside the app")
         assertTrue(rig.platform.installs.isEmpty())
         vm.onTryAgain()
         assertEquals(1, rig.feed.downloads, "the same file would be refused again")
-        vm.onOpenRelease()
-        assertEquals(listOf(PAGE_URL), links.opened)
+        assertTrue(links.opened.isEmpty(), "users must never be sent to GitHub to update")
     }
 
     @Test

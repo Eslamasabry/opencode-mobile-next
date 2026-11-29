@@ -92,12 +92,11 @@ class UpdatesUiTest {
     }
 
     @Test
-    fun `B-MIGR-012 a refusal the same file would repeat offers the release page, not a retry`() {
+    fun `B-627 a refusal the same file would repeat stays in the app and never sends to GitHub`() {
         for (why in listOf(UpdateFailure.Signer, UpdateFailure.Package, UpdateFailure.Version)) {
             val failed = available.copy(phase = UpdatePhase.Failed, failure = why)
-            assertEquals(UpdatesAction.OpenRelease, updatesUi(failed, now).action, "$why")
-            val noPage = failed.copy(release = RELEASE.copy(pageUrl = ""))
-            assertNull(updatesUi(noPage, now).action, "$why without a page offers nothing")
+            assertNull(updatesUi(failed, now).action, "$why must stay in the app, never open GitHub")
+            assertTrue(updatesUi(failed, now).checkNowEnabled, "$why keeps Check now available")
         }
         for (why in listOf(UpdateFailure.Network, UpdateFailure.Storage, UpdateFailure.Installer, UpdateFailure.NoFile)) {
             assertEquals(
