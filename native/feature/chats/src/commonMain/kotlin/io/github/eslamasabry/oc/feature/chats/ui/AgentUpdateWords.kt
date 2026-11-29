@@ -1,74 +1,133 @@
 package io.github.eslamasabry.oc.feature.chats.ui
 
 import androidx.compose.runtime.Composable
-import io.github.eslamasabry.oc.core.common.text.PhoneSizes
-import io.github.eslamasabry.oc.engine.agents.install.AgentUpdateChoice
-import io.github.eslamasabry.oc.feature.chats.presentation.AgentUpdateRowUi
-import io.github.eslamasabry.oc.feature.chats.presentation.AgentUpdateSheetUi
-import io.github.eslamasabry.oc.ui.kit.text.KitBidi
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.MediaProblem
+import io.github.eslamasabry.oc.core.common.text.Numbers
+import io.github.eslamasabry.oc.core.common.text.PhoneSizes
 import io.github.eslamasabry.oc.engine.agents.removal.RemovalRefusal
+import io.github.eslamasabry.oc.feature.chats.presentation.AgentUpdateActions
+import io.github.eslamasabry.oc.feature.chats.presentation.AgentUpdateSheetUi
+import io.github.eslamasabry.oc.feature.chats.presentation.AgentUpdateSubmit
+import io.github.eslamasabry.oc.ui.kit.KitAction
+import io.github.eslamasabry.oc.ui.kit.foundation.KitEnabled
+import io.github.eslamasabry.oc.ui.kit.text.KitBidi
 import io.github.eslamasabry.oc.ui.words.res.Res
-import io.github.eslamasabry.oc.ui.words.res.agentUpdatesFailed
-import io.github.eslamasabry.oc.ui.words.res.agentUpdatesNoSpace
-import io.github.eslamasabry.oc.ui.words.res.agentUpdatesShortSpace
-import io.github.eslamasabry.oc.ui.words.res.agentsRemoveBusy
-import io.github.eslamasabry.oc.ui.words.res.agentsRemoveUnconfirmed
-import io.github.eslamasabry.oc.ui.words.res.agentsRemoveUnsupported
-import io.github.eslamasabry.oc.ui.words.res.linuxAgentPayloadUnavailable
-import io.github.eslamasabry.oc.ui.words.res.linuxAgentPayloadUnsafe
 import io.github.eslamasabry.oc.ui.words.res.agentUpdatesAbout
 import io.github.eslamasabry.oc.ui.words.res.agentUpdatesAtLeast
 import io.github.eslamasabry.oc.ui.words.res.agentUpdatesButtonBoth
-import io.github.eslamasabry.oc.ui.words.res.agentUpdatesButtonKeep
 import io.github.eslamasabry.oc.ui.words.res.agentUpdatesButtonRemove
-import io.github.eslamasabry.oc.ui.words.res.agentUpdatesButtonUpdate
-import io.github.eslamasabry.oc.ui.words.res.agentUpdatesChoiceKeep
-import io.github.eslamasabry.oc.ui.words.res.agentUpdatesChoiceRemove
-import io.github.eslamasabry.oc.ui.words.res.agentUpdatesChoiceUpdate
-import io.github.eslamasabry.oc.ui.words.res.agentUpdatesDownloads
+import io.github.eslamasabry.oc.ui.words.res.agentUpdatesButtonUpdateAll
+import io.github.eslamasabry.oc.ui.words.res.agentUpdatesButtonUpdateSelected
 import io.github.eslamasabry.oc.ui.words.res.agentUpdatesDownloadsUnknown
+import io.github.eslamasabry.oc.ui.words.res.agentUpdatesFailed
 import io.github.eslamasabry.oc.ui.words.res.agentUpdatesFrees
 import io.github.eslamasabry.oc.ui.words.res.agentUpdatesFreesUnknown
-import io.github.eslamasabry.oc.ui.words.res.agentUpdatesStays
-import io.github.eslamasabry.oc.ui.words.res.agentUpdatesStaysUnknown
+import io.github.eslamasabry.oc.ui.words.res.agentUpdatesNoSpace
+import io.github.eslamasabry.oc.ui.words.res.agentUpdatesShortSpace
 import io.github.eslamasabry.oc.ui.words.res.agentUpdatesVersionNew
 import io.github.eslamasabry.oc.ui.words.res.agentUpdatesVersions
+import io.github.eslamasabry.oc.ui.words.res.agentUpdatesVersionsSpoken
+import io.github.eslamasabry.oc.ui.words.res.agentsRemoveBusy
+import io.github.eslamasabry.oc.ui.words.res.agentsRemoveUnconfirmed
+import io.github.eslamasabry.oc.ui.words.res.agentsRemoveUnsupported
+import io.github.eslamasabry.oc.ui.words.res.appUpdateNotNow
+import io.github.eslamasabry.oc.ui.words.res.chatsHomeDone
+import io.github.eslamasabry.oc.ui.words.res.linuxAgentPayloadUnavailable
+import io.github.eslamasabry.oc.ui.words.res.linuxAgentPayloadUnsafe
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
-/** "Update 2 and remove 1" / "Update 3" / "Remove 1" / "Keep these versions": the button names what it does. */
+/**
+ * Main button copy: "Update all · 660 MB" when nothing or everything is switched on, "Update 1 selected · 390 MB"
+ * when a subset is chosen (numbers through [Numbers.format], size matching the total line above, with lower bound
+ * when a part has unknown size and never "0 B").
+ */
 @Composable
-internal fun agentUpdatesButton(sheet: AgentUpdateSheetUi): String =
-    when {
+internal fun agentUpdatesButton(sheet: AgentUpdateSheetUi): String {
+    val nothingChosen = sheet.updating == 0 && sheet.removing == 0
+    val allUpdating = sheet.optional.isNotEmpty() && sheet.updating == sheet.optional.size && sheet.removing == 0
+    return when {
         sheet.updating > 0 && sheet.removing > 0 ->
             pluralStringResource(Res.plurals.agentUpdatesButtonBoth, sheet.removing, sheet.updating, sheet.removing)
-        sheet.updating > 0 -> pluralStringResource(Res.plurals.agentUpdatesButtonUpdate, sheet.updating, sheet.updating)
-        sheet.removing > 0 -> pluralStringResource(Res.plurals.agentUpdatesButtonRemove, sheet.removing, sheet.removing)
-        else -> stringResource(Res.string.agentUpdatesButtonKeep)
+        nothingChosen -> agentUpdatesUpdateAllButton(sheet)
+        allUpdating ->
+            stringResource(
+                Res.string.agentUpdatesButtonUpdateAll,
+                UpdateSheetCopy.buttonAmount(sheet.downloadBytes, sheet.downloadKnown),
+            )
+        sheet.updating > 0 ->
+            pluralStringResource(
+                Res.plurals.agentUpdatesButtonUpdateSelected,
+                sheet.updating,
+                Numbers.format(sheet.updating),
+                UpdateSheetCopy.buttonAmount(sheet.downloadBytes, sheet.downloadKnown),
+            )
+        else -> pluralStringResource(Res.plurals.agentUpdatesButtonRemove, sheet.removing, sheet.removing)
     }
+}
 
+/** "Update all · 660 MB" (or lower bound / unknown): primary button when every agent switch is off. */
 @Composable
-internal fun choiceWord(choice: AgentUpdateChoice): String =
+internal fun agentUpdatesUpdateAllButton(sheet: AgentUpdateSheetUi): String =
     stringResource(
-        when (choice) {
-            AgentUpdateChoice.Update -> Res.string.agentUpdatesChoiceUpdate
-            AgentUpdateChoice.Keep -> Res.string.agentUpdatesChoiceKeep
-            AgentUpdateChoice.Remove -> Res.string.agentUpdatesChoiceRemove
-        }
+        Res.string.agentUpdatesButtonUpdateAll,
+        UpdateSheetCopy.buttonAmount(sheet.allDownloadBytes, sheet.allDownloadKnown),
     )
 
-/** What the chosen answer does: the download, the version it stays on, or the room it frees. */
+internal data class SheetButtons(
+    val primary: KitAction,
+    val secondary: KitAction?,
+    val tertiary: List<KitAction> = emptyList(),
+)
+
+/** The sheet's two pinned actions: primary follows selection (Update all / Update N selected) and quiet Not now. */
 @Composable
-internal fun consequence(row: AgentUpdateRowUi): String =
-    when (row.choice) {
-        AgentUpdateChoice.Update -> downloads(row.downloadBytes)
-        AgentUpdateChoice.Keep ->
-            row.from?.let { stringResource(Res.string.agentUpdatesStays, KitBidi.ltr(it)) }
-                ?: stringResource(Res.string.agentUpdatesStaysUnknown)
-        AgentUpdateChoice.Remove -> frees(row.installedBytes)
+internal fun sheetButtons(shown: AgentUpdateSheetUi, result: Boolean, actions: AgentUpdateActions): SheetButtons {
+    if (result) {
+        return SheetButtons(
+            primary = KitAction(stringResource(Res.string.chatsHomeDone), actions::closeAgentUpdateResult),
+            secondary = null,
+        )
     }
+    val notNow = KitAction(stringResource(Res.string.appUpdateNotNow), actions::agentUpdatesNotNow)
+    val nothingChosen = shown.updating == 0 && shown.removing == 0
+    val short = if (nothingChosen) shown.allShort else shown.short
+    val noRoom =
+        short?.let {
+            val needs = PhoneSizes.text(it.neededBytes)
+            KitEnabled.Disabled(stringResource(Res.string.agentUpdatesShortSpace, needs, PhoneSizes.text(it.freeBytes)))
+        } ?: KitEnabled.Enabled
+    val submit = if (nothingChosen) AgentUpdateSubmit.UpdateAll else AgentUpdateSubmit.Chosen
+    return SheetButtons(
+        primary =
+            KitAction(
+                agentUpdatesButton(shown),
+                { actions.proceedAgentUpdates(submit) },
+                enabled = noRoom,
+                working = shown.working,
+                swapLabels = UpdateSheetCopy.candidatePrimaryLabels(shown),
+            ),
+        secondary = notNow,
+    )
+}
+
+/** "Version 0.16.1 → 0.17.2 · 330 MB", or "… · Download size not known" when the size is null. */
+@Composable
+internal fun versionAndSize(from: String?, to: String, downloadBytes: Long?): String {
+    val size = downloadBytes?.let(PhoneSizes::text) ?: stringResource(Res.string.agentUpdatesDownloadsUnknown)
+    return "${versions(from, to)} · $size"
+}
+
+/** Spoken label for screen readers: "From 0.16.1 to 0.17.2 · 330 MB". */
+@Composable
+internal fun versionAndSizeSpoken(from: String?, to: String, downloadBytes: Long?): String {
+    val size = downloadBytes?.let(PhoneSizes::text) ?: stringResource(Res.string.agentUpdatesDownloadsUnknown)
+    val pair =
+        if (from != null) stringResource(Res.string.agentUpdatesVersionsSpoken, KitBidi.ltr(from), KitBidi.ltr(to))
+        else stringResource(Res.string.agentUpdatesVersionNew, KitBidi.ltr(to))
+    return "$pair · $size"
+}
 
 @Composable
 internal fun versions(from: String?, to: String): String =
@@ -76,19 +135,45 @@ internal fun versions(from: String?, to: String): String =
     else stringResource(Res.string.agentUpdatesVersionNew, KitBidi.ltr(to))
 
 @Composable
-internal fun downloads(bytes: Long?): String =
-    bytes?.let { stringResource(Res.string.agentUpdatesDownloads, PhoneSizes.text(it)) }
-        ?: stringResource(Res.string.agentUpdatesDownloadsUnknown)
-
-@Composable
 internal fun frees(bytes: Long?): String =
     bytes?.let { stringResource(Res.string.agentUpdatesFrees, PhoneSizes.text(it)) }
         ?: stringResource(Res.string.agentUpdatesFreesUnknown)
 
-/** "About 1.2 GB", or "At least 1.2 GB" when a part's size is not known. */
+/** "About 1.2 GB", "At least 1.2 GB" when a part's size is unknown, or an unknown-size line when none is known. */
 @Composable
-internal fun amount(bytes: Long, known: Boolean): String =
-    stringResource(if (known) Res.string.agentUpdatesAbout else Res.string.agentUpdatesAtLeast, PhoneSizes.text(bytes))
+internal fun amount(bytes: Long, known: Boolean, frees: Boolean = false): String =
+    when {
+        known -> stringResource(Res.string.agentUpdatesAbout, PhoneSizes.text(bytes))
+        bytes > 0L -> stringResource(Res.string.agentUpdatesAtLeast, PhoneSizes.text(bytes))
+        frees -> stringResource(Res.string.agentUpdatesFreesUnknown)
+        else -> stringResource(Res.string.agentUpdatesDownloadsUnknown)
+    }
+
+private object UpdateSheetCopy {
+    @Composable
+    fun buttonAmount(bytes: Long, known: Boolean): String =
+        when {
+            known -> PhoneSizes.text(bytes)
+            bytes > 0L -> stringResource(Res.string.agentUpdatesAtLeast, PhoneSizes.text(bytes))
+            else -> stringResource(Res.string.agentUpdatesDownloadsUnknown)
+        }
+
+    @Composable
+    fun candidatePrimaryLabels(sheet: AgentUpdateSheetUi): List<String> {
+        val maxAmount = buttonAmount(sheet.allDownloadBytes, sheet.allDownloadKnown)
+        val allLabel = agentUpdatesUpdateAllButton(sheet)
+        val selected =
+            (1 until sheet.optional.size).map { count ->
+                pluralStringResource(
+                    Res.plurals.agentUpdatesButtonUpdateSelected,
+                    count,
+                    Numbers.format(count),
+                    maxAmount,
+                )
+            }
+        return (listOf(allLabel, agentUpdatesButton(sheet)) + selected).distinct()
+    }
+}
 
 /** Why a removal did not happen, in the Agents page's own words (never the script's output). */
 @Composable

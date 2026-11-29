@@ -174,7 +174,7 @@ public data class AgentUpdateDecision(val step: AgentUpdateStep, val agent: Agen
             AgentUpdateStep.WaitingAgentsBusy -> "agent update: waiting, agents busy"
             AgentUpdateStep.WaitingSetup -> "agent update: waiting, a setup job runs"
             AgentUpdateStep.WaitingSwitch -> "agent update: waiting, a server move is pending"
-            AgentUpdateStep.WaitingMetered -> "agent update: waiting, network is metered"
+            AgentUpdateStep.WaitingMetered -> "agent update: waiting, download deferred"
             AgentUpdateStep.Updating -> "agent update: started ${agent?.raw ?: "an agent"}"
             AgentUpdateStep.Updated -> "agent update: finished ${agent?.raw ?: "an agent"}"
             AgentUpdateStep.Refused -> "agent update: install refused for ${agent?.raw ?: "an agent"}"
@@ -262,7 +262,7 @@ public class AgentAutoUpdater(
                 }
             }
             val key = host.pinKey
-            if (decide(key, explain = true) == null) return
+            if (decide(key) == null) return
             host.refresh()
             val yes = yesCount
             val target = decide(key) ?: return
@@ -348,7 +348,7 @@ public class AgentAutoUpdater(
     }
 
     /** The agent to install now, or null while something holds the update back (or nothing is behind). */
-    private fun decide(key: String, explain: Boolean = false): AgentId? {
+    private fun decide(key: String): AgentId? {
         // One automatic try per agent (and per helper) and pinned set: an agent that was tried is not asked again, and
         // does not keep another agent that is behind from being updated.
         val now = nowMs()
@@ -378,14 +378,12 @@ public class AgentAutoUpdater(
                 metered = metered(target),
                 attemptedThisRun = false,
             )
-        if (explain) {
-            publishDecide(target, busy, running, problem)
-            note(
-                "behind=${behind.size} helperBehind=$helperBehind busy=$busy setupRunning=$running " +
-                    "switchPending=${host.switchPending} installProblem=$problem metered=${host.metered} " +
-                    "tried=${attempted.size} -> ${if (go) "update" else "hold"}",
-            )
-        }
+        publishDecide(target, busy, running, problem)
+        note(
+            "behind=${behind.size} helperBehind=$helperBehind busy=$busy setupRunning=$running " +
+                "switchPending=${host.switchPending} installProblem=$problem " +
+                "tried=${attempted.size} -> ${if (go) "update" else "hold"}",
+        )
         return if (go) target else null
     }
 

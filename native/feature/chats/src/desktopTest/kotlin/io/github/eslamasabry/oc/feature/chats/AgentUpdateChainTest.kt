@@ -17,15 +17,27 @@ import androidx.lifecycle.viewModelScope
 import dev.zacsweers.metro.DependencyGraph
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.createGraphFactory
+import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
+import io.github.eslamasabry.oc.core.common.ok
 import io.github.eslamasabry.oc.core.common.pace.DefaultPacer
 import io.github.eslamasabry.oc.core.common.pace.Pacer
 import io.github.eslamasabry.oc.core.common.pace.Visibility
 import io.github.eslamasabry.oc.core.common.text.PhoneSizes
 import io.github.eslamasabry.oc.engine.agents.AgentId
+import io.github.eslamasabry.oc.engine.agents.install.AgentAutoUpdater
+import io.github.eslamasabry.oc.engine.agents.install.AgentChoiceHost
 import io.github.eslamasabry.oc.engine.agents.install.AgentUpdateChoice
+import io.github.eslamasabry.oc.engine.agents.install.AgentUpdateChoiceEngine
 import io.github.eslamasabry.oc.engine.agents.install.AgentUpdateChoices
+import io.github.eslamasabry.oc.engine.agents.install.AgentUpdateHost
+import io.github.eslamasabry.oc.engine.agents.install.AgentUpdateInventory
+import io.github.eslamasabry.oc.engine.agents.install.AgentUpdateJobs
 import io.github.eslamasabry.oc.engine.agents.install.AgentUpdateNetwork
+import io.github.eslamasabry.oc.engine.agents.install.AgentUpdateStep
+import io.github.eslamasabry.oc.engine.agents.removal.RemovalResult
+import io.github.eslamasabry.oc.engine.agents.store.AgentPrefs
+import io.github.eslamasabry.oc.engine.agents.store.AgentPrefsEdit
 import io.github.eslamasabry.oc.feature.chats.presentation.AgentUpdateSheetModel
 import io.github.eslamasabry.oc.feature.chats.presentation.AgentUpdatesViewModel
 import io.github.eslamasabry.oc.feature.chats.presentation.ChatsPhase
@@ -92,7 +104,8 @@ class AgentUpdateChainTest {
         onNodeWithText(TITLE).assertDoesNotExist()
         runOnIdle { port.offer.value = FakeAgentUpdateChoices.dueOffer() }
         onNodeWithText(TITLE).assertExists()
-        onNodeWithText("Update 1 agent").assertIsEnabled()
+        val needed = checkNotNull(port.current.items.single().downloadBytes)
+        onNodeWithText("Update all · ${PhoneSizes.text(needed)}").assertIsEnabled()
     }
 
     @Test
@@ -178,8 +191,8 @@ class AgentUpdateChainTest {
         val port = FakeAgentUpdateChoices(FakeAgentUpdateChoices.dueOffer().copy(freeBytes = free))
         val vm = home(port)
         setContent { Home(vm) }
-        val button = onNodeWithText("Update 1 agent")
         val needed = checkNotNull(port.current.items.single().downloadBytes)
+        val button = onNodeWithText("Update all · ${PhoneSizes.text(needed)}")
         val reason = button.assertIsNotEnabled().fetchSemanticsNode().config[SemanticsProperties.StateDescription]
         assertEquals(
             "These updates need about ${PhoneSizes.text(needed)} and this phone has ${PhoneSizes.text(free)} free. " +
@@ -188,6 +201,107 @@ class AgentUpdateChainTest {
         )
         runOnIdle { port.offer.value = port.current.copy(freeBytes = needed) }
         button.assertIsEnabled()
+    }
+
+    @Test
+    fun `B-UPD-029 Wi-Fi submit refreshed to mobile before decide withholds mobile consent`() = runTest {
+        val codex = AgentId("codex")
+        var net = AgentUpdateNetwork.Unmetered
+        val engine = AgentUpdateChoiceEngine("1", ChainPrefs(), chainHost { net })
+        engine.refresh()
+        val sheet = AgentUpdateSheetModel(engine, backgroundScope)
+        // Submit while the sheet shows Wi-Fi (no Wi-Fi only switch); refresh to mobile data before decide() runs.
+        sheet.applyChoices()
+        net = AgentUpdateNetwork.Metered
+        engine.refresh()
+        runCurrent()
+        assertTrue(engine.allowed(codex), "update choice should still be saved")
+        assertFalse(engine.mobile.covers(codex), "Wi-Fi submit must never grant mobile-data consent")
+        val mobileJobs = ChainJobs()
+        val mobileUpdater = AgentAutoUpdater(chainAutoHost(engine, codex) { true }, mobileJobs) { false }
+        mobileUpdater.changed()
+        assertEquals(emptyList(), mobileJobs.started)
+        assertEquals(AgentUpdateStep.WaitingMetered, mobileUpdater.decision.value.step)
+        // An update submitted on Wi-Fi still starts immediately while Wi-Fi is available.
+        val wifiJobs = ChainJobs()
+        AgentAutoUpdater(chainAutoHost(engine, codex) { false }, wifiJobs) { false }.changed()
+        assertEquals(listOf(codex), wifiJobs.started)
+        // Explicit opt-in: person sees Wi-Fi only on mobile data and turns it off -> mobile consent granted.
+        val explicitEngine = AgentUpdateChoiceEngine("1", ChainPrefs(), chainHost { AgentUpdateNetwork.Metered })
+        explicitEngine.refresh()
+        val explicitSheet = AgentUpdateSheetModel(explicitEngine, backgroundScope)
+        explicitSheet.chooseWifiOnly(false)
+        explicitSheet.applyChoices()
+        runCurrent()
+        assertTrue(explicitEngine.mobile.covers(codex), "explicit mobile-data opt-in must grant consent")
+    }
+
+    private fun chainHost(network: () -> AgentUpdateNetwork): AgentChoiceHost =
+        object : AgentChoiceHost {
+            override suspend fun inventory() =
+                AgentUpdateInventory(
+                    FakeAgentUpdateChoices.dueOffer().items,
+                    network(),
+                    100 * FakeAgentUpdateChoices.MIB,
+                )
+
+            override suspend fun hasRoom(id: AgentId) = true
+
+            override suspend fun busy() = false
+
+            override suspend fun remove(id: AgentId): Outcome<RemovalResult> = error("not used")
+        }
+
+    private fun chainAutoHost(
+        engine: AgentUpdateChoiceEngine,
+        agent: AgentId,
+        meteredNow: () -> Boolean,
+    ): AgentUpdateHost =
+        object : AgentUpdateHost {
+            override suspend fun refresh() = Unit
+            override val readDue = false
+            override suspend fun read() = Unit
+            override val installed = listOf(agent)
+            override val behind = setOf(agent)
+            override val helperBehind = false
+            override val pinKey = "pins"
+            override val switchPending = false
+            override val installProblem = false
+            override val metered get() = meteredNow()
+            override fun updateAllowed(agent: AgentId) = engine.allowed(agent)
+            override fun meteredYes(agent: AgentId) = engine.mobile.covers(agent)
+            override fun spendMeteredYes(agent: AgentId) = engine.mobile.spend(agent)
+        }
+
+    private class ChainJobs : AgentUpdateJobs {
+        val started = mutableListOf<AgentId>()
+        override var running = false
+        override var failed = false
+        override suspend fun update(agent: AgentId): Boolean = true.also { started += agent }
+    }
+
+    private class ChainPrefs : AgentPrefs {
+        private val strings = mutableMapOf<String, String>()
+        override val changes: StateFlow<Set<String>> = MutableStateFlow(emptySet())
+        override fun string(key: String): String? = strings[key]
+        override fun bool(key: String): Boolean? = null
+        override fun stringList(key: String): List<String>? = null
+        override fun keys(prefix: String): Set<String> = strings.keys.filter { it.startsWith(prefix) }.toSet()
+        override suspend fun commit(edit: AgentPrefsEdit.() -> Unit): Outcome<Unit> {
+            edit(
+                object : AgentPrefsEdit {
+                    override fun putString(key: String, value: String) {
+                        strings[key] = value
+                    }
+                    override fun putBool(key: String, value: Boolean) = Unit
+                    override fun putStringList(key: String, value: List<String>) = Unit
+                    override fun remove(key: String) {
+                        strings.remove(key)
+                    }
+                }
+            )
+            return Unit.ok()
+        }
     }
 
     // All five journeys stay on Home. Any attempt to leave it fails the test.

@@ -1,7 +1,14 @@
 package io.github.eslamasabry.oc.ui.kit
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -15,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,11 +33,13 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.ui.design.motion.KitHaptic
 import io.github.eslamasabry.oc.ui.design.color.Argb
@@ -54,6 +64,8 @@ import io.github.eslamasabry.oc.ui.kit.foundation.kitSurfaceLook
 import io.github.eslamasabry.oc.ui.kit.foundation.kitTappable
 import io.github.eslamasabry.oc.ui.kit.foundation.shape
 import io.github.eslamasabry.oc.ui.kit.motion.KitMotion
+import io.github.eslamasabry.oc.ui.kit.motion.KitPace
+import io.github.eslamasabry.oc.ui.kit.motion.pace
 import io.github.eslamasabry.oc.ui.kit.style.LocalKitSignalInSlip
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTokens
@@ -67,11 +79,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitLocaleTag
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTypography
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitWindow
 
@@ -104,6 +120,14 @@ public data class KitAction(
      * window up. Display only; the shortcut layer binds it.
      */
     val shortcut: String? = null,
+    /**
+     * The opt-in for a label that changes in place: the other labels this button may swap to. When non-empty, a change
+     * of [label] cross-fades (QUICK; instant under reduced motion) and the label slot reserves the tallest height
+     * across all of them at the current width and text scale, so a wrapping swap never moves the button. Empty (the
+     * default) keeps every other caller as it was: the button sizes to its words and a new label replaces the old one
+     * at once.
+     */
+    val swapLabels: List<String> = emptyList(),
 ) {
     /** True when a tap would run the action now. */
     val runnable: Boolean
@@ -124,7 +148,8 @@ public data class KitAction(
  * fast spatial spring, then springs back; reduced motion keeps the ripple only.
  *
  * States: default, pressed, disabled, working Text: frame Cap: Control Motion: fill eases between
- * enabled and disabled (QUICK); Off = instant; the working mark is still under Off Replaces:
+ * enabled and disabled (QUICK); the words of an action that opts in with [KitAction.swapLabels] cross-fade (QUICK),
+ * every other button's words change at once; Off = instant; the working mark is still under Off Replaces:
  * KitButton, KitButton.primary/secondary/tertiary (lib/ui/kit/kit_buttons.dart)
  */
 @Composable
@@ -422,39 +447,55 @@ public fun KitButton(
     kitAssert(run != null || !action.enabled.isEnabled) {
         "KitAction: an action without a callback must say why it cannot run (B-KIT-011)"
     }
-    KitButton(
-        label = action.label,
-        onClick = { run?.invoke() },
-        modifier = modifier,
-        role = role,
-        icon = action.icon,
-        destructive = action.destructive,
-        danger = action.destructive && role == KitButtonRole.Tertiary,
-        semanticsLabel = action.semanticsLabel,
-        enabled =
-            if (run == null && action.enabled.isEnabled) KitEnabled.Disabled(action.label)
-            else action.enabled,
-        working = action.working,
-        haptic = action.haptic,
-        fullWidth = fullWidth,
-        hero = hero,
-        expand = expand,
-        shortcut = action.shortcut,
-    )
+    val content: @Composable () -> Unit = {
+        KitButton(
+            label = action.label,
+            onClick = { run?.invoke() },
+            modifier = modifier,
+            role = role,
+            icon = action.icon,
+            destructive = action.destructive,
+            danger = action.destructive && role == KitButtonRole.Tertiary,
+            semanticsLabel = action.semanticsLabel,
+            enabled =
+                if (run == null && action.enabled.isEnabled) KitEnabled.Disabled(action.label)
+                else action.enabled,
+            working = action.working,
+            haptic = action.haptic,
+            fullWidth = fullWidth,
+            hero = hero,
+            expand = expand,
+            shortcut = action.shortcut,
+        )
+    }
+    if (action.swapLabels.isEmpty()) content()
+    else CompositionLocalProvider(LocalKitButtonSwapLabels provides action.swapLabels, content = content)
 }
 
+private val LocalKitButtonSwapLabels =
+    androidx.compose.runtime.staticCompositionLocalOf<List<String>> { emptyList() }
+
 @Composable
-private fun KitButtonWords(label: String, color: Color, @Suppress("UNUSED_PARAMETER") maxLines: Int, shortcut: String?, role: KitButtonRole) {
+private fun KitButtonWords(
+    label: String,
+    color: Color,
+    @Suppress("UNUSED_PARAMETER") maxLines: Int,
+    shortcut: String?,
+    role: KitButtonRole,
+) {
     // Tone is resolved by the caller's eased colour; KitText takes a tone, so the words draw
     // through a tone-free path.
     val window = LocalKitWindow.current
+    val underline = role == KitButtonRole.Tertiary && kitTertiaryUnderlined()
     // Visual language §5: the shortcut shows on a fine pointer, from the expanded window up.
     if (shortcut == null || !window.finePointer || !window.cls.isWide) {
-        KitTextColored(label, color, ALL_LINES, underline = role == KitButtonRole.Tertiary && kitTertiaryUnderlined())
+        KitTextColored(label, color, ALL_LINES, underline = underline)
         return
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f, fill = false)) { KitTextColored(label, color, ALL_LINES, underline = role == KitButtonRole.Tertiary && kitTertiaryUnderlined()) }
+        Box(Modifier.weight(1f, fill = false)) {
+            KitTextColored(label, color, ALL_LINES, underline = underline)
+        }
         Spacer(Modifier.width(Space.S1.dp))
         // Mono, text3 on a tertiary button and the button's own words otherwise; always left to right.
         val mono = LocalKitTypography.current.style(TypeRole.Mono)
@@ -473,17 +514,84 @@ private fun KitTextColored(text: String, color: Color, maxLines: Int, underline:
     val arabic = LocalKitLocaleTag.current.startsWith("ar")
     val firm = LocalKitStyle.current.spec.tokens.type.firmWeights || arabic
     val base = LocalKitTypography.current.style(TypeRole.Button)
-    ButtonLine(
-        text,
+    val style =
         base.copy(
             color = color,
             fontWeight = if (firm) FontWeight.W600 else base.fontWeight, // F: lib/ui/kit/kit_buttons.dart:805
             textAlign = TextAlign.Center,
             textDirection = TextDirection.Content,
             textDecoration = if (underline) androidx.compose.ui.text.style.TextDecoration.Underline else null,
-        ),
-        maxLines,
-    )
+        )
+    val swapLabels = LocalKitButtonSwapLabels.current
+    if (swapLabels.isEmpty()) {
+        // The default: the words are drawn as they are, and a new label replaces the old one at once.
+        ButtonLine(text, style, maxLines)
+        return
+    }
+    // Opted in ([KitAction.swapLabels]): the words cross-fade in a slot that keeps one height.
+    ButtonSwapSlot.Reserved(text, style, maxLines, swapLabels)
+}
+
+private object ButtonSwapSlot {
+    @Composable
+    fun Swap(text: String, style: androidx.compose.ui.text.TextStyle, maxLines: Int) {
+        if (KitMotion.state.reduced) {
+            Box(contentAlignment = Alignment.Center) { key(text) { ButtonLine(text, style, maxLines) } }
+            return
+        }
+        val specs = KitMotion.specs
+        AnimatedContent(
+            targetState = text,
+            contentAlignment = Alignment.Center,
+            transitionSpec = {
+                (fadeIn(specs.pace(KitPace.Quick)) togetherWith fadeOut(specs.pace(KitPace.Quick)))
+                    .using(SizeTransform(clip = false) { _, _ -> snap<IntSize>() })
+            },
+            label = "kit.button.label",
+        ) { shown ->
+            val leaving = transition.targetState == EnterExitState.PostExit
+            // Button labels are non-interactive text inside a tappable KitButton: hide leaving semantics without
+            // consuming PointerEventPass.Initial (which would swallow taps on the button during a crossfade).
+            Box(if (leaving) Modifier.clearAndSetSemantics {} else Modifier) {
+                ButtonLine(shown, style, maxLines)
+            }
+        }
+    }
+
+    @Composable
+    fun Reserved(
+        text: String,
+        style: androidx.compose.ui.text.TextStyle,
+        maxLines: Int,
+        swapLabels: List<String>,
+    ) {
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        BoxWithConstraints(
+            Modifier.kitMaxWidth(CapRole.Reading, io.github.eslamasabry.oc.ui.design.layout.CapAlign.Center),
+            contentAlignment = Alignment.Center,
+        ) {
+            val measureConstraints = Constraints(maxWidth = constraints.maxWidth)
+            val overflow = if (maxLines == ALL_LINES) TextOverflow.Clip else TextOverflow.Ellipsis
+            val reservedPx =
+                (swapLabels + text).maxOf { candidate ->
+                    measurer
+                        .measure(
+                            candidate,
+                            style,
+                            maxLines = maxLines,
+                            overflow = overflow,
+                            constraints = measureConstraints,
+                        )
+                        .size
+                        .height
+                }
+            val reservedDp = with(density) { reservedPx.toDp() }
+            Box(Modifier.heightIn(min = reservedDp), contentAlignment = Alignment.Center) {
+                Swap(text, style, maxLines)
+            }
+        }
+    }
 }
 
 /**

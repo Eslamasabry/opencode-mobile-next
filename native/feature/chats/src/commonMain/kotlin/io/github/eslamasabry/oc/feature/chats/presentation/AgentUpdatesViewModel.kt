@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 @Inject
 @ViewModelKey
 @ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
+@Suppress("TooManyFunctions") // implements the 10-method AgentUpdateActions contract plus private leaveSheet()
 public class AgentUpdatesViewModel(
     private val nav: AppNavigator,
     pacer: Pacer,
@@ -56,7 +57,9 @@ public class AgentUpdatesViewModel(
 
     override fun chooseAgentUpdate(id: AgentId, choice: AgentUpdateChoice): Unit = model.choose(id, choice)
 
-    override fun proceedAgentUpdates(): Unit = model.applyChoices()
+    override fun chooseAgentUpdateWifi(waitForWifi: Boolean): Unit = model.chooseWifiOnly(waitForWifi)
+
+    override fun proceedAgentUpdates(submit: AgentUpdateSubmit): Unit = model.applyChoices(submit)
 
     override fun confirmAgentRemoval(): Unit = model.confirmRemoval()
 

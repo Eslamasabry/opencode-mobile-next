@@ -44,13 +44,14 @@ public data class AgentUpdateRowUi(
     val installedBytes: Long?,
 )
 
-/** A part the updates need (the agent helper, Node.js): no choice, only what it is and its size. */
+/** A part the updates need (the agent helper, Node.js): no choice, only what it is, its size and why it is needed. */
 public data class AgentNeededRowUi(
     val id: AgentId,
     val name: String,
     val from: String?,
     val to: String,
     val downloadBytes: Long?,
+    val why: AgentNeedRule = AgentNeedRule.WithAnyUpdate,
 )
 
 /** The confirm before a removal: the agent, what it frees, and whether its accounts and conversations stay. */
@@ -67,23 +68,34 @@ public data class AgentRefusalUi(val name: String, val why: RemovalRefusal)
 /** The room the chosen updates need and the room the phone has, when the first is larger. */
 public data class AgentUpdateShortSpace(val neededBytes: Long, val freeBytes: Long)
 
+/** How the person submits the update sheet: their per-agent picks, every agent on, or every agent kept. */
+public enum class AgentUpdateSubmit { Chosen, UpdateAll, SkipAll }
+
 /** "Updates for your agents": what the sheet shows (no words: the screen owns them). */
 public data class AgentUpdateSheetUi(
     val visible: Boolean = false,
     val optional: ImmutableList<AgentUpdateRowUi> = persistentListOf(),
     /** The Needed parts shown now: Always ones, and WithAnyUpdate ones while at least one agent is set to Update. */
     val needed: ImmutableList<AgentNeededRowUi> = persistentListOf(),
+    /** Every Needed part in the offer, in offer order, so a sheet opened with all off unfolds them over KitReveal. */
+    val allNeeded: ImmutableList<AgentNeededRowUi> = persistentListOf(),
     /** Which sentence says why the Needed parts come: they come with the updates, or they must move regardless. */
     val neededWhy: AgentNeedRule = AgentNeedRule.WithAnyUpdate,
     val downloadBytes: Long = 0,
     /** False when a chosen part's size is not known: the total is then "at least". */
     val downloadKnown: Boolean = true,
+    /** Total bytes if every optional agent and needed part updates (for "Update all" when all are off). */
+    val allDownloadBytes: Long = 0,
+    val allDownloadKnown: Boolean = true,
+    val allShort: AgentUpdateShortSpace? = null,
     val freesBytes: Long = 0,
     val freesKnown: Boolean = true,
     val short: AgentUpdateShortSpace? = null,
     /** Free space where agents install, when known: a refusal for room says it with the download's size. */
     val freeBytes: Long? = null,
     val network: AgentUpdateNetwork = AgentUpdateNetwork.Unmetered,
+    /** On mobile data: true holds updates until Wi-Fi (default on metered); false downloads on mobile data. */
+    val wifiOnly: Boolean = false,
     val updating: Int = 0,
     val removing: Int = 0,
     /** The removal confirm that is open now; nothing is decided until every removal is confirmed. */
@@ -138,11 +150,12 @@ public object AgentUpdateSheetRules {
         offer != null &&
             (!offer.answered || offer.items.any { it.group == AgentUpdateGroup.Optional && it.choice == null })
 
-    /** What the sheet shows for [offer] with the person's [picked] answers (the confirm and progress come after). */
+        /** What the sheet shows for [offer] with the person's [picked] answers. */
     public fun sheet(
         offer: AgentUpdateOffer?,
         picked: Map<AgentId, AgentUpdateChoice>,
         visible: Boolean,
+        waitForWifi: Boolean = true,
     ): AgentUpdateSheetUi {
         offer ?: return AgentUpdateSheetUi()
         val optional =
@@ -162,32 +175,40 @@ public object AgentUpdateSheetRules {
                     )
                 }
         val anyUpdate = optional.any { it.choice == AgentUpdateChoice.Update }
+        val allNeededItems = offer.items.filter { it.group == AgentUpdateGroup.Needed }
         val neededItems =
-            offer.items.filter { it.group == AgentUpdateGroup.Needed }.filter {
+            allNeededItems.filter {
                 // A Needed part without a rule comes with the updates, as every one does today (contract §4).
                 it.neededWhen == AgentNeedRule.Always || anyUpdate
             }
-        val needed =
-            neededItems.map { AgentNeededRowUi(it.id, it.name, it.fromVersion, it.toVersion, it.downloadBytes) }
+        val needed = neededItems.map(::neededRowUi)
+        val allNeeded = allNeededItems.map(::neededRowUi)
         val updates = optional.filter { it.choice == AgentUpdateChoice.Update }
         val removes = optional.filter { it.choice == AgentUpdateChoice.Remove }
         val downloads = updates.map { it.downloadBytes } + needed.map { it.downloadBytes }
         val download = downloads.sumOf { it ?: 0L }
+        val allDownloads = offer.items.map { it.downloadBytes }
+        val allDownload = allDownloads.sumOf { it ?: 0L }
         val free = offer.freeBytes
         return AgentUpdateSheetUi(
             visible = visible,
             optional = optional.toImmutableList(),
             needed = needed.toImmutableList(),
+            allNeeded = allNeeded.toImmutableList(),
             neededWhy =
-                if (neededItems.any { it.neededWhen != AgentNeedRule.Always }) AgentNeedRule.WithAnyUpdate
+                if (allNeededItems.any { it.neededWhen != AgentNeedRule.Always }) AgentNeedRule.WithAnyUpdate
                 else AgentNeedRule.Always,
             downloadBytes = download,
             downloadKnown = downloads.all { it != null },
+            allDownloadBytes = allDownload,
+            allDownloadKnown = allDownloads.all { it != null },
+            allShort = if (free != null && allDownload > free) AgentUpdateShortSpace(allDownload, free) else null,
             freesBytes = removes.sumOf { it.installedBytes ?: 0L },
             freesKnown = removes.all { it.installedBytes != null },
             short = if (free != null && download > free) AgentUpdateShortSpace(download, free) else null,
             freeBytes = free,
             network = offer.network,
+            wifiOnly = offer.network == AgentUpdateNetwork.Metered && waitForWifi,
             updating = updates.size,
             removing = removes.size,
         )
@@ -220,6 +241,16 @@ public object AgentUpdateSheetRules {
     /** Why Keep is not offered; null when it is. */
     private fun keepBlock(item: AgentUpdateItem): AgentKeepBlock? =
         if (item.keepAllowed) null else item.notKeptReason ?: AgentKeepBlock.NotSupportedAnyMore
+
+    private fun neededRowUi(item: AgentUpdateItem): AgentNeededRowUi =
+        AgentNeededRowUi(
+            id = item.id,
+            name = item.name,
+            from = item.fromVersion,
+            to = item.toVersion,
+            downloadBytes = item.downloadBytes,
+            why = item.neededWhen ?: AgentNeedRule.WithAnyUpdate,
+        )
 }
 
 /**
@@ -227,77 +258,71 @@ public object AgentUpdateSheetRules {
  * owns the offer, the decision and whether the sheet is due. [choices] null: no offer ever (tests, previews, desktop).
  */
 public class AgentUpdateSheetModel(private val choices: AgentUpdateChoices?, private val scope: CoroutineScope) {
-    private data class Local(
-        val picked: Map<AgentId, AgentUpdateChoice> = emptyMap(),
-        /** Removals still to confirm, the open one first. */
-        val toConfirm: List<AgentRemovalAskUi> = emptyList(),
-        val working: Boolean = false,
-        val failure: Failure? = null,
-        /** The free space the engine reported when it refused for room: a fresh reading makes that refusal old. */
-        val failedAtFree: Long? = null,
-        /** The offer answered here: the sheet stays closed for it until a new offer (a Review) comes. */
-        val closedAt: AgentUpdateOffer? = null,
-        /** The removals the engine refused in the last answer: told on the sheet until the person closes it. */
-        val refused: List<AgentRefusalUi> = emptyList(),
-    )
-
-    private val local = MutableStateFlow(Local())
+    private val local = MutableStateFlow(SheetLocal())
     private val offers: StateFlow<AgentUpdateOffer?> = choices?.offer ?: MutableStateFlow(null)
 
     private val chain = AgentUpdateChainLog()
     private val bound = choices != null && choices !== NoAgentUpdateChoices
 
     public val ui: Flow<AgentUpdateHomeUi> =
-        combine(offers, local) { offer, now -> build(offer, now).also { chain.told(offer, it, bound) } }
+        combine(offers, local) { offer, now ->
+            buildHomeUi(offer, now).also { chain.told(offer, it, bound) }
+        }
 
-    public fun current(): AgentUpdateHomeUi = build(offers.value, local.value)
-
-    private fun build(offer: AgentUpdateOffer?, now: Local): AgentUpdateHomeUi {
-        // Closed for exactly the offer it was answered on: a Review (here, or from the Agents page) brings a new offer
-        // and the sheet opens again, even when this page outlived the answer.
-        val due = offer != null && offer.sheetDue && !sameQuestion(offer, now.closedAt)
-        val sheet =
-            AgentUpdateSheetRules.sheet(offer, now.picked, due || now.refused.isNotEmpty())
-                .copy(
-                    asking = now.toConfirm.firstOrNull(),
-                    working = now.working,
-                    failure =
-                        now.failure.takeUnless { AgentUpdateSheetRules.roomRefusalOld(it, offer, now.failedAtFree) },
-                )
-        return AgentUpdateHomeUi(
-            sheet = sheet.copy(visible = due || now.refused.isNotEmpty(), refused = now.refused.toImmutableList()),
-            pending = AgentUpdateSheetRules.pending(offer),
-        )
-    }
+    public fun current(): AgentUpdateHomeUi = buildHomeUi(offers.value, local.value)
 
     public fun choose(id: AgentId, choice: AgentUpdateChoice) {
         local.update { it.copy(picked = it.picked + (id to choice), failure = null) }
     }
 
-    /** The sheet's button: every removal is confirmed first, one by one; then the decision starts. */
-    public fun applyChoices() {
+    public fun chooseWifiOnly(waitForWifi: Boolean) {
+        local.update { it.copy(wifiOnly = waitForWifi, failure = null) }
+    }
+
+    /** The sheet's submit action: confirms removals and starts chosen work, updates all, or skips all versions. */
+    public fun applyChoices(submit: AgentUpdateSubmit = AgentUpdateSubmit.Chosen) {
         val offer = offers.value ?: return
         val now = local.value
-        if (now.working || choices == null) return
-        val asks =
-            AgentUpdateSheetRules.removals(offer, now.picked).map { id ->
-                val item = offer.items.first { it.id == id }
-                val facts = choices.removalFacts(id)
-                AgentRemovalAskUi(
-                    id = id,
-                    name = item.name,
-                    freesBytes = facts.freesBytes ?: item.installedBytes,
-                    keepsAccountsAndConversations = facts.keepsSignIn && facts.keepsConversations,
-                )
+        val engine = choices
+        if (now.working || engine == null) return
+        val choiceVisible = wifiChoiceVisible(offer, now)
+        val allowMobile = choiceVisible && !now.wifiOnly
+        when (submit) {
+            AgentUpdateSubmit.UpdateAll -> {
+                val all = allOptional(offer, AgentUpdateChoice.Update)
+                local.update {
+                    it.copy(
+                        picked = all,
+                        wifiOnly = if (choiceVisible) it.wifiOnly else true,
+                        toConfirm = emptyList(),
+                        failure = null,
+                    )
+                }
+                start(allowMobileData = allowMobile)
             }
-        if (asks.isEmpty()) start() else local.update { it.copy(toConfirm = asks, failure = null) }
+            AgentUpdateSubmit.SkipAll -> {
+                val keep = skipAllPicks(offer)
+                if (keep != null) {
+                    local.update { it.copy(picked = keep, toConfirm = emptyList(), failure = null) }
+                    start(allowMobileData = false)
+                }
+            }
+            AgentUpdateSubmit.Chosen -> {
+                val asks = removalAsks(offer, now.picked, engine)
+                if (asks.isEmpty()) start(allowMobileData = allowMobile)
+                else local.update { it.copy(toConfirm = asks, failure = null) }
+            }
+        }
     }
 
     /** The open removal is confirmed: the next one is asked, or, when none is left, the decision starts. */
     public fun confirmRemoval() {
         val rest = local.value.toConfirm.drop(1)
         local.update { it.copy(toConfirm = rest) }
-        if (rest.isEmpty()) start()
+        if (rest.isEmpty()) {
+            val allowMobile = offers.value?.let { wifiChoiceVisible(it, local.value) && !local.value.wifiOnly } == true
+            start(allowMobileData = allowMobile)
+        }
     }
 
     /** A removal not confirmed: nothing is decided; the sheet stays as it was. */
@@ -305,14 +330,16 @@ public class AgentUpdateSheetModel(private val choices: AgentUpdateChoices?, pri
         local.update { it.copy(toConfirm = emptyList()) }
     }
 
-    private fun start() {
+    private fun start(allowMobileData: Boolean = false) {
         val engine = choices ?: return
         val offer = offers.value ?: return
         val decision = AgentUpdateSheetRules.decision(offer, local.value.picked)
+        // Only grant mobile-data consent when the person saw the choice and turned Wi-Fi only off.
+        val waitForWifi = !allowMobileData
         log.i { "update sheet: decided " + decision.entries.joinToString { "${it.key.raw}=${it.value}" } }
         local.update { it.copy(working = true, failure = null) }
         scope.launch {
-            val outcome = engine.decide(decision)
+            val outcome = engine.decide(decision, waitForWifi = waitForWifi)
             AgentUpdateChainLog.log.i { "update sheet: " + AgentUpdateChainLog.outcome(outcome) }
             when (outcome) {
                 is Outcome.Ok -> {
@@ -369,8 +396,11 @@ public interface AgentUpdateActions {
     /** [choice] for the agent [id] (Update, Keep or Remove). */
     public fun chooseAgentUpdate(id: AgentId, choice: AgentUpdateChoice) {}
 
-    /** The sheet's button ("Update 2 and remove 1"): asks before each removal, then starts the chosen work. */
-    public fun proceedAgentUpdates() {}
+    /** On mobile data: whether chosen updates wait for Wi-Fi (true by default) or download now. */
+    public fun chooseAgentUpdateWifi(waitForWifi: Boolean) {}
+
+    /** The sheet's submit action: starts chosen work, updates all, or skips these versions. */
+    public fun proceedAgentUpdates(submit: AgentUpdateSubmit = AgentUpdateSubmit.Chosen) {}
 
     /** The removal confirm's Remove. */
     public fun confirmAgentRemoval() {}
@@ -401,7 +431,10 @@ public object NoAgentUpdateActions : AgentUpdateActions
 public object NoAgentUpdateChoices : AgentUpdateChoices {
     override val offer: StateFlow<AgentUpdateOffer?> = MutableStateFlow(null)
 
-    override suspend fun decide(choices: Map<AgentId, AgentUpdateChoice>): Outcome<AgentUpdateStarted> =
+    override suspend fun decide(
+        choices: Map<AgentId, AgentUpdateChoice>,
+        waitForWifi: Boolean,
+    ): Outcome<AgentUpdateStarted> =
         Outcome.Failed(Failure.Unavailable(FeatureId("agentUpdateChoices")))
 
     override suspend fun notNow(): Outcome<Unit> = Outcome.Ok(Unit)
@@ -458,6 +491,73 @@ internal class AgentUpdateChainLog {
                     "refused " + outcome.failure.label()
             }
     }
+}
+
+private data class SheetLocal(
+    val picked: Map<AgentId, AgentUpdateChoice> = emptyMap(),
+    val wifiOnly: Boolean = true,
+    /** Removals still to confirm, the open one first. */
+    val toConfirm: List<AgentRemovalAskUi> = emptyList(),
+    val working: Boolean = false,
+    val failure: Failure? = null,
+    /** The free space the engine reported when it refused for room: a fresh reading makes that refusal old. */
+    val failedAtFree: Long? = null,
+    /** The offer answered here: the sheet stays closed for it until a new offer (a Review) comes. */
+    val closedAt: AgentUpdateOffer? = null,
+    /** The removals the engine refused in the last answer: told on the sheet until the person closes it. */
+    val refused: List<AgentRefusalUi> = emptyList(),
+)
+
+private fun allOptional(offer: AgentUpdateOffer, choice: AgentUpdateChoice): Map<AgentId, AgentUpdateChoice> =
+    offer.items.filter { it.group == AgentUpdateGroup.Optional }.associate { it.id to choice }
+
+private fun skipAllPicks(offer: AgentUpdateOffer): Map<AgentId, AgentUpdateChoice>? {
+    val optional = offer.items.filter { it.group == AgentUpdateGroup.Optional }
+    return if (optional.isNotEmpty() && optional.all { it.keepAllowed }) {
+        optional.associate { it.id to AgentUpdateChoice.Keep }
+    } else {
+        null
+    }
+}
+
+private fun wifiChoiceVisible(offer: AgentUpdateOffer, now: SheetLocal): Boolean {
+    if (offer.network != AgentUpdateNetwork.Metered) return false
+    val before = AgentUpdateSheetRules.sheet(offer, now.picked, visible = true, waitForWifi = now.wifiOnly)
+    return before.updating > 0 || before.needed.isNotEmpty()
+}
+
+private fun removalAsks(
+    offer: AgentUpdateOffer,
+    picked: Map<AgentId, AgentUpdateChoice>,
+    engine: AgentUpdateChoices,
+): List<AgentRemovalAskUi> =
+    AgentUpdateSheetRules.removals(offer, picked).map { id ->
+        val item = offer.items.first { it.id == id }
+        val facts = engine.removalFacts(id)
+        AgentRemovalAskUi(
+            id = id,
+            name = item.name,
+            freesBytes = facts.freesBytes ?: item.installedBytes,
+            keepsAccountsAndConversations = facts.keepsSignIn && facts.keepsConversations,
+        )
+    }
+
+private fun buildHomeUi(offer: AgentUpdateOffer?, now: SheetLocal): AgentUpdateHomeUi {
+    // Closed for exactly the offer it was answered on: a Review (here, or from the Agents page) brings a new offer
+    // and the sheet opens again, even when this page outlived the answer.
+    val due = offer != null && offer.sheetDue && !sameQuestion(offer, now.closedAt)
+    val sheet =
+        AgentUpdateSheetRules.sheet(offer, now.picked, due || now.refused.isNotEmpty(), now.wifiOnly)
+            .copy(
+                asking = now.toConfirm.firstOrNull(),
+                working = now.working,
+                failure =
+                    now.failure.takeUnless { AgentUpdateSheetRules.roomRefusalOld(it, offer, now.failedAtFree) },
+            )
+    return AgentUpdateHomeUi(
+        sheet = sheet.copy(visible = due || now.refused.isNotEmpty(), refused = now.refused.toImmutableList()),
+        pending = AgentUpdateSheetRules.pending(offer),
+    )
 }
 
 /**

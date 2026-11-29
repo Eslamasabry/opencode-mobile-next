@@ -90,7 +90,10 @@ public class AgentUpdateChoiceEngine(
     override fun removalFacts(id: AgentId): AgentRemovalFacts =
         AgentRemovalFacts(state.value?.items?.firstOrNull { it.id == id }?.installedBytes, true, true)
 
-    override suspend fun decide(choices: Map<AgentId, AgentUpdateChoice>): Outcome<AgentUpdateStarted> = lane.withLock {
+    override suspend fun decide(
+        choices: Map<AgentId, AgentUpdateChoice>,
+        waitForWifi: Boolean,
+    ): Outcome<AgentUpdateStarted> = lane.withLock {
         val presented = state.value?.items.orEmpty().associateBy { it.id }
         // The answer is checked against the picture the sheet shows (the open sheet re-reads it by itself every 30 s):
         // reading the phone's versions again here held the "Update 4 agents" button spinning for 6.4 s (F14).
@@ -99,9 +102,10 @@ public class AgentUpdateChoiceEngine(
         val staleRow = selected.any { !valid(it) || presented[it.id]?.fromVersion != it.fromVersion }
         if (selected.size != choices.size || staleRow) return@withLock stale()
         if (!host.fits(snapshot, selected)) return@withLock Failure.Media(MediaProblem.DownloadNoSpace).failed()
-        // The yes on a sheet that said mobile data and showed the size is the consent for exactly these updates.
+        // The yes on a sheet that said mobile data and showed the size is the consent for exactly these updates,
+        // unless the person kept Wi-Fi only on so the updates wait for an unmetered network.
         val yes =
-            if (snapshot.network == AgentUpdateNetwork.Metered) {
+            if (snapshot.network == AgentUpdateNetwork.Metered && !waitForWifi) {
                 selected.filter { it.choice == AgentUpdateChoice.Update }.associate { it.id to it.toVersion }
             } else {
                 emptyMap()
