@@ -54,7 +54,7 @@ public interface AgentUpdateChoices {
     /** Start exactly the chosen updates and removals (removals only after confirmed()). */
     public suspend fun decide(
         choices: Map<AgentId, AgentUpdateChoice>,
-        waitForWifi: Boolean = false,
+        waitForWifi: Boolean = true,
     ): Outcome<AgentUpdateStarted>
 
     /** Defer every Optional item until the next app update; Needed per neededGoesAhead. */
