@@ -227,6 +227,36 @@ oc_apt_status() {
     fi
   done
 }
+oc_dpkg() {
+  dpkg --force-not-root "${'$'}@"
+}
+oc_dpkg_refused() {
+  case "${'$'}{1:-}" in
+    *'superuser privilege'*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+oc_dpkg_refused_failure() {
+  oc_refused_rc=${'$'}1 oc_refused_cmd=${'$'}2 oc_refused_out=${'$'}{3:-}
+  printf '[oc] Details: %s\n' "${'$'}oc_refused_cmd"
+  [ -z "${'$'}oc_refused_out" ] || printf '%s\n' "${'$'}oc_refused_out"
+  echo "[oc] Setup was not given administrator rights inside the phone's Linux. Retry setup."
+  return "${'$'}oc_refused_rc"
+}
+oc_dpkg_configure() {
+  oc_dpkg_rc=0
+  oc_dpkg_out=${'$'}(oc_dpkg --configure -a 2>&1) || oc_dpkg_rc=${'$'}?
+  if [ "${'$'}oc_dpkg_rc" = 0 ]; then
+    [ -z "${'$'}oc_dpkg_out" ] || printf '%s\n' "${'$'}oc_dpkg_out"
+    return 0
+  fi
+  if oc_dpkg_refused "${'$'}oc_dpkg_out"; then
+    oc_dpkg_refused_failure "${'$'}oc_dpkg_rc" 'dpkg --configure -a' "${'$'}oc_dpkg_out" || return
+  fi
+  [ -z "${'$'}oc_dpkg_out" ] || printf '%s\n' "${'$'}oc_dpkg_out"
+  oc_apt_failure "${'$'}oc_dpkg_rc" \
+    'Package repair could not finish. Retry setup to repair the interrupted installation.' || return
+}
 oc_apt_run() {
   oc_apt_label=${'$'}1
   shift
@@ -234,7 +264,7 @@ oc_apt_run() {
   {
     {
       oc_r=0
-      apt-get -o APT::Status-Fd=3 "${'$'}@" 3>&1 1>&4 2>&4 || oc_r=${'$'}?
+      apt-get -o APT::Status-Fd=3 -o Dpkg::Options::=--force-not-root "${'$'}@" 3>&1 1>&4 2>&4 || oc_r=${'$'}?
       echo "${'$'}oc_r" > "${'$'}oc_apt_rc_file"
     } | oc_apt_status "${'$'}oc_apt_label"
   } 4>&1
@@ -259,7 +289,7 @@ oc_apt_lists_fresh() {
 oc_apt_failure() {
   oc_failure_rc=${'$'}1 oc_failure_message=${'$'}2
   echo '[oc] Details: dpkg --audit'
-  dpkg --audit 2>&1 || true
+  oc_dpkg --audit 2>&1 || true
   echo "[oc] ${'$'}oc_failure_message"
   return "${'$'}oc_failure_rc"
 }
@@ -310,15 +340,17 @@ oc_apt_reinstall_required() {
     oc_apt_failure "${'$'}oc_apt_reinstall_rc" \
       'Package repair could not finish. The damaged packages could not be reinstalled. Check your connection and retry setup.' || return
   fi
-  dpkg --configure -a || {
-    oc_apt_failure 1 'Package repair could not finish. Retry setup to repair the interrupted installation.'
-    return 1
-  }
+  oc_dpkg_configure || return
 }
 oc_apt_repair() {
   # Keep healthy runs quiet. A failed configure needs apt's dependency repair,
   # not an ignored error that poisons every later component install.
-  if ! dpkg --configure -a >/dev/null 2>&1; then
+  oc_apt_probe_rc=0
+  oc_apt_probe=${'$'}(oc_dpkg --configure -a 2>&1) || oc_apt_probe_rc=${'$'}?
+  if [ "${'$'}oc_apt_probe_rc" != 0 ]; then
+    if oc_dpkg_refused "${'$'}oc_apt_probe"; then
+      oc_dpkg_refused_failure "${'$'}oc_apt_probe_rc" 'dpkg --configure -a' "${'$'}oc_apt_probe" || return
+    fi
     oc_stage 'Repairing interrupted package installation'
     if oc_apt_lists_fresh || oc_apt_update; then
       :
@@ -335,23 +367,20 @@ oc_apt_repair() {
       oc_apt_failure "${'$'}oc_apt_repair_rc" \
         'Package repair could not finish. Retry setup to repair the interrupted installation.' || return
     fi
-    if dpkg --configure -a; then
-      :
-    else
-      oc_apt_repair_rc=${'$'}?
-      oc_apt_failure "${'$'}oc_apt_repair_rc" \
-        'Package repair could not finish. Retry setup to repair the interrupted installation.' || return
-    fi
+    oc_dpkg_configure || return
   fi
   # dpkg --audit can report unfinished packages while returning success.
   oc_apt_audit_rc=0
-  oc_apt_audit=${'$'}(dpkg --audit 2>&1) || oc_apt_audit_rc=${'$'}?
+  oc_apt_audit=${'$'}(oc_dpkg --audit 2>&1) || oc_apt_audit_rc=${'$'}?
   if [ "${'$'}oc_apt_audit_rc" = 0 ] && [ -n "${'$'}oc_apt_audit" ]; then
     # Keep the original finding in Details even when reinstallation fails.
     echo '[oc] Details: dpkg --audit'
     printf '%s\n' "${'$'}oc_apt_audit"
     oc_apt_reinstall_required || return
-    oc_apt_audit=${'$'}(dpkg --audit 2>&1) || oc_apt_audit_rc=${'$'}?
+    oc_apt_audit=${'$'}(oc_dpkg --audit 2>&1) || oc_apt_audit_rc=${'$'}?
+  fi
+  if [ "${'$'}oc_apt_audit_rc" != 0 ] && oc_dpkg_refused "${'$'}oc_apt_audit"; then
+    oc_dpkg_refused_failure "${'$'}oc_apt_audit_rc" 'dpkg --audit' "${'$'}oc_apt_audit" || return
   fi
   if [ "${'$'}oc_apt_audit_rc" != 0 ] || [ -n "${'$'}oc_apt_audit" ]; then
     echo '[oc] Details: dpkg --audit'

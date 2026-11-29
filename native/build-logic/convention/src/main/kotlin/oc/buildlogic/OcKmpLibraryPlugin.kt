@@ -1,6 +1,7 @@
 package oc.buildlogic
 
 import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget
+import oc.buildlogic.RobolectricJars.ocRobolectricOffline
 import oc.buildlogic.Sdk.ocCompileSdk
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -85,6 +86,7 @@ class OcKmpLibraryPlugin : Plugin<Project> {
                     )
                 }
             }
+            ocRobolectricOffline { it.name.contains("AndroidHostTest") } // desktopTest never starts Robolectric
             enforceModuleRules()
         }
 }

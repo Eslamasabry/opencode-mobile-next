@@ -116,7 +116,7 @@ class SetupRunner private constructor(private val context: Context) {
         val live = job
         if (live != null && (worker?.isAlive == true || live.errorCode == SetupPersistenceException.CODE)) {
             live.logTail = tail.value()
-            return json(live, params).toString()
+            return setupJobJson(live, params).toString()
         }
         return if (file.isFile) file.readText() else null
     }
@@ -331,7 +331,7 @@ class SetupRunner private constructor(private val context: Context) {
                 if (state.state == "done") state.current = null
                 // Which part ended it, by component id and state only: no job text, path or argument.
                 if (state.state == "failed") {
-                    Log.w(BuiltinLinux.TAG, "setup job failed at ${state.current}: ${componentStates(state)}")
+                    Log.w(BuiltinLinux.TAG, "setup job failed at ${state.current}: ${setupComponentStates(state)}")
                 }
             }
         }
@@ -365,9 +365,6 @@ class SetupRunner private constructor(private val context: Context) {
             log = null
         }
     }
-
-    private fun componentStates(job: SetupJobState): String =
-        job.components.joinToString(" ") { "${it.id}=${it.state}" }
 
     private fun runNative(spec: Spec, component: SetupComponentStatus): String? {
         if (spec.id != "linux") return "Unknown native component ${spec.id}"
@@ -449,39 +446,53 @@ class SetupRunner private constructor(private val context: Context) {
      * was interrupted rather than failed, so a stop the person did not ask
      * for never needs Continue setup or a force stop. The row says so.
      */
-    private fun runScriptRetrying(spec: Spec, component: SetupComponentStatus): String? {
-        var attempt = 1
-        var compatible = linux.serverCompat()
-        while (true) {
-            try {
-                lastExitCode = null
-                val failure = runScriptProven(spec, component, compatible)
-                if (SetupStepRetry.compatibility(lastExitCode, compatible, cancelled)) {
-                    // A program inside Ubuntu segfaulted (issue #117): once more, the careful way.
-                    compatible = true
-                    Log.w(BuiltinLinux.TAG, "setup step ${spec.id} segfaulted; running it again in compatibility mode")
-                    val label = spec.labels["compat"] ?: "Trying again in compatibility mode"
-                    logLine("==> $label")
-                    event(component, SetupProtocol.Event.Stage(label))
-                    continue
-                }
-                if (!SetupStepRetry.again(attempt, cancelled, SetupStepRetry.interrupted(failure))) return failure
-            } catch (error: InstallerInterruptedException) {
-                if (!SetupStepRetry.again(attempt, cancelled, interrupted = true)) throw error
-            }
-            attempt++
-            Log.w(
-                BuiltinLinux.TAG,
-                "setup step ${spec.id} interrupted; running it again ($attempt of ${SetupStepRetry.ATTEMPTS})",
-            )
-            val label = spec.labels["retry"] ?: "Interrupted. Trying again"
-            logLine("==> $label ($attempt/${SetupStepRetry.ATTEMPTS})")
-            event(component, SetupProtocol.Event.Stage(label))
-        }
+    private fun runScriptRetrying(spec: Spec, component: SetupComponentStatus): String? =
+        SetupCompatFallback.runRetrying(
+            stepId = spec.id,
+            currentCompat = { linux.serverCompat() },
+            hooks = compatHooks(spec, component),
+            logDetail = ::logLine,
+            onInterruptRetry = { attempt -> notifyInterruptRetry(spec, component, attempt) },
+        )
+
+    private fun notifyInterruptRetry(spec: Spec, component: SetupComponentStatus, attempt: Int) {
+        Log.w(
+            BuiltinLinux.TAG,
+            "setup step ${spec.id} interrupted; running it again ($attempt of ${SetupStepRetry.ATTEMPTS})",
+        )
+        val label = spec.labels["retry"] ?: "Interrupted. Trying again"
+        logLine("==> $label ($attempt/${SetupStepRetry.ATTEMPTS})")
+        event(component, SetupProtocol.Event.Stage(label))
+    }
+
+    private fun compatHooks(spec: Spec, component: SetupComponentStatus): SetupCompatFallback.Hooks =
+        SetupCompatFallback.hooks(
+            isCancelled = { cancelled },
+            onCompatRetry = { reason -> notifyCompatRetry(spec, component, reason) },
+            runOnce = { compat -> runAttempt(spec, component, compat) },
+        )
+
+    private fun notifyCompatRetry(spec: Spec, component: SetupComponentStatus, reasonLine: String) {
+        Log.w(BuiltinLinux.TAG, "setup step ${spec.id} retrying in compatibility mode")
+        logLine(reasonLine)
+        val label = spec.labels["compat"] ?: "Trying again in compatibility mode"
+        logLine("==> $label")
+        event(component, SetupProtocol.Event.Stage(label))
+    }
+
+    private fun runAttempt(spec: Spec, component: SetupComponentStatus, compatible: Boolean):
+        SetupCompatFallback.StepAttempt {
+        lastExitCode = null
+        lastStalled = false
+        val failure = runScriptProven(spec, component, compatible)
+        return SetupCompatFallback.StepAttempt(failure, lastExitCode, lastStalled)
     }
 
     /** The exit status of the last script run (the guest's own result when it reported one). */
     @Volatile private var lastExitCode: Int? = null
+
+    /** Whether the last script run was stopped by the silence watchdog (B-488). */
+    @Volatile private var lastStalled: Boolean = false
 
     private fun runScript(spec: Spec, component: SetupComponentStatus, compatible: Boolean = false): String? {
         val script = spec.script
@@ -500,7 +511,7 @@ class SetupRunner private constructor(private val context: Context) {
                 completion.wrap(script), NativeInstallerOwnership.targetsForComponent(spec.id),
                 InstallerOperation.INSTALL, InstallerOptions(agentUser = spec.agentUser, compat = compatible))
         }
-        return try { runInstallerScript(spec, component, started, completion) }
+        return try { runInstallerScript(spec, component, started, completion, compatible) }
         finally { linux.finishInstaller(started) }
     }
 
@@ -521,69 +532,74 @@ class SetupRunner private constructor(private val context: Context) {
         }
     }
 
-    private fun runInstallerScript(spec: Spec, component: SetupComponentStatus, started: Process,
-        completion: SetupScriptCompletion): String? {
-        val wasCancelled = synchronized(lock) {
-            process = started
-            cancelled
-        }
+    private fun runInstallerScript(
+        spec: Spec, component: SetupComponentStatus, started: Process,
+        completion: SetupScriptCompletion, compatible: Boolean,
+    ): String? {
+        val wasCancelled = synchronized(lock) { process = started; cancelled }
         if (wasCancelled) {
             linux.stopInstaller(started)
             return "cancelled"
         }
-        val seen = ScriptOutput()
-        try {
-            started.outputStream.close()
-            started.inputStream.bufferedReader().forEachLine { line ->
-                handleScriptLine(spec, component, completion, seen, line)
+        val silence = SetupStepSilence(timeoutMs = SetupCompatFallback.timeoutForMode(compatible))
+        val watchdog = SetupSilenceWatchdog(
+            silence, { cancelled }, { linux.stopInstaller(started) },
+            isBusy = { isInstallerTreeBusy(linux, started) },
+        )
+        val run = SetupScriptRun(completion, watchdog)
+        val code =
+            try {
+                watchdog.guardUntilExit(
+                    readOutput = {
+                        try {
+                            started.outputStream.close()
+                            started.inputStream.bufferedReader().forEachLine { line ->
+                                handleScriptLine(spec, component, run, line)
+                            }
+                        } catch (error: SetupPersistenceException) {
+                            linux.stopInstaller(started)
+                            throw error
+                        } catch (_: Exception) {
+                            // A failed/closed pipe must not leak a running child.
+                            try { linux.stopInstaller(started) } catch (_: Exception) { }
+                        }
+                    },
+                    waitForExit = { started.waitFor() },
+                )
+            } finally {
+                synchronized(lock) { process = null }
             }
-        } catch (error: SetupPersistenceException) {
-            linux.stopInstaller(started)
-            synchronized(lock) { process = null }
-            throw error
-        } catch (_: Exception) {
-            // A failed/closed pipe must not leak a running child.
-            try { linux.stopInstaller(started) } catch (_: Exception) { }
+        lastExitCode = SetupStepRetry.crashExit(completion.exitCode ?: code, run.sawSegfault)
+        lastStalled = watchdog.isStalled && completion.exitCode != 0
+        return SetupCompatFallback.resolveScriptFailure(cancelled, completion.exitCode, lastStalled, compatible) {
+            if (code == 0 && completion.exitCode != 0) SetupStepRetry.missingResult(run.last)
+            else installerFailure(spec, component, code, run.last)
         }
-        val code = try { started.waitFor() } finally {
-            synchronized(lock) { process = null }
-        }
-        lastExitCode = SetupStepRetry.crashExit(completion.exitCode ?: code, seen.sawSegfault)
-        return if (cancelled) "cancelled"
-        else if (code == 0 && completion.exitCode != 0) SetupStepRetry.missingResult(seen.last)
-        else installerFailure(spec, component, code, seen.last)
     }
 
-    /** What a script's output showed so far: its last plain line, and whether a program segfaulted. */
-    private class ScriptOutput {
-        var last: String? = null
-        var sawSegfault = false
-    }
-
-    private fun handleScriptLine(
-        spec: Spec,
-        component: SetupComponentStatus,
-        completion: SetupScriptCompletion,
-        seen: ScriptOutput,
-        line: String,
-    ) {
-        if (completion.accept(line)) return
-        if (SetupStepRetry.reportsSegfault(line)) seen.sawSegfault = true
+    private fun handleScriptLine(spec: Spec, component: SetupComponentStatus, run: SetupScriptRun, line: String) {
+        if (run.completion.accept(line)) return
+        if (SetupStepRetry.reportsSegfault(line)) run.sawSegfault = true
         val parsed = SetupProtocol.parse(line)
         val event = installerEvent(spec, parsed)
         when {
-            parsed is SetupProtocol.Event.Fetch -> appFetch(component, parsed, spec.agentUser)
-            parsed is SetupProtocol.Event.Unpack -> appUnpack(parsed, spec.agentUser)
+            parsed is SetupProtocol.Event.Fetch -> appFetch(component, parsed, spec.agentUser, run.watchdog)
+            parsed is SetupProtocol.Event.Unpack -> appUnpack(parsed, spec.agentUser, run.watchdog)
             event != null -> {
+                run.watchdog.silence.recordEvent(event)
                 if (event is SetupProtocol.Event.Stage) logLine("==> ${event.label}")
                 event(component, event)
             }
             !spec.agentUser -> {
+                run.watchdog.silence.recordOutput(line)
                 logLine(line)
-                if (line.isNotBlank()) seen.last = line.trim()
+                if (line.isNotBlank()) run.last = line.trim()
             }
             // An agent step's output is not logged; only its fixed marker lines are kept, so a failure can say why.
-            else -> SetupStepRetry.agentLine(line)?.let { seen.last = it }
+            else -> {
+                run.watchdog.silence.recordOutput(line)
+                SetupStepRetry.agentLine(line)?.let { run.last = it }
+            }
         }
     }
 
@@ -592,51 +608,34 @@ class SetupRunner private constructor(private val context: Context) {
      * (issue #117). Android's own networking fills the file the script then
      * checks against its pinned checksum.
      */
-    private fun appFetch(component: SetupComponentStatus, request: SetupProtocol.Event.Fetch, agentUser: Boolean) {
+    private fun appFetch(
+        component: SetupComponentStatus,
+        request: SetupProtocol.Event.Fetch,
+        agentUser: Boolean,
+        watchdog: SetupSilenceWatchdog,
+    ) {
+        watchdog.silence.touch()
         logLine("==> The app is downloading this itself")
-        SetupAppFetch(linux.rootfs, allowed = agentFolders(agentUser)).run(request, { cancelled }) { done, total ->
-            event(component, SetupProtocol.Event.Bytes(done, total))
-        }
+        SetupAppFetch(linux.rootfs, allowed = agentFolders(agentUser))
+            .run(request, { watchdog.isStopped() }) { done, total ->
+                val bytesEvent = SetupProtocol.Event.Bytes(done, total)
+                watchdog.silence.recordEvent(bytesEvent)
+                event(component, bytesEvent)
+            }
+        watchdog.silence.touch()
     }
 
     /**
      * The script's `tar` crashed and it asked us to unpack instead (issue
      * #117). The script checked the archive's checksum before this point.
      */
-    private fun appUnpack(request: SetupProtocol.Event.Unpack, agentUser: Boolean) {
+    private fun appUnpack(request: SetupProtocol.Event.Unpack, agentUser: Boolean, watchdog: SetupSilenceWatchdog) {
+        watchdog.silence.touch()
         logLine("==> The app is unpacking this itself")
-        SetupAppUnpack(linux.rootfs, agentFolders(agentUser)).run(request) { cancelled }
+        SetupAppUnpack(linux.rootfs, agentFolders(agentUser), onProgress = { watchdog.silence.touch() })
+            .run(request) { watchdog.isStopped() }
+        watchdog.silence.touch()
     }
-
-    /** A step running as the agent user may only have the app write where agents install. */
-    private fun agentFolders(agentUser: Boolean): List<String>? =
-        if (agentUser) RootfsPaths.AGENT_USER_FOLDERS else null
-
-    private fun installerFailure(spec: Spec, component: SetupComponentStatus, code: Int, last: String?): String? =
-        if (code == 0) null else if (spec.agentUser) {
-            // A fixed marker line from the script says more than the generic sentence, and keeps the retry rule working.
-            if (last != null) last.take(300)
-            else if (spec.id == "agent-paseo") when (component.stage) {
-                "Checking Paseo checksum" -> "Paseo did not pass its checksum check. Run setup again."
-                "Checking Paseo launch command" -> "Paseo did not pass its launch command check. Run setup again."
-                "Checking Paseo version" -> "Paseo did not pass its version check. Run setup again."
-                else -> "The agent setup could not finish. Try again."
-            } else "The agent setup could not finish. Try again."
-        } else (last ?: "exit $code").take(300)
-
-    private fun installerEvent(spec: Spec, parsed: SetupProtocol.Event?): SetupProtocol.Event? =
-        if (!spec.agentUser) parsed else when (parsed) {
-            is SetupProtocol.Event.Stage -> SetupProtocol.Event.Stage(
-                // The scripts' own fixed stage words (a download, an unpacking) pass; anything else is scrubbed (an
-                // agent's output can carry a private path).
-                if ((spec.id == "agent-paseo" && parsed.label in PASEO_CHECK_STAGES) ||
-                    FIXED_STAGE.matches(parsed.label)
-                )
-                    parsed.label else spec.stage ?: "Installing agent",
-            )
-            is SetupProtocol.Event.Version -> if (parsed.text == spec.version) parsed else null
-            else -> parsed
-        }
 
     /**
      * Waits for the app to report the step: ten minutes, or the step's own
@@ -660,12 +659,12 @@ class SetupRunner private constructor(private val context: Context) {
     }
 
     private fun event(component: SetupComponentStatus, event: SetupProtocol.Event) {
-        synchronized(lock) {
-            component.apply(event)
-            job?.updatedAt = System.currentTimeMillis()
-            dirty = true
+        val changed = synchronized(lock) {
+            component.applyIfChanged(event).also { updated ->
+                if (updated) { job?.updatedAt = System.currentTimeMillis(); dirty = true }
+            }
         }
-        if (event is SetupProtocol.Event.Stage) writeNow()
+        if (changed && event is SetupProtocol.Event.Stage) writeNow()
     }
 
     private fun logLine(line: String) {
@@ -755,12 +754,9 @@ class SetupRunner private constructor(private val context: Context) {
         return words.progress.replace("{percent}", (overall * 100).roundToInt().coerceIn(0, 100).toString())
     }
 
-    private fun json(state: SetupJobState, params: JSONObject?): JSONObject =
-        state.toJson().apply { put("params", params ?: JSONObject()) }
-
     private fun writeFile(state: SetupJobState, params: JSONObject?) {
         check(Thread.holdsLock(lock))
-        SetupPersistence.replace(file, json(state, params).toString())
+        SetupPersistence.replace(file, setupJobJson(state, params).toString())
     }
 
     private fun read(): SetupJobState? = try {
@@ -779,12 +775,7 @@ class SetupRunner private constructor(private val context: Context) {
     companion object {
         private const val SLOT_WAIT_MS = 90_000L
         private const val SLOT_POLL_MS = 250L
-        private val PASEO_CHECK_STAGES = setOf(
-            "Checking Paseo checksum", "Checking Paseo launch command", "Checking Paseo version",
-        )
         /** An unproven ownership is looked at this many times in all (the first try included), this far apart. */
-        private val FIXED_STAGE =
-            Regex("^(Downloading|Unpacking|Preparing|Checking|Updating|Repairing)[A-Za-z0-9 .+_-]{0,60}$")
         private const val OWNERSHIP_TRIES = 3
         private const val OWNERSHIP_PAUSE_MS = 3000L
         private const val WRITE_INTERVAL_MS = 250L
@@ -798,3 +789,61 @@ class SetupRunner private constructor(private val context: Context) {
             }
     }
 }
+
+private const val MAX_INSTALLER_ERROR_CHARS = 300
+
+private val PASEO_CHECK_STAGES = setOf(
+    "Checking Paseo checksum", "Checking Paseo launch command", "Checking Paseo version",
+)
+
+private val FIXED_STAGE =
+    Regex("^(Downloading|Unpacking|Preparing|Checking|Updating|Repairing)[A-Za-z0-9 .+_-]{0,60}$")
+
+/** A step running as the agent user may only have the app write where agents install. */
+private fun agentFolders(agentUser: Boolean): List<String>? =
+    if (agentUser) RootfsPaths.AGENT_USER_FOLDERS else null
+
+private fun installerFailure(spec: SetupRunner.Spec, component: SetupComponentStatus, code: Int, last: String?):
+    String? =
+    if (code == 0) null else if (spec.agentUser) {
+        // A fixed marker line from the script says more than the generic sentence and keeps retries working.
+        if (last != null) last.take(MAX_INSTALLER_ERROR_CHARS)
+        else if (spec.id == "agent-paseo") when (component.stage) {
+            "Checking Paseo checksum" -> "Paseo did not pass its checksum check. Run setup again."
+            "Checking Paseo launch command" -> "Paseo did not pass its launch command check. Run setup again."
+            "Checking Paseo version" -> "Paseo did not pass its version check. Run setup again."
+            else -> "The agent setup could not finish. Try again."
+        } else "The agent setup could not finish. Try again."
+    } else (last ?: "exit $code").take(MAX_INSTALLER_ERROR_CHARS)
+
+private fun installerEvent(spec: SetupRunner.Spec, parsed: SetupProtocol.Event?): SetupProtocol.Event? =
+    if (!spec.agentUser) parsed else when (parsed) {
+        is SetupProtocol.Event.Stage -> SetupProtocol.Event.Stage(
+            // The scripts' own fixed stage words (a download, an unpacking) pass; anything else is scrubbed (an
+            // agent's output can carry a private path).
+            if ((spec.id == "agent-paseo" && parsed.label in PASEO_CHECK_STAGES) ||
+                FIXED_STAGE.matches(parsed.label)
+            )
+                parsed.label else spec.stage ?: "Installing agent",
+        )
+        is SetupProtocol.Event.Version -> if (parsed.text == spec.version) parsed else null
+        else -> parsed
+    }
+
+/** Per-run output state and silence watchdog for a setup script. */
+private class SetupScriptRun(
+    val completion: SetupScriptCompletion,
+    val watchdog: SetupSilenceWatchdog,
+) {
+    var last: String? = null
+    var sawSegfault = false
+}
+
+private fun setupComponentStates(job: SetupJobState): String =
+    job.components.joinToString(" ") { "${it.id}=${it.state}" }
+
+private fun setupJobJson(state: SetupJobState, params: JSONObject?): JSONObject =
+    state.toJson().apply { put("params", params ?: JSONObject()) }
+
+private fun isInstallerTreeBusy(linux: BuiltinLinux, process: Process): Boolean =
+    ProcessTreeCpu.sampleBusy({ linux.processTreePids(process) }, SetupSilenceWatchdog.DEFAULT_POLL_MS)

@@ -41,10 +41,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
@@ -73,11 +75,14 @@ import io.github.eslamasabry.oc.ui.kit.foundation.KitTappable
 import io.github.eslamasabry.oc.ui.kit.icon.KitIcon
 import io.github.eslamasabry.oc.ui.kit.icon.KitIconSize
 import io.github.eslamasabry.oc.ui.kit.icon.KitIcons
+import io.github.eslamasabry.oc.ui.kit.motion.KitMotion
 import io.github.eslamasabry.oc.ui.kitchat.stream.KitMotionLevel
+import io.github.eslamasabry.oc.ui.kitchat.stream.LocalKitPromptLift
 import io.github.eslamasabry.oc.ui.kitchat.tool.railMeasures
 import io.github.eslamasabry.oc.ui.kitchat.turn.KitTurnLiveLine
 import io.github.eslamasabry.oc.ui.kitchat.turn.KitTurnLiveTone
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -85,22 +90,31 @@ import kotlinx.coroutines.launch
  * entry.
  * - [following] is true at open and after the person's own send; their drag turns it off; reaching
  *   the live edge or the jump control turns it back on.
- * - [awayFromLatest] folds the phrase row (the frame draws it) and is read only by that, so scrolling never
- *   recomposes the screen. The docked "Jump to latest" row reads [following], not this.
+ * - [awayFromLatest] reflects the true viewport offset from index 0; the frame folds the phrase row only while
+ *   reading history (`!following && awayFromLatest`), so scrolling or follow-gliding never recomposes the screen.
+ *   The docked "Jump to latest" row reads [following], not this.
  */
 @Stable
 public class TranscriptListState
 internal constructor(
     public val lazy: LazyListState,
-    followingState: MutableState<Boolean>,
+    private val followingState: MutableState<Boolean>,
     private val density: Density,
 ) {
+    private var followJob: Job? = null
+    private var followDirty: Boolean = false
+
     /**
      * P12-CHAT-FEEL: backed by the saveable state itself, so rotation and coming back restore the
      * reader's choice as it is now (a copy synced on recomposition went stale and pulled a reader
      * back to the bottom).
      */
-    public var following: Boolean by followingState
+    public var following: Boolean
+        get() = followingState.value
+        set(value) {
+            followingState.value = value
+            if (!value) cancelFollowScroll()
+        }
 
     /** Index 0 (the newest row) is at the bottom, within the 48 dp follow slack (plan 08 §5.1). */
     public val atLiveEdge: Boolean by derivedStateOf {
@@ -132,14 +146,75 @@ internal constructor(
     public fun keepAtBottom() {
         val leave =
             Snapshot.withoutReadObservation {
-                !following || lazy.isScrollInProgress ||
+                !following || lazy.isScrollInProgress || followJob?.isActive == true ||
                     (lazy.firstVisibleItemIndex == 0 && lazy.firstVisibleItemScrollOffset == 0)
             }
         if (!leave) lazy.requestScrollToItem(0)
     }
 
+    /** Stops any in-flight smooth follow-scroll immediately (e.g. on user touch/drag). */
+    internal fun cancelFollowScroll() {
+        followDirty = false
+        followJob?.cancel()
+        followJob = null
+    }
+
+    /**
+     * Handles a new item arriving at the newest end while [following] is true:
+     * - When [snap] is true (reduced motion, live streaming tail, or the person's own sent prompt
+     *   lifting from the composer): settles at index 0 immediately without animation.
+     * - Otherwise: leaves the prior newest item anchored across the prepend (no 1-frame snap-up)
+     *   and smoothly glides the scroll offset back to index 0, coalescing rapid bursts.
+     */
+    internal fun onNewestKeyChanged(
+        hadPrevious: Boolean,
+        snap: Boolean,
+        scope: CoroutineScope,
+        motion: () -> KitMotionLevel,
+    ) {
+        if (!following) return
+        if (snap) {
+            cancelFollowScroll()
+            lazy.requestScrollToItem(0)
+        } else if (hadPrevious) {
+            requestSmoothFollow(scope, motion)
+        }
+    }
+
+    private fun requestSmoothFollow(scope: CoroutineScope, motion: () -> KitMotionLevel) {
+        followDirty = true
+        if (followJob?.isActive == true) return
+        followJob =
+            scope.launch {
+                try {
+                    drainFollowScroll(motion)
+                } finally {
+                    followDirty = false
+                    if (followJob === coroutineContext[Job]) followJob = null
+                }
+            }
+    }
+
+    private suspend fun drainFollowScroll(motion: () -> KitMotionLevel) {
+        while (following && (lazy.canScrollBackward || followDirty)) {
+            if (!lazy.canScrollBackward) {
+                followDirty = false
+                withFrameNanos { }
+            }
+            if (following && lazy.canScrollBackward) {
+                followDirty = false
+                if (motion() == KitMotionLevel.Off) {
+                    lazy.scrollToItem(0)
+                } else {
+                    lazy.animateScrollToItem(0)
+                }
+            }
+        }
+    }
+
     /** Follows the newest row and brings it into view on [scope], which outlives the docked row. */
     internal fun jumpToLatest(scope: CoroutineScope, motion: KitMotionLevel) {
+        cancelFollowScroll()
         following = true
         scope.launch {
             val viewport = lazy.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
@@ -152,6 +227,57 @@ internal constructor(
                     lazy.animateScrollToItem(0)
                 }
             }
+        }
+    }
+
+    /**
+     * Follow-scroll, drag cancellation, live-edge resume, and oldest-row pagination effects for
+     * [KitTranscriptList].
+     */
+    @Composable
+    internal fun FollowEffects(
+        newestKey: String?,
+        motion: KitMotionLevel,
+        smoothFollow: Boolean,
+        scope: CoroutineScope,
+        onReachOldest: (() -> Unit)?,
+    ) {
+        val latestMotion = rememberUpdatedState(motion)
+        val promptLift = LocalKitPromptLift.current
+        val snapFollow =
+            !smoothFollow || motion == KitMotionLevel.Off || KitMotion.state.reduced ||
+                promptLift?.hasPendingOffer == true
+        val lastKey = remember { arrayOfNulls<String>(1) }
+        SideEffect {
+            if (newestKey != lastKey[0]) {
+                val hadPrevious = lastKey[0] != null
+                lastKey[0] = newestKey
+                if (newestKey != null) {
+                    onNewestKeyChanged(hadPrevious, snapFollow, scope) { latestMotion.value }
+                }
+            }
+        }
+        LaunchedEffect(this) {
+            lazy.interactionSource.interactions.collect {
+                if (it is DragInteraction.Start) {
+                    following = false
+                    cancelFollowScroll()
+                }
+            }
+        }
+        // Back at the newest message, the list follows again once the scroll has stopped (Audit 1, k6).
+        LaunchedEffect(this) {
+            snapshotFlow { atLiveEdge && !lazy.isScrollInProgress }
+                .collect { if (it) following = true }
+        }
+        val reachOldest = rememberUpdatedState(onReachOldest)
+        LaunchedEffect(this) {
+            snapshotFlow {
+                    val info = lazy.layoutInfo
+                    val top = info.visibleItemsInfo.lastOrNull()
+                    !following && top != null && top.index == info.totalItemsCount - 1
+                }
+                .collect { if (it) reachOldest.value?.invoke() }
         }
     }
 
@@ -193,9 +319,13 @@ public data class KitTranscriptDockLive(
  * follow-bottom and the "Jump to latest" control. Callers add items with stable String keys and a
  * contentType (§7.2).
  *
- * Follow: growth of the bottom item keeps it glued for free; a NEW item at index 0 would land out
- * of view (the list anchors on the old first key), so while following the list asks for index 0 in
- * the same frame as the insert.
+ * Follow: growth of the bottom item keeps it glued for free; when a new item arrives at index 0
+ * while following, the list keeps the prior newest item anchored across the prepend and smoothly
+ * glides back to index 0 (coalescing rapid bursts and cancelling on drag), or settles at once under
+ * reduced motion, when [smoothFollow] is false (streaming tail / own send), or when a prompt lift
+ * is pending. Reading history (not following) never moves, and only reading history
+ * (`!following && awayFromLatest`) reports away-from-latest to the screen frame so the phrase row
+ * stays shown throughout a follow glide.
  */
 @Composable
 @Suppress("LongParameterList") // composable part; rule retired for @Composable in the 3.0.1 rule-set review
@@ -217,53 +347,29 @@ public fun KitTranscriptList(
      * bottom row in place), so this is safe mid-scroll. Null: nothing.
      */
     onReachOldest: (() -> Unit)? = null,
+    /**
+     * True (default): smooth follow-scroll when [newestKey] changes while following and motion is on.
+     * False: settle on index 0 immediately (e.g. a live streaming reply chunk or the person's own send).
+     */
+    smoothFollow: Boolean = true,
     content: LazyListScope.() -> Unit,
 ) {
-    val lastKey = remember { arrayOfNulls<String>(1) }
-    SideEffect {
-        // Runs after this composition applies and before its layout: same frame as the insert (§7.3
-        // rule 2).
-        if (newestKey != lastKey[0]) {
-            lastKey[0] = newestKey
-            if (state.following && newestKey != null) state.lazy.requestScrollToItem(0)
-        }
-    }
-    LaunchedEffect(state) {
-        state.lazy.interactionSource.interactions.collect {
-            if (it is DragInteraction.Start) state.following = false
-        }
-    }
-    // Back at the newest message, the list follows again once the scroll has stopped. Audit 1 (2026-11-14, k6: "Jump
-    // to latest" right after a send with the newest message in view): read on the edge alone, a drag that ended there
-    // never resumed following (the edge was reached mid-drag and did not change after it), so the next send landed
-    // below the rows in view and the list stood "away".
-    LaunchedEffect(state) {
-        snapshotFlow { state.atLiveEdge && !state.lazy.isScrollInProgress }
-            .collect { if (it) state.following = true }
-    }
-    val reachOldest = androidx.compose.runtime.rememberUpdatedState(onReachOldest)
-    LaunchedEffect(state) {
-        snapshotFlow {
-                val info = state.lazy.layoutInfo
-                val top = info.visibleItemsInfo.lastOrNull()
-                !state.following && top != null && top.index == info.totalItemsCount - 1
-            }
-            .collect { if (it) reachOldest.value?.invoke() }
-    }
+    // Owned by the list, not the docked row: tapping the row turns following on and unmounts it on the next frame,
+    // so a scope inside the row would cancel the glide after scrollToItem(2).
+    val scope = rememberCoroutineScope()
+    state.FollowEffects(newestKey, motion, smoothFollow, scope, onReachOldest)
     // Chat edge A (owner 2026-11-09): the frame shows its scrolled-container ground only while older rows lie under the
     // header (the list is reversed: older rows are forward, above).
     KitReportScrolledUnder { state.lazy.canScrollForward }
-    // Reading history: the phrase row folds away, so nothing stands above the message box (owner 2026-11-14).
-    io.github.eslamasabry.oc.ui.kit.frame.KitReportAwayFromLatest { state.awayFromLatest }
+    // Reading history: the phrase row folds away only while not following, so a smooth follow glide never folds it
+    // (owner 2026-11-14).
+    io.github.eslamasabry.oc.ui.kit.frame.KitReportAwayFromLatest { !state.following && state.awayFromLatest }
     val chrome = kitScreenChromePadding()
     // The chrome's padding follows the bottom block's measured height, which moves on every frame the keyboard
     // travels: it is read where the list is measured (its content padding, its pin) and placed (the docked
     // row, its clear band), never while composing, so the list is not composed again on each of those frames.
     val insetPadding = remember(contentPadding, chrome) { SumPadding(contentPadding, chrome) }
     val pin = remember(state) { BottomPin(state) }
-    // Owned by the list, not the docked row: tapping the row turns following on and unmounts it on the next frame,
-    // so a scope inside the row would cancel the glide after scrollToItem(2).
-    val scope = rememberCoroutineScope()
     Box(modifier) {
         LazyColumn(
             state = state.lazy,

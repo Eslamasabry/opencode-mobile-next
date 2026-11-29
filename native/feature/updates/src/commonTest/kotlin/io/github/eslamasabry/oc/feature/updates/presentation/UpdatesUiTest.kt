@@ -1,10 +1,12 @@
 package io.github.eslamasabry.oc.feature.updates.presentation
 
 import io.github.eslamasabry.oc.engine.updates.AppUpdateState
+import io.github.eslamasabry.oc.engine.updates.InstalledApp
 import io.github.eslamasabry.oc.engine.updates.UpdateFailure
 import io.github.eslamasabry.oc.engine.updates.UpdatePhase
 import io.github.eslamasabry.oc.feature.updates.APK_SIZE
 import io.github.eslamasabry.oc.feature.updates.INSTALLED
+import io.github.eslamasabry.oc.feature.updates.PACKAGE
 import io.github.eslamasabry.oc.feature.updates.RELEASE
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -90,12 +92,11 @@ class UpdatesUiTest {
     }
 
     @Test
-    fun `B-MIGR-012 a refusal the same file would repeat offers the release page, not a retry`() {
+    fun `B-627 a refusal the same file would repeat stays in the app and never sends to GitHub`() {
         for (why in listOf(UpdateFailure.Signer, UpdateFailure.Package, UpdateFailure.Version)) {
             val failed = available.copy(phase = UpdatePhase.Failed, failure = why)
-            assertEquals(UpdatesAction.OpenRelease, updatesUi(failed, now).action, "$why")
-            val noPage = failed.copy(release = RELEASE.copy(pageUrl = ""))
-            assertNull(updatesUi(noPage, now).action, "$why without a page offers nothing")
+            assertNull(updatesUi(failed, now).action, "$why must stay in the app, never open GitHub")
+            assertTrue(updatesUi(failed, now).checkNowEnabled, "$why keeps Check now available")
         }
         for (why in listOf(UpdateFailure.Network, UpdateFailure.Storage, UpdateFailure.Installer, UpdateFailure.NoFile)) {
             assertEquals(
@@ -157,5 +158,36 @@ class UpdatesUiTest {
         assertEquals(OfferUi("2.2.0", "This release is faster."), offerUi(silenced))
         assertFalse(hasUpdateBadge(AppUpdateState()))
         assertNull(offerUi(AppUpdateState()))
+    }
+
+    @Test
+    fun `B-218 test build maps to TestBuild line with no action, no notes, and no badge`() {
+        val testState = available.copy(installed = InstalledApp(PACKAGE, "3.0.2-test.10142", 10142))
+        val ui = updatesUi(testState, now)
+        assertTrue(ui.isTestBuild)
+        assertEquals(UpdatesLine.TestBuild, ui.line)
+        assertEquals("3.0.2-test.10142", ui.version)
+        assertEquals("3.0.2-test.10142+10142", ui.build)
+        assertNull(ui.action)
+        assertNull(ui.notes)
+        assertFalse(ui.checkNowEnabled)
+        assertFalse(hasUpdateBadge(testState))
+        assertNull(offerUi(testState))
+        assertNull(noticeUi(testState))
+    }
+
+    @Test
+    fun `B-218 signer failure parses both signatures into SignerDetails and hides raw detail`() {
+        val ui =
+            updatesUi(
+                available.copy(
+                    phase = UpdatePhase.Failed,
+                    failure = UpdateFailure.Signer,
+                    detail = "signer UPDATE_HEX, expected OWN_HEX",
+                ),
+                now,
+            )
+        assertEquals(SignerDetails(own = "OWN_HEX", update = "UPDATE_HEX"), ui.signerDetails)
+        assertNull(ui.detail)
     }
 }

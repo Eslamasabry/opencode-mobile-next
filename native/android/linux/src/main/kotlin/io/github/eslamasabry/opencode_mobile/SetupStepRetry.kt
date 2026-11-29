@@ -64,10 +64,15 @@ internal object SetupStepRetry {
     /**
      * Run a step once more in compatibility mode (proot without seccomp
      * acceleration, glibc without rseq) when it died of a segmentation
-     * fault and has not been run that way yet. Issue #117.
+     * fault (issue #117) or went silent past its wait bound (B-488) and has
+     * not been run that way yet.
      */
-    fun compatibility(exitCode: Int?, alreadyCompatible: Boolean, cancelled: Boolean): Boolean =
-        !cancelled && !alreadyCompatible && exitCode == SEGFAULT_EXIT
+    fun compatibility(
+        exitCode: Int?,
+        alreadyCompatible: Boolean,
+        cancelled: Boolean,
+        stalled: Boolean = false,
+    ): Boolean = !cancelled && !alreadyCompatible && (exitCode == SEGFAULT_EXIT || stalled)
 
     /** Effective proot compatibility mode: explicit request or persisted rootfs marker (issue #151). */
     fun effectiveCompat(requestedCompat: Boolean, markerPresent: Boolean): Boolean =
