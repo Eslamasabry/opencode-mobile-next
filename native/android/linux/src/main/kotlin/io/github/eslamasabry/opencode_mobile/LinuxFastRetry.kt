@@ -55,22 +55,29 @@ object LinuxFastRetry {
     /** How long one automatic fast probe blocks the next, unless the app version changes first. */
     const val COOLDOWN_WINDOW_MS: Long = 7L * 24 * 60 * 60 * 1000
 
+    /** One saved automatic fast probe: the app version it ran on, and when. */
+    data class Cooldown(val versionName: String, val versionCode: Int, val triedAtEpochMs: Long)
+
     /**
-     * Whether an automatic fast probe may run. A saved attempt blocks another while [versionName] and [versionCode]
-     * are unchanged and fewer than [COOLDOWN_WINDOW_MS] have passed. A missing record, a new version, or a week
-     * since the attempt allows one. The record is on disk, so a process kill does not allow another attempt.
+     * Whether an automatic fast probe may run. A saved attempt blocks another while the version is unchanged and
+     * fewer than [COOLDOWN_WINDOW_MS] have passed. A missing record, a new version, or a week since the attempt
+     * allows one. The record is on disk, so a process kill does not allow another attempt.
      */
-    fun cooldownAllows(
-        savedVersionName: String?,
-        savedVersionCode: Int,
-        savedAtEpochMs: Long,
-        versionName: String,
-        versionCode: Int,
-        nowEpochMs: Long,
-    ): Boolean {
-        if (savedVersionName.isNullOrEmpty()) return true
-        if (savedVersionName != versionName || savedVersionCode != versionCode) return true
-        return nowEpochMs - savedAtEpochMs >= COOLDOWN_WINDOW_MS
+    fun cooldownAllows(saved: Cooldown?, versionName: String, versionCode: Int, nowEpochMs: Long): Boolean {
+        val sameVersion = saved != null && saved.versionName == versionName && saved.versionCode == versionCode
+        val stillCooling = saved != null && nowEpochMs - saved.triedAtEpochMs < COOLDOWN_WINDOW_MS
+        return !(sameVersion && stillCooling)
+    }
+
+    /** [text] from [readCooldownText], or null when it is missing or not three fields. */
+    fun cooldownOf(text: String?): Cooldown? {
+        val parts = text?.split('|')
+        val name = parts?.getOrNull(0)
+        val code = parts?.getOrNull(1)?.toIntOrNull()
+        val at = parts?.getOrNull(2)?.toLongOrNull()
+        val extra = parts?.getOrNull(FIELD_EXTRA)
+        val wellFormed = name != null && name.isNotEmpty() && code != null && at != null && extra == null
+        return if (wellFormed) Cooldown(name, code, at) else null
     }
 
     /** The on-disk cooldown as `versionName|versionCode|triedAtEpochMs`, or null when it is missing or unreadable. */
@@ -81,19 +88,14 @@ object LinuxFastRetry {
         CooldownFile.write(file, versionName, versionCode, triedAtEpochMs)
     }
 
+    private const val FIELD_EXTRA = 3
+
     private object CooldownFile {
         private const val MAX_BYTES = 256L
 
         fun read(file: File): String? =
             try {
-                val text = raw(file) ?: return null
-                val parts = text.split('|')
-                val wellFormed =
-                    parts.size == 3 &&
-                        parts[0].isNotEmpty() &&
-                        parts[1].toIntOrNull() != null &&
-                        parts[2].toLongOrNull() != null
-                text.takeIf { wellFormed }
+                raw(file)?.takeIf { cooldownOf(it) != null }
             } catch (_: java.io.IOException) {
                 null
             } catch (_: SecurityException) {

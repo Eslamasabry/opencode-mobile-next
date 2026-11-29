@@ -252,15 +252,8 @@ class LinuxFastAutoRetry(
     /** True when a saved attempt for this app version is still inside the 7-day window. */
     private fun cooldownBlocks(): Boolean {
         val version = installedVersion() ?: return true
-        val saved = LinuxFastRetry.readCooldownText(cooldownFile())?.split('|')
-        return !LinuxFastRetry.cooldownAllows(
-            savedVersionName = saved?.getOrNull(0),
-            savedVersionCode = saved?.getOrNull(1)?.toIntOrNull() ?: 0,
-            savedAtEpochMs = saved?.getOrNull(2)?.toLongOrNull() ?: 0L,
-            versionName = version.first,
-            versionCode = version.second,
-            nowEpochMs = System.currentTimeMillis(),
-        )
+        val saved = LinuxFastRetry.cooldownOf(LinuxFastRetry.readCooldownText(cooldownFile()))
+        return !LinuxFastRetry.cooldownAllows(saved, version.first, version.second, System.currentTimeMillis())
     }
 
     /** Records the attempt before the probe, so a kill during the probe cannot reset the cooldown. */

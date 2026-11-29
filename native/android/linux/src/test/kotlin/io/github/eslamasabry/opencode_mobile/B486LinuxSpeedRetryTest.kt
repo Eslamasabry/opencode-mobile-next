@@ -391,37 +391,29 @@ class B486LinuxSpeedRetryTest {
         )
     }
 
-    /**
-     * Looks up the cooldown rule so the old code fails as a test, rather than failing test compilation.
-     * A saved attempt blocks another while the version is unchanged and fewer than 7 days have passed.
-     */
-    private fun callCooldownAllows(
-        savedVersionName: String?,
-        savedVersionCode: Int,
-        savedAtEpochMs: Long,
-        versionName: String,
-        versionCode: Int,
-        nowEpochMs: Long,
-    ): Boolean {
+    /** Looks up the cooldown rule so a missing rule fails as a test, rather than failing test compilation. */
+    private fun callCooldownAllows(saved: Any?, versionName: String, versionCode: Int, nowEpochMs: Long): Boolean {
+        val type = Class.forName("io.github.eslamasabry.opencode_mobile.LinuxFastRetry\$Cooldown")
         val method =
             LinuxFastRetry::class.java.getDeclaredMethod(
                 "cooldownAllows",
-                String::class.java,
-                Int::class.javaPrimitiveType,
-                Long::class.javaPrimitiveType,
+                type,
                 String::class.java,
                 Int::class.javaPrimitiveType,
                 Long::class.javaPrimitiveType,
             )
-        return method.invoke(
-            LinuxFastRetry,
-            savedVersionName,
-            savedVersionCode,
-            savedAtEpochMs,
-            versionName,
-            versionCode,
-            nowEpochMs,
-        ) as Boolean
+        return method.invoke(LinuxFastRetry, saved, versionName, versionCode, nowEpochMs) as Boolean
+    }
+
+    private fun savedCooldown(name: String, code: Int, at: Long): Any {
+        val type = Class.forName("io.github.eslamasabry.opencode_mobile.LinuxFastRetry\$Cooldown")
+        val ctor =
+            type.getDeclaredConstructor(
+                String::class.java,
+                Int::class.javaPrimitiveType,
+                Long::class.javaPrimitiveType,
+            )
+        return ctor.newInstance(name, code, at)
     }
 
     @Test
@@ -430,12 +422,13 @@ class B486LinuxSpeedRetryTest {
         val code = 10160
         val at = 1_700_000_000_000L
         val day = 24L * 60 * 60 * 1000
-        assertTrue(callCooldownAllows(null, 0, 0L, name, code, at))
-        assertFalse(callCooldownAllows(name, code, at, name, code, at + 6 * day))
-        assertFalse(callCooldownAllows(name, code, at, name, code, at + 7 * day - 1))
-        assertTrue(callCooldownAllows(name, code, at, name, code, at + 7 * day))
-        assertTrue(callCooldownAllows(name, code, at, "3.0.4", code, at + 1))
-        assertTrue(callCooldownAllows(name, code, at, name, code + 1, at + 1))
+        val saved = savedCooldown(name, code, at)
+        assertTrue(callCooldownAllows(null, name, code, at))
+        assertFalse(callCooldownAllows(saved, name, code, at + 6 * day))
+        assertFalse(callCooldownAllows(saved, name, code, at + 7 * day - 1))
+        assertTrue(callCooldownAllows(saved, name, code, at + 7 * day))
+        assertTrue(callCooldownAllows(saved, "3.0.4", code, at + 1))
+        assertTrue(callCooldownAllows(saved, name, code + 1, at + 1))
     }
 
     @Test
@@ -499,13 +492,14 @@ class B486LinuxSpeedRetryTest {
 
     private fun worktreeText(relativeFromNative: String): String {
         var dir = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        var found = ""
         repeat(8) {
             val direct = File(dir, relativeFromNative)
-            if (direct.isFile) return direct.readText()
             val nested = File(dir, "native/$relativeFromNative")
-            if (nested.isFile) return nested.readText()
-            dir = dir.parentFile ?: return ""
+            if (found.isEmpty() && direct.isFile) found = direct.readText()
+            if (found.isEmpty() && nested.isFile) found = nested.readText()
+            dir = dir.parentFile ?: dir
         }
-        return ""
+        return found
     }
 }
