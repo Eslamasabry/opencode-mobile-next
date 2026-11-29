@@ -30,11 +30,17 @@ public object TypeScale {
             TypeRole.Mono -> FlutterKitType.Mono
         }
 
-    /** Arabic (Dart `AppTheme.forLocale`): the system sans, tracking 0 on every role. Mono stays Geist Mono. */
+    /**
+     * Arabic: the kit's bundled IBM Plex Sans Arabic, tracking 0 on every role so cursive letters stay joined.
+     * Mono stays Geist Mono.
+     */
     public fun forLocale(role: TypeRole, arabic: Boolean): TypeSpec =
         if (arabic) of(role).copy(trackingSp = 0f) else of(role)
 
-    /** Weights the variable fonts are instantiated at (plan 06 §4.4 `rememberKitFonts`). */
+    /**
+     * Weights the variable fonts are instantiated at (plan 06 §4.4 `rememberKitFonts`); Arabic maps each to the nearest
+     * static IBM Plex Sans Arabic face at or below it.
+     */
     public val sansWeights: IntArray = intArrayOf(400, 500, 600, 650, 700, 750, 800)
     public val monoWeights: IntArray = intArrayOf(400, 500, 600)
 }
