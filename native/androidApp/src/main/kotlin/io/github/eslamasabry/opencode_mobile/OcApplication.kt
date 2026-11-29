@@ -138,26 +138,7 @@ class OcApplication : Application(), GraphOwner {
                             .nativePhoneBudget
                             .start() // restore the saved phone speed budget
                     }
-                    step("phoneOpenCodeAutoUpdate") {
-                        (appGraph as io.github.eslamasabry.opencode_mobile.graph.PhoneOpenCodeAutoUpdateAccessors)
-                            .phoneOpenCodeAutoUpdate
-                            .start() // keep the phone server on the pinned OpenCode (B-LINUX-079)
-                    }
-                    step("umamiLookFacts") {
-                        (appGraph as io.github.eslamasabry.opencode_mobile.graph.UmamiLookFactsAccessors)
-                            .umamiLookFacts
-                            .start() // the style and theme words for our own analytics server (words only)
-                    }
-                    step("phoneAgentAutoUpdate") {
-                        (appGraph as io.github.eslamasabry.opencode_mobile.graph.PhoneAgentAutoUpdateAccessors)
-                            .phoneAgentAutoUpdate
-                            .start() // keep the installed agents and their helper on the pinned versions, when idle
-                    }
-                    step("linuxFastAutoRetry") {
-                        (appGraph as io.github.eslamasabry.opencode_mobile.graph.LinuxFastAutoRetryAccessors)
-                            .linuxFastAutoRetry
-                            .start() // B-486: retry fast Linux mode automatically when idle
-                    }
+                    startPhoneAutoWatchers()
                     step("nativePhoneHealing") { (appGraph as NativeHealingAccessors).nativePhoneHealing.start() }
                     step("agentWidgets") {
                         (appGraph as io.github.eslamasabry.opencode_mobile.graph.AgentWidgetAccessors).agentWidgets.start()
@@ -180,6 +161,30 @@ class OcApplication : Application(), GraphOwner {
                 "oc-startup",
             )
             .start()
+    }
+
+    /** Phone-side background watchers started in their original relative order on `oc-startup`. */
+    private fun startPhoneAutoWatchers() {
+        step("phoneOpenCodeAutoUpdate") {
+            (appGraph as io.github.eslamasabry.opencode_mobile.graph.PhoneOpenCodeAutoUpdateAccessors)
+                .phoneOpenCodeAutoUpdate
+                .start() // keep the phone server on the pinned OpenCode (B-LINUX-079)
+        }
+        step("umamiLookFacts") {
+            (appGraph as io.github.eslamasabry.opencode_mobile.graph.UmamiLookFactsAccessors)
+                .umamiLookFacts
+                .start() // the style and theme words for our own analytics server (words only)
+        }
+        step("phoneAgentAutoUpdate") {
+            (appGraph as io.github.eslamasabry.opencode_mobile.graph.PhoneAgentAutoUpdateAccessors)
+                .phoneAgentAutoUpdate
+                .start() // keep the installed agents and their helper on the pinned versions, when idle
+        }
+        step("linuxFastAutoRetry") {
+            (appGraph as io.github.eslamasabry.opencode_mobile.graph.LinuxFastAutoRetryAccessors)
+                .linuxFastAutoRetry
+                .start() // B-486: retry fast Linux mode automatically when idle
+        }
     }
 
     /** Start-up timings go through the app's one logger (rule K5): steps before it is installed wait in its buffer. */
