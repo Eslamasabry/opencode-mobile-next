@@ -77,9 +77,9 @@ private fun arabicSans(): FontFamily =
 
 private fun arabicFace(weight: Int): FontResource =
     when {
-        weight < 500 -> Res.font.ibm_plex_sans_arabic_regular
-        weight < 600 -> Res.font.ibm_plex_sans_arabic_medium
-        weight < 700 -> Res.font.ibm_plex_sans_arabic_semibold
+        weight < FontWeight.Medium.weight -> Res.font.ibm_plex_sans_arabic_regular
+        weight < FontWeight.SemiBold.weight -> Res.font.ibm_plex_sans_arabic_medium
+        weight < FontWeight.Bold.weight -> Res.font.ibm_plex_sans_arabic_semibold
         else -> Res.font.ibm_plex_sans_arabic_bold
     }
 
