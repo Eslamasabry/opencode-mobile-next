@@ -3,6 +3,7 @@ package oc.buildlogic
 import com.android.build.api.dsl.ApplicationExtension
 import java.util.Properties
 import oc.buildlogic.LintPolicy.ocLint
+import oc.buildlogic.RobolectricJars.ocRobolectricOffline
 import oc.buildlogic.Sdk.ocCompileSdk
 import oc.buildlogic.TermuxSessionFork.applyTermuxSessionFork
 import org.gradle.api.JavaVersion
@@ -71,6 +72,7 @@ class OcAndroidApplicationPlugin : Plugin<Project> {
             tasks.withType<KotlinJvmCompile>().configureEach {
                 compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
             }
+            ocRobolectricOffline { true } // the app's unit tests (B-CI-343)
             applyTermuxSessionFork()
             enforceModuleRules()
         }

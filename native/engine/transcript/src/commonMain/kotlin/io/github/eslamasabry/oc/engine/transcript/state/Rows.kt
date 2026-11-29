@@ -51,6 +51,9 @@ public data class PromptRow(
     val createdMs: Long? = null,
     /** Pictures and files the prompt carried, in order (a prompt may have no words at all). */
     val files: List<PromptFile> = emptyList(),
+    /** B-605: server automation that sent this prompt, if any. */
+    val automationName: String? = null,
+    val automationRun: Int? = null,
 ) : TranscriptRow {
     override val kind: RowKind
         get() = RowKind.Prompt
@@ -142,6 +145,8 @@ public data class FooterRow(
     val createdMs: Long? = null,
     /** The provider (agent) that wrote the newest reply of this turn; names whom to sign in again. */
     val providerId: String? = null,
+    /** The model that wrote the newest reply of this turn; names what failed when a model is gone. */
+    val modelId: String? = null,
 ) : TranscriptRow {
     override val kind: RowKind
         get() = RowKind.Footer

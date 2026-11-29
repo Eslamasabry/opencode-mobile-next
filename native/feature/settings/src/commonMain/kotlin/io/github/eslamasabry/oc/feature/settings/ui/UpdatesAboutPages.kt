@@ -1,6 +1,5 @@
 package io.github.eslamasabry.oc.feature.settings.ui
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
@@ -24,8 +23,8 @@ import io.github.eslamasabry.oc.ui.kit.state.KitTechnicalValue
 import io.github.eslamasabry.oc.feature.settings.presentation.UpdateFacts
 import io.github.eslamasabry.oc.feature.settings.presentation.UpdateState
 import io.github.eslamasabry.oc.ui.design.tokens.Space
-import io.github.eslamasabry.oc.ui.kit.KitButton
-import io.github.eslamasabry.oc.ui.kit.KitButtonRole
+import io.github.eslamasabry.oc.ui.kit.KitAction
+import io.github.eslamasabry.oc.ui.kit.action.KitActionBlock
 import io.github.eslamasabry.oc.ui.kit.icon.KitIcons
 import io.github.eslamasabry.oc.ui.kit.row.KitGroupNote
 import io.github.eslamasabry.oc.ui.kit.row.KitRow
@@ -52,48 +51,59 @@ internal fun ColumnScope.UpdatesBody(u: UpdateFacts, actions: SettingsActions) {
             supportingMaxLines = 3,
         )
     }
-    Column(
-        Modifier.padding(horizontal = LocalKitTokens.current.gutter.dp),
-        verticalArrangement = Arrangement.spacedBy(Space.S2.dp),
-    ) {
-        when (u.state) {
+    val checkNow =
+        KitAction(
+            stringResource(Res.string.appUpdateCheckNow),
+            actions::onCheckForUpdates,
+            working = u.state == UpdateState.Checking,
+        )
+    val primary =
+        when (val st = u.state) {
             is UpdateState.Available ->
-                KitButton(stringResource(Res.string.appUpdateUpdate), actions::onUpdateAction)
-            is UpdateState.Downloading ->
-                KitButton(
-                    stringResource(Res.string.appUpdateCancel),
-                    actions::onUpdateAction,
-                    role = KitButtonRole.Secondary,
-                )
+                KitAction(stringResource(Res.string.appUpdateUpdateTo, st.version), actions::onUpdateAction)
             is UpdateState.Downloaded ->
-                KitButton(stringResource(Res.string.appUpdateInstall), actions::onUpdateAction)
+                KitAction(stringResource(Res.string.appUpdateInstall), actions::onUpdateAction)
             is UpdateState.Failed ->
-                KitButton(stringResource(Res.string.appUpdateTryAgain), actions::onCheckForUpdates)
-            else -> Unit
+                KitAction(stringResource(Res.string.appUpdateTryAgain), actions::onCheckForUpdates)
+            UpdateState.NeverChecked,
+            UpdateState.Checking,
+            is UpdateState.UpToDate -> checkNow
+            is UpdateState.Downloading,
+            UpdateState.Installing,
+            UpdateState.TestBuild -> null
         }
-        val busy = u.state is UpdateState.Downloading || u.state == UpdateState.Installing
-        if (!busy && u.state !is UpdateState.Failed) {
-            KitButton(
-                stringResource(Res.string.appUpdateCheckNow),
-                actions::onCheckForUpdates,
-                modifier = Modifier.testTag("updates-check-now"),
-                role =
-                    if (u.state is UpdateState.Available || u.state is UpdateState.Downloaded)
-                        KitButtonRole.Secondary
-                    else KitButtonRole.Primary,
-                working = u.state == UpdateState.Checking,
-            )
+    val secondary =
+        when (u.state) {
+            is UpdateState.Available,
+            is UpdateState.Downloaded -> checkNow
+            is UpdateState.Downloading ->
+                KitAction(stringResource(Res.string.appUpdateCancel), actions::onUpdateAction)
+            else -> null
         }
-    }
-    KitRowGroup {
-        KitSwitchRow(
-            title = stringResource(Res.string.appUpdateCheckSwitch),
-            checked = u.checksOn,
-            supporting = stringResource(Res.string.appUpdateCheckSwitchBody),
-            onCheckedChange = actions::onUpdateChecks,
+    if (u.state == UpdateState.TestBuild) {
+        KitNotice(
+            stringResource(Res.string.appUpdateTestBuildNotice),
+            Modifier.padding(horizontal = LocalKitTokens.current.gutter.dp)
+                .testTag("updates-test-build"),
         )
     }
-    if (!u.checksOn) KitGroupNote(stringResource(Res.string.appUpdateCheckingOff))
+    KitActionBlock(
+        modifier = Modifier.padding(horizontal = LocalKitTokens.current.gutter.dp),
+        primary = primary,
+        secondary = secondary,
+        pair = primary != null && secondary != null,
+    )
+    if (u.state != UpdateState.TestBuild) {
+        KitRowGroup {
+            KitSwitchRow(
+                title = stringResource(Res.string.appUpdateCheckSwitch),
+                checked = u.checksOn,
+                supporting = stringResource(Res.string.appUpdateCheckSwitchBody),
+                onCheckedChange = actions::onUpdateChecks,
+            )
+        }
+        if (!u.checksOn) KitGroupNote(stringResource(Res.string.appUpdateCheckingOff))
+    }
     KitRowGroup {
         KitRow(
             title = stringResource(Res.string.appUpdateWhatsNew),
@@ -129,6 +139,7 @@ private fun updateLine(state: UpdateState): String =
             stringResource(Res.string.appUpdateInstallReadyTitle, state.version)
         UpdateState.Installing -> stringResource(Res.string.appUpdateInstalling)
         is UpdateState.Failed -> updateFailureWords(state.why)
+        UpdateState.TestBuild -> stringResource(Res.string.appUpdateTestBuildLine)
     }
 
 /**
@@ -216,10 +227,11 @@ internal fun ColumnScope.AboutBody(
                 )
             }
             updates?.let { update ->
-                val checking =
+                val disabled =
                     update.state == UpdateState.Checking ||
                         update.state is UpdateState.Downloading ||
-                        update.state == UpdateState.Installing
+                        update.state == UpdateState.Installing ||
+                        update.state == UpdateState.TestBuild
                 val line = aboutUpdateLine(update.state)
                 KitRow(
                     title =
@@ -233,8 +245,8 @@ internal fun ColumnScope.AboutBody(
                     leading = KitRowLeading.Glyph(KitIcons.download),
                     supporting = line,
                     supportingMaxLines = 2, // F: lib/ui/screens/about_screen.dart:389
-                    enabled = !checking,
-                    disabledReason = line.takeIf { checking },
+                    enabled = !disabled,
+                    disabledReason = line.takeIf { disabled },
                     onClick = {
                         if (
                             update.state is UpdateState.Available ||

@@ -165,4 +165,28 @@ class SetupFailureWordsTest {
         )
         assertEquals(reason, progress.logTail)
     }
+
+    @Test
+    fun `B-LINUX-203 refused dpkg administrator rights marker maps to package repair with details`() {
+        val reason =
+            "[oc] Setup was not given administrator rights inside the phone's Linux. Retry setup."
+        val logTail =
+            "[oc] Details: dpkg --configure -a\n" +
+                "dpkg: error: requested operation requires superuser privilege\n" +
+                reason
+        val record =
+            SetupJobRecord(
+                jobId = "dpkg-refused",
+                state = "failed",
+                current = "essentials",
+                error = reason,
+                logTail = logTail,
+                components = listOf(SetupJobComponent(id = "essentials", state = "failed", error = reason)),
+            )
+        val progress = progressFromRecord(record, setupComponentRegistry(), now)
+        assertEquals(SetupProblem.PackageRepair, progress.components.single().error)
+        assertEquals(SetupProblem.PackageRepair, progress.error)
+        assertTrue(progress.logTail.contains("[oc] Details: dpkg --configure -a"))
+        assertTrue(progress.logTail.contains("requested operation requires superuser privilege"))
+    }
 }

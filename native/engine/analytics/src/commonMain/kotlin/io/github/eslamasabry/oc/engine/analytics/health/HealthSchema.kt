@@ -189,7 +189,10 @@ public object HealthWords {
 
     /** `linux_setup_step.fail_kind`. */
     public val setupFailKinds: Set<String> =
-        linkedSetOf("network", "storage", "apt", "permission", "download", "checksum", "killed_by_system", "timeout", "unknown")
+        linkedSetOf(
+            "network", "storage", "apt", "permission", "download", "checksum", "killed_by_system", "timeout",
+            "exited", "refused", "password", "withdrawn", "port_busy", "unknown",
+        )
 
     /** `setup_abandoned.reason`: how the person left the setup unfinished. */
     public val abandonReasons: Set<String> = linkedSetOf("background", "closed")
@@ -204,6 +207,9 @@ public object HealthWords {
     /** `chat_turn.outcome`: `done` only when the turn showed output; `no_output` when it ended cleanly with none. */
     public val turnOutcomes: Set<String> =
         linkedSetOf("done", "stopped_by_user", "error", "connection_lost", "approval_timeout", "no_output")
+
+    /** `journey_milestone.outcome`: how the first message ended, or `send_failed` when the server refused its send. */
+    public val firstPromptEndings: Set<String> = turnOutcomes + "send_failed"
 
     /** `send_result.input`: how the prompt was made. */
     public val inputs: Set<String> = linkedSetOf("text", "voice", "attachment", "voice_attachment")

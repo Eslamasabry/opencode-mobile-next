@@ -33,6 +33,7 @@ import io.github.eslamasabry.oc.ui.routes.NewChatOutcome
 import io.github.eslamasabry.oc.ui.routes.NewChatReports
 import io.github.eslamasabry.oc.ui.routes.ProjectsRoute
 import io.github.eslamasabry.oc.ui.routes.ServersRoute
+import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -847,6 +848,12 @@ public interface NewConversationActions {
 
     public fun shown() {}
 
+    /**
+     * Big screens: this page rests beside the conversation list (not on the back stack). It is on screen though the
+     * navigator's top is the list, so what it opens opens beside the list.
+     */
+    public fun restingBeside(resting: Boolean): Unit = Unit
+
     public fun back()
 
     public fun agents() {}
@@ -953,6 +960,9 @@ public class NewConversationViewModel(
     kept: Set<ImportsLastKnown> = emptySet(),
 ) : ViewModel(), NewConversationActions {
     private val importShelf = kept.firstOrNull()
+
+    /** Big screens: resting beside the conversation list (the screen says so; see [restingBeside]). */
+    private var besideList = false
     private val mutable =
         MutableStateFlow(
             if (route.initialText.isEmpty()) NewConversationUi()
@@ -962,6 +972,9 @@ public class NewConversationViewModel(
     private var reported = false
     public val state: StateFlow<NewConversationUi> = mutable.asStateFlow()
     private val edits = Mutex()
+
+    /** The keys typed so far: only the newest key's save writes the draft (#170). */
+    @Volatile private var typedKeys = 0L
     private var generation = 0
     private var attempt: NewConversationAttempt? = null
 
@@ -1004,6 +1017,13 @@ public class NewConversationViewModel(
 
     /** [ChatsRoute.New.phoneAgent] is applied once, on the first setup that offers it. */
     private var wantedApplied = false
+
+    override fun restingBeside(resting: Boolean) {
+        besideList = resting
+    }
+
+    /** This page is what the person sees: on top of the stack, or resting beside the conversation list. */
+    private fun shownHere(): Boolean = nav.top.value == route || besideList
 
     override fun shown() {
         // Back from Android's All files access page: the Phone storage row says what the person answered.
@@ -1048,6 +1068,7 @@ public class NewConversationViewModel(
         if (shown.busy && shown.openingChat) return nav.back()
         if (shown.busy) return
         mutable.update { it.copy(busy = true) }
+        ++typedKeys
         viewModelScope.launch {
             val saved = edits.withLock { host.saveDraft(profile, shown.directory, shown.text) }
             mutable.update { it.copy(busy = false, draftFailed = saved is Outcome.Failed) }
@@ -1367,7 +1388,7 @@ public class NewConversationViewModel(
             val profile = startProfile(shown) ?: return@launch
             val current = host.review(profile, shown.directory)
             if (current is Outcome.Ok && current.value == ref) {
-                if (nav.top.value == route) nav.back()
+                if (shownHere()) nav.back()
                 nav.openChat(ref)
             } else mutable.update { it.copy(reviewConversation = null) }
         }
@@ -1409,7 +1430,7 @@ public class NewConversationViewModel(
                                 textRevision = if (made != null) it.textRevision + 1 else it.textRevision,
                             )
                         }
-                        if (made != null && nav.top.value == route) {
+                        if (made != null && shownHere()) {
                             nav.back()
                             nav.openChat(made)
                         }
@@ -1483,15 +1504,21 @@ public class NewConversationViewModel(
         val current = mutable.value
         val profile = current.profile ?: return
         if (current.setup == null) return
+        // #170: one save for a run of keys, not one per key. A draft is written whole on every save, and with a long
+        // one the queued saves held the model and agent choices, Start, Back and a project change behind them.
+        val key = ++typedKeys
         viewModelScope.launch {
             edits.withLock {
-                val saved = host.saveDraft(profile, current.directory, text)
-                if (
-                    mutable.value.profile == profile &&
-                        mutable.value.directory == current.directory &&
-                        mutable.value.text == text
-                )
-                    mutable.update { it.copy(draftFailed = saved is Outcome.Failed) }
+                // A newer key is waiting behind this one: its save carries these words too.
+                if (key == typedKeys) {
+                    val saved = host.saveDraft(profile, current.directory, text)
+                    if (
+                        mutable.value.profile == profile &&
+                            mutable.value.directory == current.directory &&
+                            mutable.value.text == text
+                    )
+                        mutable.update { it.copy(draftFailed = saved is Outcome.Failed) }
+                }
             }
         }
     }
@@ -2018,7 +2045,7 @@ public class NewConversationViewModel(
         viewModelScope.launch {
             when (val result = host.import(profile, directory, conversation)) {
                 is Outcome.Ok -> {
-                    if (nav.top.value == route) nav.back()
+                    if (shownHere()) nav.back()
                     nav.openChat(result.value)
                 }
                 is Outcome.Failed ->
@@ -2097,6 +2124,7 @@ public class NewConversationViewModel(
             // The separate-copy readiness review remains explicit. Save the exact first
             // prompt and choices before handing it to that owner, just as for ordinary Start.
             mutable.update { it.copy(busy = true, failure = null) }
+            ++typedKeys
             viewModelScope.launch {
                 val saved = edits.withLock {
                     when (val draft = host.saveDraft(profile, directory, shown.text)) {
@@ -2124,6 +2152,7 @@ public class NewConversationViewModel(
         mutable.update {
             it.copy(busy = true, openingChat = true, failure = null, attempted = true)
         }
+        ++typedKeys
         viewModelScope.launch {
             // Issue 147: checked again from the side that will work in the folder, right before the first message.
             val reach = host.phoneFolder(profile, shown.phoneAgent, directory)
@@ -2166,7 +2195,7 @@ public class NewConversationViewModel(
                                         shown.separateCopy,
                                         attempt,
                                         onStarted = { ref ->
-                                            if (nav.top.value == route) {
+                                            if (shownHere()) {
                                                 // Keep this entry's ViewModel alive until the
                                                 // receipt settles, while the real chat owns the
                                                 // composer and the engine's pending bubble.
@@ -2189,6 +2218,7 @@ public class NewConversationViewModel(
                 }
             }
             attempt = result
+            if (result.dispatched) edits.withLock { forgetSentDraft(target, directory, shown.text) }
             // The words are the phone agent's conversation now: the server's own draft for this folder is spent.
             if (target != profile && result.ref != null)
                 edits.withLock { host.saveDraft(profile, directory, "") }
@@ -2203,7 +2233,7 @@ public class NewConversationViewModel(
             if (!unopenedPhoneStart && (result.dispatched || result.deliveryUnconfirmed) && result.ref != null) {
                 // Once the session exists, its chat owns the receipt and always has an editor.
                 // An uncertain send must not strand the person on the chip-only starting frame.
-                if (openedConversation == null && nav.top.value == route) {
+                if (openedConversation == null && shownHere()) {
                     nav.back()
                     nav.openChat(result.ref)
                 }
@@ -2240,6 +2270,16 @@ public class NewConversationViewModel(
                     )
                 }
         }
+    }
+
+    /**
+     * #170: a delivered first message is never the next New conversation's words. The host clears its draft only as a
+     * best effort, and where it stayed the next New conversation opened with the sent words in its box. Only those
+     * words go: a newer draft for the project (another New conversation's) stays.
+     */
+    private suspend fun forgetSentDraft(profile: ProfileId, directory: String, sent: String) {
+        val stored = host.draft(profile, directory) as? Outcome.Ok ?: return
+        if (stored.value.isNotEmpty() && stored.value.trim() == sent.trim()) host.saveDraft(profile, directory, "")
     }
 
     /**

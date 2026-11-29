@@ -80,6 +80,12 @@ class BuiltinLinux(private val context: Context) {
     // Stop.
     private val agentWorkAdmissions = java.util.IdentityHashMap<Process, Long>()
 
+    @Synchronized
+    internal fun pruneExitedProcesses() {
+        processes.removeAll { !it.isAlive }
+        processConfinement.entries.removeAll { !it.key.isAlive }
+    }
+
     // A corrupt/symlink marker still requires protection. Never fall back to
     // legacy execution merely because marker bytes or a packaged ELF changed.
     private fun markerPresent(): Boolean =
@@ -108,7 +114,7 @@ class BuiltinLinux(private val context: Context) {
                 )
             val bytes = ByteArray(32)
             val text =
-                java.io.FileInputStream(fd).use { input ->
+                OsFileDescriptors.useInputStream(fd) { input ->
                     val n = input.read(bytes)
                     if (n > 0) String(bytes, 0, n, Charsets.US_ASCII) else ""
                 }
@@ -401,7 +407,7 @@ class BuiltinLinux(private val context: Context) {
         compat: Boolean = false,
     ): Process {
         check(installed) { "Ubuntu is not installed in the app yet" }
-        processes.removeAll { !it.isAlive }
+        pruneExitedProcesses()
         return ProcessBuilder(prootCommand(listOf("/bin/sh", "-c", script), agentUser, compat))
             .redirectErrorStream(true)
             .apply {
@@ -788,6 +794,7 @@ class BuiltinLinux(private val context: Context) {
             process = launched
             installerProcess = launched
             installerLaunchId = nonce
+            pruneExitedProcesses()
             processes.add(launched)
             processConfinement[launched] = prootIsConfined
             exactRoot = pidOf(launched)?.let { kernelIdentity(it) }
@@ -1131,6 +1138,12 @@ class BuiltinLinux(private val context: Context) {
         } catch (error: Exception) {
             Log.w(TAG, "Git shared-folder setting not written: ${error.javaClass.simpleName}")
         }
+        // B-488: best-effort sync of /etc/resolv.conf with the phone's active network DNS.
+        try {
+            BuiltinDnsConfig.sync(context, rootfs)
+        } catch (@Suppress("TooGenericExceptionCaught") error: Exception) {
+            Log.w(TAG, "DNS setting not written: ${error.javaClass.simpleName}")
+        }
     }
 
     private fun procMaskBinds(): List<String> {
@@ -1406,6 +1419,7 @@ class BuiltinLinux(private val context: Context) {
     ) {
         agentHostAdmissions.entries.removeAll { !it.key.isAlive }
         hostTicket?.let { agentHostAdmissions[process] = it }
+        pruneExitedProcesses()
         processes.add(process)
         agentProcessProfiles.entries.removeAll { !it.key.isAlive }
         agentProcessProfiles[process] = profileId
@@ -1500,6 +1514,7 @@ class BuiltinLinux(private val context: Context) {
                 val exited = services.getValue(name)
                 recordServiceExit(name, exited)
                 services.remove(name)
+                pruneExitedProcesses()
                 if (name == SERVER) {
                     synchronized(recoveryLock) {
                         val idle = idleState.snapshot()
@@ -1533,7 +1548,10 @@ class BuiltinLinux(private val context: Context) {
 
     /** A cancelled private flow cannot report drained while captured children survive. */
     fun stopAgentProcess(process: Process) {
-        if (!process.isAlive) return
+        if (!process.isAlive) {
+            pruneExitedProcesses()
+            return
+        }
         synchronized(this) {
             services.values.filter { it.process === process }.forEach { it.stopRequested = true }
         }
@@ -1559,6 +1577,7 @@ class BuiltinLinux(private val context: Context) {
         ) Thread.sleep(20)
         if (children.any { (pid, identity) -> identity != null && token(pid) == identity })
             throw IllegalStateException("The agent did not stop.")
+        pruneExitedProcesses()
     }
 
     private val privateAgentAuth by lazy {
@@ -1724,7 +1743,7 @@ class BuiltinLinux(private val context: Context) {
                         OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW,
                         0,
                     )
-                java.io.FileInputStream(fd).use { input ->
+                OsFileDescriptors.useInputStream(fd) { input ->
                     val bytes = ByteArray(8)
                     val read = input.read(bytes)
                     read == 4 &&
@@ -2822,6 +2841,12 @@ class BuiltinLinux(private val context: Context) {
      * `proot-compat` under the rootfs safe-mode state (NodeCompatState, issues #117/#151).
      */
     fun serverCompat(): Boolean = NodeCompatState.prootCompat(rootfs)
+
+    /** Live PID of [process] plus its descendants (by parent or proot tracer), or empty when exited. */
+    internal fun processTreePids(process: Process): List<Int> {
+        val root = if (process.isAlive) pidOf(process) else null
+        return if (root == null) emptyList() else listOf(root) + descendants(root)
+    }
 
     private val prootProbeLock = Any()
     private var recentProotProbe: Pair<Long, LinuxProotProbe.Result>? = null
@@ -4134,6 +4159,7 @@ class BuiltinLinux(private val context: Context) {
                     environment()["OC_RUNTIME_OWNER"] = nonce
                 }
                 .start()
+        pruneExitedProcesses()
         processes.add(process)
         processConfinement[process] = prootIsConfined
         val gateState = NativeRuntimeGate()
@@ -6370,6 +6396,7 @@ exec gc supervisor run
                 if (service.process.isAlive) throw PhoneEngineNative.Failure("engine_stop_failed")
                 recordServiceExit(name, service)
                 services.remove(name)
+                pruneExitedProcesses()
             }
         } finally {
             serviceSetChanged()
@@ -6855,6 +6882,7 @@ exec gc supervisor run
         processes.filter { it.isAlive }.forEach { stopTree(it) }
         check(processes.none { it.isAlive }) { "A runtime process is still stopping" }
         processes.clear()
+        processConfinement.clear()
         check(sameUidInventory().all { it.pid in registeredRuntimePids() }) {
             "Another phone task is still running. Close it and try again."
         }
@@ -6862,7 +6890,7 @@ exec gc supervisor run
         phoneEngine.eraseAllCredentialCopies()
         // Migration must succeed before any runtime data is removed.
         projectStorage.removeRuntime(alsoDeleteProjects)
-        measured = null
+        rootfsSize.forget()
         phase = "idle"
         message = null
     }
@@ -6880,41 +6908,23 @@ exec gc supervisor run
     }
 
     /**
-     * Disk used by Ubuntu and what is installed in it. Measuring walks every file in Ubuntu, and
-     * the app reads status every few seconds, so it is measured at most every ten minutes, at
-     * background priority, and not while a reply runs (the walk would compete with it for the
-     * disk).
+     * Disk used by Ubuntu and what is installed in it. Measuring walks every file in Ubuntu, so
+     * it runs only while This phone is on screen, at most every ten minutes, and not while a
+     * reply runs (the walk would compete with it for the disk). [bytesUsed] only reads the last
+     * finished walk; it never starts one.
      */
-    @Volatile private var measured: Pair<Long, Long>? = null
+    private val rootfsSize =
+        RootfsSizeMeter(
+            { RootfsWalk.size(rootfs.toPath()) },
+            System::currentTimeMillis,
+            MEASURE_EVERY_MS,
+        )
 
-    fun bytesUsed(): Long? {
-        val now = System.currentTimeMillis()
-        val last = measured
-        val due = last == null || now - last.first > MEASURE_EVERY_MS
-        if (due && (last == null || !workHeld)) {
-            measured = now to (last?.second ?: -1L)
-            Thread {
-                AndroidProcess.setThreadPriority(AndroidProcess.THREAD_PRIORITY_BACKGROUND)
-                measured = System.currentTimeMillis() to sizeOf(rootfs)
-            }
-                .start()
-        }
-        return measured?.second?.takeIf { it >= 0 }
-    }
+    fun bytesUsed(): Long? = rootfsSize.last()
 
-    private fun sizeOf(file: File): Long {
-        // lstat, not the link target: Ubuntu's links point at absolute paths
-        // that resolve outside the tree from here.
-        val stat =
-            try {
-                Os.lstat(file.absolutePath)
-            } catch (_: Exception) {
-                return 0
-            }
-        if (OsConstants.S_ISLNK(stat.st_mode)) return 0
-        if (!file.isDirectory) return stat.st_size
-        return file.listFiles()?.sumOf { sizeOf(it) } ?: 0
-    }
+    fun sizeWanted(shown: Boolean) = rootfsSize.want(shown)
+
+    fun measureBytesUsed(): Boolean = rootfsSize.measureIfDue(rootfsSize.last() == null || !workHeld)
 
     /**
      * Fetches [image] into [target], continuing a partial [target] with an HTTP Range request. The
@@ -7072,10 +7082,8 @@ exec gc supervisor run
             componentUpdateFailure
         }
         val etc = File(rootfs, "etc")
-        File(etc, "resolv.conf").apply {
-            delete()
-            writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
-        }
+        etc.mkdirs()
+        BuiltinDnsConfig.sync(context, rootfs)
         File(etc, "hosts")
             .writeText("127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n")
         // apt drops to its own user to download; proot's fake root cannot

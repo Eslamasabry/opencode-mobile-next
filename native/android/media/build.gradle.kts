@@ -9,6 +9,7 @@ android {
     defaultConfig { consumerProguardFiles("sherpa.keep") }
 }
 
+// B-CI-342: Robolectric reads its Android jar offline, from the one folder oc.android.library fills (B-CI-343).
 dependencies {
     api(project(":engine:media"))
     implementation(libs.androidx.core.ktx)
