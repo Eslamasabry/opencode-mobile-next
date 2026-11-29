@@ -10,15 +10,16 @@ import kotlin.test.assertEquals
 import kotlinx.coroutines.test.runTest
 
 /**
- * B-486: the steps behind "Try fast mode again" as the Help adapter runs them ([LinuxFastRetryRun]), over a phone
- * that answers what each test says. A test that passed is never answered as "could not test".
+ * B-486: proves the automatic fast-mode retry runner ([LinuxFastRetryRun]) tries fast mode when
+ * Linux next restarts or when no agent is working, finishes deferred restarts without re-probing,
+ * preserves active work, avoids looping after a fallback, and never surfaces a failure.
  */
 class B486LinuxFastRetryRunTest {
     private val both = LinuxFastRetry.Running(openCodeCompatible = true, helperCompatible = true)
+    private val compatBoth = LinuxFastRetryRun.State(compatMarker = true, running = both, fastWaiting = false)
 
-    /** The phone's answers, and the steps the run took in their order. */
     private class FakePhone(
-        private val running: Outcome<LinuxFastRetry.Running?>,
+        private val state: Outcome<LinuxFastRetryRun.State?>,
         private val idle: Boolean = true,
         private val probe: Outcome<BuiltinLinux.FastModeRetry> = Outcome.Ok(BuiltinLinux.FastModeRetry.Fast),
         private val openCodeRestarts: Boolean = true,
@@ -27,7 +28,7 @@ class B486LinuxFastRetryRunTest {
         val steps = mutableListOf<String>()
         val waiting = mutableListOf<LinuxFastRetry.Running>()
 
-        override suspend fun running(): Outcome<LinuxFastRetry.Running?> = running.also { steps += "read" }
+        override suspend fun state(): Outcome<LinuxFastRetryRun.State?> = state.also { steps += "read" }
 
         override suspend fun idle(): Boolean = idle.also { steps += "idle" }
 
@@ -43,75 +44,84 @@ class B486LinuxFastRetryRunTest {
         }
     }
 
-    private suspend fun end(phone: FakePhone): LinuxFastRetryRun.End? =
-        (LinuxFastRetryRun(phone).run() as? Outcome.Ok)?.value
-
     @Test
-    fun `B-LINUX-486 a passed test whose helper restart is refused ends waiting and never as not tested`() = runTest {
-        val phone = FakePhone(Outcome.Ok(both), helperRestarts = false)
+    fun `B-LINUX-486 already fast exits immediately without checking idle or probing`() = runTest {
+        val fast = LinuxFastRetryRun.State(compatMarker = false, running = LinuxFastRetry.NOTHING, fastWaiting = false)
+        val phone = FakePhone(Outcome.Ok(fast))
 
-        assertEquals(LinuxFastRetryRun.End.Waiting, end(phone))
-        assertEquals(listOf("read", "idle", "probe", "restartOpenCode", "restartHelper", "waits"), phone.steps)
-        assertEquals(
-            listOf(LinuxFastRetry.Running(openCodeCompatible = false, helperCompatible = true)),
-            phone.waiting,
-            "only the helper still runs in compatible mode",
-        )
+        assertEquals(LinuxFastRetryRun.End.Fast, LinuxFastRetryRun(phone).tryAuto(alreadyTriedThisRun = false))
+        assertEquals(listOf("read"), phone.steps)
     }
 
     @Test
-    fun `B-LINUX-486 a passed test whose OpenCode restart had to wait ends waiting and names OpenCode`() = runTest {
-        // Work began between the decision and the restart: OpenCode is left alone, the helper still starts again.
-        val phone = FakePhone(Outcome.Ok(both), openCodeRestarts = false)
+    fun `B-LINUX-486 idle phone probes fast mode and restarts OpenCode and helper`() = runTest {
+        val phone = FakePhone(Outcome.Ok(compatBoth), idle = true)
 
-        assertEquals(LinuxFastRetryRun.End.Waiting, end(phone))
-        assertEquals(
-            listOf(LinuxFastRetry.Running(openCodeCompatible = true, helperCompatible = false)),
-            phone.waiting,
-        )
-    }
-
-    @Test
-    fun `B-LINUX-486 a busy phone is refused before anything is touched`() = runTest {
-        val phone = FakePhone(Outcome.Ok(both), idle = false)
-
-        assertEquals(LinuxFastRetryRun.End.Busy, end(phone))
-        assertEquals(listOf("read", "idle"), phone.steps, "no test, no restart, nothing told to the phone")
-    }
-
-    @Test
-    fun `B-LINUX-486 a passed test with everything restarted ends Fast and leaves nothing waiting`() = runTest {
-        val phone = FakePhone(Outcome.Ok(both))
-
-        assertEquals(LinuxFastRetryRun.End.Fast, end(phone))
+        assertEquals(LinuxFastRetryRun.End.Fast, LinuxFastRetryRun(phone).tryAuto(alreadyTriedThisRun = false))
         assertEquals(listOf("read", "idle", "probe", "restartOpenCode", "restartHelper"), phone.steps)
     }
 
     @Test
-    fun `B-LINUX-486 with nothing in compatible mode a passed test restarts nothing`() = runTest {
-        val phone = FakePhone(Outcome.Ok(LinuxFastRetry.NOTHING), idle = false)
+    fun `B-LINUX-486 busy phone defers without probing or interrupting active work`() = runTest {
+        val phone = FakePhone(Outcome.Ok(compatBoth), idle = false)
 
-        assertEquals(LinuxFastRetryRun.End.Fast, end(phone))
-        assertEquals(listOf("read", "idle", "probe"), phone.steps)
+        assertEquals(LinuxFastRetryRun.End.Busy, LinuxFastRetryRun(phone).tryAuto(alreadyTriedThisRun = false))
+        assertEquals(listOf("read", "idle"), phone.steps)
     }
 
     @Test
-    fun `B-LINUX-486 a test that fast mode fails keeps compatible mode and restarts nothing`() = runTest {
-        val phone = FakePhone(Outcome.Ok(both), probe = Outcome.Ok(BuiltinLinux.FastModeRetry.Compatible))
+    fun `B-LINUX-486 fallback to compatible or probe error stays silent and restarts nothing`() = runTest {
+        val compat = FakePhone(Outcome.Ok(compatBoth), probe = Outcome.Ok(BuiltinLinux.FastModeRetry.Compatible))
+        assertEquals(LinuxFastRetryRun.End.Fallback, LinuxFastRetryRun(compat).tryAuto(alreadyTriedThisRun = false))
+        assertEquals(listOf("read", "idle", "probe"), compat.steps)
 
-        assertEquals(LinuxFastRetryRun.End.Compatible, end(phone))
-        assertEquals(listOf("read", "idle", "probe"), phone.steps)
+        val failed = FakePhone(Outcome.Ok(compatBoth), probe = Outcome.Ok(BuiltinLinux.FastModeRetry.Failed))
+        assertEquals(LinuxFastRetryRun.End.Fallback, LinuxFastRetryRun(failed).tryAuto(alreadyTriedThisRun = false))
+        assertEquals(listOf("read", "idle", "probe"), failed.steps)
+
+        val err = FakePhone(Outcome.Ok(compatBoth), probe = Outcome.Failed(Failure.Runtime(RuntimeProblem.Generic)))
+        assertEquals(LinuxFastRetryRun.End.Fallback, LinuxFastRetryRun(err).tryAuto(alreadyTriedThisRun = false))
+        assertEquals(listOf("read", "idle", "probe"), err.steps)
     }
 
     @Test
-    fun `B-LINUX-486 no Linux or a test that could not run is not tested and a failed read is a failure`() = runTest {
-        assertEquals(LinuxFastRetryRun.End.NotTested, end(FakePhone(Outcome.Ok(null))))
-        val noAnswer = FakePhone(Outcome.Ok(both), probe = Outcome.Ok(BuiltinLinux.FastModeRetry.Failed))
-        assertEquals(LinuxFastRetryRun.End.NotTested, end(noAnswer))
-        assertEquals(listOf("read", "idle", "probe"), noAnswer.steps)
+    fun `B-LINUX-486 already tried this run does not loop-probe while idle`() = runTest {
+        val phone = FakePhone(Outcome.Ok(compatBoth), idle = true)
+
+        assertEquals(LinuxFastRetryRun.End.Fallback, LinuxFastRetryRun(phone).tryAuto(alreadyTriedThisRun = true))
+        assertEquals(listOf("read", "idle"), phone.steps)
+    }
+
+    @Test
+    fun `B-LINUX-486 deferred restart records remaining process and later idle finishes without re-probing`() =
+        runTest {
+            val first = FakePhone(Outcome.Ok(compatBoth), helperRestarts = false)
+            assertEquals(LinuxFastRetryRun.End.Waiting, LinuxFastRetryRun(first).tryAuto(alreadyTriedThisRun = false))
+            assertEquals(listOf("read", "idle", "probe", "restartOpenCode", "restartHelper", "waits"), first.steps)
+            assertEquals(
+                listOf(LinuxFastRetry.Running(openCodeCompatible = false, helperCompatible = true)),
+                first.waiting,
+            )
+
+            val waitingState =
+                LinuxFastRetryRun.State(
+                    compatMarker = false,
+                    running = LinuxFastRetry.Running(openCodeCompatible = false, helperCompatible = true),
+                    fastWaiting = true,
+                )
+            val later = FakePhone(Outcome.Ok(waitingState), idle = true)
+            assertEquals(LinuxFastRetryRun.End.Fast, LinuxFastRetryRun(later).tryAuto(alreadyTriedThisRun = true))
+            assertEquals(listOf("read", "idle", "restartHelper"), later.steps)
+        }
+
+    @Test
+    fun `B-LINUX-486 missing Linux or unreadable state is a silent skip`() = runTest {
+        val noLinux = FakePhone(Outcome.Ok(null))
+        assertEquals(LinuxFastRetryRun.End.Skipped, LinuxFastRetryRun(noLinux).tryAuto(alreadyTriedThisRun = false))
+        assertEquals(listOf("read"), noLinux.steps)
 
         val unreadable = FakePhone(Outcome.Failed(Failure.Runtime(RuntimeProblem.Generic)))
-        assertEquals(null, end(unreadable))
+        assertEquals(LinuxFastRetryRun.End.Skipped, LinuxFastRetryRun(unreadable).tryAuto(alreadyTriedThisRun = false))
         assertEquals(listOf("read"), unreadable.steps)
     }
 }

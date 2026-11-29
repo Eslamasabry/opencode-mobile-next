@@ -61,6 +61,7 @@ object LinuxFastRetry {
     /**
      * B-486: automatic fast-mode retry decision (no user toggle). Decides whether to probe fast mode and/or
      * restart components running in compatible mode when Linux next restarts or when no agent is working.
+     * Already fast -> no-op; active work -> defer; already fell back this run -> wait for next restart.
      */
     fun autoPlan(
         compatMarker: Boolean,
@@ -68,5 +69,18 @@ object LinuxFastRetry {
         fastWaiting: Boolean,
         idle: Boolean,
         alreadyTriedThisRun: Boolean,
-    ): Plan = Plan(probe = false, restartOpenCode = false, restartHelper = false)
+    ): Plan {
+        val openCode = running.openCodeCompatible
+        val helper = running.helperCompatible
+        val anyRunning = openCode || helper
+        return when {
+            !compatMarker && !anyRunning -> Plan(probe = false, restartOpenCode = false, restartHelper = false)
+            fastWaiting && !compatMarker ->
+                if (idle) Plan(probe = false, restartOpenCode = openCode, restartHelper = helper)
+                else Plan(probe = false, restartOpenCode = false, restartHelper = false)
+            alreadyTriedThisRun -> Plan(probe = false, restartOpenCode = false, restartHelper = false)
+            anyRunning && !idle -> Plan(probe = false, restartOpenCode = false, restartHelper = false)
+            else -> Plan(probe = true, restartOpenCode = openCode, restartHelper = helper)
+        }
+    }
 }

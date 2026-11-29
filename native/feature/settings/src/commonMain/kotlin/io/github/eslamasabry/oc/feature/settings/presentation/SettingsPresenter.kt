@@ -124,8 +124,6 @@ public class SettingsPresenter(
          * chat). Back from that page leaves Settings for where the person came from, never to this visit's hub.
          */
         val entryDepth: Int? = null,
-        val linuxSpeedChecking: Boolean = false,
-        val linuxSpeedOutcome: LinuxSpeedOutcome? = null,
     )
 
     private data class Engines(
@@ -403,17 +401,9 @@ public class SettingsPresenter(
                     demo = f.canOpen(SettingsOutside.Demo),
                     androidKeystore = f.platform.builtinLinux,
                 ),
-            linuxSpeed = linuxSpeedUi(l, e),
+            linuxSpeed = e.linuxSpeed,
         )
     }
-
-    private fun linuxSpeedUi(l: Local, e: Engines): LinuxSpeedFacts? =
-        e.linuxSpeed?.let { speed ->
-            speed.copy(
-                checking = speed.checking || l.linuxSpeedChecking,
-                lastOutcome = l.linuxSpeedOutcome ?: speed.lastOutcome,
-            )
-        }
 
     /** The notifications facts with the usage-alerts row only where the host can open Usage › Alerts. */
     private fun notificationsUi(e: Engines, f: SettingsFacts) =
@@ -653,24 +643,6 @@ public class SettingsPresenter(
         // The hub and This app summary also show Android's current permission state.
         notifications?.refresh()
         if (local.value.stack.last() == SettingsPage.Group(SettingsGroupId.Help)) linuxSpeed?.refresh()
-    }
-
-    override fun onTryFastLinuxMode() {
-        val port = linuxSpeed ?: return
-        if (local.value.linuxSpeedChecking) return
-        local.update { it.copy(linuxSpeedChecking = true, linuxSpeedOutcome = null) }
-        scope.launch {
-            val outcome =
-                when (val result = port.tryFastMode()) {
-                    is Outcome.Ok ->
-                        when (result.value) {
-                            LinuxSpeedMode.Fast -> LinuxSpeedOutcome.SwitchedToFast
-                            LinuxSpeedMode.Compatible -> LinuxSpeedOutcome.StayedCompatible
-                        }
-                    is Outcome.Failed -> LinuxSpeedOutcome.Failed
-                }
-            local.update { it.copy(linuxSpeedChecking = false, linuxSpeedOutcome = outcome) }
-        }
     }
 
     override fun onQuietHours(on: Boolean) {

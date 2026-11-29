@@ -608,6 +608,8 @@ internal constructor(
                                 "runtime" to "openCode2",
                             )
                         val script = PhoneServerScripts.server()
+                        // B-486: try fast mode once before starting Linux if it fell back to compatible mode earlier.
+                        linux.maybeAutoRetryFastBeforeStart()
                         when (mode) {
                             LaunchMode.Manual ->
                                 linux.startServer(script, PhoneServerScripts.PORT, recipe)
@@ -1643,6 +1645,10 @@ internal constructor(
 
     /** Flutter `localPhoneAgentWorkBusy`: the phone agent's own chat on this server is working (its `<owner>.agents` reading). */
     fun agentWorkBusy(): Boolean = ownerId()?.raw?.let { owner -> leases.busy.value["$owner.agents"] } == true
+
+    /** B-486: busy readings watched by automatic fast-mode retry so it acts when no agent is working. */
+    internal val workBusy: StateFlow<Map<String, Boolean?>>
+        get() = leases.busy
 
     @Volatile private var sizeJob: Job? = null
 

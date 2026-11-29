@@ -3,15 +3,7 @@
 <resources>
     <string name="helpLinuxSpeedTitle">スマートフォンのLinux速度</string>
     <string name="helpLinuxSpeedFast">高速</string>
-    <string name="helpLinuxSpeedCompatible">互換モード（低速）</string>
-    <string name="helpLinuxSpeedChecking">確認中…</string>
+    <string name="helpLinuxSpeedCompatible">互換モード</string>
     <string name="helpLinuxSpeedFastSummary">高速モードで動作しています。</string>
-    <string name="helpLinuxSpeedFastRestored">高速モードが再び有効になりました。</string>
-    <string name="helpLinuxSpeedCompatibleSummary">互換モードに切り替わっているため、エージェントの起動が遅くなります。</string>
-    <string name="helpLinuxSpeedStayedCompatible">このスマートフォンでは引き続き互換モードが必要です。</string>
-    <string name="helpLinuxSpeedRetryFailed">現在、高速モードをテストできませんでした。互換モードを維持します。</string>
-    <string name="helpLinuxSpeedTryFast">高速モードをもう一度試す</string>
-    <string name="helpLinuxSpeedTryFastSummary">高速モードをテストし、必要なら自動で元に戻します。</string>
-    <string name="helpLinuxSpeedTryingFast">このスマートフォンで高速モードをテストしています…</string>
-    <string name="helpLinuxSpeedFastWaiting">高速モードは使えます。スマートフォンのLinuxが次に再起動したときに有効になります。エージェントが作業していないときに、もう一度テストすることもできます。</string>
+    <string name="helpLinuxSpeedCompatibleSummary">互換モードです。自動で高速モードを再試行します。</string>
 </resources>

@@ -29,7 +29,6 @@ import io.github.eslamasabry.oc.android.platform.CurrentActivity
 import io.github.eslamasabry.oc.core.common.AppBuildInfo
 import io.github.eslamasabry.oc.core.common.AppCoroutineScope
 import io.github.eslamasabry.oc.core.common.AppDispatchers
-import io.github.eslamasabry.oc.core.common.BusyKind
 import io.github.eslamasabry.oc.core.common.Channel
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.LogEntry
@@ -98,7 +97,6 @@ import io.github.eslamasabry.oc.ui.routes.VoiceRoute
 import io.github.eslamasabry.oc.ui.shell.nav.SystemMotion
 import io.github.eslamasabry.oc.ui.words.res.Res
 import io.github.eslamasabry.oc.ui.words.res.shareAppMessage
-import io.github.eslamasabry.opencode_mobile.LinuxFastRetry
 import java.io.File
 import java.util.Locale
 import kotlin.time.Clock
@@ -247,14 +245,13 @@ class AndroidSettingsHost(
     private val kept: io.github.eslamasabry.oc.feature.diagnostics.presentation.KeptDiagnosticsHost,
     // Settings › Conversations › Other conversations: Rings / Edge light / Hidden (device-wide).
     private val dock: AppEdgeDock,
-    // B-486: Settings › Help phone Linux speed mode and one-tap fast-mode retry (the helper it restarts).
-    private val builtinRuntime: Lazy<BuiltinRuntime>,
-    private val agentHost: Lazy<AppLocalAgentHostStarter>,
+    // B-486: Settings › Help read-only phone Linux speed mode backed by automatic fast-mode retry.
+    private val linuxFastAutoRetry: Lazy<LinuxFastAutoRetry>,
 ) : SettingsHost {
     private val scope = CoroutineScope(appScope.coroutineContext)
 
     override val linuxSpeed: io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedSetting =
-        AndroidLinuxSpeedSetting(application, dispatchers, scope, builtinRuntime, agentHost)
+        AndroidLinuxSpeedSetting(application, dispatchers, scope, linuxFastAutoRetry)
 
     override val edgeDock: io.github.eslamasabry.oc.feature.settings.presentation.EdgeDockSetting =
         object : io.github.eslamasabry.oc.feature.settings.presentation.EdgeDockSetting {
@@ -1311,120 +1308,42 @@ internal fun certificateFingerprint(der: ByteArray): String =
     }
 
 /**
- * B-486: Settings › Help adapter over [BuiltinLinux]'s speed mode and bounded fast-mode probe.
- * Reads run on IO. What runs in compatible mode is read before anything is touched ([LinuxFastRetry]): a phone
- * whose work is not idle refuses the tap, and after a test that passed the row reads Fast only when everything
- * that ran in compatible mode started again.
+ * B-486: Settings › Help read-only adapter over [BuiltinLinux]'s speed mode. Refreshes on IO and
+ * follows automatic fast-mode retries ([LinuxFastAutoRetry]) without any user toggle or error UI.
  */
 private class AndroidLinuxSpeedSetting(
     private val application: Application,
     private val dispatchers: AppDispatchers,
     private val scope: CoroutineScope,
-    private val builtinRuntime: Lazy<BuiltinRuntime>,
-    private val agentHost: Lazy<AppLocalAgentHostStarter>,
+    private val autoRetry: Lazy<LinuxFastAutoRetry>,
 ) : io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedSetting {
     private val mutable =
         MutableStateFlow(io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedFacts())
     override val facts:
         StateFlow<io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedFacts> =
         mutable.asStateFlow()
+    @Volatile private var observing = false
 
     override fun refresh() {
+        if (!observing) {
+            observing = true
+            scope.launch { autoRetry.value.modeChanges.collect { read() } }
+        }
         scope.launch { read() }
+        autoRetry.value.poke()
     }
 
-    /**
-     * Reads the row from the phone: whether its Linux is there, the mode, and whether fast mode works but waits for
-     * something to start again. Answers the mode read.
-     */
-    private suspend fun read(): io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode {
-        val read =
+    /** Reads the read-only speed mode from the phone on IO. */
+    private suspend fun read() {
+        val (installed, compatible) =
             withContext(dispatchers.io) {
                 val linux = io.github.eslamasabry.opencode_mobile.BuiltinLinux.get(application)
-                val installed = linux.installed
-                Triple(installed, installed && linux.isLinuxCompatibleMode(), installed && linux.fastModeWaiting())
+                val present = linux.installed
+                present to (present && linux.isLinuxCompatibleMode())
             }
         val mode =
-            if (read.second) io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode.Compatible
+            if (compatible) io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode.Compatible
             else io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode.Fast
-        mutable.value = mutable.value.copy(installed = read.first, mode = mode, fastWaiting = read.third)
-        return mode
-    }
-
-    /** The phone as the retry's steps reach it ([LinuxFastRetryRun]); every read of its Linux runs on IO. */
-    private val phone =
-        object : LinuxFastRetryRun.Phone {
-            private val linux
-                get() = io.github.eslamasabry.opencode_mobile.BuiltinLinux.get(application)
-
-            override suspend fun running(): Outcome<LinuxFastRetry.Running?> =
-                withContext(dispatchers.io) {
-                    attempt(::classifyRuntime) { if (linux.installed) linux.compatibleRunning() else null }
-                }
-
-            override suspend fun idle(): Boolean = builtinRuntime.value.mayUpdate()
-
-            override suspend fun probe():
-                Outcome<io.github.eslamasabry.opencode_mobile.BuiltinLinux.FastModeRetry> =
-                withContext(dispatchers.io) { attempt(::classifyRuntime) { linux.retryFastProotMode() } }
-
-            // OpenCode starts again only when the phone's work is still idle, as before.
-            override suspend fun restartOpenCode(): Boolean {
-                val runtime = builtinRuntime.value
-                return runtime.mayUpdate() &&
-                    runtime.stopToReplace() is Outcome.Ok &&
-                    runtime.startServer() is Outcome.Ok
-            }
-
-            // The helper's own start refuses while an agent works.
-            override suspend fun restartHelper(): Boolean = agentHost.value.restartForFolder() is Outcome.Ok
-
-            // Nothing is stopped and the saved mode stays fast: what is left is remembered until its next start.
-            override suspend fun restartWaits(left: LinuxFastRetry.Running) {
-                withContext(dispatchers.io) { linux.fastModeWaits(left) }
-            }
-        }
-
-    private val retry = LinuxFastRetryRun(phone)
-
-    override suspend fun tryFastMode():
-        Outcome<io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode> =
-        when (val end = retry.run()) {
-            is Outcome.Failed -> end
-            is Outcome.Ok ->
-                when (end.value) {
-                    LinuxFastRetryRun.End.Fast ->
-                        switched(io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode.Fast)
-                    // The test passed but a restart waits: the row is read from the phone again. It stays
-                    // Compatible while what was left runs, and says fast mode works and when it starts.
-                    LinuxFastRetryRun.End.Waiting -> Outcome.Ok(read())
-                    LinuxFastRetryRun.End.Compatible ->
-                        switched(io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode.Compatible)
-                    LinuxFastRetryRun.End.Busy -> keptCompatible()
-                    LinuxFastRetryRun.End.NotTested -> notTested()
-                }
-        }
-
-    /** The test gave its answer: the row reads [mode]. */
-    private fun switched(
-        mode: io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode,
-    ): Outcome<io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode> {
-        mutable.value = mutable.value.copy(installed = true, mode = mode, fastWaiting = false)
-        return Outcome.Ok(mode)
-    }
-
-    /** Nothing changed: compatible mode is kept, and the tap answers the busy failure (the row keeps its words). */
-    private fun keptCompatible():
-        Outcome<io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode> {
-        val mode = io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode.Compatible
-        mutable.value = mutable.value.copy(installed = true, mode = mode)
-        return Failure.Busy(BusyKind.SessionBusy).failed()
-    }
-
-    /** The row is read again from the phone; the tap is a failure, and nothing was switched. */
-    private fun notTested():
-        Outcome<io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode> {
-        refresh()
-        return Outcome.Failed(Failure.Runtime(io.github.eslamasabry.oc.core.common.RuntimeProblem.Generic))
+        mutable.value = io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedFacts(installed, mode)
     }
 }

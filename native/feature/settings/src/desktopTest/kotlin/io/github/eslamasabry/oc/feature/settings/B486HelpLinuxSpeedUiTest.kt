@@ -19,7 +19,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
-import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedFacts
 import io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode
 import io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedSetting
@@ -62,8 +61,6 @@ class B486HelpLinuxSpeedUiTest {
         override fun refresh() {
             refreshCalls++
         }
-
-        override suspend fun tryFastMode(): Outcome<LinuxSpeedMode> = Outcome.Ok(flow.value.mode)
     }
 
     /** The Help page over [port], built the way the app builds it. */

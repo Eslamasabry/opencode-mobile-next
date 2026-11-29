@@ -153,6 +153,11 @@ class OcApplication : Application(), GraphOwner {
                             .phoneAgentAutoUpdate
                             .start() // keep the installed agents and their helper on the pinned versions, when idle
                     }
+                    step("linuxFastAutoRetry") {
+                        (appGraph as io.github.eslamasabry.opencode_mobile.graph.LinuxFastAutoRetryAccessors)
+                            .linuxFastAutoRetry
+                            .start() // B-486: retry fast Linux mode automatically when idle
+                    }
                     step("nativePhoneHealing") { (appGraph as NativeHealingAccessors).nativePhoneHealing.start() }
                     step("agentWidgets") {
                         (appGraph as io.github.eslamasabry.opencode_mobile.graph.AgentWidgetAccessors).agentWidgets.start()

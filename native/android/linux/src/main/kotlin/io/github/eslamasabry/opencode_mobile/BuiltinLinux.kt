@@ -2898,11 +2898,42 @@ class BuiltinLinux(private val context: Context) {
         return result
     }
 
-    /** Outcome of user-triggered one-tap retry of fast Linux mode (B-486). */
+    /** Outcome of the bounded automatic probe of fast Linux mode (B-486). */
     enum class FastModeRetry {
         Fast,
         Compatible,
         Failed,
+    }
+
+    private val autoFastProbeLock = Any()
+    private val autoFastTried = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Whether an automatic fast-mode probe has already run during this Linux run. */
+    fun autoFastTriedThisRun(): Boolean = autoFastTried.get()
+
+    /** Records that an automatic fast-mode probe fell back during this Linux run (reset on next restart). */
+    fun markAutoFastTried() {
+        autoFastTried.set(true)
+    }
+
+    /**
+     * B-486: tries fast (seccomp) proot mode automatically once before the phone's Linux starts
+     * when it previously fell back to compatible mode. Already fast -> instant no-op. If fast
+     * mode fails or hangs, falls back to compatible mode silently (never throws). Must be called
+     * outside this instance's monitor so lock order stays strictly [autoFastProbeLock] -> this.
+     */
+    fun maybeAutoRetryFastBeforeStart() {
+        if (!installed || !serverCompat() || autoFastTried.get()) return
+        synchronized(autoFastProbeLock) {
+            if (!installed || !serverCompat() || !autoFastTried.compareAndSet(false, true)) return
+            try {
+                retryFastProotMode()
+            } catch (_: java.io.IOException) {
+                NodeCompatState.writeProotCompat(rootfs)
+            } catch (_: IllegalStateException) {
+                NodeCompatState.writeProotCompat(rootfs)
+            }
+        }
     }
 
     /**
@@ -6256,6 +6287,8 @@ exec gc supervisor run
 
     @Synchronized
     fun stopServer(forPhoneEngineSetup: Boolean = false) {
+        // B-486: the next Linux start/restart is allowed to try fast mode again on its own.
+        autoFastTried.set(false)
         stoppedPhoneServer = null
         if (forPhoneEngineSetup)
             services[SERVER]

@@ -88,7 +88,7 @@ public interface SettingsHost {
     public val glassLab: GlassLabSetting?
         get() = null
 
-    /** Settings › Help: built-in phone Linux speed mode and one-tap fast-mode retry; null off Android. */
+    /** Settings › Help: built-in phone Linux speed mode (read-only); null off Android. */
     public val linuxSpeed: LinuxSpeedSetting?
         get() = null
 }

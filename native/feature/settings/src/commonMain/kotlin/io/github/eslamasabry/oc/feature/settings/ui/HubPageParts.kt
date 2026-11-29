@@ -6,7 +6,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedFacts
 import io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedMode
-import io.github.eslamasabry.oc.feature.settings.presentation.LinuxSpeedOutcome
 import io.github.eslamasabry.oc.feature.settings.presentation.SettingsActions
 import io.github.eslamasabry.oc.feature.settings.presentation.SettingsDoor
 import io.github.eslamasabry.oc.feature.settings.presentation.SettingsGroupId
@@ -15,19 +14,11 @@ import io.github.eslamasabry.oc.feature.settings.presentation.SettingsUi
 import io.github.eslamasabry.oc.ui.kit.modal.KitSheet
 import io.github.eslamasabry.oc.ui.words.res.Res
 import io.github.eslamasabry.oc.ui.words.res.dockModeTitle
-import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedChecking
 import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedCompatible
 import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedCompatibleSummary
 import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedFast
-import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedFastRestored
 import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedFastSummary
-import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedFastWaiting
-import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedRetryFailed
-import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedStayedCompatible
 import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedTitle
-import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedTryFast
-import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedTryFastSummary
-import io.github.eslamasabry.oc.ui.words.res.helpLinuxSpeedTryingFast
 import io.github.eslamasabry.oc.ui.words.res.settingsPhraseChipsHiddenCount
 import io.github.eslamasabry.oc.ui.words.res.settingsPhraseChipsShowHidden
 import io.github.eslamasabry.oc.ui.words.res.settingsV3Language
@@ -109,11 +100,11 @@ internal fun GroupHiddenPhrases(state: SettingsUi, actions: SettingsActions, pag
 }
 
 /**
- * B-486: Settings › Help shows the phone's current Linux speed mode in plain words and, when it
- * fell back to compatible mode, offers one tap to try fast mode again.
+ * B-486: Settings › Help keeps one read-only 'Phone Linux speed' row whose value and summary say
+ * the same thing. The app tries fast mode again by itself without a user toggle.
  */
 @Composable
-internal fun GroupLinuxSpeed(state: SettingsUi, actions: SettingsActions, page: SettingsPage.Group) {
+internal fun GroupLinuxSpeed(state: SettingsUi, page: SettingsPage.Group) {
     if (page.id != SettingsGroupId.Help) return
     val speed = state.linuxSpeed?.takeIf { it.installed } ?: return
     KitRowGroup(leadingTiles = true, afterGroup = true) {
@@ -122,52 +113,25 @@ internal fun GroupLinuxSpeed(state: SettingsUi, actions: SettingsActions, page: 
             modifier = Modifier.testTag("settings-help-linux-speed"),
             leading = KitRowLeading.Glyph(KitIcons.speed),
             supporting = linuxSpeedSummary(speed),
-            // The longest words here (fast mode waits for a restart) are never cut at 360 dp and large text.
             supportingMaxLines = LINUX_SPEED_LINES,
             trailing = KitRowTrailing.Value(linuxSpeedLabel(speed), chevron = false),
         )
-        if (speed.mode == LinuxSpeedMode.Compatible) {
-            KitRow(
-                title =
-                    stringResource(
-                        if (speed.checking) Res.string.helpLinuxSpeedTryingFast
-                        else Res.string.helpLinuxSpeedTryFast
-                    ),
-                modifier = Modifier.testTag("settings-help-try-fast-mode"),
-                leading = KitRowLeading.Glyph(KitIcons.lightning),
-                supporting = stringResource(Res.string.helpLinuxSpeedTryFastSummary),
-                supportingMaxLines = 3,
-                onClick = if (speed.checking) null else actions::onTryFastLinuxMode,
-            )
-        }
     }
 }
 
 /** The speed row's summary may take this many lines before it is cut (the kit's rows default to fewer). */
-private const val LINUX_SPEED_LINES = 8
+private const val LINUX_SPEED_LINES = 6
 
 @Composable
 private fun linuxSpeedLabel(speed: LinuxSpeedFacts): String =
     stringResource(
-        when {
-            speed.checking -> Res.string.helpLinuxSpeedChecking
-            speed.mode == LinuxSpeedMode.Fast -> Res.string.helpLinuxSpeedFast
-            else -> Res.string.helpLinuxSpeedCompatible
-        }
+        if (speed.mode == LinuxSpeedMode.Fast) Res.string.helpLinuxSpeedFast
+        else Res.string.helpLinuxSpeedCompatible
     )
 
 @Composable
 private fun linuxSpeedSummary(speed: LinuxSpeedFacts): String =
     stringResource(
-        when {
-            speed.checking -> Res.string.helpLinuxSpeedTryingFast
-            speed.mode == LinuxSpeedMode.Fast && speed.lastOutcome == LinuxSpeedOutcome.SwitchedToFast ->
-                Res.string.helpLinuxSpeedFastRestored
-            speed.mode == LinuxSpeedMode.Fast -> Res.string.helpLinuxSpeedFastSummary
-            // Tested and it works: what still runs in compatible mode keeps it only until its next start.
-            speed.fastWaiting -> Res.string.helpLinuxSpeedFastWaiting
-            speed.lastOutcome == LinuxSpeedOutcome.StayedCompatible -> Res.string.helpLinuxSpeedStayedCompatible
-            speed.lastOutcome == LinuxSpeedOutcome.Failed -> Res.string.helpLinuxSpeedRetryFailed
-            else -> Res.string.helpLinuxSpeedCompatibleSummary
-        }
+        if (speed.mode == LinuxSpeedMode.Fast) Res.string.helpLinuxSpeedFastSummary
+        else Res.string.helpLinuxSpeedCompatibleSummary
     )

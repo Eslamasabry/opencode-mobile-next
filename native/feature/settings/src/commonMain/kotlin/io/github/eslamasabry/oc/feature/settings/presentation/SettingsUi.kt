@@ -377,22 +377,8 @@ public enum class LinuxSpeedMode {
     Compatible,
 }
 
-/** Result of the person's one-tap "Try fast mode again" test in Settings › Help. */
-public enum class LinuxSpeedOutcome {
-    SwitchedToFast,
-    StayedCompatible,
-    Failed,
-}
-
-/** Built-in phone Linux speed status for Settings › Help (no copy, no Compose). */
+/** Built-in phone Linux speed status for Settings › Help (read-only; no copy, no Compose). */
 public data class LinuxSpeedFacts(
     val installed: Boolean = false,
     val mode: LinuxSpeedMode = LinuxSpeedMode.Fast,
-    val checking: Boolean = false,
-    val lastOutcome: LinuxSpeedOutcome? = null,
-    /**
-     * Fast mode was tested and works, but something still runs in compatible mode until it next starts (its restart
-     * had to wait for work in progress).
-     */
-    val fastWaiting: Boolean = false,
 )
