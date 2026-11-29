@@ -7,6 +7,7 @@ import io.github.eslamasabry.opencode_mobile.BuiltinLinux
 import io.github.eslamasabry.opencode_mobile.LinuxFastRetry
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
 /**
@@ -113,6 +114,64 @@ class B486LinuxFastRetryRunTest {
             assertEquals(LinuxFastRetryRun.End.Fast, LinuxFastRetryRun(later).tryAuto(alreadyTriedThisRun = true))
             assertEquals(listOf("read", "idle", "restartHelper"), later.steps)
         }
+
+    /**
+     * State after the probe shows a helper that was not running when the plan was made. A refused
+     * restart must wait; Fast would be a lie.
+     */
+    private class HelperStartedDuringProbe : LinuxFastRetryRun.Phone {
+        val steps = mutableListOf<String>()
+        val waiting = mutableListOf<LinuxFastRetry.Running>()
+        private var reads = 0
+        private val before =
+            LinuxFastRetryRun.State(
+                compatMarker = true,
+                running = LinuxFastRetry.Running(openCodeCompatible = true, helperCompatible = false),
+                fastWaiting = false,
+            )
+        private val after =
+            LinuxFastRetryRun.State(
+                compatMarker = false,
+                running = LinuxFastRetry.Running(openCodeCompatible = false, helperCompatible = true),
+                fastWaiting = true,
+            )
+
+        override suspend fun state(): Outcome<LinuxFastRetryRun.State?> {
+            steps += "read"
+            val next = if (reads == 0) before else after
+            reads += 1
+            return Outcome.Ok(next)
+        }
+
+        override suspend fun idle(): Boolean = true.also { steps += "idle" }
+
+        override suspend fun probe(): Outcome<BuiltinLinux.FastModeRetry> =
+            Outcome.Ok(BuiltinLinux.FastModeRetry.Fast).also { steps += "probe" }
+
+        override suspend fun restartOpenCode(): Boolean = true.also { steps += "restartOpenCode" }
+
+        override suspend fun restartHelper(): Boolean = false.also { steps += "restartHelper" }
+
+        override suspend fun restartWaits(left: LinuxFastRetry.Running) {
+            steps += "waits"
+            waiting += left
+        }
+    }
+
+    @Test
+    fun `B-LINUX-486 a helper that starts during the probe is restarted or left waiting`() = runTest {
+        val phone = HelperStartedDuringProbe()
+
+        val end = LinuxFastRetryRun(phone).tryAuto(alreadyTriedThisRun = false)
+
+        assertEquals(LinuxFastRetryRun.End.Waiting, end)
+        assertTrue(end != LinuxFastRetryRun.End.Fast)
+        assertTrue("restartHelper" in phone.steps)
+        assertEquals(
+            listOf(LinuxFastRetry.Running(openCodeCompatible = false, helperCompatible = true)),
+            phone.waiting,
+        )
+    }
 
     @Test
     fun `B-LINUX-486 missing Linux or unreadable state is a silent skip`() = runTest {

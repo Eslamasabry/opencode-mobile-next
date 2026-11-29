@@ -8,8 +8,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * B-486: proves Settings > Help one-tap retry clears the compatibility fallback marker, probes
- * fast (normal) proot mode, and safely restores compatible mode on hang, failure, or cancel.
+ * B-486: automatic fast-mode retry. The saved compat marker stays until normal mode answers.
+ * A normal launch ignores that marker; every other launch still follows it. Nothing running
+ * is not a probe.
  */
 class B486LinuxSpeedRetryTest {
     private class FakeRunner(
@@ -292,11 +293,48 @@ class B486LinuxSpeedRetryTest {
         )
     }
 
+    /** Looks up the launch rule so the old code fails as a test, rather than failing test compilation. */
+    private fun callLaunchCompat(requested: Boolean, marker: Boolean, ignoreMarker: Boolean): Boolean {
+        val method =
+            SetupStepRetry::class.java.getDeclaredMethod(
+                "launchCompat",
+                Boolean::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType,
+            )
+        return method.invoke(SetupStepRetry, requested, marker, ignoreMarker) as Boolean
+    }
+
     @Test
-    fun `B-LINUX-486 autoPlan probes fast mode on next restart when compat marker is set`() {
+    fun `B-LINUX-486 a normal launch ignores the marker and every other launch follows it`() {
+        assertFalse(
+            "NORMAL with the marker set launches with no compat",
+            callLaunchCompat(requested = false, marker = true, ignoreMarker = true),
+        )
+        assertTrue(
+            "COMPAT launches compat",
+            callLaunchCompat(requested = true, marker = false, ignoreMarker = false),
+        )
+        assertTrue(
+            "COMPAT launches compat even when the marker is set",
+            callLaunchCompat(requested = true, marker = true, ignoreMarker = false),
+        )
+        assertTrue(
+            "a launch that does not ignore the marker still follows it",
+            callLaunchCompat(requested = false, marker = true, ignoreMarker = false),
+        )
+        assertFalse(
+            "no request and no marker stays fast",
+            callLaunchCompat(requested = false, marker = false, ignoreMarker = false),
+        )
+    }
+
+    @Test
+    fun `B-LINUX-486 autoPlan does not probe when nothing is running, idle or not`() {
         val nothing = running(openCode = false, helper = false)
+        val noProbe = plan(probe = false)
         assertEquals(
-            plan(probe = true),
+            noProbe,
             LinuxFastRetry.autoPlan(
                 compatMarker = true,
                 running = nothing,
@@ -306,7 +344,17 @@ class B486LinuxSpeedRetryTest {
             ),
         )
         assertEquals(
-            plan(probe = false),
+            noProbe,
+            LinuxFastRetry.autoPlan(
+                compatMarker = true,
+                running = nothing,
+                fastWaiting = false,
+                idle = true,
+                alreadyTriedThisRun = false,
+            ),
+        )
+        assertEquals(
+            noProbe,
             LinuxFastRetry.autoPlan(
                 compatMarker = true,
                 running = nothing,
