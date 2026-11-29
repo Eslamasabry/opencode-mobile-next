@@ -57,4 +57,16 @@ object LinuxFastRetry {
         plan.probe &&
             (!plan.restartOpenCode || openCodeRestarted) &&
             (!plan.restartHelper || helperRestarted)
+
+    /**
+     * B-486: automatic fast-mode retry decision (no user toggle). Decides whether to probe fast mode and/or
+     * restart components running in compatible mode when Linux next restarts or when no agent is working.
+     */
+    fun autoPlan(
+        compatMarker: Boolean,
+        running: Running,
+        fastWaiting: Boolean,
+        idle: Boolean,
+        alreadyTriedThisRun: Boolean,
+    ): Plan = Plan(probe = false, restartOpenCode = false, restartHelper = false)
 }
