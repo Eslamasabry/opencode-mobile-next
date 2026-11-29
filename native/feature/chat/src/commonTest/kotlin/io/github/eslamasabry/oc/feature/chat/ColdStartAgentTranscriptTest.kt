@@ -53,13 +53,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 /**
  * B-486: opening an existing phone-agent conversation during cold start (before the helper is
- * connected) must show its saved messages right away — never a blank wall waiting for the helper
- * to boot, even if Android reaped the app mid-reply.
+ * connected) shows its saved messages without a blank wall waiting for the helper. A page kept
+ * mid-reply still waits the F23 moment so a just-finished reply does not jump the page.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ColdStartAgentTranscriptTest {
@@ -166,7 +167,7 @@ class ColdStartAgentTranscriptTest {
         )
 
     @Test
-    fun `B-CHAT-486 cold-start open of an agent chat kept mid-reply shows saved messages at once`() =
+    fun `B-CHAT-486 cold-start mid-reply page waits out the jump then shows the saved page`() =
         runTest {
             val dispatchers = TestDispatchers(StandardTestDispatcher(testScheduler))
             val clock = TestClock()
@@ -181,8 +182,14 @@ class ColdStartAgentTranscriptTest {
             runCurrent()
 
             assertTrue(
+                world.transcript.value.rows.isEmpty(),
+                "F23: a mid-reply page is not drawn before a just-finished reply can arrive",
+            )
+            advanceTimeBy(1_200)
+            runCurrent()
+            assertTrue(
                 world.transcript.value.rows.isNotEmpty(),
-                "saved messages must show at once on cold start without waiting for KEPT_MID_REPLY_WAIT_MS",
+                "with no live read, the saved page is drawn so cold start is not a blank wall",
             )
             assertEquals(ChatPhase.Live, presenter.current().phase)
             assertEquals(ChatServerWait.StartingHelper, world.serverWait.value)

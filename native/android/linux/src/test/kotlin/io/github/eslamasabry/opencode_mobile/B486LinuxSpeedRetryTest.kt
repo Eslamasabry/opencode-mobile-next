@@ -390,4 +390,122 @@ class B486LinuxSpeedRetryTest {
             ),
         )
     }
+
+    /**
+     * Looks up the cooldown rule so the old code fails as a test, rather than failing test compilation.
+     * A saved attempt blocks another while the version is unchanged and fewer than 7 days have passed.
+     */
+    private fun callCooldownAllows(
+        savedVersionName: String?,
+        savedVersionCode: Int,
+        savedAtEpochMs: Long,
+        versionName: String,
+        versionCode: Int,
+        nowEpochMs: Long,
+    ): Boolean {
+        val method =
+            LinuxFastRetry::class.java.getDeclaredMethod(
+                "cooldownAllows",
+                String::class.java,
+                Int::class.javaPrimitiveType,
+                Long::class.javaPrimitiveType,
+                String::class.java,
+                Int::class.javaPrimitiveType,
+                Long::class.javaPrimitiveType,
+            )
+        return method.invoke(
+            LinuxFastRetry,
+            savedVersionName,
+            savedVersionCode,
+            savedAtEpochMs,
+            versionName,
+            versionCode,
+            nowEpochMs,
+        ) as Boolean
+    }
+
+    @Test
+    fun `B-LINUX-486 fast retry waits for a new version or 7 days and a missing record may try`() {
+        val name = "3.0.3"
+        val code = 10160
+        val at = 1_700_000_000_000L
+        val day = 24L * 60 * 60 * 1000
+        assertTrue(callCooldownAllows(null, 0, 0L, name, code, at))
+        assertFalse(callCooldownAllows(name, code, at, name, code, at + 6 * day))
+        assertFalse(callCooldownAllows(name, code, at, name, code, at + 7 * day - 1))
+        assertTrue(callCooldownAllows(name, code, at, name, code, at + 7 * day))
+        assertTrue(callCooldownAllows(name, code, at, "3.0.4", code, at + 1))
+        assertTrue(callCooldownAllows(name, code, at, name, code + 1, at + 1))
+    }
+
+    @Test
+    fun `B-LINUX-486 a saved cooldown stays on disk so a new process cannot try again`() =
+        withRootfs { rootfs ->
+            val file = File(rootfs, "oc.fast-retry-cooldown")
+            val write =
+                LinuxFastRetry::class.java.getDeclaredMethod(
+                    "writeCooldown",
+                    File::class.java,
+                    String::class.java,
+                    Int::class.javaPrimitiveType,
+                    Long::class.javaPrimitiveType,
+                )
+            val read = LinuxFastRetry::class.java.getDeclaredMethod("readCooldownText", File::class.java)
+            write.invoke(LinuxFastRetry, file, "3.0.3", 10160, 1_700_000_000_000L)
+            val first = read.invoke(LinuxFastRetry, file) as String
+            val again = read.invoke(LinuxFastRetry, file) as String
+            assertEquals("3.0.3|10160|1700000000000", first)
+            assertEquals(first, again)
+            assertEquals(null, read.invoke(LinuxFastRetry, File(rootfs, "missing")))
+        }
+
+    /** Looks up the restart rule so the old code fails as a test, rather than failing test compilation. */
+    private fun callRestartAllowed(agentBusy: Boolean, mayUpdate: Boolean): Boolean {
+        val method =
+            LinuxFastRetry::class.java.getDeclaredMethod(
+                "openCodeRestartAllowed",
+                Boolean::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType,
+            )
+        return method.invoke(LinuxFastRetry, agentBusy, mayUpdate) as Boolean
+    }
+
+    @Test
+    fun `B-LINUX-486 OpenCode restarts only when no agent is working and the server may be replaced`() {
+        assertFalse(callRestartAllowed(agentBusy = true, mayUpdate = true))
+        assertFalse(callRestartAllowed(agentBusy = true, mayUpdate = false))
+        assertFalse(callRestartAllowed(agentBusy = false, mayUpdate = false))
+        assertTrue(callRestartAllowed(agentBusy = false, mayUpdate = true))
+    }
+
+    @Test
+    fun `B-LINUX-486 cold start does not probe fast mode before OpenCode or the helper starts`() {
+        val voice =
+            worktreeText(
+                "androidApp/src/main/kotlin/io/github/eslamasabry/opencode_mobile/graph/LinuxVoiceWiring.kt",
+            )
+        val helper =
+            worktreeText(
+                "androidApp/src/main/kotlin/io/github/eslamasabry/opencode_mobile/graph/AppLocalAgentHostStarter.kt",
+            )
+        val linux = worktreeText("android/linux/src/main/kotlin/io/github/eslamasabry/opencode_mobile/BuiltinLinux.kt")
+        assertTrue(voice.contains("fun launch("))
+        assertTrue(helper.contains("class AppLocalAgentHostStarter"))
+        assertTrue(linux.contains("fun startServer("))
+        assertFalse(voice.contains("maybeAutoRetryFastBeforeStart"))
+        assertFalse(helper.contains("maybeAutoRetryFastBeforeStart"))
+        assertFalse(linux.contains("maybeAutoRetryFastBeforeStart"))
+    }
+
+    private fun worktreeText(relativeFromNative: String): String {
+        var dir = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        repeat(8) {
+            val direct = File(dir, relativeFromNative)
+            if (direct.isFile) return direct.readText()
+            val nested = File(dir, "native/$relativeFromNative")
+            if (nested.isFile) return nested.readText()
+            dir = dir.parentFile ?: return ""
+        }
+        return ""
+    }
 }
