@@ -2,6 +2,7 @@ package oc.buildlogic
 
 import com.android.build.api.dsl.LibraryExtension
 import oc.buildlogic.LintPolicy.ocLint
+import oc.buildlogic.RobolectricJars.ocRobolectricOffline
 import oc.buildlogic.Sdk.ocCompileSdk
 import oc.buildlogic.TermuxSessionFork.applyTermuxSessionFork
 import org.gradle.api.Plugin
@@ -30,6 +31,7 @@ class OcAndroidLibraryPlugin : Plugin<Project> {
                 maxParallelForks = providers.gradleProperty("oc.test.forks").get().toInt()
                 javaLauncher.set(toolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(Jdk.TEST_LAUNCHER)) })
             }
+            ocRobolectricOffline { true } // every unit test task of an Android library may start Robolectric
             applyTermuxSessionFork()
             enforceModuleRules()
         }
