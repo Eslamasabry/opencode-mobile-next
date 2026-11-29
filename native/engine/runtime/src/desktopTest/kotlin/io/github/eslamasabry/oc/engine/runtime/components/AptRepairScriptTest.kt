@@ -33,9 +33,21 @@ class AptRepairScriptTest {
             script(
                 """#!/bin/sh
 printf 'dpkg %s\n' "§*" >> "§TEST_LOG"
+saw_force_not_root=0
+while [ "§{1:-}" = --force-not-root ]; do
+  saw_force_not_root=1
+  shift
+done
 case "§1" in
   --configure)
-    [ "§TEST_MODE" != repair ] || [ -f "§TEST_LOG.repaired" ] || exit 1
+    if [ "§TEST_MODE" = refused ] ||
+      { [ "§TEST_MODE" = non-root ] && [ "§saw_force_not_root" = 0 ]; } ||
+      { [ "§TEST_MODE" = refused-after-repair ] && [ -f "§TEST_LOG.repaired" ]; }; then
+      echo 'dpkg: error: requested operation requires superuser privilege' >&2
+      exit 2
+    fi
+    [ "§TEST_MODE" != repair ] && [ "§TEST_MODE" != refused-after-repair ] ||
+      [ -f "§TEST_LOG.repaired" ] || exit 1
     [ "§TEST_MODE" != broken ] || exit 1 ;;
   --audit)
     if [ "§TEST_MODE" = broken ] || [ "§TEST_MODE" = audit ]; then
@@ -258,6 +270,90 @@ esac
                 assertNotEquals(0, result.exitCode, "$shell $mode")
                 assertFalse(result.stdout.contains("FINISHED"), "$shell $mode")
                 assertTrue(log.readText().contains("dpkg -s test-package"), "$shell $mode")
+            }
+        }
+    }
+
+    private fun shellFunctionBody(text: String, name: String): List<String> {
+        val lines = text.lines()
+        val start = lines.indexOfFirst { it.trimStart().startsWith("$name()") }
+        assertTrue(start >= 0, "Expected shell function $name() in setup prelude")
+        val end = lines.drop(start + 1).indexOfFirst { it == "}" }
+        assertTrue(end >= 0, "Expected closing brace for $name()")
+        return lines.subList(start + 1, start + 1 + end)
+    }
+
+    @Test
+    fun `B-LINUX-181 repair path wraps every dpkg and apt call with force-not-root`() {
+        val prelude = SetupPrelude.withSetupPrelude("")
+        val ocDpkg = shellFunctionBody(prelude, "oc_dpkg").joinToString("\n")
+        assertTrue(
+            ocDpkg.contains("dpkg --force-not-root \"\$@\""),
+            "oc_dpkg must run dpkg with --force-not-root",
+        )
+        val ocAptRun = shellFunctionBody(prelude, "oc_apt_run").joinToString("\n")
+        assertTrue(
+            ocAptRun.contains("-o Dpkg::Options::=--force-not-root"),
+            "oc_apt_run must pass -o Dpkg::Options::=--force-not-root to apt-get",
+        )
+        val bareDpkg = Regex("""(^|[!|&;(]\s*)dpkg\s""")
+        val bareApt = Regex("""(^|[!|&;(]\s*)apt-get\s""")
+        val repairFunctions =
+            listOf("oc_apt_failure", "oc_apt_reinstall_required", "oc_apt_repair") +
+                listOf("oc_dpkg_configure").filter { prelude.contains("$it()") }
+        for (fn in repairFunctions) {
+            for (line in shellFunctionBody(prelude, fn)) {
+                val trimmed = line.trim()
+                val isText =
+                    trimmed.startsWith("#") || trimmed.startsWith("echo ") || trimmed.startsWith("printf ")
+                if (isText) continue
+                assertFalse(bareDpkg.containsMatchIn(trimmed), "Bare dpkg in $fn: $trimmed")
+                assertFalse(bareApt.containsMatchIn(trimmed), "Bare apt-get in $fn: $trimmed")
+            }
+        }
+    }
+
+    @Test
+    fun `B-LINUX-181 dash and bash fresh install skips repair when dpkg needs force-not-root`() {
+        for (shell in shells) {
+            reset()
+            val result = install("non-root", shell)
+            assertEquals(0, result.exitCode, "$shell\n${result.stdout}\n${result.stderr}")
+            assertTrue(result.stdout.contains("FINISHED"), shell)
+            assertFalse(result.stdout.contains("Repairing interrupted package installation"), shell)
+            val calls = calls()
+            assertFalse(calls.any { it.contains(" -f ") }, "$shell: $calls")
+            assertTrue(calls.contains("dpkg --force-not-root --configure -a"), "$shell: $calls")
+            assertTrue(
+                calls.any { it.startsWith("apt -o APT::Status-Fd=3 -o Dpkg::Options::=--force-not-root ") },
+                "$shell: $calls",
+            )
+        }
+    }
+
+    @Test
+    fun `B-LINUX-182 dash and bash report plain line and details when dpkg is still refused`() {
+        val expectedPlain =
+            "[oc] Setup was not given administrator rights inside the phone's Linux. Retry setup."
+        for (shell in shells) {
+            for (mode in listOf("refused", "refused-after-repair")) {
+                reset()
+                val result = install(mode, shell)
+                assertNotEquals(0, result.exitCode, "$shell $mode")
+                assertFalse(result.stdout.contains("FINISHED"), "$shell $mode")
+                assertFalse(result.stdout.contains("Package repair could not finish"), "$shell $mode")
+                if (mode == "refused") {
+                    assertFalse(
+                        result.stdout.contains("Repairing interrupted package installation"),
+                        "$shell $mode",
+                    )
+                    assertFalse(log.readText().contains("apt "), "$shell $mode")
+                }
+                val all = "${result.stdout}\n${result.stderr}"
+                assertTrue(all.contains("[oc] Details: dpkg --configure -a"), "$shell $mode\n$all")
+                assertTrue(all.contains("requested operation requires superuser privilege"), "$shell $mode\n$all")
+                val lastLine = result.stdout.lines().lastOrNull { it.isNotBlank() }?.trim()
+                assertEquals(expectedPlain, lastLine, "$shell $mode\n${result.stdout}")
             }
         }
     }
