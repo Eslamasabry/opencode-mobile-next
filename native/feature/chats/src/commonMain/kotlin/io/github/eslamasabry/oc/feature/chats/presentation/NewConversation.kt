@@ -1552,7 +1552,6 @@ public class NewConversationViewModel(
             )
         }
         checkFolder(profile, directory.trim())
-        if (before.text.isNotEmpty()) ++typedKeys
         viewModelScope.launch {
             edits.withLock {
                 if (before.text.isNotEmpty()) {
