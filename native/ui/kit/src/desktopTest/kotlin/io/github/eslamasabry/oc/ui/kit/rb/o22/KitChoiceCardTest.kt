@@ -239,6 +239,9 @@ class KitChoiceCardTest {
         return count
     }
 
+    private fun channelDelta(a: Color, b: Color): Float =
+        maxOf(abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue))
+
     private fun boxAccentCount(px: PixelMap, bounds: Rect, accent: Color): Int =
         boxColorCount(px, bounds, accent, tol = 0.12f)
 
@@ -340,6 +343,7 @@ class KitChoiceCardTest {
         runDesktopComposeUiTest(412, 320) {
             var accent = Color.Unspecified
             var surface1 = Color.Unspecified
+            var ground = Color.Unspecified
             setContent {
                 KitTheme(
                     KitAppearance(mode = AppearanceMode.Dark, motion = MotionLevel.Off),
@@ -349,6 +353,7 @@ class KitChoiceCardTest {
                     val colors = LocalKitColors.current
                     accent = colors.accent
                     surface1 = colors.surface1
+                    ground = colors.ground
                     Column(
                         Modifier.fillMaxSize().background(colors.ground).padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -368,7 +373,11 @@ class KitChoiceCardTest {
             val area = (node.boundsInRoot.width * node.boundsInRoot.height).roundToInt()
             val accentPx = boxAccentCount(px, node.boundsInRoot, accent)
             assertTrue(accentPx in 1..(area / 3), "look card check must be bare accent ($accentPx/$area)")
-            val discPx = boxColorCount(px, node.boundsInRoot, surface1, tol = 0.02f)
+            val exactPx = boxColorCount(px, node.boundsInRoot, surface1, tol = .5f / 255f)
+            assertEquals(0, exactPx, "look card check must draw no pixel of exactly surface1")
+            // Dark surface1 and ground are 6/255 apart: the match stays nearer surface1 than the ground.
+            val discTol = minOf(0.02f, channelDelta(surface1, ground) / 2.5f)
+            val discPx = boxColorCount(px, node.boundsInRoot, surface1, tol = discTol)
             assertEquals(0, discPx, "look card check must draw no surface1 disc behind it")
         }
 
