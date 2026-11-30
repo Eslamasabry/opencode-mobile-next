@@ -60,10 +60,7 @@ half4 main(float2 fc) {
     float ghost = exp(-dist2 * dist2 / (2.0 * sig * sig * 0.5));
 
     float k = lvAmt(0.045) * graticule;
-    float g = lvAmt(0.02) + lvAmt(0.15) * core + lvAmt(0.055) * glow + lvAmt(0.03) * ghost;
-    // The luma cap alone lets a saturated accent's strongest channel stray too far where core, glow and ghost meet at
-    // Bold. Normal stays under this ceiling.
-    g = min(g, 0.29);
+    float g = lvAmt(0.02) + lvAmt(0.2) * core + lvAmt(0.07) * glow + lvAmt(0.03) * ghost;
     return lvOut(lvLayer(k, g), fc);
 }
 """
