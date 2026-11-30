@@ -104,18 +104,36 @@ internal class LinuxFastRetryRun(private val phone: Phone) {
         return when {
             !plan.probe && !plan.restartOpenCode && !plan.restartHelper ->
                 if (!idle && anyRunning) End.Busy else End.Fallback
-            plan.probe -> probeAndRestart(plan)
+            plan.probe -> probeAndRestart()
             else -> restartRemaining(plan)
         }
     }
 
-    private suspend fun probeAndRestart(plan: LinuxFastRetry.Plan): End =
+    private suspend fun probeAndRestart(): End =
         when (val probe = phone.probe()) {
             is Outcome.Failed -> End.Fallback
             is Outcome.Ok ->
-                if (probe.value == BuiltinLinux.FastModeRetry.Fast) restartRemaining(plan)
+                if (probe.value == BuiltinLinux.FastModeRetry.Fast) restartAfterProbe()
                 else End.Fallback
         }
+
+    /** A passed probe can outlast a start. Restart only what the fresh read still shows as compatible. */
+    private suspend fun restartAfterProbe(): End {
+        val state = (phone.state() as? Outcome.Ok)?.value
+        val running = state?.running
+        val next =
+            LinuxFastRetry.Plan(
+                probe = false,
+                restartOpenCode = running?.openCodeCompatible == true,
+                restartHelper = running?.helperCompatible == true,
+            )
+        val clear = state != null && !next.restartOpenCode && !next.restartHelper
+        return when {
+            clear -> End.Fast
+            state == null -> End.Waiting
+            else -> restartRemaining(next)
+        }
+    }
 
     private suspend fun restartRemaining(plan: LinuxFastRetry.Plan): End {
         val openCodeRestarted = plan.restartOpenCode && phone.restartOpenCode()

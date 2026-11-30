@@ -74,9 +74,16 @@ internal object SetupStepRetry {
         stalled: Boolean = false,
     ): Boolean = !cancelled && !alreadyCompatible && (exitCode == SEGFAULT_EXIT || stalled)
 
+    /**
+     * Whether this launch runs compatible. A request always does. The saved marker does too, unless
+     * this launch ignores it: only the normal fast probe does, so it really tests fast mode.
+     */
+    fun launchCompat(requested: Boolean, marker: Boolean, ignoreMarker: Boolean): Boolean =
+        requested || (marker && !ignoreMarker)
+
     /** Effective proot compatibility mode: explicit request or persisted rootfs marker (issue #151). */
     fun effectiveCompat(requestedCompat: Boolean, markerPresent: Boolean): Boolean =
-        requestedCompat || markerPresent
+        launchCompat(requestedCompat, markerPresent, ignoreMarker = false)
 }
 
 /**

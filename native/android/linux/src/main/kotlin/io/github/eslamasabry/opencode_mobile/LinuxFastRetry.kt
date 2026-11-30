@@ -163,9 +163,9 @@ object LinuxFastRetry {
             (!plan.restartHelper || helperRestarted)
 
     /**
-     * B-486: automatic fast-mode retry decision (no user toggle). Decides whether to probe fast mode and/or
-     * restart components running in compatible mode when no agent is working. Already fast -> no-op; active
-     * work -> defer; [alreadyTriedThisRun] (the on-disk cooldown) -> no new probe.
+     * B-486: automatic fast-mode retry (no toggle). Probe only when idle and OpenCode or the helper
+     * is already running. Nothing running is not a probe. Already fast is a no-op; active work waits;
+     * [alreadyTriedThisRun] (the on-disk cooldown) blocks a new probe.
      */
     fun autoPlan(
         compatMarker: Boolean,
@@ -177,14 +177,14 @@ object LinuxFastRetry {
         val openCode = running.openCodeCompatible
         val helper = running.helperCompatible
         val anyRunning = openCode || helper
+        val none = Plan(probe = false, restartOpenCode = false, restartHelper = false)
         return when {
-            !compatMarker && !anyRunning -> Plan(probe = false, restartOpenCode = false, restartHelper = false)
+            !compatMarker && !anyRunning -> none
             fastWaiting && !compatMarker ->
-                if (idle) Plan(probe = false, restartOpenCode = openCode, restartHelper = helper)
-                else Plan(probe = false, restartOpenCode = false, restartHelper = false)
-            alreadyTriedThisRun -> Plan(probe = false, restartOpenCode = false, restartHelper = false)
-            anyRunning && !idle -> Plan(probe = false, restartOpenCode = false, restartHelper = false)
-            else -> Plan(probe = true, restartOpenCode = openCode, restartHelper = helper)
+                if (idle) Plan(probe = false, restartOpenCode = openCode, restartHelper = helper) else none
+            alreadyTriedThisRun -> none
+            idle && anyRunning -> Plan(probe = true, restartOpenCode = openCode, restartHelper = helper)
+            else -> none
         }
     }
 }

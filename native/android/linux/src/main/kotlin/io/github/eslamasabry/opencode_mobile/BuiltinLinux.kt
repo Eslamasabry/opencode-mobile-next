@@ -1067,6 +1067,7 @@ class BuiltinLinux(private val context: Context) {
         program: List<String>,
         agentUser: Boolean = false,
         compat: Boolean = false,
+        ignoreMarker: Boolean = false,
     ): List<String> {
         prepareGuestForProot()
         val agentRoot =
@@ -1108,7 +1109,7 @@ class BuiltinLinux(private val context: Context) {
                     "TERM=xterm-256color",
                     "TMPDIR=/tmp",
                 ) +
-                (if (SetupStepRetry.effectiveCompat(compat, serverCompat())) {
+                (if (SetupStepRetry.launchCompat(compat, serverCompat(), ignoreMarker)) {
                     listOf(COMPAT_GLIBC_TUNABLES)
                 } else {
                     emptyList()
@@ -2823,7 +2824,7 @@ class BuiltinLinux(private val context: Context) {
     }
 
     /** What proot itself needs in its environment, on top of the app's own. */
-    fun prootEnvironment(compat: Boolean = false): Map<String, String> {
+    fun prootEnvironment(compat: Boolean = false, ignoreMarker: Boolean = false): Map<String, String> {
         val tmp = prootTmpDir()
         val base =
             mapOf(
@@ -2831,8 +2832,8 @@ class BuiltinLinux(private val context: Context) {
                 "PROOT_TMP_DIR" to tmp.absolutePath,
                 "LD_LIBRARY_PATH" to nativeDir,
             )
-        // Compatibility mode (issue #117/#151): no seccomp acceleration in proot when requested or marked.
-        val effectiveCompat = SetupStepRetry.effectiveCompat(compat, serverCompat())
+        // Compatibility mode (issue #117/#151): no seccomp when the launch rule says so.
+        val effectiveCompat = SetupStepRetry.launchCompat(compat, serverCompat(), ignoreMarker)
         return if (effectiveCompat) base + ("PROOT_NO_SECCOMP" to "1") else base
     }
 
@@ -2987,9 +2988,11 @@ class BuiltinLinux(private val context: Context) {
     }
 
     /**
-     * B-486: tests fast (normal) proot mode once, falling back to compatible mode if it fails or
-     * hangs. The compat marker stays until fast mode answers. The probe lock is held for the
-     * whole probe so two idle retries cannot race. Cold start does not call this.
+     * B-486: tests fast proot mode once, falling back to compatible mode if it fails or hangs.
+     * The normal attempt ignores the saved marker, so it really tests fast mode; the marker stays
+     * until that attempt answers. Before the marker is cleared, every live OpenCode and helper is
+     * recorded, so a later idle moment can restart one whose restart had to wait. The probe runs
+     * only when something is already running and the phone is idle, never while nothing is up.
      */
     fun retryFastProotMode(
         isCancelled: () -> Boolean = { false },
@@ -3006,7 +3009,12 @@ class BuiltinLinux(private val context: Context) {
                 }
 
                 override fun clearCompatMarker() {
-                    NodeCompatState.clearProotCompat(rootfs)
+                    // Record first, then clear, under the runtime monitor: a start cannot slip between them.
+                    synchronized(this@BuiltinLinux) {
+                        val live = LinuxFastRetry.Running(openCodeCompatible = true, helperCompatible = true)
+                        fastModeWaits(live)
+                        NodeCompatState.clearProotCompat(rootfs)
+                    }
                 }
 
                 override fun runOnce(
@@ -3036,12 +3044,15 @@ class BuiltinLinux(private val context: Context) {
         killPid: (Int) -> Unit,
     ): LinuxProotProbe.Attempt {
         val compat = mode == LinuxProotProbe.Mode.COMPAT
+        val ignoreMarker = mode == LinuxProotProbe.Mode.NORMAL
+        val command = listOf("/bin/sh", "-c", LinuxProotProbe.COMMAND)
+        val argv = prootCommand(command, agentUser = false, compat = compat, ignoreMarker = ignoreMarker)
         val process =
-            ProcessBuilder(prootCommand(listOf("/bin/sh", "-c", LinuxProotProbe.COMMAND), agentUser = false, compat))
+            ProcessBuilder(argv)
                 .redirectErrorStream(true)
                 .apply {
                     environment().clear()
-                    environment().putAll(prootEnvironment(compat))
+                    environment().putAll(prootEnvironment(compat, ignoreMarker))
                 }
                 .start()
         val pid = pidOf(process)

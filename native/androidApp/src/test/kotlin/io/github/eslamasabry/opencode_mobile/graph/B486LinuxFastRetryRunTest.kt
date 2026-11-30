@@ -59,7 +59,7 @@ class B486LinuxFastRetryRunTest {
         val phone = FakePhone(Outcome.Ok(compatBoth), idle = true)
 
         assertEquals(LinuxFastRetryRun.End.Fast, LinuxFastRetryRun(phone).tryAuto(alreadyTriedThisRun = false))
-        assertEquals(listOf("read", "idle", "probe", "restartOpenCode", "restartHelper"), phone.steps)
+        assertEquals(listOf("read", "idle", "probe", "read", "restartOpenCode", "restartHelper"), phone.steps)
     }
 
     @Test
@@ -98,7 +98,10 @@ class B486LinuxFastRetryRunTest {
         runTest {
             val first = FakePhone(Outcome.Ok(compatBoth), helperRestarts = false)
             assertEquals(LinuxFastRetryRun.End.Waiting, LinuxFastRetryRun(first).tryAuto(alreadyTriedThisRun = false))
-            assertEquals(listOf("read", "idle", "probe", "restartOpenCode", "restartHelper", "waits"), first.steps)
+            assertEquals(
+                listOf("read", "idle", "probe", "read", "restartOpenCode", "restartHelper", "waits"),
+                first.steps,
+            )
             assertEquals(
                 listOf(LinuxFastRetry.Running(openCodeCompatible = false, helperCompatible = true)),
                 first.waiting,
