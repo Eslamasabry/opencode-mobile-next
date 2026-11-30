@@ -1,7 +1,9 @@
 package io.github.eslamasabry.oc.ui.kitchat.turn
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -14,6 +16,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.design.motion.MotionTokens
 import io.github.eslamasabry.oc.ui.kit.motion.KitMotion
@@ -62,7 +65,6 @@ public fun KitLiveSweep(
     val phase = rememberLoopPhase(moving && !motion.stillFrame, MotionTokens.LIVE_SWEEP_LAP, speed, still = STILL_FRAME)
     // One Box either way, so the words keep their state when the sweep starts or stops.
     val sweep = if (!moving) Modifier else Modifier
-            .testTag(SWEEP_TAG)
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithCache {
                 val half = BAND * size.width
@@ -80,10 +82,14 @@ public fun KitLiveSweep(
                     }
                 }
             }
-    Box(modifier.then(sweep)) { content() }
+    Box(modifier.then(sweep)) {
+        content()
+        // The handle sits at the words' start corner, so it stays put while the words grow (RTL grows leftward).
+        if (moving) Box(Modifier.align(Alignment.TopStart).size(1.dp).testTag(SWEEP_TAG))
+    }
 }
 
-/** Test handle of the sweeping layer (present only while it sweeps). */
+/** Test handle of the sweeping layer: a 1 dp mark at the words' start corner, present only while it sweeps. */
 public const val SWEEP_TAG: String = "kit-turn-live-sweep"
 
 private const val SWEEP_FROM = -0.3f
