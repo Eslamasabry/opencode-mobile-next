@@ -87,6 +87,21 @@ class PolishSheetsColoursTest {
         waitForIdle()
     }
 
+    /** Pixels in the Graphite accent's hue: the editorial Indigo, blue well above red and green. */
+    private fun ComposeUiTest.accentCount(node: SemanticsNodeInteraction): Int {
+        val map = node.captureToImage().toPixelMap()
+        var accent = 0
+        for (x in 0 until map.width)
+            for (y in 0 until map.height) {
+                val p = map[x, y].toArgb()
+                val r = p shr 16 and 0xFF
+                val g = p shr 8 and 0xFF
+                val b = p and 0xFF
+                if (b - r >= 40 && b - g >= 40) accent++
+            }
+        return accent
+    }
+
     private fun ComposeUiTest.greenCount(node: SemanticsNodeInteraction): Int {
         val map = node.captureToImage().toPixelMap()
         var green = 0
@@ -116,10 +131,12 @@ class PolishSheetsColoursTest {
         for (mode in listOf(AppearanceMode.Dark, AppearanceMode.Light))
             runDesktopComposeUiTest(W_PX, H_PX) {
                 show(mode, 1f)
-                val control = greenCount(onNodeWithTag("plain"))
-                val destructive = greenCount(onNodeWithTag("destructive"))
+                val control = accentCount(onNodeWithTag("plain"))
+                val destructive = accentCount(onNodeWithTag("destructive"))
                 assertTrue(control > 0, "[$mode] the control, a plain text action, wears the accent ink ($control px)")
-                assertEquals(0, destructive, "[$mode] a destructive text action wears the green ($destructive px)")
+                assertEquals(0, destructive, "[$mode] a destructive text action wears the accent ($destructive px)")
+                val green = greenCount(onNodeWithTag("destructive"))
+                assertEquals(0, green, "[$mode] a destructive text action wears the green ($green px)")
             }
     }
 

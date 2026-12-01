@@ -57,12 +57,12 @@ public data class Roles(
         }
 }
 
-/** Graphite, the default pack (stored as `opencode`). Values copied from `lib/ui/theme_roles.dart` (graphiteDark/Light). */
+/** Graphite, the default pack (stored as `opencode`), using the approved editorial role mapping. */
 public object Graphite {
-    /** `graphiteDark` (lib/ui/theme_roles.dart), from the generated [FlutterKitRoles]. */
+    /** Editorial dark roles, from [FlutterKitRoles]. */
     public val dark: Roles get() = FlutterKitRoles.graphiteDark
 
-    /** `graphiteLight` (lib/ui/theme_roles.dart), from the generated [FlutterKitRoles]. */
+    /** Editorial light roles, from [FlutterKitRoles]. */
     public val light: Roles get() = FlutterKitRoles.graphiteLight
 
     public fun of(dark: Boolean): Roles = if (dark) this.dark else light

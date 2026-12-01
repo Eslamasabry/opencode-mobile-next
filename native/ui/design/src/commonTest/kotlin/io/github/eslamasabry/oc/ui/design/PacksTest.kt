@@ -85,8 +85,8 @@ class PacksTest {
         assertEquals("Graphite", pack.label)
         assertEquals(Graphite.dark, pack.dark.roles)
         assertEquals(Graphite.light, pack.light.roles)
-        assertEquals(argb(0xFF3DDC8A), pack.dark.roles.accent)
-        assertEquals(argb(0xFFFAFAF8), pack.light.roles.surface1)
+        assertEquals(argb(0xFF7E9AFF), pack.dark.roles.accent)
+        assertEquals(argb(0xFFF8F7F4), pack.light.roles.surface1)
     }
 
     @Test
@@ -127,7 +127,7 @@ class PacksTest {
 
     @Test
     fun `B-KIT-061 a disabled button reads in every pack text3 on surface3`() {
-        assertEquals(argb(0xFF8C8F96), Graphite.dark.text3)
+        assertEquals(argb(0xFFB9BEC6), Graphite.dark.text3)
         for (id in staticPacks) for (d in listOf(true, false)) {
             val r = Packs.of(id).palette(d).roles
             assertTrue(wcagContrast(r.text3, r.surface3) >= 4.5 - QUANTISATION, "$id $d")
@@ -175,13 +175,13 @@ class PacksTest {
     }
 
     @Test
-    fun `B-KIT-062 Graphite offers green blue teal and violet and teal passes unguarded`() {
-        assertEquals(listOf("green", "blue", "teal", "violet"), Accents.graphite.map { it.id })
-        val teal = Accents.graphite.first { it.id == "teal" }
-        assertEquals(argb(0xFF3CCFCF), teal.dark)
-        assertEquals(argb(0xFF0D7377), teal.light)
-        assertEquals(teal.dark, Graphite.dark.withAccent(teal.dark).accent)
-        assertEquals(teal.light, Graphite.light.withAccent(teal.light).accent)
+    fun `B-KIT-062 Graphite offers indigo sky and sage and sky passes unguarded`() {
+        assertEquals(listOf("indigo", "sky", "sage"), Accents.graphite.map { it.id })
+        val sky = Accents.graphite.first { it.id == "sky" }
+        assertEquals(argb(0xFF6BA8D9), sky.dark)
+        assertEquals(argb(0xFF3071A1), sky.light)
+        assertEquals(sky.dark, Graphite.dark.withAccent(sky.dark).accent)
+        assertEquals(sky.light, Graphite.light.withAccent(sky.light).accent)
     }
 
     @Test

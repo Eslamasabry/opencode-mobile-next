@@ -300,16 +300,27 @@ half3 lvLayer(float k, float g) {
 // at least 4.5:1 on the kit's dark and light grounds, so every look stays readable at every intensity.
 const float LV_MAX_LUMA = 0.15;
 
-// Keeps c within LV_MAX_LUMA of the ground's luma: untouched below 60% of it, a soft knee above, so peaks (a glyph
-// head, a trace core) flatten out instead of clipping.
+// The most a look may move any one channel: 60 of 255 with the dither and rounding. A saturated blue accent has little
+// luma, so its blue would stray further than LV_MAX_LUMA alone notices.
+const float LV_MAX_CHAN = 58.0 / 255.0;
+
+// Keeps c within LV_MAX_LUMA of the ground's luma (untouched below 60% of it) and within LV_MAX_CHAN of each of its
+// channels (untouched below 75%), with a soft knee above, so peaks (a glyph head, a trace core) flatten out instead of
+// clipping.
 half3 lvKeepContrast(half3 c) {
     float3 w = float3(0.2126, 0.7152, 0.0722);
-    float dl = dot(float3(c) - float3(uGround.rgb), w);
+    float3 d = float3(c) - float3(uGround.rgb);
+    float dl = dot(d, w);
     float a = abs(dl);
     float knee = LV_MAX_LUMA * 0.6;
     float room = LV_MAX_LUMA - knee;
     float b = a <= knee ? a : knee + room * (1.0 - exp(-(a - knee) / room));
-    float s = a > 1.0e-5 ? b / a : 1.0;
+    float sLuma = a > 1.0e-5 ? b / a : 1.0;
+    float mc = max(max(abs(d.r), abs(d.g)), abs(d.b));
+    float cKnee = LV_MAX_CHAN * 0.75;
+    float cRoom = LV_MAX_CHAN - cKnee;
+    float sChan = mc <= cKnee ? 1.0 : (cKnee + cRoom * (1.0 - exp(-(mc - cKnee) / cRoom))) / mc;
+    float s = min(sLuma, sChan);
     return half3(mix(float3(uGround.rgb), float3(c), s));
 }
 

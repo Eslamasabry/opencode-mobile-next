@@ -292,8 +292,60 @@ public object FlutterKitCurves {
 
 /** Every `const x = ThemeRoles(...)` in lib/ui/theme_roles.dart, role for role. */
 public object FlutterKitRoles {
-    public val graphiteDark: Roles = Roles(dark = true, ground = argb(0xFF0B0C0E), surface1 = argb(0xFF141518), surface2 = argb(0xFF1B1C20), surface3 = argb(0xFF26282D), hairline = argb(0x12FFFFFF), text1 = argb(0xFFF3F3F1), text2 = argb(0xFFA3A5AB), text3 = argb(0xFF8C8F96), accent = argb(0xFF3DDC8A), onAccent = argb(0xFF03140B), partner = argb(0xFFC7A6FF), onPartner = argb(0xFF111214), attention = argb(0xFFFFB547), attentionFill = argb(0xFFFFB547), onAttentionFill = argb(0xFF1A1000), attentionSurface = argb(0x17FFB547), attentionLine = argb(0x4DFFB547), success = argb(0xFF3DDC8A), scrim = argb(0x94000000), codeKeyword = argb(0xFFC7A6FF), codeString = argb(0xFFFFB88A), codeType = argb(0xFF7FD1FF), elevationShadow = argb(0x4D000000))
-    public val graphiteLight: Roles = Roles(dark = false, ground = argb(0xFFF3F3F1), surface1 = argb(0xFFFAFAF8), surface2 = argb(0xFFFFFFFF), surface3 = argb(0xFFE9E9E6), hairline = argb(0x14000000), text1 = argb(0xFF111214), text2 = argb(0xFF50535A), text3 = argb(0xFF62656C), accent = argb(0xFF087F43), onAccent = argb(0xFFFFFFFF), partner = argb(0xFF6D4AFF), onPartner = argb(0xFFFFFFFF), attention = argb(0xFF9A5700), attentionFill = argb(0xFFFFB547), onAttentionFill = argb(0xFF1A1000), attentionSurface = argb(0x1FFFA600), attentionLine = argb(0x4DBE6E00), success = argb(0xFF087F43), scrim = argb(0x94000000), codeKeyword = argb(0xFF6D4AFF), codeString = argb(0xFFB4480B), codeType = argb(0xFF0B6BA8), elevationShadow = argb(0x4D000000))
+    public val graphiteDark: Roles =
+        Roles(
+            dark = true,
+            ground = argb(0xFF1F1E1C),
+            surface1 = argb(0xFF252420),
+            surface2 = argb(0xFF2C2B28),
+            surface3 = argb(0xFF3B3A38),
+            hairline = argb(0x1AF3F1EC),
+            text1 = argb(0xFFF3F1EC),
+            text2 = argb(0xFFB9BEC6),
+            text3 = argb(0xFFB9BEC6),
+            accent = argb(0xFF7E9AFF),
+            onAccent = argb(0xFF1F1E1C),
+            partner = argb(0xFF6BA8D9),
+            onPartner = argb(0xFF1F1E1C),
+            attention = argb(0xFFE0A23A),
+            attentionFill = argb(0xFFE0A23A),
+            onAttentionFill = argb(0xFF1F1E1C),
+            attentionSurface = argb(0x17E0A23A),
+            attentionLine = argb(0x4DE0A23A),
+            success = argb(0xFF90AA8D),
+            scrim = argb(0x94000000),
+            codeKeyword = argb(0xFF7E9AFF),
+            codeString = argb(0xFFEC7E65),
+            codeType = argb(0xFF6BA8D9),
+            elevationShadow = argb(0x4D000000),
+        )
+    public val graphiteLight: Roles =
+        Roles(
+            dark = false,
+            ground = argb(0xFFF3F1EC),
+            surface1 = argb(0xFFF8F7F4),
+            surface2 = argb(0xFFFFFFFF),
+            surface3 = argb(0xFFDAD6CD),
+            hairline = argb(0x1A1F1E1C),
+            text1 = argb(0xFF1F1E1C),
+            text2 = argb(0xFF4F5359),
+            text3 = argb(0xFF54524E),
+            accent = argb(0xFF3A4FD1),
+            onAccent = argb(0xFFFFFFFF),
+            partner = argb(0xFF3071A1),
+            onPartner = argb(0xFFFFFFFF),
+            attention = argb(0xFF6F4A03),
+            attentionFill = argb(0xFFE0A23A),
+            onAttentionFill = argb(0xFF1F1E1C),
+            attentionSurface = argb(0x24E0A23A),
+            attentionLine = argb(0x4D906102),
+            success = argb(0xFF5B7457),
+            scrim = argb(0x94000000),
+            codeKeyword = argb(0xFF3A4FD1),
+            codeString = argb(0xFFB1432C),
+            codeType = argb(0xFF3071A1),
+            elevationShadow = argb(0x4D000000),
+        )
 }
 
 /** The style schools (lib/ui/kit/style/kit_style_*.dart): their declared constants and Corners=Sharp radius. */

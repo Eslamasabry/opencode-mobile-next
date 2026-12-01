@@ -39,6 +39,12 @@ class LiveReachTest {
         return (d.fill?.alpha ?: 0) / 255f
     }
 
+    /** The clear pane's tint before any thickening. */
+    private fun baseAlpha(roles: Roles): Float {
+        val request = SurfaceRequest(roles, SurfaceRole.Content, Knobs(), SurfaceLevel.Surface1)
+        return (GlassSpec.resolveClear(request)!!.fill?.alpha ?: 0) / 255f
+    }
+
     @Test
     fun `B-KIT-LIVE-044 a look's spots lie within its reach of the cap, and an unmeasured id keeps the whole cap`() {
         for (pack in PackId.entries) for (dark in listOf(true, false)) {
@@ -73,7 +79,12 @@ class LiveReachTest {
             val roles = roles(PackId.Opencode, dark)
             val matrix = paneAlpha(roles, LiveSpots.forLook(roles, "matrixRain", lens = false))
             val guess = paneAlpha(roles, LiveSpots.of(roles))
-            assertTrue(matrix < guess, "dark=$dark: matrix rain $matrix < whole cap $guess")
+            val base = baseAlpha(roles)
+            if (guess > base) {
+                assertTrue(matrix < guess, "dark=$dark: matrix rain $matrix < whole cap $guess")
+            } else {
+                assertEquals(base, matrix, "dark=$dark: nothing thickens, so matrix rain keeps the clear tint")
+            }
         }
     }
 
