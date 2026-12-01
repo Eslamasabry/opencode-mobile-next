@@ -252,9 +252,22 @@ class Oc2EventsTest {
         assertEquals("content-filter", failed.finish)
     }
 
+    /** OpenCode 2.4 lists providers and models before its plugins have loaded and says when the lists changed. */
+    @Test
+    fun `B-PROTO-014 model updated and provider updated decode as catalog pings, never as unknown`() {
+        for (type in listOf("model.updated", "provider.updated")) {
+            for (data in listOf("{}", """{"providerID":"opencode"}""")) {
+                val event = env("""{"type":"$type","data":$data}""").event
+                assertEquals(type, assertIs<Oc2Event.RefreshHint>(event, type).topic)
+            }
+            assertEquals(type, assertIs<Oc2Event.RefreshHint>(env("""{"type":"$type"}""").event, type).topic)
+        }
+    }
+
     @Test
     fun `B-PROTO-014 the registry lists typed pass-through and ignored types exactly once each`() {
-        assertEquals(83, Oc2EventRegistry.typed.size)
+        // Flutter's 83 and OpenCode 2.4's `model.updated` and `provider.updated`.
+        assertEquals(85, Oc2EventRegistry.typed.size)
         assertEquals(10, Oc2EventRegistry.passThrough.size)
         assertTrue(Oc2EventRegistry.typed.intersect(Oc2EventRegistry.passThrough).isEmpty())
         assertTrue(Oc2EventRegistry.typed.intersect(Oc2EventRegistry.ignored).isEmpty())

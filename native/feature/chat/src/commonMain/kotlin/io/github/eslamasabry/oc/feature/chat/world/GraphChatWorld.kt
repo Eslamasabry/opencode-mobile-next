@@ -1179,6 +1179,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         if (!quiet) mutableLoad.value = ChatLoad.Loading
         if (connects > 0) handle.submit(GatewayEvent.Connected)
         val stops = ArrayList<() -> Unit>()
+        val catalogHints = MutableStateFlow(0)
         attached =
             Attached(graph, gateway, handle) {
                 receiptRefreshJob?.cancel()
@@ -1230,10 +1231,12 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                             is CoreEvent.RunStarted ->
                                 if (event.sessionId != sid) mutableChildRunning.value += event.sessionId.raw
                             is CoreEvent.RunEnded -> mutableChildRunning.value -= event.sessionId.raw
+                            is CoreEvent.RefreshHint -> if (event.kind.raw == CATALOG_HINT) catalogHints.value++
                             else -> Unit
                         }
                     }
                 },
+                scope.launch(registry.mainContext) { followCatalog(gateway, catalogHints) },
                 // Read at every change, never kept: a delegated step whose sub-agent waits on the person says so, and
                 // says no more the moment the request is answered (the engine's list drops it).
                 scope.launch(registry.mainContext) {
@@ -2057,6 +2060,44 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                 replaced = if (newer) previous.replaced else replaced,
             )
         return if (failure != null) Outcome.Failed(failure) else Outcome.Ok(Unit)
+    }
+
+    /**
+     * The server says its models or providers changed (OpenCode 2.4 fills both lists after it has started): the list is
+     * read again, once per burst and only after a read already on its way, whose older answer may not land last.
+     */
+    private suspend fun followCatalog(gateway: ServerGateway, hints: StateFlow<Int>) {
+        var followed = 0
+        hints.collect {
+            if (hints.value != followed) {
+                gateway.capabilities.first { it != ServerCapabilities.Unknown }
+                mutableModels.first { !it.loading }
+                followed = hints.value
+                // The app's scope: a page attached anew meanwhile must not leave `loading` standing for good.
+                registry.appScope.launch(registry.mainContext) { refreshCatalog() }.join()
+            }
+        }
+    }
+
+    /** A read nobody asked for: when it fails behind a list that is there, what was shown stays and nothing is said. */
+    private suspend fun refreshCatalog() {
+        val before = mutableModels.value
+        val a = currentAttached()
+        val epoch = selectionEpoch
+        val result = loadModels()
+        if (result !is Outcome.Failed || before.choices.isEmpty() || currentAttached() !== a) return
+        val now = mutableModels.value
+        mutableModels.value =
+            if (selectionEpoch != epoch) now.copy(failure = before.failure)
+            else
+                before.copy(
+                    choices = now.choices,
+                    agents = now.agents,
+                    subagents = now.subagents,
+                    serverDefault = now.serverDefault,
+                    recent = now.recent,
+                    favorites = now.favorites,
+                )
     }
 
     private fun recentOf(choices: List<ComposerModel>): List<ComposerModel> =
@@ -3627,6 +3668,9 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
 
     private companion object {
         const val HISTORY_PAGE = 100
+
+        /** The refresh hint of the server's models and providers. */
+        const val CATALOG_HINT = "catalog"
         val STALE = Failure.Refused(RefusalReason.StaleScope)
         val OFFLINE = Failure.Network(NetworkWhy.Offline)
 
