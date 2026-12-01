@@ -204,6 +204,7 @@ public fun FolderScreen(state: FolderUi, actions: FolderActions) {
             }
         )
     KitClipboardEffect(state.clipId, state.clipText, actions::clipDone, mode = KitClipboardMode.Sensitive)
+    val phoneWords = phoneNoticeWords(state)
     KitSheetHost(Modifier.fillMaxSize()) {
         KitScreen(
             topBar = {
@@ -349,11 +350,11 @@ public fun FolderScreen(state: FolderUi, actions: FolderActions) {
                             }
                         )
                     }
-                phoneNoticeWords(state)?.let { words ->
+                if (phoneWords != null)
                     item("phone-notice", contentType = "phone-notice") {
                         val close = stringResource(Res.string.kitTopBarClose)
                         KitNotice(
-                            words,
+                            phoneWords,
                             tone =
                                 when {
                                     state.importing -> StatusTone.Progress
@@ -364,7 +365,6 @@ public fun FolderScreen(state: FolderUi, actions: FolderActions) {
                             dismiss = if (state.importing) null else KitLineAction(close, actions::dismissPhoneNotice),
                         )
                     }
-                }
                 if (state.preferencesFailed)
                     item("preferences-warning", contentType = "preferences-warning") {
                         KitNotice(stringResource(Res.string.filesPreferencesFailed))
