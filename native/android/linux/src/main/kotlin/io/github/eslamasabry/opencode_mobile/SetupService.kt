@@ -73,10 +73,11 @@ class SetupService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        try { BuiltinLinux.get(applicationContext).revokeSetupWork() } catch (_: Throwable) { }
+        // Stop first: Android ends the whole app when a timed-out service waits for a lock or a process.
         try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) { }
         try { stopSelf(startId) } catch (_: Throwable) { }
         Thread({
+            try { BuiltinLinux.get(applicationContext).revokeSetupWork() } catch (_: Throwable) { }
             try { SetupRunner.get(applicationContext).cancel() } catch (_: Throwable) { }
         }, "oc-setup-timeout").apply { isDaemon = true; start() }
     }

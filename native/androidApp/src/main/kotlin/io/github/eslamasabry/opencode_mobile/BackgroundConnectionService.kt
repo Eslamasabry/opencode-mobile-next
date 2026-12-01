@@ -141,21 +141,21 @@ class BackgroundConnectionService : Service() {
             expireWidget(startId)
             return
         }
-        BackgroundServiceEnd.app.timedOut(BackgroundServiceEnd.batteryExempt(this)) // B-190 bg_service_end os_limit
-        val hub = backgroundHub
+        // Android allows only a few seconds before it ends the app: whoever holds this service, give the promise back
+        // now, first, and settle the owners, the report and the saved pause afterwards. Anything before the stop that
+        // waits, fails or returns (an owner that still claims the row, a store write) can end the whole app.
         val liveHere = livePromised
+        livePromised = false
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        BackgroundServiceEnd.app.timedOut(BackgroundServiceEnd.batteryExempt(this)) // B-190 bg_service_end os_limit
         val replyHeld = replyWatch.holds(this)
-        // Android's dataSync budget is spent: a reply watch ends now (it stops the service unless live mode holds it).
+        // Live mode leaves the row before the reply watch ends, so the watch never posts its row again.
+        replyWatch.liveOwnerEnded()
         if (replyHeld) replyWatch.body.onTimeout()
         // A reply watch alone saves no live-mode pause: live mode was off.
         if (replyHeld && !liveHere) return
-        // Android allows only a few seconds before it kills the app: give the promise back now, in
-        // this call, and save the pause afterwards. Waiting for the save first (a store lane, a
-        // disk write) or letting it fail before the stop is what crashed.
-        livePromised = false
-        replyWatch.liveOwnerEnded()
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        val hub = backgroundHub
         hub.launchOnMain { hub.serviceBody.onTimeout() }
     }
 
@@ -165,7 +165,8 @@ class BackgroundConnectionService : Service() {
 
     private fun expireWidget(startId: Int) {
         widgetJobs.toList().forEach { it.cancel() }
-        if (!hasLiveOwner()) {
+        // Only a promise this instance made outlives the widget's limit; the live signal alone holds nothing here.
+        if (!holdsDataSync()) {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelfResult(startId)
         }
