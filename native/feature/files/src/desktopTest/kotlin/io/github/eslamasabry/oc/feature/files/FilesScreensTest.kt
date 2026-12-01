@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -27,6 +29,8 @@ import io.github.eslamasabry.oc.feature.files.presentation.FolderUi
 import io.github.eslamasabry.oc.feature.files.presentation.ShareSheetUi
 import io.github.eslamasabry.oc.feature.files.ui.FileScreen
 import io.github.eslamasabry.oc.feature.files.ui.FolderScreen
+import io.github.eslamasabry.oc.feature.files.ui.folderToolItems
+import io.github.eslamasabry.oc.ui.kit.modal.KitMenuItem
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.kit.KitTheme
@@ -60,9 +64,14 @@ class FilesScreensTest {
         var retries = 0
         var backs = 0
         val searches = mutableListOf<String>()
+        var adds = 0
 
         override fun back() {
             backs++
+        }
+
+        override fun addFromPhone() {
+            adds++
         }
 
         override fun retry() {
@@ -117,6 +126,10 @@ class FilesScreensTest {
 
         override fun save() {
             calls += "save"
+        }
+
+        override fun saveToPhone() {
+            calls += "saveToPhone"
         }
 
         override fun shareOnWifi() {
@@ -287,8 +300,70 @@ class FilesScreensTest {
         setContent { Themed { FileScreen(readme.copy(canSave = true, notice = FileNotice.Saved), calls) } }
         onNodeWithText("README.md saved to your device.").assertExists()
         onNodeWithContentDescription("More actions").performClick()
-        onNodeWithText("Save").performClick()
+        // I166: the one save action names where the file goes.
+        onNodeWithText("Save to phone").performClick()
         assertEquals(listOf("save"), calls.calls)
+    }
+
+    private val bigApk =
+        FileUi(
+            path = "app/build/outputs/apk/release/app-release.apk",
+            phase = FilePhase.Failed,
+            failure = Failure.Media(MediaProblem.FileTooBig),
+            canOpenLocal = true,
+            canInstall = true,
+            canSaveLocal = true,
+        )
+
+    @Test
+    fun `I166-FILES-SAVE a too-big file on this phone offers Save to phone on its state and in the bar's menu`() =
+        runComposeUiTest {
+            val calls = FileCalls()
+            setContent { Themed { FileScreen(bigApk, calls) } }
+            onNodeWithText("This file is too big to show here.").assertExists()
+            onNodeWithText("Save to phone").performClick()
+            assertEquals(listOf("saveToPhone"), calls.calls)
+            onNodeWithContentDescription("More actions").performClick()
+            onAllNodesWithText("Save to phone").onLast().performClick()
+            assertEquals(listOf("saveToPhone", "saveToPhone"), calls.calls)
+        }
+
+    @Test
+    fun `I166-FILES-SAVE a too-big file elsewhere has no Save to phone`() = runComposeUiTest {
+        val elsewhere = bigApk.copy(canOpenLocal = false, canInstall = false, canSaveLocal = false)
+        setContent { Themed { FileScreen(elsewhere, FileCalls()) } }
+        onNodeWithText("This file is too big to show here.").assertExists()
+        onNodeWithText("Save to phone").assertDoesNotExist()
+    }
+
+    @Test
+    fun `I166-FILES-ADD the folder's menu offers Add from phone on this phone's project`() = runComposeUiTest {
+        val calls = FolderCalls()
+        var items: List<KitMenuItem> = emptyList()
+        var none: List<KitMenuItem> = emptyList()
+        setContent {
+            Themed {
+                items = folderToolItems(root.copy(canImportFromPhone = true), calls) {}
+                none = folderToolItems(root, calls) {}
+            }
+        }
+        waitForIdle()
+        assertEquals("Add from phone", items.last().label)
+        assertEquals(0, none.count { it.label == "Add from phone" })
+        items.last().onSelect()
+        assertEquals(1, calls.adds)
+    }
+
+    @Test
+    fun `I166-FILES-ADD an added file is named in the folder`() = runComposeUiTest {
+        setContent { Themed { FolderScreen(root.copy(addedFromPhone = "photo.jpg"), FolderCalls()) } }
+        onNodeWithText("Added photo.jpg").assertExists()
+    }
+
+    @Test
+    fun `I166-FILES-ADD a failed copy says so in plain words`() = runComposeUiTest {
+        setContent { Themed { FolderScreen(root.copy(addFromPhoneFailed = true), FolderCalls()) } }
+        onNodeWithText("Couldn't add that file. Nothing was changed. Try again.").assertExists()
     }
 
     @Test

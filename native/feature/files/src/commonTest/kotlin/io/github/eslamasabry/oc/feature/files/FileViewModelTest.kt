@@ -105,6 +105,7 @@ class FileViewModelTest {
         val connections: FakeConnections = FakeConnections(FakeFileGateway(contents = files)),
         val saver: FileSaver? = null,
         shared: WifiShare? = null,
+        val transfer: FakePhoneTransfer? = null,
     ) {
         val nav =
             StackNavigator(
@@ -128,6 +129,7 @@ class FileViewModelTest {
                 setOfNotNull(saver),
                 NoFileLinks(),
                 emptySet(),
+                phoneTransfers = setOfNotNull(transfer),
             )
     }
 
@@ -235,6 +237,46 @@ class FileViewModelTest {
         val state = setup.vm.state.value
         assertEquals(FilePhase.Failed, state.phase)
         assertEquals(FileReadReason.TooBig, FileReadReason.of(state.failure))
+    }
+
+    @Test
+    fun `I166-FILES-SAVE a too-big file on this phone offers Save to phone and hands it to the streaming copy`() =
+        runTest {
+            // About 20 MB: over the viewer's read limit, so the viewer never holds it.
+            val apk = FileContent("AAAA".repeat(6_990_507), "binary", "base64", null)
+            val transfer = FakePhoneTransfer()
+            val setup =
+                Setup(
+                    this,
+                    "app-release.apk",
+                    connections = FakeConnections(FakeFileGateway(contents = mapOf("app-release.apk" to apk))),
+                    transfer = transfer,
+                )
+            val ui = setup.vm.state.value
+            assertEquals(FilePhase.Failed, ui.phase)
+            assertEquals(FileReadReason.TooBig, FileReadReason.of(ui.failure))
+            assertTrue(ui.canSaveLocal)
+            setup.vm.saveToPhone()
+            assertEquals(listOf(conversation to "app-release.apk"), transfer.saved)
+            assertEquals(FileNotice.Saved, setup.vm.state.value.notice)
+            assertFalse(setup.vm.state.value.saving)
+            transfer.save = Outcome.Ok(false) // cancelled in Android's picker
+            setup.vm.saveToPhone()
+            assertNull(setup.vm.state.value.notice)
+            transfer.save = Outcome.Failed(Failure.Media(MediaProblem.SaveFailed))
+            setup.vm.saveToPhone()
+            assertEquals(FileNotice.SaveFailed, setup.vm.state.value.notice)
+            assertEquals(3, transfer.saved.size)
+        }
+
+    @Test
+    fun `I166-FILES-SAVE a file that is not on this phone offers no Save to phone`() = runTest {
+        val elsewhere = FakePhoneTransfer(local = emptySet())
+        val setup = Setup(this, "README.md", transfer = elsewhere)
+        assertFalse(setup.vm.state.value.canSaveLocal)
+        setup.vm.saveToPhone()
+        assertTrue(elsewhere.saved.isEmpty())
+        assertFalse(Setup(this, "README.md").vm.state.value.canSaveLocal, "no transfer on this platform")
     }
 
     @Test

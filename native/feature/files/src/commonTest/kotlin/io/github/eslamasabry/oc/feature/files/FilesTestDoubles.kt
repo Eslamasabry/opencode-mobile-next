@@ -12,6 +12,7 @@ import io.github.eslamasabry.oc.core.model.FileNode
 import io.github.eslamasabry.oc.core.model.FindMatch
 import io.github.eslamasabry.oc.feature.files.presentation.ComposerMentions
 import io.github.eslamasabry.oc.feature.files.presentation.FilesConnections
+import io.github.eslamasabry.oc.feature.files.presentation.PhoneFileTransfer
 import io.github.eslamasabry.oc.ui.routes.AppNavigator
 import io.github.eslamasabry.oc.ui.routes.AppRoute
 import io.github.eslamasabry.oc.ui.routes.ChatRoute
@@ -72,6 +73,31 @@ internal class FakeMentions(var result: Outcome<Unit> = Outcome.Ok(Unit)) : Comp
     override suspend fun mention(ref: ConversationRef, path: String, directory: String?): Outcome<Unit> {
         calls += Triple(ref, path, directory)
         return result
+    }
+}
+
+/** This phone's file transfer: [local] files can be saved, [folders] can take a file from the phone. */
+internal class FakePhoneTransfer(
+    var save: Outcome<Boolean> = Outcome.Ok(true),
+    var add: Outcome<String?> = Outcome.Ok("photo.jpg"),
+    private val local: Set<String> = setOf("app-release.apk"),
+    private val folders: Set<String> = setOf("", "lib"),
+) : PhoneFileTransfer {
+    val saved = mutableListOf<Pair<ConversationRef, String>>()
+    val added = mutableListOf<Pair<ConversationRef, String>>()
+
+    override suspend fun canSave(ref: ConversationRef, path: String): Boolean = path in local
+
+    override suspend fun saveToPhone(ref: ConversationRef, path: String): Outcome<Boolean> {
+        saved += ref to path
+        return save
+    }
+
+    override suspend fun canAdd(ref: ConversationRef, folder: String): Boolean = folder in folders
+
+    override suspend fun addFromPhone(ref: ConversationRef, folder: String): Outcome<String?> {
+        added += ref to folder
+        return add
     }
 }
 
