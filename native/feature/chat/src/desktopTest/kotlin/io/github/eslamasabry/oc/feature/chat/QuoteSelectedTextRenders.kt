@@ -59,15 +59,18 @@ import kotlinx.coroutines.flow.SharingStarted
 /**
  * Capture only (nothing asserted): issue 165 on the real chat page with the real message box, 360 dp. The menu with
  * Quote, then the box after it; "Select text" with a passage chosen, then the box, which already held words, after
- * its Quote. Writes PNGs to the picture server's render-out folder; does nothing when there is none.
+ * its Quote. Writes PNGs to `~/render-out/quote-selected-text` on the picture server, or `build/quote-selected-text`
+ * so test runs return them via render-pull.
  */
 @OptIn(ExperimentalTestApi::class)
 class QuoteSelectedTextRenders {
-    private val out =
-        File(System.getProperty("user.home"), "render-out")
-            .takeIf { it.isDirectory }
-            ?.resolve("quote-selected-text")
-            ?.also(File::mkdirs)
+    private val out: File =
+        (
+            File(System.getProperty("user.home"), "render-out")
+                .takeIf { it.isDirectory }
+                ?.resolve("quote-selected-text")
+                ?: File("build/quote-selected-text")
+        ).also(File::mkdirs)
 
     private val composerActions =
         object : BasicComposerActions {
@@ -100,7 +103,7 @@ class QuoteSelectedTextRenders {
         }
 
     private fun page(dark: Boolean, scale: Float, draft: String, act: KitUiTest.(shot: (String) -> Unit) -> Unit) {
-        val dir = out ?: return
+        val dir = out
         Locale.setDefault(Locale.forLanguageTag("en"))
         val world = FakeChatWorld()
         world.transcript.value = stateOf(*turn(1, ask = PROMPT, answer = ANSWER).toTypedArray())
