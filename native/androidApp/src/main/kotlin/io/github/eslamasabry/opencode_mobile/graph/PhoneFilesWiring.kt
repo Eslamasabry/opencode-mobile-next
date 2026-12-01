@@ -403,6 +403,12 @@ private fun discard(resolver: ContentResolver, target: Uri) {
     }
 }
 
+/** Just made by the picker. A file the person chose to replace has bytes, and is never deleted by a failed save. */
+private fun isNew(resolver: ContentResolver, target: Uri): Boolean =
+    resolver.query(target, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { row ->
+        row.moveToFirst() && !row.isNull(0) && row.getLong(0) == 0L
+    } == true
+
 private fun displayName(resolver: ContentResolver, source: Uri): String? =
     resolver.query(source, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { row ->
         if (row.moveToFirst() && !row.isNull(0)) row.getString(0) else null
@@ -493,6 +499,7 @@ class AndroidPhoneFileTransfer(
 
     /** The picker took its time: the owner and the path are checked again before a byte is read. */
     private suspend fun saveInto(ref: ConversationRef, path: String, found: Located, target: Uri): Outcome<Boolean> {
+        val fresh = guarded { withContext(dispatchers.io) { isNew(app.contentResolver, target) } } == true
         var saved = false
         try {
             val again = guarded { locate(ref, path, file = true) }?.takeIf { it.host == found.host }
@@ -503,7 +510,7 @@ class AndroidPhoneFileTransfer(
                         streamOut(app.contentResolver, again.place, again.host, target) { context.ensureActive() }
                     }
         } finally {
-            if (!saved) withContext(NonCancellable + dispatchers.io) { discard(app.contentResolver, target) }
+            if (!saved && fresh) withContext(NonCancellable + dispatchers.io) { discard(app.contentResolver, target) }
         }
         return if (saved) Outcome.Ok(true) else failed()
     }
