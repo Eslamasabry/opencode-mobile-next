@@ -15,6 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.feature.settings.presentation.NotificationChange
 import io.github.eslamasabry.oc.feature.settings.presentation.NotificationFacts
@@ -260,25 +263,8 @@ internal fun ColumnScope.NotificationsBody(n: NotificationFacts, actions: Settin
             onCheckedChange = actions::onQuietHours,
         )
         if (quiet != null) {
-            val quietReason = if (n.blocked) stringResource(Res.string.notifyBlockedMessage) else null
-            KitRow(
-                title = stringResource(Res.string.monitorQuietStart),
-                leading = KitRowLeading.Glyph(KitIcons.clock),
-                trailing = KitRowTrailing.Value(clock(quiet.start)),
-                enabled = !n.blocked,
-                disabledReason = quietReason,
-                onClick = { actions.onOpen(SettingsPage.QuietTime(start = true)) },
-            )
-            KitRow(
-                title = stringResource(Res.string.monitorQuietEnd),
-                leading = KitRowLeading.Glyph(KitIcons.clock),
-                trailing = KitRowTrailing.Value(clock(quiet.end)),
-                supporting =
-                    if (quiet.allDay) stringResource(Res.string.notifyQuietAllDay) else null,
-                enabled = !n.blocked,
-                disabledReason = quietReason,
-                onClick = { actions.onOpen(SettingsPage.QuietTime(start = false)) },
-            )
+            QuietTimeRow(quiet, start = true, blocked = n.blocked, actions)
+            QuietTimeRow(quiet, start = false, blocked = n.blocked, actions)
         }
     }
     SectionGap()
@@ -311,10 +297,10 @@ internal fun ColumnScope.NotificationsBody(n: NotificationFacts, actions: Settin
                 )
         }
         KitIconSwitchRow(
-            title = stringResource(Res.string.notifyWifiOnly),
+            title = wholeWifi(stringResource(Res.string.notifyWifiOnly)),
             icon = KitIcons.network,
             checked = n.wifiOnly,
-            supporting = stringResource(Res.string.monitorWifiDetail),
+            supporting = wholeWifi(stringResource(Res.string.monitorWifiDetail)),
             modifier = twoLine,
             onCheckedChange = { actions.onNotification(NotificationChange.WifiOnly(it)) },
         )
@@ -334,6 +320,34 @@ internal fun ColumnScope.NotificationsBody(n: NotificationFacts, actions: Settin
         }
     }
 }
+
+/**
+ * Quiet hours start or end. While Android blocks notifications the row is dimmed, opens nothing and shows only its
+ * time: the notice at the top of the page gives the reason once (B-644). A screen reader still hears that
+ * notifications are off.
+ */
+@Composable
+private fun QuietTimeRow(quiet: QuietHours, start: Boolean, blocked: Boolean, actions: SettingsActions) {
+    val time = clock(if (start) quiet.start else quiet.end)
+    val off = stringResource(Res.string.notifyBlockedTitle)
+    val blockedState =
+        Modifier.semantics {
+            disabled()
+            stateDescription = off
+        }
+    KitRow(
+        title = stringResource(if (start) Res.string.monitorQuietStart else Res.string.monitorQuietEnd),
+        modifier = if (blocked) blockedState else Modifier,
+        leading = KitRowLeading.Glyph(KitIcons.clock),
+        trailing = if (blocked) KitRowTrailing.None else KitRowTrailing.Value(time),
+        supporting = if (!start && quiet.allDay) stringResource(Res.string.notifyQuietAllDay) else null,
+        unavailableReason = time.takeIf { blocked },
+        onClick = { actions.onOpen(SettingsPage.QuietTime(start)) },
+    )
+}
+
+/** "Wi-Fi" with a hyphen that never ends a line (B-644). Done here: the words stay as every language wrote them. */
+private fun wholeWifi(words: String): String = words.replace("Wi-Fi", "Wi\u2011Fi")
 
 /**
  * Notifications › Quiet hours start or end (Flutter's time picker, as a kit check-mark list): every

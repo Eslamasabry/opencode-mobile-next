@@ -30,7 +30,7 @@ import kotlinx.collections.immutable.persistentListOf
 /** B-644: the blocked Notifications page says why once, and "Wi-Fi" stays one word at 360 dp. */
 @OptIn(ExperimentalTestApi::class)
 class NotificationsBlockedPolishTest {
-    private val wifi = Regex("Wi[-‑]Fi")
+    private val wifi = Regex("Wi[-\u2011]Fi")
     private val why = "Android is not letting OpenCode notify you"
 
     private fun page(blocked: Boolean, quiet: QuietHours? = QuietHours(22 * 60, 8 * 60)) =
