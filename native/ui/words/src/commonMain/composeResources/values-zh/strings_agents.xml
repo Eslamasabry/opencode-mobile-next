@@ -238,7 +238,7 @@
     <string name="agentsFailInterrupted">设置在完成前中断。请重新安装。</string>
     <string name="agentsFailVersion">已安装的智能体未通过版本检查。</string>
     <string name="agentsFailDaemon">智能体连接未能启动。</string>
-    <string name="agentsFailHello">Paseo 未确认连接。请重试以重新启动并再次检查。</string>
+    <string name="agentsFailHello">智能体助手程序未确认连接。请重试以重新启动并再次检查。</string>
     <string name="agentsFailArchitecture">此智能体与本手机的处理器不匹配。</string>
     <string name="agentsFailStale">此次检查已过期。请重新运行。</string>
     <string name="agentsFailBusy">另一项设置正在进行。请等待其完成。</string>
@@ -400,14 +400,14 @@
     <string name="agentFeatureSaving">正在保存…</string>
     <string name="agentFeatureChangeFailed">无法更改 %1$s。它将保持原有设置。</string>
     <string name="agentsFailNeedsSignIn">Claude Code 需要你在此手机上登录。</string>
-    <string name="agentsFailHelperVersion">此智能体连接前需要先更新 Paseo。请更新后重试。</string>
+    <string name="agentsFailHelperVersion">此智能体连接前需要先更新助手程序。请更新后重试。</string>
     <string name="agentsFailTimeout">手机完成检查耗时过长。请在其不太忙时重试。</string>
     <string name="agentsCheckRetry">重试</string>
-    <string name="agentsCheckUpdateHelper">更新 Paseo 并重试</string>
+    <string name="agentsCheckUpdateHelper">更新智能体助手程序并重试</string>
     <string name="agentsCheckPrevious">使用上一版本</string>
     <string name="agentsCheckPreviousNote">版本 %1$s 仍在此手机上。使用前会先检查。你的登录状态和对话会保留。</string>
     <string name="agentsCheckAgentChanged">所需的智能体版本已变化。请重新检查此手机。</string>
-    <string name="agentsCheckHelperChanged">所需的 Paseo 版本已变化。请重新检查连接。</string>
+    <string name="agentsCheckHelperChanged">所需的智能体助手程序版本已变化。请重新检查连接。</string>
     <string name="agentsCheckInstallChanged">手机的设置已变化。请重新检查。</string>
     <string name="agentsCheckDownload">正在下载 %1$s · %2$s/%3$s</string>
     <string name="agentsCheckDownloadUnknown">正在下载 %1$s · %2$s</string>

@@ -266,7 +266,7 @@
     <string name="agentsFailInterrupted">La configurazione si è fermata prima del termine. Installala di nuovo.</string>
     <string name="agentsFailVersion">L'agente installato non ha superato la verifica della versione.</string>
     <string name="agentsFailDaemon">La connessione all'agente non è partita.</string>
-    <string name="agentsFailHello">Paseo non ha confermato la connessione. Riprova per riavviarla e verificare di nuovo.</string>
+    <string name="agentsFailHello">L'helper degli agenti non ha confermato la connessione. Riprova per riavviarlo e verificare di nuovo.</string>
     <string name="agentsFailArchitecture">Questo agente non corrisponde al processore di questo telefono.</string>
     <string name="agentsFailStale">Questa verifica non è aggiornata. Eseguila di nuovo.</string>
     <string name="agentsFailBusy">Un'altra configurazione è in corso. Attendi che finisca.</string>
@@ -443,14 +443,14 @@
     <string name="agentFeatureSaving">Salvataggio…</string>
     <string name="agentFeatureChangeFailed">Impossibile modificare %1$s. Mantiene l'impostazione precedente.</string>
     <string name="agentsFailNeedsSignIn">Claude Code è installato. Accedi al tuo account Claude per usarlo.</string>
-    <string name="agentsFailHelperVersion">Paseo deve essere aggiornato prima che questo agente possa connettersi. Aggiornalo e riprova.</string>
+    <string name="agentsFailHelperVersion">L'helper degli agenti deve essere aggiornato prima che questo agente possa connettersi. Aggiornalo e riprova.</string>
     <string name="agentsFailTimeout">Il telefono ha impiegato troppo tempo per completare la verifica. Riprova quando è meno occupato.</string>
     <string name="agentsCheckRetry">Riprova</string>
-    <string name="agentsCheckUpdateHelper">Aggiorna Paseo e riprova</string>
+    <string name="agentsCheckUpdateHelper">Aggiorna l'helper degli agenti e riprova</string>
     <string name="agentsCheckPrevious">Usa la versione precedente</string>
     <string name="agentsCheckPreviousNote">La versione %1$s è ancora su questo telefono. Verrà verificata prima dell'uso. Accesso e conversazioni restano salvati.</string>
     <string name="agentsCheckAgentChanged">La versione richiesta dell'agente è cambiata. Verifica di nuovo questo telefono.</string>
-    <string name="agentsCheckHelperChanged">La versione richiesta di Paseo è cambiata. Verifica di nuovo la connessione.</string>
+    <string name="agentsCheckHelperChanged">La versione richiesta dell'helper degli agenti è cambiata. Verifica di nuovo la connessione.</string>
     <string name="agentsCheckInstallChanged">La configurazione del telefono è cambiata. Verifica di nuovo.</string>
     <string name="agentsCheckDownload">Download di %1$s · %2$s di %3$s</string>
     <string name="agentsCheckDownloadUnknown">Download di %1$s · %2$s</string>

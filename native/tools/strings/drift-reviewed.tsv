@@ -84,3 +84,8 @@ en	telemetryUsageDetail
 # 2026-11-27: B-627: every "Open on …" action names what you get there (Continue on another phone; Open request on %1$s).
 en	handoffUiPhoneTitle
 en	inboxOpenOnServer
+# 2026-12-01: B-638: agent errors say "the agent helper", never the helper's product name (project lead's exception).
+en	agentsFailHello
+en	agentsFailHelperVersion
+en	agentsCheckUpdateHelper
+en	agentsCheckHelperChanged

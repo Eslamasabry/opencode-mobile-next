@@ -260,7 +260,7 @@
     <string name="agentsFailInterrupted">Việc thiết lập đã dừng trước khi xong. Hãy cài đặt lại.</string>
     <string name="agentsFailVersion">Tác nhân đã cài không qua được bước kiểm tra phiên bản.</string>
     <string name="agentsFailDaemon">Kết nối của tác nhân chưa khởi động.</string>
-    <string name="agentsFailHello">Paseo chưa xác nhận kết nối. Hãy thử lại để khởi động lại nó và kiểm tra lần nữa.</string>
+    <string name="agentsFailHello">Trình hỗ trợ tác nhân chưa xác nhận kết nối. Hãy thử lại để khởi động lại nó và kiểm tra lần nữa.</string>
     <string name="agentsFailArchitecture">Tác nhân này không khớp với bộ xử lý của điện thoại này.</string>
     <string name="agentsFailStale">Lần kiểm tra này đã cũ. Hãy chạy lại.</string>
     <string name="agentsFailBusy">Một thiết lập khác đang chạy. Hãy chờ nó xong.</string>
@@ -429,14 +429,14 @@
     <string name="agentFeatureSaving">Đang lưu…</string>
     <string name="agentFeatureChangeFailed">Không đổi được %1$s. Nó giữ nguyên cài đặt cũ.</string>
     <string name="agentsFailNeedsSignIn">Claude Code đã được cài đặt. Hãy đăng nhập tài khoản Claude của bạn để dùng.</string>
-    <string name="agentsFailHelperVersion">Paseo cần được cập nhật trước khi tác nhân này kết nối được. Hãy cập nhật rồi thử lại.</string>
+    <string name="agentsFailHelperVersion">Trình hỗ trợ tác nhân cần được cập nhật trước khi tác nhân này kết nối được. Hãy cập nhật rồi thử lại.</string>
     <string name="agentsFailTimeout">Điện thoại mất quá nhiều thời gian để hoàn tất kiểm tra. Hãy thử lại khi máy bớt bận.</string>
     <string name="agentsCheckRetry">Thử lại</string>
-    <string name="agentsCheckUpdateHelper">Cập nhật Paseo và thử lại</string>
+    <string name="agentsCheckUpdateHelper">Cập nhật trình hỗ trợ tác nhân và thử lại</string>
     <string name="agentsCheckPrevious">Dùng phiên bản trước</string>
     <string name="agentsCheckPreviousNote">Phiên bản %1$s vẫn còn trên điện thoại này. Nó sẽ được kiểm tra trước khi bạn dùng. Đăng nhập và các cuộc trò chuyện của bạn vẫn được giữ.</string>
     <string name="agentsCheckAgentChanged">Phiên bản tác nhân yêu cầu đã thay đổi. Hãy kiểm tra lại điện thoại này.</string>
-    <string name="agentsCheckHelperChanged">Phiên bản Paseo yêu cầu đã thay đổi. Hãy kiểm tra lại kết nối.</string>
+    <string name="agentsCheckHelperChanged">Phiên bản trình hỗ trợ tác nhân yêu cầu đã thay đổi. Hãy kiểm tra lại kết nối.</string>
     <string name="agentsCheckInstallChanged">Thiết lập trên điện thoại đã thay đổi. Hãy kiểm tra lại.</string>
     <string name="agentsCheckDownload">Đang tải %1$s · %2$s trên %3$s</string>
     <string name="agentsCheckDownloadUnknown">Đang tải %1$s · %2$s</string>

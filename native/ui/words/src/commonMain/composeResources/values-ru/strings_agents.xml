@@ -290,7 +290,7 @@
     <string name="agentsFailInterrupted">Настройка остановилась, не завершившись. Установите агента снова.</string>
     <string name="agentsFailVersion">Установленный агент не прошёл проверку версии.</string>
     <string name="agentsFailDaemon">Подключение агента не запустилось.</string>
-    <string name="agentsFailHello">Paseo не подтвердил подключение. Повторите, чтобы перезапустить его и проверить снова.</string>
+    <string name="agentsFailHello">Помощник агентов не подтвердил подключение. Повторите, чтобы перезапустить его и проверить снова.</string>
     <string name="agentsFailArchitecture">Этот агент не подходит процессору этого телефона.</string>
     <string name="agentsFailStale">Эта проверка устарела. Запустите её снова.</string>
     <string name="agentsFailBusy">Выполняется другая настройка. Дождитесь её завершения.</string>
@@ -451,14 +451,14 @@
     <string name="agentFeatureSaving">Сохранение…</string>
     <string name="agentFeatureChangeFailed">Не удалось изменить «%1$s». Прежняя настройка сохраняется.</string>
     <string name="agentsFailNeedsSignIn">Claude Code установлен. Чтобы пользоваться им, войдите в свою учётную запись Claude.</string>
-    <string name="agentsFailHelperVersion">Paseo нужно обновить, прежде чем этот агент сможет подключиться. Обновите его и повторите.</string>
+    <string name="agentsFailHelperVersion">Помощник агентов нужно обновить, прежде чем этот агент сможет подключиться. Обновите его и повторите.</string>
     <string name="agentsFailTimeout">Телефон слишком долго завершал проверку. Повторите, когда он будет менее загружен.</string>
     <string name="agentsCheckRetry">Повторить</string>
-    <string name="agentsCheckUpdateHelper">Обновить Paseo и повторить</string>
+    <string name="agentsCheckUpdateHelper">Обновить помощник агентов и повторить</string>
     <string name="agentsCheckPrevious">Использовать предыдущую версию</string>
     <string name="agentsCheckPreviousNote">Версия %1$s всё ещё на этом телефоне. Перед использованием её проверят. Ваш вход и чаты сохранятся.</string>
     <string name="agentsCheckAgentChanged">Требуемая версия агента изменилась. Проверьте этот телефон снова.</string>
-    <string name="agentsCheckHelperChanged">Требуемая версия Paseo изменилась. Проверьте подключение снова.</string>
+    <string name="agentsCheckHelperChanged">Требуемая версия помощника агентов изменилась. Проверьте подключение снова.</string>
     <string name="agentsCheckInstallChanged">Настройка телефона изменилась. Проверьте её снова.</string>
     <string name="agentsCheckDownload">Загрузка %1$s · %2$s из %3$s</string>
     <string name="agentsCheckDownloadUnknown">Загрузка %1$s · %2$s</string>

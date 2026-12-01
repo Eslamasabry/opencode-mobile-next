@@ -276,7 +276,7 @@
     <string name="agentsFailInterrupted">توقف الإعداد قبل أن ينتهي. ثبّته مرة أخرى.</string>
     <string name="agentsFailVersion">لم يجتز الوكيل المثبّت فحص الإصدار.</string>
     <string name="agentsFailDaemon">لم يبدأ اتصال الوكيل.</string>
-    <string name="agentsFailHello">لم يؤكد Paseo الاتصال. أعد المحاولة لإعادة تشغيله والتحقق مجددًا.</string>
+    <string name="agentsFailHello">لم يؤكد مساعد الوكلاء الاتصال. أعد المحاولة لإعادة تشغيله والتحقق مجددًا.</string>
     <string name="agentsFailArchitecture">هذا الوكيل لا يطابق معالج هذا الهاتف.</string>
     <string name="agentsFailStale">هذا الفحص قديم. شغّله مرة أخرى.</string>
     <string name="agentsFailBusy">إعداد آخر قيد التشغيل. انتظر حتى ينتهي.</string>
@@ -465,14 +465,14 @@
     <string name="agentFeatureSaving">جارٍ الحفظ…</string>
     <string name="agentFeatureChangeFailed">تعذر تغيير %1$s. يبقى إعداده القديم.</string>
     <string name="agentsFailNeedsSignIn">تم تثبيت Claude Code. سجّل الدخول إلى حساب Claude لاستخدامه.</string>
-    <string name="agentsFailHelperVersion">يحتاج Paseo إلى تحديث قبل أن يتمكن هذا الوكيل من الاتصال. حدّثه وحاول مجددًا.</string>
+    <string name="agentsFailHelperVersion">يحتاج مساعد الوكلاء إلى تحديث قبل أن يتمكن هذا الوكيل من الاتصال. حدّثه وحاول مجددًا.</string>
     <string name="agentsFailTimeout">استغرق الهاتف وقتًا طويلًا لإكمال الفحص. أعد المحاولة عندما ينخفض الضغط عليه.</string>
     <string name="agentsCheckRetry">إعادة المحاولة</string>
-    <string name="agentsCheckUpdateHelper">تحديث Paseo وإعادة المحاولة</string>
+    <string name="agentsCheckUpdateHelper">تحديث مساعد الوكلاء وإعادة المحاولة</string>
     <string name="agentsCheckPrevious">استخدام الإصدار السابق</string>
     <string name="agentsCheckPreviousNote">لا يزال الإصدار %1$s على هذا الهاتف. سنفحصه قبل استخدامه. يبقى تسجيل دخولك ومحادثاتك كما هي.</string>
     <string name="agentsCheckAgentChanged">تغيّر إصدار الوكيل المطلوب. افحص هذا الهاتف مجددًا.</string>
-    <string name="agentsCheckHelperChanged">تغيّر إصدار Paseo المطلوب. افحص الاتصال مجددًا.</string>
+    <string name="agentsCheckHelperChanged">تغيّر إصدار مساعد الوكلاء المطلوب. افحص الاتصال مجددًا.</string>
     <string name="agentsCheckInstallChanged">تغيّر إعداد الهاتف. افحصه مجددًا.</string>
     <string name="agentsCheckDownload">جارٍ تنزيل %1$s · %2$s من %3$s</string>
     <string name="agentsCheckDownloadUnknown">جارٍ تنزيل %1$s · %2$s</string>
