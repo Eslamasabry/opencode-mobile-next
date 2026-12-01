@@ -1183,11 +1183,7 @@ private fun ImportFailureNotice(
 @Composable
 internal fun ClaudeImportBody(state: NewConversationUi, actions: NewConversationActions) {
     val found = state.imports
-    val step =
-        state.importFailureStep
-            ?: if (found == null) ClaudeImportFailureStep.List else ClaudeImportFailureStep.Import
-    val emptyListReadFailed = found != null && found.items.isEmpty() && step == ClaudeImportFailureStep.List
-    if (state.importFailed && !state.importBusy && (found == null || emptyListReadFailed)) {
+    if (state.importLoadFailedFullPage) {
         KitStateView(
             kind = KitStateKind.Error,
             title = stringResource(Res.string.agentsConversationsNotLoaded, CLAUDE_CODE),
@@ -1221,7 +1217,9 @@ internal fun ClaudeImportBody(state: NewConversationUi, actions: NewConversation
     )
     Spacer(Modifier.height(Space.S3.dp))
     if (state.importFailed) {
-        ImportFailureNotice(step, state.importFailure) { actions.sheet(NewConversationSheet.Import) }
+        ImportFailureNotice(state.resolvedImportFailureStep, state.importFailure) {
+            actions.sheet(NewConversationSheet.Import)
+        }
     }
     KitRowGroup(leadingTiles = true) {
         found.items.forEach { item ->

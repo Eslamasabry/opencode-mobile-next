@@ -85,10 +85,13 @@ class ClaudeImportFailureRenders {
                 "conversations-not-loaded" to failed,
                 "conversations-kept-list-failed" to keptListFailed,
             )
-        for ((name, state) in scenes)
-            for (locale in listOf("en", "ar"))
-                for (mode in listOf(AppearanceMode.Light, AppearanceMode.Dark))
-                    for (scale in listOf(1f, 1.3f)) shoot(name, state, locale, mode, scale)
+        for ((name, state) in scenes) shootEach(name, state)
+    }
+
+    private fun shootEach(name: String, state: NewConversationUi) {
+        for (locale in listOf("en", "ar"))
+            for (mode in listOf(AppearanceMode.Light, AppearanceMode.Dark))
+                for (scale in listOf(1f, 1.3f)) shoot(name, state, locale, mode, scale)
     }
 
     private fun shoot(name: String, state: NewConversationUi, locale: String, mode: AppearanceMode, scale: Float) {

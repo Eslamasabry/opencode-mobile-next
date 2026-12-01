@@ -731,6 +731,20 @@ public data class NewConversationUi(
     val canCopy: Boolean
         get() = phoneAgent == null && setup?.projects?.any { it.directory == directory && it.separateCopy } == true
 
+    /** Which Claude import step failed, defaulting to list read when no rows are loaded. */
+    val resolvedImportFailureStep: ClaudeImportFailureStep
+        get() =
+            importFailureStep
+                ?: if (imports == null) ClaudeImportFailureStep.List else ClaudeImportFailureStep.Import
+
+    /** Whether the import page has no usable rows to keep and shows its full-page load failure. */
+    val importLoadFailedFullPage: Boolean
+        get() {
+            if (!importFailed || importBusy) return false
+            return imports == null ||
+                (imports.items.isEmpty() && resolvedImportFailureStep == ClaudeImportFailureStep.List)
+        }
+
     /** The chosen phone agent's name (its row while offered, else the catalog's). */
     /** Issue 147: the chosen folder in phone storage is not ready for the side that will work in it; Start waits. */
     val phoneFolderBlocked: Boolean

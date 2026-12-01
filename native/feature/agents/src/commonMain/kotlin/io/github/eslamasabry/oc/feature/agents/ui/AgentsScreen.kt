@@ -370,39 +370,32 @@ private fun IssueNotice(issue: AgentsProblem, modifier: Modifier, readAgain: () 
 
 /** Plain words only; the daemon's own sentence stays under Details (B-AGENT-160). */
 @Composable
-private fun issueWords(issue: AgentsProblem): String = stringResource(issueString(issue))
-
-private fun issueString(issue: AgentsProblem) =
-    if (issue.kind == AgentsIssue.AgentsFailed) phoneAgentsIssueString(issue.failure)
-    else computerIssueString(issue)
-
-private fun phoneAgentsIssueString(failure: Failure?) =
-    when (failure) {
-        is Failure.ComputerDidNotAnswer,
-        is Failure.Network,
-        is Failure.TimedOut -> Res.string.agentsHelperNoAnswer
-        else -> Res.string.agentsHubAgentsFailed
-    }
-
-private fun computerIssueString(issue: AgentsProblem) =
-    when (val failure = issue.failure) {
-        // The daemon asked for a password and none was given (`hello.rejected` "password_required"): say the
-        // computer needs one, not that it refused one.
-        is Failure.SignIn ->
-            if (failure.why == SignInWhy.PasswordMissing) Res.string.agentsHubPasswordNeeded
-            else Res.string.agentsHubSignInFailed
-        is Failure.ComputerDidNotAnswer,
-        is Failure.Network,
-        is Failure.TimedOut -> Res.string.agentsHubNotAnswering
-        else ->
-            when (issue.kind) {
-                AgentsIssue.CheckFailed -> Res.string.addServerCheckFailedPlain
-                AgentsIssue.AddFailed -> Res.string.agentsHubAddFailed
-                AgentsIssue.AgentsFailed -> Res.string.agentsHubAgentsFailed
-                AgentsIssue.StartFailed -> Res.string.agentsHubStartFailed
-                AgentsIssue.Added -> Res.string.agentsHubAdded
-            }
-    }
+private fun issueWords(issue: AgentsProblem): String =
+    stringResource(
+        when (val failure = issue.failure) {
+            is Failure.ComputerDidNotAnswer,
+            is Failure.Network,
+            is Failure.TimedOut ->
+                if (issue.kind == AgentsIssue.AgentsFailed) Res.string.agentsHelperNoAnswer
+                else Res.string.agentsHubNotAnswering
+            // The daemon asked for a password and none was given (`hello.rejected` "password_required"): say the
+            // computer needs one, not that it refused one.
+            is Failure.SignIn ->
+                when {
+                    issue.kind == AgentsIssue.AgentsFailed -> Res.string.agentsHubAgentsFailed
+                    failure.why == SignInWhy.PasswordMissing -> Res.string.agentsHubPasswordNeeded
+                    else -> Res.string.agentsHubSignInFailed
+                }
+            else ->
+                when (issue.kind) {
+                    AgentsIssue.CheckFailed -> Res.string.addServerCheckFailedPlain
+                    AgentsIssue.AddFailed -> Res.string.agentsHubAddFailed
+                    AgentsIssue.AgentsFailed -> Res.string.agentsHubAgentsFailed
+                    AgentsIssue.StartFailed -> Res.string.agentsHubStartFailed
+                    AgentsIssue.Added -> Res.string.agentsHubAdded
+                }
+        }
+    )
 
 
 
