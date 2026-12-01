@@ -1,5 +1,7 @@
 package io.github.eslamasabry.oc.engine.files
 
+import dev.zacsweers.metro.Inject
+import io.github.eslamasabry.oc.core.common.AppDispatchers
 import io.github.eslamasabry.oc.core.common.CommonBindings
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.MediaProblem
@@ -14,6 +16,13 @@ import kotlinx.coroutines.withContext
 
 /** One opened file: its exact bytes and what the viewer draws. */
 public class OpenedFile(public val data: FileData, public val body: FileBody)
+
+/** Opens a project file for a screen: its preview is built on the app's background dispatcher, never the screen's. */
+@Inject
+public class ProjectFileOpener(private val dispatchers: AppDispatchers) {
+    public suspend fun open(gateway: FileGateway, path: String, line: Int? = null): Outcome<OpenedFile> =
+        ProjectFiles.open(gateway, path, line, dispatchers.default)
+}
 
 /**
  * Reads one project's tree through the conversation's own gateway (the server's pinned location). Stateless: the

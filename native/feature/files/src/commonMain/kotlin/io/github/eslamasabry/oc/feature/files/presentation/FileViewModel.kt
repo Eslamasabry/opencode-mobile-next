@@ -10,7 +10,6 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import io.github.eslamasabry.oc.core.common.AppCoroutineScope
-import io.github.eslamasabry.oc.core.common.AppDispatchers
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.MediaProblem
 import io.github.eslamasabry.oc.core.common.Outcome
@@ -26,7 +25,7 @@ import io.github.eslamasabry.oc.engine.files.FileSaver
 import io.github.eslamasabry.oc.engine.files.PdfDocument
 import io.github.eslamasabry.oc.engine.files.PdfLimits
 import io.github.eslamasabry.oc.engine.files.PdfPages
-import io.github.eslamasabry.oc.engine.files.ProjectFiles
+import io.github.eslamasabry.oc.engine.files.ProjectFileOpener
 import io.github.eslamasabry.oc.engine.files.WifiShare
 import io.github.eslamasabry.oc.engine.media.preview.DelimitedText
 import io.github.eslamasabry.oc.engine.media.preview.StaticSvg
@@ -218,7 +217,7 @@ public interface FileActions {
  * chat's draft and returns to it.
  */
 @AssistedInject
-// one collaborator (the decode dispatcher) added to an existing constructor; splitting it is its own refactor
+// one collaborator (the file opener) added to an existing constructor; splitting it is its own refactor
 public class FileViewModel @Suppress("LongParameterList") constructor(
     @Assisted private val route: FilesRoute.AnyFile,
     private val connections: FilesConnections,
@@ -231,7 +230,7 @@ public class FileViewModel @Suppress("LongParameterList") constructor(
     private val savers: Set<FileSaver>,
     private val links: FileLinks,
     private val preferences: Set<FilesReaderPreferences>,
-    private val dispatchers: AppDispatchers,
+    private val opener: ProjectFileOpener,
     private val storageAccess: Set<SharedStorageAccess> = emptySet(),
     private val phoneFiles: Set<PhoneFiles> = emptySet(),
     lastKnownPorts: Set<FilesLastKnown> = emptySet(),
@@ -406,7 +405,7 @@ public class FileViewModel @Suppress("LongParameterList") constructor(
                                 localFile && route.path.endsWith(".apk", ignoreCase = true),
                         )
                     }
-                    val opened = ProjectFiles.open(gateway, route.path, route.line, dispatchers.default)
+                    val opened = opener.open(gateway, route.path, route.line)
                     if (
                         mine != loads ||
                             !files.isCurrent(gateway) ||

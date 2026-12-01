@@ -9,7 +9,6 @@ import dev.zacsweers.metro.AssistedInject
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
-import io.github.eslamasabry.oc.core.common.AppDispatchers
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.model.FileNode
@@ -18,6 +17,7 @@ import io.github.eslamasabry.oc.core.model.VersionControlFile
 import io.github.eslamasabry.oc.core.model.WorkspaceSymbol
 import io.github.eslamasabry.oc.engine.files.FilePaths
 import io.github.eslamasabry.oc.engine.files.FolderListing
+import io.github.eslamasabry.oc.engine.files.ProjectFileOpener
 import io.github.eslamasabry.oc.engine.files.ProjectFiles
 import io.github.eslamasabry.oc.ui.routes.AppNavigator
 import io.github.eslamasabry.oc.ui.routes.FilesPlace
@@ -197,7 +197,7 @@ public interface FolderActions {
  * supersedes an older one.
  */
 @AssistedInject
-// one collaborator (the decode dispatcher) added to an existing constructor; splitting it is its own refactor
+// one collaborator (the file opener) added to an existing constructor; splitting it is its own refactor
 public class FolderViewModel @Suppress("LongParameterList") constructor(
     @Assisted private val route: FilesRoute.AnyFolder,
     private val connections: FilesConnections,
@@ -205,7 +205,7 @@ public class FolderViewModel @Suppress("LongParameterList") constructor(
     private val preferences: Set<FilesReaderPreferences>,
     private val mentions: ComposerMentions,
     private val storageAccess: Set<FilesStorageAccess>,
-    private val dispatchers: AppDispatchers,
+    private val opener: ProjectFileOpener,
     lastKnownPorts: Set<FilesLastKnown> = emptySet(),
 ) : ViewModel(), FolderActions {
     private val lastKnown = lastKnownPorts.singleOrNull()
@@ -639,7 +639,7 @@ public class FolderViewModel @Suppress("LongParameterList") constructor(
         closeActions()
         local.update { it.copy(attaching = true, attachNotice = null) }
         viewModelScope.launch {
-            val file = ProjectFiles.open(gateway, node.path, decodeDispatcher = dispatchers.default)
+            val file = opener.open(gateway, node.path)
             if (!files.isCurrent(gateway)) {
                 local.update { it.copy(attaching = false, attachNotice = FileNotice.AttachFailed) }
                 return@launch

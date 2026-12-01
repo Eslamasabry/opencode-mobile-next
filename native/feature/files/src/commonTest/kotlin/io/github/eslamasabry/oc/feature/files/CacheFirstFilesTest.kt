@@ -6,6 +6,7 @@ import io.github.eslamasabry.oc.core.model.FileContent
 import io.github.eslamasabry.oc.core.model.FileNode
 import io.github.eslamasabry.oc.core.testing.TestDispatchers
 import io.github.eslamasabry.oc.engine.files.FileBody
+import io.github.eslamasabry.oc.engine.files.ProjectFileOpener
 import io.github.eslamasabry.oc.engine.files.WifiShare
 import io.github.eslamasabry.oc.feature.files.presentation.FilePhase
 import io.github.eslamasabry.oc.feature.files.presentation.FileViewModel
@@ -74,7 +75,7 @@ class CacheFirstFilesTest {
             emptySet(),
             FakeMentions(),
             emptySet(),
-            TestDispatchers(UnconfinedTestDispatcher()), // on Main's test scheduler
+            ProjectFileOpener(TestDispatchers(UnconfinedTestDispatcher())), // on Main's test scheduler
             setOf(shelf),
         )
 
@@ -125,7 +126,7 @@ class CacheFirstFilesTest {
             emptySet(),
             NoFileLinks(),
             emptySet(),
-            TestDispatchers(UnconfinedTestDispatcher(scope.testScheduler)),
+            ProjectFileOpener(TestDispatchers(UnconfinedTestDispatcher(scope.testScheduler))),
             lastKnownPorts = setOf(shelf),
         )
 

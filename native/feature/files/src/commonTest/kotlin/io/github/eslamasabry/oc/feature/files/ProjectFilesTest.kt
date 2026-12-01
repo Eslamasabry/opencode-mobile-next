@@ -5,6 +5,7 @@ import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.core.domain.FileGateway
 import io.github.eslamasabry.oc.core.model.FileNode
 import io.github.eslamasabry.oc.core.testing.TestDispatchers
+import io.github.eslamasabry.oc.engine.files.ProjectFileOpener
 import io.github.eslamasabry.oc.feature.files.presentation.FilesConnections
 import io.github.eslamasabry.oc.feature.files.presentation.FolderPhase
 import io.github.eslamasabry.oc.feature.files.presentation.FolderViewModel
@@ -63,7 +64,7 @@ class ProjectFilesTest {
             emptySet(),
             FakeMentions(),
             emptySet(),
-            TestDispatchers(UnconfinedTestDispatcher()), // on Main's test scheduler
+            ProjectFileOpener(TestDispatchers(UnconfinedTestDispatcher())), // on Main's test scheduler
         )
 
     @Test
