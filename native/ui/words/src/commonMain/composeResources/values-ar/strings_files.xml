@@ -25,4 +25,10 @@
     <string name="filesReasonNotShowablePhoneBody">ليس نصًا ولا صورة. الملف على هذا الهاتف، لذا يمكن لتطبيق آخر فتحه: اختر «فتح باستخدام».</string>
     <string name="filesShowingSaved">يُعرض ما حُفظ سابقًا. تعذّر الوصول إلى الخادم الآن.</string>
     <string name="filesReasonOutside">هذا الملف خارج المشروع ولا يمكن فتحه هنا.</string>
+    <string name="filesSaveToPhone">حفظ في الهاتف</string>
+    <string name="filesReasonSaveBody">الملف على هذا الهاتف. احفظه في مساحة تخزين الهاتف لفتحه في تطبيق آخر.</string>
+    <string name="filesAddFromPhone">إضافة من الهاتف</string>
+    <string name="filesAddingFromPhone">جارٍ إضافة الملف…</string>
+    <string name="filesAddedFromPhone">تمت إضافة %1$s</string>
+    <string name="filesAddFromPhoneFailed">تعذّرت إضافة هذا الملف. لم يتغيّر شيء. حاول مرة أخرى.</string>
 </resources>

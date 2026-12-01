@@ -26,4 +26,12 @@
     <string name="filesReasonNotShowableBody">It isn't text or a picture. Open it on the computer where it lives.</string>
     <string name="filesReasonNotShowablePhoneBody">It isn't text or a picture. It is on this phone, so another app can open it: choose Open with.</string>
     <string name="filesShowingSaved">Showing what was saved. The server can't be reached right now.</string>
+    <!-- Issue 166: copy a file between this phone's storage and a project on this phone. -->
+    <string name="filesSaveToPhone">Save to phone</string>
+    <string name="filesReasonSaveBody">It is on this phone. Save it to your phone's storage to open it in another app.</string>
+    <string name="filesAddFromPhone">Add from phone</string>
+    <string name="filesAddingFromPhone">Adding the file…</string>
+    <!-- %1$s is the file's name in this folder. -->
+    <string name="filesAddedFromPhone">Added %1$s</string>
+    <string name="filesAddFromPhoneFailed">Couldn't add that file. Nothing was changed. Try again.</string>
 </resources>

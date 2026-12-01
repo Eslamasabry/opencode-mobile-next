@@ -127,6 +127,8 @@ class PhoneTransferRulesTest {
         val copied = PhoneTransferRules.copy(ByteArrayInputStream(big), out, Long.MAX_VALUE) {}
         assertEquals(big.size.toLong(), copied)
         assertContentEquals(big, out.toByteArray())
-        assertFailsWith<IOException> { PhoneTransferRules.copy(ByteArrayInputStream(big), ByteArrayOutputStream(), 10) {} }
+        assertFailsWith<IOException> {
+            PhoneTransferRules.copy(ByteArrayInputStream(big), ByteArrayOutputStream(), 10) {}
+        }
     }
 }

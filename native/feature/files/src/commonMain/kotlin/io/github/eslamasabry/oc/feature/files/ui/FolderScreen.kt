@@ -71,7 +71,11 @@ import io.github.eslamasabry.oc.ui.words.res.e7LibraryWorktrees
 import io.github.eslamasabry.oc.ui.words.res.servicesTitle
 import io.github.eslamasabry.oc.ui.words.res.filesAccessNeededBody
 import io.github.eslamasabry.oc.ui.words.res.filesAccessNeededTitle
+import io.github.eslamasabry.oc.ui.words.res.filesAddFromPhone
+import io.github.eslamasabry.oc.ui.words.res.filesAddFromPhoneFailed
 import io.github.eslamasabry.oc.ui.words.res.filesAddReference
+import io.github.eslamasabry.oc.ui.words.res.filesAddedFromPhone
+import io.github.eslamasabry.oc.ui.words.res.filesAddingFromPhone
 import io.github.eslamasabry.oc.ui.words.res.filesAskAboutFile
 import io.github.eslamasabry.oc.ui.words.res.readerUiReferenceAdded
 import io.github.eslamasabry.oc.ui.words.res.filesAttachFailed
@@ -345,6 +349,22 @@ public fun FolderScreen(state: FolderUi, actions: FolderActions) {
                             }
                         )
                     }
+                phoneNoticeWords(state)?.let { words ->
+                    item("phone-notice", contentType = "phone-notice") {
+                        val close = stringResource(Res.string.kitTopBarClose)
+                        KitNotice(
+                            words,
+                            tone =
+                                when {
+                                    state.importing -> StatusTone.Progress
+                                    state.addFromPhoneFailed -> StatusTone.Attention
+                                    else -> StatusTone.Ok
+                                },
+                            // Waiting is not failing: the copy in progress stays until it ends.
+                            dismiss = if (state.importing) null else KitLineAction(close, actions::dismissPhoneNotice),
+                        )
+                    }
+                }
                 if (state.preferencesFailed)
                     item("preferences-warning", contentType = "preferences-warning") {
                         KitNotice(stringResource(Res.string.filesPreferencesFailed))
@@ -817,6 +837,9 @@ internal fun folderToolItems(state: FolderUi, actions: FolderActions, close: () 
             KitIcons.swap,
             actions::switchProject,
         )
+        // Issue 166: a project on this phone takes a file from the phone's storage into the open folder.
+        if (state.canImportFromPhone && !state.importing)
+            item(stringResource(Res.string.filesAddFromPhone), KitIcons.upload, actions::addFromPhone)
     }
 
 /**
@@ -851,6 +874,16 @@ internal fun folderBarActions(
         )
     )
 }
+
+/** Add from phone's one line: adding, added (with the name it got here) or failed; null when nothing to say. */
+@Composable
+private fun phoneNoticeWords(state: FolderUi): String? =
+    when {
+        state.importing -> stringResource(Res.string.filesAddingFromPhone)
+        state.addFromPhoneFailed -> stringResource(Res.string.filesAddFromPhoneFailed)
+        state.addedFromPhone != null -> stringResource(Res.string.filesAddedFromPhone, state.addedFromPhone)
+        else -> null
+    }
 
 /** The phone-storage row says what the access gives and what a tap opens, so it takes every line it needs. */
 private const val PHONE_STORAGE_LINES = Int.MAX_VALUE

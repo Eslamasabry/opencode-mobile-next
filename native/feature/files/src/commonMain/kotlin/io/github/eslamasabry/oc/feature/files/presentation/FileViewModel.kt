@@ -106,6 +106,8 @@ public data class FileUi(
     val canInstall: Boolean = false,
     /** Save the exact original bytes (B-MEDIA-001), where the platform can. */
     val canSave: Boolean = false,
+    /** This phone's own project holds the file: it can be copied to phone storage without opening it here. */
+    val canSaveLocal: Boolean = false,
     val saving: Boolean = false,
     val attaching: Boolean = false,
     val canAttach: Boolean = false,
@@ -146,6 +148,18 @@ public data class FileUi(
 
     val folder: String
         get() = FilePaths.parent(path)
+
+    /** Save to phone for a file the viewer cannot read: too big, or a kind it cannot show. */
+    val savesUnread: Boolean
+        get() =
+            canSaveLocal &&
+                phase == FilePhase.Failed &&
+                storageBlock == SharedStorageBlock.None &&
+                when (FileReadReason.of(failure, path)) {
+                    FileReadReason.TooBig,
+                    FileReadReason.NotShowable -> true
+                    else -> false
+                }
 }
 
 public interface FileActions {
@@ -198,6 +212,9 @@ public interface FileActions {
     /** Save the original bytes to a place the person picks. */
     public fun save()
 
+    /** Save a file the viewer cannot read, straight from this phone's project. */
+    public fun saveToPhone() {}
+
     public fun shareOnWifi()
 
     public fun stopSharing()
@@ -232,6 +249,7 @@ public class FileViewModel(
     private val storageAccess: Set<SharedStorageAccess> = emptySet(),
     private val phoneFiles: Set<PhoneFiles> = emptySet(),
     lastKnownPorts: Set<FilesLastKnown> = emptySet(),
+    private val phoneTransfers: Set<PhoneFileTransfer> = emptySet(),
 ) : ViewModel(), FileActions {
     private val lastKnown = lastKnownPorts.singleOrNull()
     private val keptKey = route.place.keptKey(FilePaths.normalize(route.path))
@@ -395,10 +413,13 @@ public class FileViewModel(
                         return@launch
                     val localFile =
                         ref != null && phoneFiles.singleOrNull()?.available(ref, route.path) == true
+                    val saveLocal =
+                        ref != null && phoneTransfers.singleOrNull()?.canSave(ref, route.path) == true
                     if (mine != loads) return@launch
                     local.update {
                         it.copy(
                             canOpenLocal = localFile,
+                            canSaveLocal = saveLocal,
                             canInstall =
                                 localFile && route.path.endsWith(".apk", ignoreCase = true),
                         )
@@ -814,6 +835,21 @@ public class FileViewModel(
                         },
                 )
             }
+        }
+    }
+
+    override fun saveToPhone() {
+        val transfer = phoneTransfers.singleOrNull() ?: return
+        val ref = ref ?: return
+        if (!local.value.savesUnread || local.value.saving) return
+        local.update { it.copy(saving = true, notice = null) }
+        viewModelScope.launch {
+            val notice =
+                when (val result = transfer.saveToPhone(ref, route.path)) {
+                    is Outcome.Ok -> FileNotice.Saved.takeIf { result.value }
+                    is Outcome.Failed -> FileNotice.SaveFailed
+                }
+            local.update { it.copy(saving = false, notice = notice) }
         }
     }
 

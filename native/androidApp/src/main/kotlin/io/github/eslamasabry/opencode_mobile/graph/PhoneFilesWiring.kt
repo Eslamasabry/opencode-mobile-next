@@ -1,6 +1,20 @@
 package io.github.eslamasabry.opencode_mobile.graph
 
+import android.app.Activity
 import android.app.Application
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
+import android.system.Os
+import android.system.OsConstants
+import android.webkit.MimeTypeMap
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -19,9 +33,27 @@ import io.github.eslamasabry.oc.core.security.AddressRules
 import io.github.eslamasabry.oc.engine.connection.ConnectionGraph
 import io.github.eslamasabry.oc.engine.connection.ConnectionRegistry
 import io.github.eslamasabry.oc.engine.runtime.paths.SharedStoragePath
+import io.github.eslamasabry.oc.engine.runtime.projects.ProjectFolders
+import io.github.eslamasabry.oc.feature.files.presentation.PhoneFileTransfer
 import io.github.eslamasabry.oc.feature.files.presentation.PhoneFiles
 import io.github.eslamasabry.oc.feature.files.presentation.ProjectStorageAccess
+import io.github.eslamasabry.opencode_mobile.OsFileDescriptors
+import java.io.File
+import java.io.FileDescriptor
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /**
  * Revalidates the exact saved built-in owner around every asynchronous read and before Android
@@ -76,6 +108,20 @@ class AndroidPhoneFiles(
         return graph to canonical
     }
 
+    /** The conversation's own project folder (its server path) on the saved built-in owner, read again each call. */
+    internal suspend fun ownedProject(ref: ConversationRef): Pair<ConnectionGraph, String>? {
+        val graph = registry.graphFor(ref) ?: return null
+        if (!owned(ref, graph)) return null
+        val directory =
+            when (val read = graph.session.server.session(ref.sessionId)) {
+                is Outcome.Ok -> read.value.directory
+                is Outcome.Failed -> null
+            } ?: return null
+        return (graph to directory).takeIf { owned(ref, graph) }
+    }
+
+    internal fun stillOwned(ref: ConversationRef, graph: ConnectionGraph): Boolean = owned(ref, graph)
+
     private fun ownedProfile(profile: ProfileId, graph: ConnectionGraph): Boolean =
         try {
             registry.live.value[profile] === graph &&
@@ -128,5 +174,365 @@ class AndroidPhoneFiles(
             resolvePath(ref, path) ?: return Outcome.Failed(Failure.Media(MediaProblem.NoAppToOpen))
         if (!owned(ref, graph)) return Outcome.Failed(Failure.Media(MediaProblem.NoAppToOpen))
         return opener.open(local, install) { owned(ref, graph) }
+    }
+}
+
+/** A file or folder on this phone: a trusted [base] folder and the names under it, each checked on the way down. */
+internal data class HostPlace(val base: File, val segments: List<String>)
+
+/**
+ * Issue 166's rules, pure JVM: which server paths of a project on this phone map to which phone files, the safe name a
+ * picked file gets, and the streaming copy. Nothing here follows a link or leaves the project's own folder.
+ */
+internal object PhoneTransferRules {
+    const val FALLBACK_NAME = "file"
+
+    /** Add from phone copies at most this much, so one wrong pick cannot fill the phone. */
+    const val MAX_ADD_BYTES: Long = 4L * 1024 * 1024 * 1024
+
+    /** Room under the 255-byte name limit for " (999)". */
+    private const val MAX_NAME_BYTES = 240
+    private const val MAX_EXTENSION = 16
+    private const val MAX_COPIES = 999
+    private const val CHUNK = 64 * 1024
+    private const val PROJECTS = "/root/projects"
+    private const val PART_PREFIX = ".oc-add-"
+    private const val PART_SUFFIX = ".part"
+    private val invisible = Regex("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]")
+    private val reserved = Regex("[:*?\"<>|]")
+
+    /** Over [MAX_ADD_BYTES] (or the caller's limit). */
+    class TooLarge : IOException("over the size guard")
+
+    /** [raw] (relative to [project], or absolute) as a plain path inside [project]; [project] itself if [allowRoot]. */
+    fun inside(project: String, raw: String, allowRoot: Boolean): String? {
+        if ('\u0000' in raw) return null
+        val root = ProjectFolders.normalize(project)?.takeIf { it != "/" } ?: return null
+        val guest = ProjectFolders.normalize(if (raw.startsWith('/')) raw else "$root/$raw") ?: return null
+        return when {
+            guest == root -> guest.takeIf { allowRoot }
+            guest.startsWith("$root/") -> guest
+            else -> null
+        }
+    }
+
+    /**
+     * Where [guest] (already [inside] [project]) lives on this phone: a project under `/root/projects` in the kept
+     * project storage (`<files>/projects`) or Ubuntu's own folder, or a project in the primary shared storage. Never
+     * `/root` itself, never another folder of the server, never `Android/`.
+     */
+    fun host(project: String, guest: String, filesDir: File, sharedRoot: File): HostPlace? {
+        val root = ProjectFolders.normalize(project) ?: return null
+        if (guest != root && !guest.startsWith("$root/")) return null
+        val tail = names(guest.removePrefix(root))
+        if (root.startsWith("$PROJECTS/")) {
+            val kept = File(filesDir, "projects").toPath()
+            val retained = Files.isDirectory(kept, LinkOption.NOFOLLOW_LINKS) && !Files.isSymbolicLink(kept)
+            val lead = if (retained) listOf("projects") else listOf("linux", "ubuntu", "root", "projects")
+            return HostPlace(filesDir, lead + names(root.removePrefix(PROJECTS)) + tail)
+        }
+        val shared = SharedStoragePath.projectRoot(root) ?: return null
+        val volume = sharedRoot.path.trimEnd('/') + "/"
+        if (!shared.startsWith(volume)) return null
+        val lead = names(shared.removePrefix(volume))
+        if (lead.firstOrNull().equals("Android", ignoreCase = true)) return null
+        return HostPlace(sharedRoot, lead + tail)
+    }
+
+    private fun names(path: String): List<String> = path.split('/').filter { it.isNotEmpty() }
+
+    /** The phone file at [place] when every folder on the way is a real folder and the end is a [file] or a folder. */
+    fun walk(place: HostPlace, file: Boolean): File? {
+        if (file && place.segments.isEmpty()) return null
+        var at = place.base
+        for ((i, name) in place.segments.withIndex()) {
+            if (name == "." || name == ".." || '/' in name || '\u0000' in name) return null
+            at = File(at, name)
+            val path = at.toPath()
+            if (Files.isSymbolicLink(path)) return null
+            val end = file && i == place.segments.lastIndex
+            val ok =
+                if (end) Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
+                else Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
+            if (!ok) return null
+        }
+        return at
+    }
+
+    /** The last part of a picked document's name, without control or direction marks, a leading dot or a path. */
+    fun safeName(raw: String?): String {
+        val last = raw.orEmpty().substringAfterLast('/').substringAfterLast('\\')
+        val clean = last.replace(invisible, "").replace(reserved, "_").trim().trimStart('.').trim().trimEnd('.')
+        return fit(clean.ifEmpty { FALLBACK_NAME })
+    }
+
+    private fun fit(name: String): String {
+        if (name.toByteArray().size <= MAX_NAME_BYTES) return name
+        val dot = name.lastIndexOf('.')
+        val extension = if (dot > 0 && name.length - dot <= MAX_EXTENSION) name.substring(dot) else ""
+        var stem = name.substring(0, name.length - extension.length)
+        while (stem.isNotEmpty() && (stem + extension).toByteArray().size > MAX_NAME_BYTES)
+            stem = stem.substring(0, stem.offsetByCodePoints(stem.length, -1))
+        return (stem + extension).ifEmpty { FALLBACK_NAME }
+    }
+
+    /** [name] when free, else `name (2).ext`, `name (3).ext` …; null when even the 999th is taken. */
+    fun freeName(name: String, taken: (String) -> Boolean): String? {
+        if (!taken(name)) return name
+        val dot = name.lastIndexOf('.')
+        val stem = if (dot > 0) name.substring(0, dot) else name
+        val extension = if (dot > 0) name.substring(dot) else ""
+        return (2..MAX_COPIES).asSequence().map { "$stem ($it)$extension" }.firstOrNull { !taken(it) }
+    }
+
+    /** Streams [input] into [output] a chunk at a time; [check] runs before each chunk and may throw to stop. */
+    fun copy(input: InputStream, output: OutputStream, limit: Long, check: () -> Unit): Long {
+        val buffer = ByteArray(CHUNK)
+        var total = 0L
+        while (true) {
+            check()
+            val read = input.read(buffer)
+            if (read < 0) return total
+            total += read
+            if (total > limit) throw TooLarge()
+            output.write(buffer, 0, read)
+        }
+    }
+
+    /**
+     * Copies [input] into [folder] as [name], or the next free name: first into a hidden part file, then onto a name
+     * reserved by an exclusive create, so no file there is ever overwritten. Anything that stops the copy (a failure,
+     * the size guard, a cancel from [check]) leaves nothing behind.
+     */
+    fun receive(folder: File, name: String, input: InputStream, limit: Long, check: () -> Unit): File {
+        val part = Files.createTempFile(folder.toPath(), PART_PREFIX, PART_SUFFIX)
+        var reserved: Path? = null
+        var landed = false
+        try {
+            Files.newOutputStream(part, LinkOption.NOFOLLOW_LINKS, StandardOpenOption.WRITE).use {
+                copy(input, it, limit, check)
+            }
+            check()
+            val target = reserve(folder.toPath(), name).also { reserved = it }
+            Files.move(part, target, StandardCopyOption.REPLACE_EXISTING)
+            landed = true
+            return target.toFile()
+        } finally {
+            if (!landed) {
+                Files.deleteIfExists(part)
+                reserved?.let { Files.deleteIfExists(it) }
+            }
+        }
+    }
+
+    private fun reserve(folder: Path, name: String): Path {
+        val refused = mutableSetOf<String>()
+        while (true) {
+            val free =
+                freeName(name) { it in refused || Files.exists(folder.resolve(it), LinkOption.NOFOLLOW_LINKS) }
+                    ?: throw IOException("no free name")
+            try {
+                return Files.createFile(folder.resolve(free))
+            } catch (_: FileAlreadyExistsException) {
+                refused += free
+            }
+        }
+    }
+}
+
+/**
+ * Save to phone and Add from phone (issue 166) for a project the saved built-in phone owner holds: Android's own
+ * create and open pickers, the bytes streamed on the IO dispatcher. The owner and every path are checked again after
+ * each picker, since the person may take any time there. Nothing here is logged: names and paths stay in this class.
+ */
+@Inject
+@SingleIn(AppScope::class)
+@ContributesIntoSet(AppScope::class, binding = binding<PhoneFileTransfer>())
+class AndroidPhoneFileTransfer(
+    private val app: Application,
+    private val phoneFiles: AndroidPhoneFiles,
+    private val activities: ResumedActivities,
+    private val dispatchers: AppDispatchers,
+) : PhoneFileTransfer {
+    private class Located(val place: HostPlace, val host: File)
+
+    private class SaveDocument : ActivityResultContract<Pair<String, String>, Uri?>() {
+        override fun createIntent(context: Context, input: Pair<String, String>): Intent =
+            Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(input.second)
+                .putExtra(Intent.EXTRA_TITLE, input.first)
+
+        override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
+            intent?.data?.takeIf { resultCode == Activity.RESULT_OK }
+    }
+
+    private class PickDocument : ActivityResultContract<Unit, Uri?>() {
+        override fun createIntent(context: Context, input: Unit): Intent =
+            Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+
+        override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
+            intent?.data?.takeIf { resultCode == Activity.RESULT_OK }
+    }
+
+    private var requests = 0
+
+    private fun failed(): Outcome.Failed = Outcome.Failed(Failure.Media(MediaProblem.SaveFailed))
+
+    private suspend fun <T> guarded(block: suspend () -> T?): T? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+
+    /** [raw] of the conversation's own project on this phone, as a real [file] or folder; null for anything else. */
+    private suspend fun locate(ref: ConversationRef, raw: String, file: Boolean): Located? {
+        val (graph, project) = phoneFiles.ownedProject(ref) ?: return null
+        val guest = PhoneTransferRules.inside(project, raw, allowRoot = !file) ?: return null
+        @Suppress("DEPRECATION") // The primary volume's path, as LocalFileGate reads it.
+        val shared = Environment.getExternalStorageDirectory()
+        val place = PhoneTransferRules.host(project, guest, app.filesDir, shared) ?: return null
+        val host = withContext(dispatchers.io) { PhoneTransferRules.walk(place, file) } ?: return null
+        return Located(place, host).takeIf { phoneFiles.stillOwned(ref, graph) }
+    }
+
+    override suspend fun canSave(ref: ConversationRef, path: String): Boolean =
+        guarded { locate(ref, path, file = true) } != null
+
+    override suspend fun canAdd(ref: ConversationRef, folder: String): Boolean =
+        guarded { locate(ref, folder, file = false) } != null
+
+    override suspend fun saveToPhone(ref: ConversationRef, path: String): Outcome<Boolean> {
+        val found = guarded { locate(ref, path, file = true) } ?: return failed()
+        val name = found.host.name
+        val target =
+            when (val picked = pick(SaveDocument(), name to mime(name))) {
+                is Outcome.Failed -> return picked
+                is Outcome.Ok -> picked.value ?: return Outcome.Ok(false)
+            }
+        val again = guarded { locate(ref, path, file = true) }?.takeIf { it.host == found.host }
+        if (again == null) {
+            discard(target)
+            return failed()
+        }
+        return withContext(dispatchers.io) { stream(again, target) }
+    }
+
+    private suspend fun stream(found: Located, target: Uri): Outcome<Boolean> {
+        val context = currentCoroutineContext()
+        var saved = false
+        try {
+            val fd = Os.open(found.host.path, OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW, 0)
+            OsFileDescriptors.useInputStream(fd) { input ->
+                check(sameFile(fd, found.place))
+                val out = app.contentResolver.openOutputStream(target, "wt") ?: throw IOException("no stream")
+                out.use { PhoneTransferRules.copy(input, it, Long.MAX_VALUE) { context.ensureActive() } }
+            }
+            saved = true
+            return Outcome.Ok(true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return failed()
+        } finally {
+            if (!saved) discard(target)
+        }
+    }
+
+    /** The opened file is still the one the checked path names (no folder was swapped for a link meanwhile). */
+    private fun sameFile(fd: FileDescriptor, place: HostPlace): Boolean {
+        val opened = Os.fstat(fd)
+        val walked = PhoneTransferRules.walk(place, file = true) ?: return false
+        val now = Os.lstat(walked.path)
+        return OsConstants.S_ISREG(opened.st_mode) && opened.st_ino == now.st_ino && opened.st_dev == now.st_dev
+    }
+
+    /** A half-written copy is removed; a provider that cannot delete leaves it (it is the person's own place). */
+    private fun discard(target: Uri) {
+        try {
+            DocumentsContract.deleteDocument(app.contentResolver, target)
+        } catch (_: Exception) {
+            // Not a deletable document: nothing more to do.
+        }
+    }
+
+    override suspend fun addFromPhone(ref: ConversationRef, folder: String): Outcome<String?> {
+        guarded { locate(ref, folder, file = false) } ?: return failed()
+        val source =
+            when (val picked = pick(PickDocument(), Unit)) {
+                is Outcome.Failed -> return picked
+                is Outcome.Ok -> picked.value ?: return Outcome.Ok(null)
+            }
+        // Only another app's document: never a file path, never this app's own files.
+        if (source.scheme != "content" || source.authority.orEmpty().startsWith(app.packageName)) return failed()
+        val found = guarded { locate(ref, folder, file = false) } ?: return failed()
+        return withContext(dispatchers.io) { receive(found, source) }
+    }
+
+    private suspend fun receive(found: Located, source: Uri): Outcome<String?> {
+        val context = currentCoroutineContext()
+        return try {
+            val name = PhoneTransferRules.safeName(displayName(source))
+            val input = app.contentResolver.openInputStream(source) ?: throw IOException("no stream")
+            val landed =
+                input.use {
+                    PhoneTransferRules.receive(found.host, name, it, PhoneTransferRules.MAX_ADD_BYTES) {
+                        context.ensureActive()
+                        check(PhoneTransferRules.walk(found.place, file = false) == found.host)
+                    }
+                }
+            Outcome.Ok(landed.name)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed()
+        }
+    }
+
+    private fun displayName(source: Uri): String? =
+        app.contentResolver.query(source, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { row ->
+            if (row.moveToFirst() && !row.isNull(0)) row.getString(0) else null
+        }
+
+    private fun mime(name: String): String =
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+            ?: "application/octet-stream"
+
+    /** One Android picker on the resumed activity; its going away counts as a cancel, so nothing waits forever. */
+    private suspend fun <I> pick(contract: ActivityResultContract<I, Uri?>, input: I): Outcome<Uri?> =
+        withContext(dispatchers.main) {
+            val activity =
+                activities.current?.takeUnless { it.isFinishing || it.isDestroyed }
+                    ?: return@withContext failed()
+            val answer = CompletableDeferred<Uri?>()
+            val launcher =
+                try {
+                    activity.activityResultRegistry.register(KEY + (requests++), contract) { answer.complete(it) }
+                } catch (_: IllegalStateException) {
+                    return@withContext failed()
+                }
+            val gone =
+                object : DefaultLifecycleObserver {
+                    override fun onDestroy(owner: LifecycleOwner) {
+                        answer.complete(null)
+                    }
+                }
+            activity.lifecycle.addObserver(gone)
+            try {
+                launcher.launch(input)
+                Outcome.Ok(answer.await())
+            } catch (_: ActivityNotFoundException) {
+                Outcome.Failed(Failure.Media(MediaProblem.NoAppToOpen))
+            } finally {
+                activity.lifecycle.removeObserver(gone)
+                launcher.unregister()
+            }
+        }
+
+    private companion object {
+        const val KEY = "oc.files.phone."
     }
 }

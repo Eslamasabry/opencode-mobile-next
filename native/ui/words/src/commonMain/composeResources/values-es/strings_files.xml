@@ -26,4 +26,10 @@
     <string name="filesReasonNotShowablePhoneBody">No es texto ni una imagen. Está en este teléfono, así que otra app puede abrirlo: elige Abrir con.</string>
     <string name="filesShowingSaved">Se muestra lo que se guardó. No se puede conectar con el servidor en este momento.</string>
     <string name="filesReasonOutside">Este archivo está fuera del proyecto y no se puede abrir aquí.</string>
+    <string name="filesSaveToPhone">Guardar en el teléfono</string>
+    <string name="filesReasonSaveBody">Está en este teléfono. Guárdalo en el almacenamiento del teléfono para abrirlo en otra app.</string>
+    <string name="filesAddFromPhone">Agregar desde el teléfono</string>
+    <string name="filesAddingFromPhone">Agregando el archivo…</string>
+    <string name="filesAddedFromPhone">Se agregó %1$s</string>
+    <string name="filesAddFromPhoneFailed">No se pudo agregar ese archivo. No se cambió nada. Inténtalo de nuevo.</string>
 </resources>

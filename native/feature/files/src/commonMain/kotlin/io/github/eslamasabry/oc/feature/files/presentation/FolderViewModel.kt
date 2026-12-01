@@ -108,6 +108,12 @@ public data class FolderUi(
     val inConversation: Boolean = true,
     /** The rows are the last ones seen and the server could not be reached to refresh them (status slot). */
     val offline: Boolean = false,
+    /** This phone's own project: a file from phone storage can be copied into this folder. */
+    val canImportFromPhone: Boolean = false,
+    val importing: Boolean = false,
+    /** The name the file just added from the phone got here. */
+    val addedFromPhone: String? = null,
+    val addFromPhoneFailed: Boolean = false,
 ) {
     val name: String
         get() = FilePaths.name(path)
@@ -176,6 +182,11 @@ public interface FolderActions {
     /** Add as reference: the file goes to the draft and the person stays in the list. */
     public fun addReference() {}
 
+    /** Add from phone: pick a file from phone storage and copy it into this folder. */
+    public fun addFromPhone() {}
+
+    public fun dismissPhoneNotice() {}
+
     public fun allowStorage() {}
 
     /** The Phone storage row without access: opens Android's page for it. */
@@ -204,6 +215,7 @@ public class FolderViewModel(
     private val mentions: ComposerMentions,
     private val storageAccess: Set<FilesStorageAccess>,
     lastKnownPorts: Set<FilesLastKnown> = emptySet(),
+    private val phoneTransfers: Set<PhoneFileTransfer> = emptySet(),
 ) : ViewModel(), FolderActions {
     private val lastKnown = lastKnownPorts.singleOrNull()
     private val keptKey = route.place.keptKey(FilePaths.normalize(route.path))
@@ -351,6 +363,7 @@ public class FolderViewModel(
                             lastKnown?.let { port ->
                                 launch { port.keepFolder(route.place.profileId, keptKey, KeptFolder.of(listed.value)) }
                             }
+                            launch { readPhoneImport(mine, gateway) }
                             loadChanges(mine)
                             checkStorage(mine, gateway)
                             readPhoneStorage(mine, gateway)
@@ -681,6 +694,43 @@ public class FolderViewModel(
         if (!top) return
         val block = access.phoneStorage(ref)
         if (mine == loads && files.isCurrent(gateway)) local.update { it.copy(phoneStorage = block) }
+    }
+
+    private suspend fun readPhoneImport(
+        mine: Int,
+        gateway: io.github.eslamasabry.oc.core.domain.FileGateway,
+    ) {
+        val ref = ref ?: return
+        val transfer = phoneTransfers.singleOrNull() ?: return
+        val can = transfer.canAdd(ref, local.value.path)
+        if (mine == loads && files.isCurrent(gateway)) local.update { it.copy(canImportFromPhone = can) }
+    }
+
+    override fun addFromPhone() {
+        val ref = ref ?: return
+        val transfer = phoneTransfers.singleOrNull() ?: return
+        if (!local.value.canImportFromPhone || local.value.importing) return
+        local.update { it.copy(importing = true, addedFromPhone = null, addFromPhoneFailed = false) }
+        viewModelScope.launch {
+            val result = transfer.addFromPhone(ref, local.value.path)
+            val name =
+                when (result) {
+                    is Outcome.Ok -> result.value
+                    is Outcome.Failed -> null
+                }
+            local.update {
+                it.copy(
+                    importing = false,
+                    addedFromPhone = name,
+                    addFromPhoneFailed = result is Outcome.Failed,
+                )
+            }
+            if (name != null) load()
+        }
+    }
+
+    override fun dismissPhoneNotice() {
+        local.update { it.copy(addedFromPhone = null, addFromPhoneFailed = false) }
     }
 
     override fun allowPhoneStorage() {
