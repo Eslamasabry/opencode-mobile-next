@@ -3,6 +3,8 @@ package io.github.eslamasabry.oc.feature.chats
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
@@ -69,7 +71,10 @@ class ClaudeImportFailureRenders {
                                 stillFrame = true,
                             ) {
                                 Column(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
-                                    ClaudeImportBody(failed, actions)
+                                    // The app's import page scrolls.
+                                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                                        ClaudeImportBody(failed, actions)
+                                    }
                                 }
                             }
                         }

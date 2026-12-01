@@ -356,7 +356,8 @@ private fun IssueNotice(issue: AgentsProblem, modifier: Modifier, readAgain: () 
         failure = issue.failure,
         detailsLabel = stringResource(Res.string.kitDetails),
         copyLabel = stringResource(Res.string.kitCopyAll),
-        // The other failures come from the add form, whose own buttons are the way forward.
+        // Only the phone's own read ends here, and this reads it again. The other failures come from the add form
+        // or a computer's tile, whose own buttons are the way forward.
         retry =
             KitLineAction(stringResource(Res.string.commonRetry), readAgain)
                 .takeIf { issue.kind == AgentsIssue.AgentsFailed },

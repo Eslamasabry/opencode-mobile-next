@@ -1,7 +1,10 @@
 package io.github.eslamasabry.oc.feature.chats
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
@@ -102,9 +105,12 @@ class ClaudeImportFailureWordsTest {
         NewConversationViewModel(ChatsRoute.New(phone), host, Nav(), Clock.System, ListenedReports())
             .also { it.sheet(NewConversationSheet.Import) }
 
+    /** The body in a scrolling column, as the app's import page holds it. */
     @Composable
     private fun Page(model: NewConversationViewModel) {
-        Themed { Column { ClaudeImportBody(model.state.value, model) } }
+        Themed {
+            Column(Modifier.verticalScroll(rememberScrollState())) { ClaudeImportBody(model.state.value, model) }
+        }
     }
 
     @BeforeTest fun main() = Dispatchers.setMain(UnconfinedTestDispatcher())
