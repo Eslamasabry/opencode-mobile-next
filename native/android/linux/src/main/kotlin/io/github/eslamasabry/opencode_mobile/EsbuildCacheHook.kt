@@ -1,8 +1,8 @@
 package io.github.eslamasabry.opencode_mobile
 
 /**
- * The app's own preload for the agents' helper (`node --require`). It remembers what esbuild built for the helper's
- * built-in plug-ins, so the next start skips that work. The bytes are ours: written into the phone's Linux at every
+ * The app's own preload for the agents' helper (`node --require`). It remembers what esbuild built and minified for
+ * the helper's built-in plug-ins, so the next start skips that work. The bytes are ours: written into the phone's Linux at every
  * launch, never downloaded, and no package file is edited. It stores only esbuild's output, and every step in it is
  * guarded, so a failure inside it falls back to the real esbuild call. It works only inside the helper's own
  * processes, caches only builds of the pinned install's built-in plug-ins, and takes itself out of NODE_OPTIONS at
@@ -11,9 +11,9 @@ package io.github.eslamasabry.opencode_mobile
  */
 internal object EsbuildCacheHook {
     const val SOURCE: String = """'use strict';
-// OpenCode Mobile preload for the agents' helper. It remembers what esbuild built for the helper's own built-in
-// plug-ins, on disk, so the next start does not build them again. Written by the app at launch; never downloaded.
-// It stores ONLY esbuild's output (code and metafile) and checksums. No environment, prompt, credential or log.
+// OpenCode Mobile preload for the agents' helper. It remembers what esbuild built and minified for the helper's own
+// built-in plug-ins, on disk, so the next start does not do it again. Written by the app at launch; never downloaded.
+// It stores ONLY esbuild's output (code, map and metafile) and checksums. No environment, prompt, credential or log.
 // Total by design: every step is guarded, and any failure falls back to the real call, untouched.
 // Scope: it works only inside the helper's own processes (its entry script lies in the pinned install), it caches only
 // esbuild builds whose entry lies in that install's built-in plug-ins folder, and it removes itself from NODE_OPTIONS
@@ -87,16 +87,24 @@ function install(home, pin, hookFile, token, inside) {
   };
   const drop = function (file) { try { fs.unlinkSync(file); } catch (ignored) { /* already gone */ } };
   // A stored entry, or null. An entry that cannot be read, parsed or verified is deleted and ignored.
-  const lookup = function (file) {
+  const lookup = function (file, valid) {
     let text;
     try { text = fs.readFileSync(file, 'utf8'); } catch (ignored) { return null; }
     try {
       const hit = JSON.parse(text);
-      if (hit && typeof hit.text === 'string' && hit.sum === sha(hit.text) && hit.metafile && typeof hit.metafile === 'object'
-        && typeof hit.path === 'string') return hit;
+      if (hit && typeof hit === 'object' && valid(hit)) return hit;
     } catch (ignored) { /* corrupt or half written */ }
     drop(file);
     return null;
+  };
+  const builtEntry = function (hit) {
+    return typeof hit.text === 'string' && hit.sum === sha(hit.text) && hit.metafile && typeof hit.metafile === 'object'
+      && typeof hit.path === 'string';
+  };
+  const minifiedEntry = function (hit) {
+    return typeof hit.code === 'string' && hit.sum === sha(hit.code) && typeof hit.map === 'string'
+      && (hit.legalComments === undefined || typeof hit.legalComments === 'string')
+      && (hit.mangleCache === undefined || (hit.mangleCache !== null && typeof hit.mangleCache === 'object'));
   };
   const store = function (file, value) {
     const tmp = file + '.' + process.pid + '.' + Date.now() + '.tmp';
@@ -143,14 +151,58 @@ function install(home, pin, hookFile, token, inside) {
     }
     return true;
   };
+
+  // ---- the minify step of a built-in client bundle -----------------------------------------------------------
+  // The helper minifies what it just built for a built-in plug-in, after one literal rewrite of its own (each
+  // getter bound in its own closure). A transform is stored only when its input is, byte for byte, such a build of
+  // this process, raw or rewritten, and its options are plain data: a user's or a project's code never is.
+  const built = new Set();
+  const getter = 'get: () => from[key]';
+  const bound = 'get: ((k) => () => from[k])(key)';
+  const remember = function (text) {
+    for (const one of [text, text.split(getter).join(bound)]) {
+      const sum = sha(one);
+      built.delete(sum);
+      built.add(sum);
+    }
+    while (built.size > 128) built.delete(built.values().next().value);
+  };
+  const plain = function (value, depth) {
+    if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+    if (typeof value === 'number') return isFinite(value);
+    if (typeof value !== 'object' || depth > 8) return false;
+    if (Array.isArray(value)) return value.every(function (v) { return plain(v, depth + 1); });
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return false;
+    return Object.keys(value).every(function (k) { return plain(value[k], depth + 1); });
+  };
+  const transformKey = function (input, options) {
+    try {
+      if (typeof input !== 'string' || !options || typeof options !== 'object' || Array.isArray(options)) return null;
+      if (!plain(options, 0)) return null;
+      const sum = sha(input);
+      if (!built.has(sum)) return null;
+      return sha(salt, 'transform', optionsKey(options), sum);
+    } catch (ignored) { /* no key: transform for real */ }
+    return null;
+  };
+  // The fields esbuild's transform answers with, warnings always empty (a transform with warnings is never stored).
+  const minified = function (hit) {
+    const out = { code: hit.code, map: hit.map, warnings: [] };
+    if (hit.mangleCache !== undefined) out.mangleCache = hit.mangleCache;
+    if (hit.legalComments !== undefined) out.legalComments = hit.legalComments;
+    return out;
+  };
+
   const wrap = function (real) {
     const build = async function (options) {
       const key = buildKey(options);
       const file = key ? path.join(dir, 'b-' + key + '.json') : null;
       if (file) {
         try {
-          const hit = lookup(file);
+          const hit = lookup(file, builtEntry);
           if (hit) {
+            remember(hit.text);
             return { errors: [], warnings: [], metafile: hit.metafile, outputFiles: [{ path: hit.path, text: hit.text, contents: Buffer.from(hit.text) }] };
           }
         } catch (ignored) { /* fall through to the real build */ }
@@ -160,12 +212,33 @@ function install(home, pin, hookFile, token, inside) {
         if (file && result.outputFiles && result.outputFiles.length === 1 && !result.errors.length && !result.warnings.length
           && inputsPinned(result, options)) {
           const text = result.outputFiles[0].text;
+          remember(text);
           store(file, { path: result.outputFiles[0].path, text: text, metafile: result.metafile, sum: sha(text) });
         }
       } catch (ignored) { /* the build is still good */ }
       return result;
     };
-    return Object.assign({}, real, { build: build });
+    const transform = async function (input, options) {
+      const key = transformKey(input, options);
+      const file = key ? path.join(dir, 't-' + key + '.json') : null;
+      if (file) {
+        try {
+          const hit = lookup(file, minifiedEntry);
+          if (hit) return minified(hit);
+        } catch (ignored) { /* fall through to the real transform */ }
+      }
+      const result = await real.transform.apply(real, arguments);
+      try {
+        if (file && result && typeof result.code === 'string' && typeof result.map === 'string'
+          && (!result.warnings || result.warnings.length === 0)) {
+          store(file, Object.assign(minified(result), { sum: sha(result.code) }));
+        }
+      } catch (ignored) { /* the transform is still good */ }
+      return result;
+    };
+    const own = { build: build };
+    if (typeof real.transform === 'function') own.transform = transform;
+    return Object.assign({}, real, own);
   };
   const wrappers = new WeakMap();
   const originalLoad = Module._load;
