@@ -5,6 +5,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.PersistableBundle
+import android.os.TransactionTooLargeException
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -21,7 +22,8 @@ public object KitAndroidClipboard {
     public fun write(context: Context, text: String, mode: KitClipboardMode, label: CharSequence? = "") {
         val clip = ClipData.newPlainText(label, text)
         protect(clip, mode)
-        requireNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
+        val manager = requireNotNull(context.getSystemService(ClipboardManager::class.java))
+        setWithinBinder(clip) { manager.setPrimaryClip(it) }
     }
 
     internal fun protect(clip: ClipData, mode: KitClipboardMode) {
@@ -30,6 +32,51 @@ public object KitAndroidClipboard {
             putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, mode == KitClipboardMode.Sensitive)
         }
     }
+}
+
+/**
+ * Shorter starts tried, in order, when a whole text is too large for the process's 1 MB Binder buffer:
+ * 200 000 UTF-16 units is about 400 KB, the second try leaves room when the buffer is already busy.
+ */
+private val CUT_CHARS = intArrayOf(200_000, 20_000)
+
+/**
+ * Sets [clip] through [set]. A clip too large for one Binder transaction is set again with only its start, under the
+ * same description (label, Sensitive flag); if even the shortest start is refused, nothing is copied and the app runs
+ * on. Any other failure is thrown as before. Text that fits is never altered, and no text is logged.
+ */
+private inline fun setWithinBinder(clip: ClipData, set: (ClipData) -> Unit) {
+    if (trySet(clip, set)) return
+    for (chars in CUT_CHARS) {
+        val start = startOf(clip, chars) ?: continue
+        if (trySet(start, set)) return
+    }
+}
+
+/** False when the transaction was too large; Android wraps that refusal in a RuntimeException, older paths do not. */
+private inline fun trySet(clip: ClipData, set: (ClipData) -> Unit): Boolean =
+    try {
+        set(clip)
+        true
+    } catch (expected: TransactionTooLargeException) {
+        false
+    } catch (expected: RuntimeException) {
+        if (!expected.isTooLarge()) throw expected
+        false
+    }
+
+private fun Throwable.isTooLarge(): Boolean =
+    generateSequence(this) { it.cause }.take(MAX_CAUSE_DEPTH).any { it is TransactionTooLargeException }
+
+private const val MAX_CAUSE_DEPTH = 8
+
+/** The clip's first text cut to at most [chars] units, never inside a surrogate pair; null if nothing to cut. */
+private fun startOf(clip: ClipData, chars: Int): ClipData? {
+    if (clip.itemCount == 0) return null
+    val text = clip.getItemAt(0).text ?: return null
+    if (text.length <= chars) return null
+    val end = if (text[chars - 1].isHighSurrogate()) chars - 1 else chars
+    return ClipData(clip.description, ClipData.Item(text.subSequence(0, end)))
 }
 
 // Nested policies always delegate to the original platform clipboard, not a parent's policy wrapper.
@@ -65,8 +112,7 @@ internal fun KitAndroidClipboardBoundary(context: Context, mode: KitClipboardMod
 private fun policyClipboard(original: Clipboard, mode: KitClipboardMode): Clipboard {
     val platform = original as? AndroidClipboard ?: return object : Clipboard by original {
         override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-            clipEntry?.clipData?.let { KitAndroidClipboard.protect(it, mode) }
-            original.setClipEntry(clipEntry)
+            setProtected(clipEntry, mode) { original.setClipEntry(it) }
         }
     }
     return object : AndroidClipboard {
@@ -75,8 +121,14 @@ private fun policyClipboard(original: Clipboard, mode: KitClipboardMode): Clipbo
         override suspend fun getClipEntry(): ClipEntry? = platform.getClipEntry()
 
         override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-            clipEntry?.clipData?.let { KitAndroidClipboard.protect(it, mode) }
-            platform.setClipEntry(clipEntry)
+            setProtected(clipEntry, mode) { platform.setClipEntry(it) }
         }
     }
+}
+
+/** Marks a native selection/cut clip with [mode] and keeps it within the Binder limit; a clear passes through. */
+private inline fun setProtected(clipEntry: ClipEntry?, mode: KitClipboardMode, set: (ClipEntry?) -> Unit) {
+    val clip = clipEntry?.clipData ?: return set(clipEntry)
+    KitAndroidClipboard.protect(clip, mode)
+    setWithinBinder(clip) { set(if (it === clip) clipEntry else ClipEntry(it)) }
 }
