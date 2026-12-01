@@ -615,4 +615,6 @@
     <string name="agentsSignInSendCode">Отправить код</string>
     <string name="agentsSignInCouldNot">Не удалось войти в %1$s</string>
     <string name="agentsConversationsNotLoaded">Не удалось загрузить чаты %1$s</string>
+    <string name="agentsPhoneConversationsNotLoaded">Не удалось загрузить чаты агентов на телефоне</string>
+    <string name="agentsUnnamedComputer">Ваш компьютер</string>
 </resources>

@@ -591,4 +591,6 @@
     <string name="agentsSignInSendCode">コードを送信</string>
     <string name="agentsSignInCouldNot">%1$sにサインインできませんでした</string>
     <string name="agentsConversationsNotLoaded">%1$sの会話を読み込めませんでした</string>
+    <string name="agentsPhoneConversationsNotLoaded">スマートフォンのエージェントの会話を読み込めませんでした</string>
+    <string name="agentsUnnamedComputer">お使いのパソコン</string>
 </resources>

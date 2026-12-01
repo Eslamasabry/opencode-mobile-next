@@ -591,4 +591,6 @@
     <string name="agentsSignInSendCode">发送代码</string>
     <string name="agentsSignInCouldNot">无法登录 %1$s</string>
     <string name="agentsConversationsNotLoaded">无法加载 %1$s 的对话</string>
+    <string name="agentsPhoneConversationsNotLoaded">无法加载手机智能体的对话</string>
+    <string name="agentsUnnamedComputer">你的电脑</string>
 </resources>

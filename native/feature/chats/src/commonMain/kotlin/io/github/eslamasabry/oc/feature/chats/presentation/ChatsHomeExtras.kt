@@ -97,6 +97,8 @@ public data class ChatsListSourceUi(
     val selfRun: Boolean = false,
     /** This phone's own OpenCode, stopped by the person (not running): "You stopped OpenCode on this phone". */
     val stoppedByPerson: Boolean = false,
+    /** Why it is [unreachable], for Details only; null when the app knows no cause. */
+    val failure: Failure? = null,
 )
 
 public data class ChatsHomeExtraState(

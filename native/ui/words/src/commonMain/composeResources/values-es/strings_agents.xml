@@ -607,4 +607,6 @@
     <string name="agentsSignInSendCode">Enviar código</string>
     <string name="agentsSignInCouldNot">No se pudo iniciar sesión en %1$s</string>
     <string name="agentsConversationsNotLoaded">No se pudieron cargar las conversaciones de %1$s</string>
+    <string name="agentsPhoneConversationsNotLoaded">No se pudieron cargar las conversaciones de los agentes del teléfono</string>
+    <string name="agentsUnnamedComputer">Tu computadora</string>
 </resources>

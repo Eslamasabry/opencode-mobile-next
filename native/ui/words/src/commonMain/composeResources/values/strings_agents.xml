@@ -602,4 +602,6 @@
     <string name="agentsOwnAgentFailed">That could not be done on this phone. Try again.</string>
     <string name="agentsSignInCouldNot">Couldn't sign in to %1$s</string>
     <string name="agentsConversationsNotLoaded">Couldn't load %1$s conversations</string>
+    <string name="agentsPhoneConversationsNotLoaded">Couldn't load the phone agents' conversations</string>
+    <string name="agentsUnnamedComputer">Your computer</string>
 </resources>

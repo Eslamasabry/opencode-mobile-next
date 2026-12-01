@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.AnnotatedString
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
+import io.github.eslamasabry.oc.core.security.Redactor
 import io.github.eslamasabry.oc.engine.agents.feed.ChatFeedSnapshot
 import io.github.eslamasabry.oc.engine.agents.feed.ReturnBrief
 import io.github.eslamasabry.oc.feature.chats.monitor.MonitorInboxActions
@@ -112,6 +113,18 @@ class HomeFailureWordsTest {
     }
 
     @Test
+    fun `B-638 the cause of Home's agents failure is under Details, and never in the notice`() =
+        kitUiTest(360, 800) {
+            val cause = Failure.ComputerDidNotAnswer(Redactor().details("The Paseo daemon is gone."))
+            setContent { Themed { ChatsScreen(home(agents.copy(failure = cause)), RecordingChatsActions()) } }
+            assertEquals(emptyList(), texts().filter { "paseo" in it.lowercase() || "daemon" in it.lowercase() })
+            onNodeWithTag("kit-details-toggle").performClick()
+            waitForIdle()
+            onNodeWithText("ComputerDidNotAnswer", substring = true).assertExists()
+            onNodeWithText("The Paseo daemon is gone.", substring = true).assertExists()
+        }
+
+    @Test
     fun `B-638 a computer saved without a name is your computer when it does not answer`() = kitUiTest(360, 800) {
         setContent { Themed { ChatsScreen(home(unnamed), RecordingChatsActions()) } }
         assertNamesYourComputer()
@@ -119,7 +132,10 @@ class HomeFailureWordsTest {
 
     @Test
     fun `B-638 a computer saved without a name is your computer when its list is cut short`() = kitUiTest(360, 800) {
-        val state = home(unnamed.copy(unreachable = false)).copy(incomplete = persistentListOf("Paseo"))
+        val phone = agents.copy(profile = ProfileId("phone"), name = "This phone", main = true, agents = false)
+        val state =
+            home(phone.copy(unreachable = false), unnamed.copy(unreachable = false))
+                .copy(incomplete = persistentListOf("Paseo"))
         setContent { Themed { ChatsScreen(state, RecordingChatsActions()) } }
         assertNamesYourComputer()
     }

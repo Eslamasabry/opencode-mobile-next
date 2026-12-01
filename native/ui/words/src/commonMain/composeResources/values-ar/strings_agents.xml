@@ -633,4 +633,6 @@
     <string name="agentsSignInSendCode">إرسال الرمز</string>
     <string name="agentsSignInCouldNot">تعذّر تسجيل الدخول إلى %1$s</string>
     <string name="agentsConversationsNotLoaded">تعذّر تحميل محادثات %1$s</string>
+    <string name="agentsPhoneConversationsNotLoaded">تعذّر تحميل محادثات وكلاء الهاتف</string>
+    <string name="agentsUnnamedComputer">حاسوبك</string>
 </resources>

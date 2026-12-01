@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
+import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.engine.agents.feed.ChatFeedSnapshot
 import io.github.eslamasabry.oc.engine.agents.feed.ReturnBrief
@@ -54,6 +55,7 @@ class HomeFailureRenders {
             onThisPhone = agents,
             unreachable = true,
             agents = agents,
+            failure = Failure.ComputerDidNotAnswer(),
         )
 
     private fun home(source: ChatsListSourceUi): ChatsUi =

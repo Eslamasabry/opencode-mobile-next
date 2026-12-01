@@ -590,4 +590,6 @@
     <string name="agentsSignInSendCode">Gửi mã</string>
     <string name="agentsSignInCouldNot">Không thể đăng nhập %1$s</string>
     <string name="agentsConversationsNotLoaded">Không tải được các cuộc trò chuyện của %1$s</string>
+    <string name="agentsPhoneConversationsNotLoaded">Không tải được các cuộc trò chuyện của tác nhân trên điện thoại</string>
+    <string name="agentsUnnamedComputer">Máy tính của bạn</string>
 </resources>

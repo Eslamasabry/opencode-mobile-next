@@ -590,4 +590,6 @@
     <string name="agentsSignInSendCode">Kirim kode</string>
     <string name="agentsSignInCouldNot">Tidak dapat masuk ke %1$s</string>
     <string name="agentsConversationsNotLoaded">Tidak dapat memuat percakapan %1$s</string>
+    <string name="agentsPhoneConversationsNotLoaded">Tidak dapat memuat percakapan agen ponsel</string>
+    <string name="agentsUnnamedComputer">Komputer Anda</string>
 </resources>
