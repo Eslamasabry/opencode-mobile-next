@@ -19,7 +19,6 @@ import io.github.eslamasabry.oc.ui.kit.modal.*
 import io.github.eslamasabry.oc.ui.kit.row.*
 import io.github.eslamasabry.oc.ui.kit.state.*
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTokens
-import io.github.eslamasabry.oc.feature.chats.ui.errorServerNameShown
 import io.github.eslamasabry.oc.ui.words.res.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -105,12 +104,12 @@ public fun MonitorInboxScreen(state: MonitorInboxUi, actions: MonitorInboxAction
                 }
             }
             for (server in state.facts.unreachable) KitNotice(
-                title = stringResource(Res.string.monitorUnreachableTitle, errorServerNameShown(server.name)),
+                title = stringResource(Res.string.monitorUnreachableTitle, server.name),
                 message = stringResource(Res.string.monitorUnreachableDetail),
                 actions =
                     listOf(
                         KitLineAction(
-                            stringResource(Res.string.monitorUnreachableCheck, errorServerNameShown(server.name)),
+                            stringResource(Res.string.monitorUnreachableCheck, server.name),
                             actions::refresh,
                         )
                     ),

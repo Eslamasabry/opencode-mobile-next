@@ -35,7 +35,12 @@ import io.github.eslamasabry.oc.feature.chats.ui.ChatsAllScreen
 import io.github.eslamasabry.oc.feature.chats.ui.ChatsScreen
 import io.github.eslamasabry.oc.feature.chats.ui.NewConversationBlocked
 import io.github.eslamasabry.oc.feature.chats.ui.OpeningStatus
+import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
+import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
+import io.github.eslamasabry.oc.ui.kit.KitTheme
+import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHost
+import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
 import java.lang.reflect.Proxy
 import java.util.Locale
 import kotlin.test.AfterTest
@@ -85,6 +90,19 @@ class HomeFailureWordsTest {
             nowMs = NOW,
         ).copy(home = ChatsHomeExtraState(sources = persistentListOf(*sources)))
 
+    /** Motion as on the phone: Details unfolds over frames and the list under it glides, so no row jumps. */
+    @Composable
+    private fun Moving(content: @Composable () -> Unit) {
+        ChatEnvironment {
+            KitTheme(
+                appearance = KitAppearance(motion = MotionLevel.Full),
+                platform = DesktopKitPlatform(),
+                localeTag = "en",
+                content = content,
+            )
+        }
+    }
+
     /** Every text on the page (a name is wrapped in direction marks, so texts are matched by part). */
     private fun ComposeUiTest.texts(): List<String> =
         onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
@@ -105,7 +123,7 @@ class HomeFailureWordsTest {
 
     @Test
     fun `B-638 Home's agents failure has Details with Copy all, also with no cause known`() = kitUiTest(360, 800) {
-        setContent { Themed { ChatsScreen(home(agents), RecordingChatsActions()) } }
+        setContent { Moving { ChatsScreen(home(agents), RecordingChatsActions()) } }
         onNodeWithTag("kit-details-toggle").performClick()
         waitForIdle()
         onNodeWithText("agents-list", substring = true).assertExists()
@@ -116,7 +134,7 @@ class HomeFailureWordsTest {
     fun `B-638 the cause of Home's agents failure is under Details, and never in the notice`() =
         kitUiTest(360, 800) {
             val cause = Failure.ComputerDidNotAnswer(Redactor().details("The Paseo daemon is gone."))
-            setContent { Themed { ChatsScreen(home(agents.copy(failure = cause)), RecordingChatsActions()) } }
+            setContent { Moving { ChatsScreen(home(agents.copy(failure = cause)), RecordingChatsActions()) } }
             assertEquals(emptyList(), texts().filter { "paseo" in it.lowercase() || "daemon" in it.lowercase() })
             onNodeWithTag("kit-details-toggle").performClick()
             waitForIdle()
@@ -149,7 +167,7 @@ class HomeFailureWordsTest {
                 { NewConversationBlocked(opening, RecordingChatsActions()) },
             )
         for (card in cards) kitUiTest(360, 800) {
-            setContent { Themed { card() } }
+            setContent { Themed { KitSheetHost { card() } } }
             assertNamesYourComputer()
         }
     }
@@ -172,7 +190,7 @@ class HomeFailureWordsTest {
 
                 override fun notificationSettings() = Unit
             }
-        setContent { Themed { MonitorInboxScreen(MonitorInboxUi(facts = facts), actions) } }
+        setContent { Themed { KitSheetHost { MonitorInboxScreen(MonitorInboxUi(facts = facts), actions) } } }
         assertNamesYourComputer()
     }
 
