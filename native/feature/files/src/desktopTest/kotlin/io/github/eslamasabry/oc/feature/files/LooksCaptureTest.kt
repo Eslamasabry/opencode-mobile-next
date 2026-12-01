@@ -16,6 +16,7 @@ import io.github.eslamasabry.oc.feature.files.presentation.FolderPhase
 import io.github.eslamasabry.oc.feature.files.presentation.FolderUi
 import io.github.eslamasabry.oc.feature.files.ui.FileScreen
 import io.github.eslamasabry.oc.feature.files.ui.FolderScreen
+import java.io.File
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlin.test.Test
@@ -124,13 +125,19 @@ class LoginRedirect(private val session: SessionStore) {
             canInstall = true,
         )
 
+    /** Issue 166's pictures sit in the module's build folder, where the review pulls renders from. */
+    private val pictures = File("build/i166-save-and-add-phone")
+
     /** Issue 166 (a): a too-big APK on this phone, before (Open with only) and after (Save to phone). */
     @Test
     fun saveToPhone() {
-        Looks.shoot("i166-file-too-big-before") { FileScreen(bigApk, FileCalls()) }
-        Looks.shoot("i166-file-too-big-after") { FileScreen(bigApk.copy(canSaveLocal = true), FileCalls()) }
+        Looks.shoot("i166-file-too-big-before", dir = pictures) { FileScreen(bigApk, FileCalls()) }
+        Looks.shoot("i166-file-too-big-after", dir = pictures) {
+            FileScreen(bigApk.copy(canSaveLocal = true), FileCalls())
+        }
         Looks.shoot(
             "i166-file-too-big-menu-after",
+            dir = pictures,
             setup = { onNodeWithContentDescription("More actions").performClick() },
         ) { FileScreen(bigApk.copy(canSaveLocal = true), FileCalls()) }
     }
@@ -167,11 +174,11 @@ class LoginRedirect(private val session: SessionStore) {
     @Test
     fun addFromPhone() {
         val open: ComposeUiTest.() -> Unit = { onNodeWithContentDescription("More actions").performClick() }
-        Looks.shoot("i166-folder-menu-before", setup = open) { FolderScreen(folder, FolderCalls) }
-        Looks.shoot("i166-folder-menu-after", setup = open) {
+        Looks.shoot("i166-folder-menu-before", dir = pictures, setup = open) { FolderScreen(folder, FolderCalls) }
+        Looks.shoot("i166-folder-menu-after", dir = pictures, setup = open) {
             FolderScreen(folder.copy(canImportFromPhone = true), FolderCalls)
         }
-        Looks.shoot("i166-folder-added-after") {
+        Looks.shoot("i166-folder-added-after", dir = pictures) {
             FolderScreen(
                 folder.copy(
                     canImportFromPhone = true,

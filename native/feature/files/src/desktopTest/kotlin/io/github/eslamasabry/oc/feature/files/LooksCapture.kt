@@ -29,7 +29,15 @@ import javax.imageio.ImageIO
 internal object Looks {
     private val out = File(System.getProperty("java.io.tmpdir"), "oc-looks-out/screens").also { it.mkdirs() }
 
-    fun shoot(name: String, advanceMs: Long = 1_000, fontScale: Float = 1f, setup: ComposeUiTest.() -> Unit = {}, content: @Composable (dark: Boolean) -> Unit) {
+    fun shoot(
+        name: String,
+        advanceMs: Long = 1_000,
+        fontScale: Float = 1f,
+        dir: File = out,
+        setup: ComposeUiTest.() -> Unit = {},
+        content: @Composable (dark: Boolean) -> Unit,
+    ) {
+        dir.mkdirs()
         Locale.setDefault(Locale.forLanguageTag("en"))
         for (dark in listOf(false, true)) {
             runDesktopComposeUiTest(1081, 2402) {
@@ -51,7 +59,7 @@ internal object Looks {
                 setup()
                 waitForIdle()
                 val image = onRoot().captureToImage().toAwtImage()
-                ImageIO.write(image, "png", File(out, "$name-${if (dark) "dark" else "light"}.png"))
+                ImageIO.write(image, "png", File(dir,"$name-${if (dark) "dark" else "light"}.png"))
             }
         }
     }
