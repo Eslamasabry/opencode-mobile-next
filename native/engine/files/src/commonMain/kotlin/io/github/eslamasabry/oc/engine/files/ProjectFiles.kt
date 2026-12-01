@@ -4,6 +4,7 @@ import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.MediaProblem
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.domain.FileGateway
+import io.github.eslamasabry.oc.core.model.FileContent
 import io.github.eslamasabry.oc.core.model.FileNode
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
@@ -30,24 +31,39 @@ public object ProjectFiles {
         }
 
     public suspend fun open(gateway: FileGateway, path: String, line: Int? = null): Outcome<OpenedFile> =
+        open(gateway, path, line, ::previewOf)
+
+    /** [open] with the decoding step given: a test hands in one that fails the way a phone can. */
+    internal suspend fun open(
+        gateway: FileGateway,
+        path: String,
+        line: Int?,
+        preview: (String, FileContent, Int?) -> OpenedFile?,
+    ): Outcome<OpenedFile> =
         // A path below the project reaches here already relative. One still starting with a slash lies
         // outside it, and the server only reads inside the project: dropping the slash would glue it onto
         // the project folder and read a file that was never meant, so it is refused as not readable.
         if (path.startsWith("/")) Outcome.Failed(Failure.Media(MediaProblem.FileDenied))
-        else openInside(gateway, FilePaths.normalize(path), line)
+        else openInside(gateway, FilePaths.normalize(path), line, preview)
 
-    private suspend fun openInside(gateway: FileGateway, normal: String, line: Int?): Outcome<OpenedFile> =
+    private suspend fun openInside(
+        gateway: FileGateway,
+        normal: String,
+        line: Int?,
+        preview: (String, FileContent, Int?) -> OpenedFile?,
+    ): Outcome<OpenedFile> =
         when (val read = gateway.fileContent(normal)) {
             is Outcome.Failed -> read
             is Outcome.Ok ->
                 if (FilePreview.tooBig(read.value)) Outcome.Failed(Failure.Media(MediaProblem.FileTooBig))
-                else {
-                    val data =
-                        FilePreview.data(normal, read.value)
-                            ?: return Outcome.Failed(Failure.Media(MediaProblem.FileNotShowable))
-                    Outcome.Ok(OpenedFile(data, FilePreview.body(data, line)))
-                }
+                else
+                    preview(normal, read.value, line)?.let { Outcome.Ok(it) }
+                        ?: Outcome.Failed(Failure.Media(MediaProblem.FileNotShowable))
         }
+
+    /** The exact bytes and what the viewer draws; null when base64 content does not decode. */
+    private fun previewOf(path: String, content: FileContent, line: Int?): OpenedFile? =
+        FilePreview.data(path, content)?.let { data -> OpenedFile(data, FilePreview.body(data, line)) }
 
     /** Fuzzy file-name search across the project (`/fs/find`). */
     public suspend fun find(gateway: FileGateway, query: String): Outcome<ImmutableList<FileNode>> {
