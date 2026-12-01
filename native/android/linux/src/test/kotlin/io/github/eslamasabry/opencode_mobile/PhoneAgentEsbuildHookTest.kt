@@ -270,7 +270,105 @@ class PhoneAgentEsbuildHookTest {
         repeat(2) { build(mapOf("OPTS" to inside)) }
         assertEquals(1, builds())
     }
+
+    /** The helper's client bundle step: build, the helper's own rewrite of the getters, then esbuild's transform. */
+    private fun client(env: Map<String, String> = emptyMap()): String {
+        val script = File(scripts, "client.cjs").apply { writeText(CLIENT_SCRIPT) }
+        File(plugins, "one/index.server.ts").writeText("export const a = { $GETTER }")
+        return run(script, env)
+    }
+
+    private fun transforms() = File(work, "calls.txt").takeIf { it.exists() }?.readText()?.count { it == 't' } ?: 0
+
+    private fun transformEntries() = File(home, "cache").listFiles().orEmpty().filter { it.name.startsWith("t-") }
+
+    @Test fun `B-AGENT-478 a second transform of a built-in client bundle is served without calling esbuild`() {
+        setUp()
+        val first = client()
+        assertTrue(first, first.contains("((k) => () => from[k])(key)"))
+        assertEquals(1, transforms())
+        assertEquals(first, client())
+        assertEquals("esbuild must not transform again", 1, transforms())
+        val mode = java.nio.file.Files.getPosixFilePermissions(transformEntries().single().toPath())
+        assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(mode))
+    }
+
+    @Test fun `B-AGENT-479 a corrupt or half-written transform entry is deleted and rebuilt by the real esbuild`() {
+        setUp()
+        val first = client()
+        val entry = transformEntries().single()
+        val good = entry.readText()
+        val evil = "{\"code\":\"evil\",\"map\":\"\",\"warnings\":[],\"sum\":\"nope\"}"
+        for ((at, bad) in listOf(evil, good.take(10), "null", "{\"code\":1}").withIndex()) {
+            entry.writeText(bad)
+            assertEquals(bad, first, client())
+            assertEquals(bad, at + 2, transforms())
+            assertEquals(bad, good, entry.readText())
+        }
+        entry.writeText(evil)
+        client(mapOf("WARN" to "1"))
+        assertFalse("the corrupt entry itself is deleted", entry.exists())
+    }
+
+    @Test fun `B-AGENT-480 a transform of anything but a built-in bundle is never stored`() {
+        setUp()
+        client()
+        assertEquals("the built-in bundle itself is stored", 1, transformEntries().size)
+        repeat(2) { client(mapOf("TAIL" to "/* changed */")) }
+        repeat(2) { client(mapOf("INPUT" to "export const mine = 1")) }
+        val project = File(work, "project/main.ts").apply { writeText("export const p = { $GETTER }") }
+        val user = File(pin, "node_modules/@getpaseo/server/dist/user-plugins/two").apply { mkdirs() }
+        val third = File(user, "index.client.ts").apply { writeText("export const u = { $GETTER }") }
+        for (other in listOf(project, third)) {
+            repeat(2) { client(mapOf("ENTRY" to other.absolutePath)) }
+        }
+        assertEquals(1 + 8, transforms())
+        assertEquals(1, transformEntries().size)
+    }
+
+    @Test fun `B-AGENT-481 a transform after a built-in build that came from the cache is stored too`() {
+        setUp()
+        client()
+        transformEntries().single().delete()
+        client()
+        assertEquals("the build was served from the cache", 1, builds())
+        assertEquals(2, transforms())
+        client()
+        assertEquals(2, transforms())
+    }
+
+    @Test fun `B-AGENT-482 a transform with warnings, a callback, a pattern or bytes is not stored, plain ones are`() {
+        setUp()
+        for (odd in listOf("WARN", "CALLBACK", "PATTERN", "BYTES")) {
+            repeat(2) { client(mapOf(odd to "1")) }
+            assertTrue(odd, transformEntries().isEmpty())
+        }
+        assertEquals(8, transforms())
+        client()
+        client(mapOf("TARGET" to "es2017"))
+        assertEquals("other options keep their own entry", 2, transformEntries().size)
+    }
+
+    @Test fun `B-AGENT-483 a bundle that read a file outside the pinned install is not stored after its transform`() {
+        setUp()
+        repeat(2) { client(mapOf("EXTRA_INPUT" to File(work, "project/main.ts").absolutePath)) }
+        assertEquals(2, transforms())
+        assertTrue(transformEntries().isEmpty())
+        client()
+        assertEquals(1, transformEntries().size)
+    }
+
+    @Test fun `B-AGENT-484 a transform whose cache cannot be written still returns the real result`() {
+        setUp()
+        File(home, "cache").writeText("a file, not a folder")
+        repeat(2) { assertTrue(client().contains("from[k]")) }
+        assertEquals(2, transforms())
+        assertFalse("the hook text stays free of the dollar sign", EsbuildCacheHook.SOURCE.contains('$'))
+    }
 }
+
+/** The getter esbuild prints, which the helper rewrites between its build and its transform. */
+private const val GETTER = "get: () => from[key]"
 
 private const val PROBE =
     """console.log(JSON.stringify([Object.keys(require.cache).some(k=>k.endsWith('hook.cjs')),""" +
@@ -282,8 +380,22 @@ exports.build=async(o)=>{fs.appendFileSync(c,'b');
 const inputs={[o.entryPoints[0]]:{}};if(process.env.EXTRA_INPUT)inputs[process.env.EXTRA_INPUT]={};
 let t='';try{t=fs.readFileSync(o.entryPoints[0],'utf8');}catch(e){}
 return {errors:[],warnings:[],metafile:{inputs},outputFiles:[{path:'/o.js',text:'T'+t}]};};
-exports.transform=async(c0)=>{fs.appendFileSync(c,'t');return {code:'C'+c0,warnings:[]};};
+exports.transform=async(c0)=>{fs.appendFileSync(c,'t');
+return {code:'C'+c0,map:'',warnings:process.env.WARN?[{text:'w'}]:[]};};
 exports.version='stub';
+"""
+
+/** The steps and the transform options of the helper's own compiler (Paseo 0.18.2). */
+private const val CLIENT_SCRIPT = """
+const e=require('esbuild');const v=process.env;(async()=>{
+const r=await e.build({entryPoints:[v.ENTRY],write:false,metafile:true,bundle:true});
+let c=r.outputFiles[0].text.replaceAll('get: () => from[key]','get: ((k) => () => from[k])(key)');
+c=(v.INPUT||c)+(v.TAIL||'');
+const o={minifyWhitespace:true,minifySyntax:true,minifyIdentifiers:false,target:v.TARGET||'es2020',
+supported:{'async-await':false},charset:'ascii',legalComments:'inline'};
+if(v.CALLBACK)o.extra=()=>1;
+if(v.PATTERN)o.mangleProps=/_x/;
+console.log(JSON.stringify(await e.transform(v.BYTES?Buffer.from(c):c,o)));})();
 """
 
 private const val BUILD_SCRIPT = """
