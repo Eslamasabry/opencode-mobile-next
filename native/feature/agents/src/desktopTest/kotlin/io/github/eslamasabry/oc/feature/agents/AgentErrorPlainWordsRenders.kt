@@ -12,6 +12,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import io.github.eslamasabry.oc.core.common.Failure
@@ -68,9 +70,9 @@ class AgentErrorPlainWordsRenders {
             failureDetails = "sign-in-start · connect\nNetwork (Refused)",
         )
 
-    private val silentComputer =
+    private val silentPhone =
         AgentsUi(
-            tab = AgentsTab.Computers,
+            tab = AgentsTab.Phone,
             issue = AgentsProblem(AgentsIssue.AgentsFailed, Failure.ComputerDidNotAnswer()),
         )
 
@@ -85,7 +87,7 @@ class AgentErrorPlainWordsRenders {
         val scenes: List<Pair<String, @Composable () -> Unit>> =
             listOf(
                 "sign-in-failed" to { SignInTerminalScreen(failedSignIn, signIn) },
-                "computer-no-answer" to { AgentsScreen(silentComputer, AgentsBentoTest.Recorder()) },
+                "computer-no-answer" to { AgentsScreen(silentPhone, AgentsBentoTest.Recorder()) },
                 "computer-password" to { AgentsScreen(lockedComputer, AgentsBentoTest.Recorder()) },
             )
         for ((name, scene) in scenes) shootEach(name, scene)
@@ -124,6 +126,8 @@ class AgentErrorPlainWordsRenders {
                         }
                     }
                 }
+                waitForIdle()
+                onNodeWithTag("kit-details-toggle").performClick()
                 waitForIdle()
                 mainClock.advanceTimeBy(1_000)
                 waitForIdle()

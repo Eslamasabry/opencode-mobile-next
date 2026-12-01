@@ -11,9 +11,15 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import io.github.eslamasabry.oc.core.common.Failure
+import io.github.eslamasabry.oc.core.common.NetworkWhy
+import io.github.eslamasabry.oc.core.domain.ImportableConversation
+import io.github.eslamasabry.oc.core.domain.ImportableConversations
+import io.github.eslamasabry.oc.feature.chats.presentation.ClaudeImportFailureStep
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationActions
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationUi
 import io.github.eslamasabry.oc.feature.chats.ui.ClaudeImportBody
@@ -29,6 +35,8 @@ import java.lang.reflect.Proxy
 import java.util.Locale
 import javax.imageio.ImageIO
 import kotlin.test.Test
+import kotlin.time.Instant
+import kotlinx.collections.immutable.persistentListOf
 
 /**
  * Pictures, nothing asserted (B-638): Claude Code's conversations did not load, at 360 dp, text 1.0 and 1.3, light and
@@ -49,14 +57,41 @@ class ClaudeImportFailureRenders {
 
     private val failed = NewConversationUi(importFailed = true, importFailure = Failure.ComputerDidNotAnswer())
 
+    private val keptListFailed =
+        NewConversationUi(
+            directory = "/root/projects/shop",
+            imports =
+                ImportableConversations(
+                    persistentListOf(
+                        ImportableConversation(
+                            "claude",
+                            "h1",
+                            "/root/projects/shop",
+                            Instant.fromEpochMilliseconds(1_000),
+                            title = "Fix checkout",
+                        )
+                    )
+                ),
+            importsReadAtMs = 61_000,
+            importFailed = true,
+            importFailureStep = ClaudeImportFailureStep.List,
+            importFailure = Failure.Network(NetworkWhy.Refused),
+        )
+
     @Test
     fun `renders of conversations that did not load at 360 dp`() {
-        for (locale in listOf("en", "ar"))
-            for (mode in listOf(AppearanceMode.Light, AppearanceMode.Dark))
-                for (scale in listOf(1f, 1.3f)) shoot(locale, mode, scale)
+        val scenes =
+            listOf(
+                "conversations-not-loaded" to failed,
+                "conversations-kept-list-failed" to keptListFailed,
+            )
+        for ((name, state) in scenes)
+            for (locale in listOf("en", "ar"))
+                for (mode in listOf(AppearanceMode.Light, AppearanceMode.Dark))
+                    for (scale in listOf(1f, 1.3f)) shoot(name, state, locale, mode, scale)
     }
 
-    private fun shoot(locale: String, mode: AppearanceMode, scale: Float) {
+    private fun shoot(name: String, state: NewConversationUi, locale: String, mode: AppearanceMode, scale: Float) {
         val previous = Locale.getDefault()
         Locale.setDefault(Locale.forLanguageTag(locale))
         try {
@@ -73,7 +108,7 @@ class ClaudeImportFailureRenders {
                                 Column(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
                                     // The app's import page scrolls.
                                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                                        ClaudeImportBody(failed, actions)
+                                        ClaudeImportBody(state, actions)
                                     }
                                 }
                             }
@@ -81,10 +116,12 @@ class ClaudeImportFailureRenders {
                     }
                 }
                 waitForIdle()
+                onNodeWithTag("kit-details-toggle").performClick()
+                waitForIdle()
                 mainClock.advanceTimeBy(1_000)
                 waitForIdle()
                 val size = if (scale == 1f) "t10" else "t13"
-                val file = File(out, "conversations-not-loaded-$locale-${mode.name.lowercase()}-$size.png")
+                val file = File(out, "$name-$locale-${mode.name.lowercase()}-$size.png")
                 ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", file)
             }
         } finally {

@@ -2,10 +2,13 @@ package io.github.eslamasabry.oc.feature.agents.hub
 
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
+import io.github.eslamasabry.oc.core.common.Redacted
 import io.github.eslamasabry.oc.core.common.RuntimeProblem
+import io.github.eslamasabry.oc.core.common.label
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.core.common.ids.SessionId
+import io.github.eslamasabry.oc.core.security.Redactor
 import io.github.eslamasabry.oc.engine.agents.account.AgentAccountController
 import io.github.eslamasabry.oc.engine.agents.check.PhoneCheckFailure
 import kotlin.time.Clock
@@ -978,3 +981,8 @@ public class AgentsPresenter(
         const val AUTO_RETRY_MS = 5_000L
     }
 }
+
+/** Technical text for Details; falls back to issue kind and failure label when details are absent. */
+internal fun agentsProblemDetails(issue: AgentsProblem): Redacted =
+    issue.failure?.details?.takeIf { it.text.isNotBlank() }
+        ?: Redactor().details(listOfNotNull(issue.kind.name, issue.failure?.label()).joinToString("\n"))

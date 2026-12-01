@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.model.ModelRef
 import io.github.eslamasabry.oc.engine.git.GitLinkRepairResult
+import io.github.eslamasabry.oc.feature.chats.presentation.ClaudeImportFailureStep
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationActions
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationModel
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationSheet
@@ -53,7 +54,6 @@ import io.github.eslamasabry.oc.feature.chats.presentation.filterNewConversation
 import io.github.eslamasabry.oc.feature.chats.presentation.importFailureDetails
 import io.github.eslamasabry.oc.feature.chats.presentation.isStartableAgent
 import io.github.eslamasabry.oc.feature.chats.presentation.newConversationStarters
-import io.github.eslamasabry.oc.ui.design.color.StatusTone
 import io.github.eslamasabry.oc.ui.design.tokens.Space
 import io.github.eslamasabry.oc.ui.design.type.TypeRole
 import io.github.eslamasabry.oc.ui.kit.KitAction
@@ -1148,8 +1148,8 @@ private const val CLAUDE_CODE = "Claude Code"
 
 /** Why the conversations failed, raw under Details; a failure without words still leaves its step to copy. */
 @Composable
-private fun ImportFailureFold(failure: Failure?) {
-    val reason = remember(failure) { importFailureDetails(failure) }
+private fun ImportFailureFold(step: ClaudeImportFailureStep, failure: Failure?) {
+    val reason = remember(step, failure) { importFailureDetails(step, failure) }
     KitDetailsFold(
         label = stringResource(Res.string.kitDetails),
         copyLabel = stringResource(Res.string.kitCopyAll),
@@ -1159,9 +1159,35 @@ private fun ImportFailureFold(failure: Failure?) {
 }
 
 @Composable
+private fun ImportFailureNotice(
+    step: ClaudeImportFailureStep,
+    failure: Failure?,
+    retryList: () -> Unit,
+) {
+    val listReadFailed = step == ClaudeImportFailureStep.List
+    val details = remember(step, failure) { importFailureDetails(step, failure) }
+    KitErrorNotice(
+        message =
+            if (listReadFailed) stringResource(Res.string.agentsConversationsNotLoaded, CLAUDE_CODE)
+            else stringResource(Res.string.claudeImportFailed),
+        modifier = Modifier.padding(horizontal = LocalKitTokens.current.gutter.dp),
+        failure = failure,
+        details = details,
+        detailsLabel = stringResource(Res.string.kitDetails),
+        copyLabel = stringResource(Res.string.kitCopyAll),
+        retry = KitLineAction(stringResource(Res.string.commonRetry), retryList).takeIf { listReadFailed },
+    )
+    Spacer(Modifier.height(Space.S3.dp))
+}
+
+@Composable
 internal fun ClaudeImportBody(state: NewConversationUi, actions: NewConversationActions) {
     val found = state.imports
-    if (state.importFailed && found == null && !state.importBusy) {
+    val step =
+        state.importFailureStep
+            ?: if (found == null) ClaudeImportFailureStep.List else ClaudeImportFailureStep.Import
+    val emptyListReadFailed = found != null && found.items.isEmpty() && step == ClaudeImportFailureStep.List
+    if (state.importFailed && !state.importBusy && (found == null || emptyListReadFailed)) {
         KitStateView(
             kind = KitStateKind.Error,
             title = stringResource(Res.string.agentsConversationsNotLoaded, CLAUDE_CODE),
@@ -1172,7 +1198,7 @@ internal fun ClaudeImportBody(state: NewConversationUi, actions: NewConversation
                     { actions.sheet(NewConversationSheet.Import) },
                 ),
         )
-        ImportFailureFold(state.importFailure)
+        ImportFailureFold(ClaudeImportFailureStep.List, state.importFailure)
         return
     }
     if (found == null) {
@@ -1195,13 +1221,7 @@ internal fun ClaudeImportBody(state: NewConversationUi, actions: NewConversation
     )
     Spacer(Modifier.height(Space.S3.dp))
     if (state.importFailed) {
-        KitNotice(
-            stringResource(Res.string.claudeImportFailed),
-            tone = StatusTone.Failure,
-            modifier = Modifier.padding(horizontal = LocalKitTokens.current.gutter.dp),
-        )
-        ImportFailureFold(state.importFailure)
-        Spacer(Modifier.height(Space.S3.dp))
+        ImportFailureNotice(step, state.importFailure) { actions.sheet(NewConversationSheet.Import) }
     }
     KitRowGroup(leadingTiles = true) {
         found.items.forEach { item ->

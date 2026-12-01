@@ -37,6 +37,7 @@ import io.github.eslamasabry.oc.feature.agents.hub.PhoneAgentStatus
 import io.github.eslamasabry.oc.feature.agents.hub.PhoneAgentUpdateNote
 import io.github.eslamasabry.oc.ui.design.tokens.Space
 import io.github.eslamasabry.oc.feature.agents.hub.AgentsTab
+import io.github.eslamasabry.oc.feature.agents.hub.agentsProblemDetails
 import io.github.eslamasabry.oc.ui.design.color.StatusTone
 import io.github.eslamasabry.oc.ui.design.type.TextTone
 import io.github.eslamasabry.oc.ui.design.type.TypeRole
@@ -80,6 +81,7 @@ import io.github.eslamasabry.oc.ui.words.res.agentComputerCodexNote
 import io.github.eslamasabry.oc.ui.words.res.agentComputerPaseo
 import io.github.eslamasabry.oc.ui.words.res.agentDraftTitle
 import io.github.eslamasabry.oc.ui.words.res.agentsHelperMayHaveStopped
+import io.github.eslamasabry.oc.ui.words.res.agentsHelperNoAnswer
 import io.github.eslamasabry.oc.ui.words.res.agentsHelperStartAgain
 import io.github.eslamasabry.oc.ui.words.res.agentsHelperStopped
 import io.github.eslamasabry.oc.ui.words.res.agentsHubAddComputer
@@ -350,10 +352,12 @@ private fun IssueNotice(issue: AgentsProblem, modifier: Modifier, readAgain: () 
         KitNotice(stringResource(Res.string.agentsHubAdded), modifier)
         return
     }
+    val details = remember(issue) { agentsProblemDetails(issue) }
     KitErrorNotice(
         issueWords(issue),
         modifier,
         failure = issue.failure,
+        details = details,
         detailsLabel = stringResource(Res.string.kitDetails),
         copyLabel = stringResource(Res.string.kitCopyAll),
         // Only the phone's own read ends here, and this reads it again. The other failures come from the add form
@@ -366,27 +370,39 @@ private fun IssueNotice(issue: AgentsProblem, modifier: Modifier, readAgain: () 
 
 /** Plain words only; the daemon's own sentence stays under Details (B-AGENT-160). */
 @Composable
-private fun issueWords(issue: AgentsProblem): String =
-    stringResource(
-        when (issue.failure) {
-            // The daemon asked for a password and none was given (`hello.rejected` "password_required"): say the
-            // computer needs one, not that it refused one.
-            is Failure.SignIn ->
-                if ((issue.failure as Failure.SignIn).why == SignInWhy.PasswordMissing) Res.string.agentsHubPasswordNeeded
-                else Res.string.agentsHubSignInFailed
-            is Failure.ComputerDidNotAnswer,
-            is Failure.Network,
-            is Failure.TimedOut -> Res.string.agentsHubNotAnswering
-            else ->
-                when (issue.kind) {
-                    AgentsIssue.CheckFailed -> Res.string.addServerCheckFailedPlain
-                    AgentsIssue.AddFailed -> Res.string.agentsHubAddFailed
-                    AgentsIssue.AgentsFailed -> Res.string.agentsHubAgentsFailed
-                    AgentsIssue.StartFailed -> Res.string.agentsHubStartFailed
-                    AgentsIssue.Added -> Res.string.agentsHubAdded
-                }
-        }
-    )
+private fun issueWords(issue: AgentsProblem): String = stringResource(issueString(issue))
+
+private fun issueString(issue: AgentsProblem) =
+    if (issue.kind == AgentsIssue.AgentsFailed) phoneAgentsIssueString(issue.failure)
+    else computerIssueString(issue)
+
+private fun phoneAgentsIssueString(failure: Failure?) =
+    when (failure) {
+        is Failure.ComputerDidNotAnswer,
+        is Failure.Network,
+        is Failure.TimedOut -> Res.string.agentsHelperNoAnswer
+        else -> Res.string.agentsHubAgentsFailed
+    }
+
+private fun computerIssueString(issue: AgentsProblem) =
+    when (val failure = issue.failure) {
+        // The daemon asked for a password and none was given (`hello.rejected` "password_required"): say the
+        // computer needs one, not that it refused one.
+        is Failure.SignIn ->
+            if (failure.why == SignInWhy.PasswordMissing) Res.string.agentsHubPasswordNeeded
+            else Res.string.agentsHubSignInFailed
+        is Failure.ComputerDidNotAnswer,
+        is Failure.Network,
+        is Failure.TimedOut -> Res.string.agentsHubNotAnswering
+        else ->
+            when (issue.kind) {
+                AgentsIssue.CheckFailed -> Res.string.addServerCheckFailedPlain
+                AgentsIssue.AddFailed -> Res.string.agentsHubAddFailed
+                AgentsIssue.AgentsFailed -> Res.string.agentsHubAgentsFailed
+                AgentsIssue.StartFailed -> Res.string.agentsHubStartFailed
+                AgentsIssue.Added -> Res.string.agentsHubAdded
+            }
+    }
 
 
 
