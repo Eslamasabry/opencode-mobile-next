@@ -65,6 +65,7 @@ import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposer
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.ComposerQuery
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.SendFieldRules
 import io.github.eslamasabry.oc.feature.chat.presentation.RunTailRules
+import io.github.eslamasabry.oc.feature.chat.presentation.formatQuotedReply
 import io.github.eslamasabry.oc.ui.design.color.StatusTone
 import io.github.eslamasabry.oc.ui.kit.KitButton
 import io.github.eslamasabry.oc.ui.kit.KitButtonRole
@@ -407,17 +408,21 @@ public fun BasicComposer(
         }
         val next =
             when {
+                request.quote -> formatQuotedReply(request.text, current)
                 request.text.isEmpty() -> current
                 request.replace || current.isBlank() -> request.text
                 else -> current.trimEnd() + "\n" + request.text
             }
-        field.edit { replace(0, length, next) }
+        field.edit {
+            replace(0, length, next)
+            selection = TextRange(next.length)
+        }
         editor.userEditSerial += 1
         editor.lastReported = next
         repeatRevision = null
         actions.draftChanged(next)
         missingInsertFiles = request.missingAttachments
-        if (request.replace || request.attachments.isNotEmpty()) focus.requestFocus()
+        if (request.replace || request.quote || request.attachments.isNotEmpty()) focus.requestFocus()
         chrome.insertDone(request.id)
     }
     val busy = chrome.busy()

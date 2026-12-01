@@ -46,9 +46,12 @@ public data class InsertRequest(
     val attachments: List<PromptAttachment> = emptyList(),
     val missingAttachments: List<String> = emptyList(),
     val stillCurrent: () -> Boolean = { true },
+    /** Issue 165: formats [text] as a Markdown quote after the person's existing words. */
+    val quote: Boolean = false,
 ) {
     override fun toString(): String =
-        "InsertRequest(id=$id, textChars=${text.length}, replace=$replace, attachments=${attachments.size}, missing=${missingAttachments.size})"
+        "InsertRequest(id=$id, textChars=${text.length}, replace=$replace, quote=$quote, " +
+            "attachments=${attachments.size}, missing=${missingAttachments.size})"
 }
 
 /**

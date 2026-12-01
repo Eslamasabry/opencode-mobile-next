@@ -3,6 +3,7 @@
 <resources>
     <string name="chatFeelShare">Bagikan</string>
     <string name="chatFeelSelectText">Pilih teks</string>
+    <string name="chatFeelQuote">Kutip</string>
     <string name="chatFeelEditAndResend">Ubah dan kirim ulang</string>
     <string name="chatFeelOpenLinkTitle">Buka tautan?</string>
     <string name="chatFeelOpenLinkBody">%1$s akan dibuka di luar aplikasi.</string>

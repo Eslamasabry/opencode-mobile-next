@@ -3,6 +3,7 @@
 <resources>
     <string name="chatFeelShare">分享</string>
     <string name="chatFeelSelectText">选择文字</string>
+    <string name="chatFeelQuote">引用</string>
     <string name="chatFeelEditAndResend">编辑并重新发送</string>
     <string name="chatFeelOpenLinkTitle">打开链接？</string>
     <string name="chatFeelOpenLinkBody">这将在应用外打开 %1$s。</string>

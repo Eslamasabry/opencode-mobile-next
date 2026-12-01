@@ -3,6 +3,7 @@
 <resources>
     <string name="chatFeelShare">Поделиться</string>
     <string name="chatFeelSelectText">Выделить текст</string>
+    <string name="chatFeelQuote">Цитировать</string>
     <string name="chatFeelEditAndResend">Изменить и отправить снова</string>
     <string name="chatFeelOpenLinkTitle">Открыть ссылку?</string>
     <string name="chatFeelOpenLinkBody">%1$s откроется за пределами приложения.</string>

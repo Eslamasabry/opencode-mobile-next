@@ -327,6 +327,8 @@ public enum class MessageAction {
     Copy,
     Share,
     SelectText,
+    /** Issue 165: quote the whole message into the composer without replacing existing words. */
+    Quote,
     /** P12-VOICE: hear a reply (shown only where the app has a reply reader). */
     ReadAloud,
     /**
@@ -435,7 +437,7 @@ public class PictureUi(
  */
 public data class SelectTextUi(val id: Long, val text: String)
 
-public data class ClipUi(val id: Long, val text: String)
+public data class ClipUi(val id: Long, val text: String, val quote: Boolean = false)
 
 /** One copy made ([id] grows with each); [masked] = the redactor hid something that looked like a password or key. */
 public data class CopiedUi(val id: Long, val masked: Boolean)
@@ -676,6 +678,9 @@ public interface ChatActions {
     public fun copyText(text: String) {}
 
     public fun closeSelection() {}
+
+    /** Issue 165: quote the chosen words from "Select text" into the composer and close the sheet. */
+    public fun quoteSelection(text: String) {}
 
     /** The composer took the "Edit and resend" words. */
     public fun insertDone(id: Long) {}

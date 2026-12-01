@@ -1,6 +1,7 @@
 <resources>
     <string name="chatFeelShare">مشاركة</string>
     <string name="chatFeelSelectText">تحديد النص</string>
+    <string name="chatFeelQuote">اقتباس</string>
     <string name="chatFeelEditAndResend">تعديل وإعادة الإرسال</string>
     <string name="chatFeelOpenLinkTitle">فتح الرابط؟</string>
     <string name="chatFeelOpenLinkBody">سيُفتح %1$s خارج التطبيق.</string>

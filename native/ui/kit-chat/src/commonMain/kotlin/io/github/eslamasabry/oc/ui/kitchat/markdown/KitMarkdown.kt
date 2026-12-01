@@ -38,11 +38,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.contextmenu.builder.item
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
+import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
 import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.ui.graphics.SolidColor
+import io.github.eslamasabry.oc.ui.design.layout.CapRole
 import io.github.eslamasabry.oc.ui.kit.foundation.KitClipboardSelection
+import io.github.eslamasabry.oc.ui.kit.foundation.KitClipboardScope
 import io.github.eslamasabry.oc.ui.kit.foundation.KitClipboardMode
+import io.github.eslamasabry.oc.ui.kit.foundation.kitMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -181,6 +190,62 @@ public fun KitMarkdownSelection(modifier: Modifier = Modifier, content: @Composa
         },
         content = content,
     )
+}
+
+private object QuoteContextMenuKey
+
+/**
+ * A read-only selectable passage for "Select text" (issue 165): the person drags handles to pick
+ * any part of a message while the caller reads [state.selection]. Context menu stays filtered to
+ * Copy and Select all (R17) plus an optional Quote item, inside [KitClipboardScope].
+ */
+@Composable
+public fun KitSelectableText(
+    state: TextFieldState,
+    modifier: Modifier = Modifier,
+    quoteLabel: String? = null,
+    onQuote: ((String) -> Unit)? = null,
+) {
+    val style =
+        LocalKitTypography.current
+            .style(TypeRole.Body)
+            .copy(
+                color = LocalKitColors.current.text1,
+                textDirection = TextDirection.Content,
+            )
+    val quote =
+        if (quoteLabel != null && onQuote != null) {
+            Modifier.appendTextContextMenuComponents {
+                item(key = QuoteContextMenuKey, label = quoteLabel) {
+                    val range = state.selection
+                    val start = range.min.coerceIn(0, state.text.length)
+                    val end = range.max.coerceIn(start, state.text.length)
+                    val chosen =
+                        if (end > start) state.text.subSequence(start, end).toString()
+                        else state.text.toString()
+                    onQuote(chosen)
+                    close()
+                }
+            }
+        } else Modifier
+    KitClipboardScope(KitClipboardMode.Public) {
+        BasicTextField(
+            state = state,
+            modifier =
+                modifier
+                    .kitMaxWidth(CapRole.Reading)
+                    .then(quote)
+                    .filterTextContextMenuComponents {
+                        it.key == TextContextMenuKeys.CopyKey ||
+                            it.key == TextContextMenuKeys.SelectAllKey ||
+                            it.key == QuoteContextMenuKey
+                    },
+            readOnly = true,
+            textStyle = style,
+            lineLimits = TextFieldLineLimits.MultiLine(),
+            cursorBrush = SolidColor(Color.Transparent),
+        )
+    }
 }
 
 /**

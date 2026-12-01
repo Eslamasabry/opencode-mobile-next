@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -130,7 +131,7 @@ import io.github.eslamasabry.oc.ui.kitchat.image.KitPictureContent
 import io.github.eslamasabry.oc.ui.kitchat.image.KitPictureView
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMarkdownActions
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMdBlock
-import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMarkdownSelection
+import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectableText
 import io.github.eslamasabry.oc.ui.kitchat.stream.KitMotionLevel
 import io.github.eslamasabry.oc.ui.kitchat.stream.KitPromptLiftHost
 import io.github.eslamasabry.oc.ui.kitchat.stream.rememberRevealRegistry
@@ -169,6 +170,7 @@ import io.github.eslamasabry.oc.ui.words.res.chatFeelPictureFailed
 import io.github.eslamasabry.oc.ui.words.res.chatFeelPictureLoading
 import io.github.eslamasabry.oc.ui.words.res.chatFeelPictureOnServer
 import io.github.eslamasabry.oc.ui.words.res.chatFeelPictureOnWeb
+import io.github.eslamasabry.oc.ui.words.res.chatFeelQuote
 import io.github.eslamasabry.oc.ui.words.res.chatFeelSelectText
 import io.github.eslamasabry.oc.ui.words.res.chatFeelUndoAction
 import io.github.eslamasabry.oc.ui.words.res.chatFeelUndoBody
@@ -629,7 +631,7 @@ public fun ChatScreen(
                 // with cards (S5).
                 pendingInsert = {
                     commandInsert
-                        ?: latest.insert?.let { InsertRequest(it.id, it.text, replace = true) }
+                        ?: latest.insert?.let { InsertRequest(it.id, it.text, replace = !it.quote, quote = it.quote) }
                         ?: startState.insert?.let {
                             InsertRequest(it.id, it.text, replace = true, onlyIfEmpty = true)
                         }
@@ -1452,21 +1454,43 @@ public fun ChatScreen(
 }
 
 /**
- * "Select text" (P12-CHAT-FEEL): the message's words in a sheet, selectable in full with the
- * transcript's filtered menu (Copy and Select all only, R17).
+ * "Select text" (P12-CHAT-FEEL, issue 165): the message's words in a sheet, selectable in full
+ * with the transcript's filtered menu (Copy and Select all only, R17), plus a Quote action for
+ * either the selected passage or the whole message.
  */
 @Composable
 private fun SelectTextSheet(select: SelectTextUi?, actions: ChatActions) {
+    val field = remember(select?.id) { TextFieldState(select?.text.orEmpty()) }
+    val quoteLabel = stringResource(Res.string.chatFeelQuote)
     KitSheet(
         visible = select != null,
         onDismissRequest = actions::closeSelection,
         title = stringResource(Res.string.chatFeelSelectText),
         closeLabel = stringResource(Res.string.kitSheetClose),
+        primary =
+            select?.let { shown ->
+                KitAction(
+                    label = quoteLabel,
+                    icon = KitIcons.reply,
+                    onClick = {
+                        val range = field.selection
+                        val start = range.min.coerceIn(0, field.text.length)
+                        val end = range.max.coerceIn(start, field.text.length)
+                        val chosen =
+                            if (end > start) field.text.subSequence(start, end).toString()
+                            else shown.text
+                        actions.quoteSelection(chosen)
+                    },
+                )
+            },
     ) {
         if (select != null) {
-            KitMarkdownSelection(Modifier.fillMaxWidth().testTag("chat-select-text")) {
-                KitText(select.text)
-            }
+            KitSelectableText(
+                state = field,
+                modifier = Modifier.fillMaxWidth().testTag("chat-select-text"),
+                quoteLabel = quoteLabel,
+                onQuote = actions::quoteSelection,
+            )
         }
     }
 }

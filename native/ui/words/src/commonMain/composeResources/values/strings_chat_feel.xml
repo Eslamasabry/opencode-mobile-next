@@ -1,6 +1,7 @@
 <resources>
     <string name="chatFeelShare">Share</string>
     <string name="chatFeelSelectText">Select text</string>
+    <string name="chatFeelQuote">Quote</string>
     <string name="chatFeelEditAndResend">Edit and resend</string>
     <string name="chatFeelOpenLinkTitle">Open link?</string>
     <string name="chatFeelOpenLinkBody">This opens %1$s outside the app.</string>

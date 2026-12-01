@@ -231,6 +231,7 @@ public object MessageActions {
         if (hasText) out += MessageAction.Copy
         if (feel && hasText) out += MessageAction.Share
         if (feel && hasText) out += MessageAction.SelectText
+        if (feel && hasText) out += MessageAction.Quote
         if (kind == TargetKind.Reply && hasText) out += MessageAction.ReadAloud
         if (feel && prompt && hasText) out += MessageAction.EditAndResend
         if (prompt && hasText && !busy) out += MessageAction.SendAgain
@@ -488,4 +489,18 @@ public data class LinkRetryFacts(
     public companion object {
         public val None: LinkRetryFacts = LinkRetryFacts()
     }
+}
+
+/**
+ * Formats [passage] as a Markdown block quote and joins it onto [existing] words in the message
+ * box. Outer blank lines of [passage] are dropped; inner blank lines keep `>`. A blank [passage]
+ * leaves [existing] untouched.
+ */
+public fun formatQuotedReply(passage: String, existing: String): String {
+    val lines = passage.lines().dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }
+    if (lines.isEmpty()) return existing
+    val quote = lines.joinToString("\n") { if (it.isBlank()) ">" else "> $it" } + "\n\n"
+    if (existing.isBlank()) return quote
+    val before = existing.lines().dropLastWhile { it.isBlank() }.joinToString("\n")
+    return "$before\n\n$quote"
 }

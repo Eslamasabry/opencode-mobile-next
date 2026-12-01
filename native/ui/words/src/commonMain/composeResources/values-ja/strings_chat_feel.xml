@@ -3,6 +3,7 @@
 <resources>
     <string name="chatFeelShare">共有</string>
     <string name="chatFeelSelectText">テキストを選択</string>
+    <string name="chatFeelQuote">引用</string>
     <string name="chatFeelEditAndResend">編集して再送信</string>
     <string name="chatFeelOpenLinkTitle">リンクを開きますか？</string>
     <string name="chatFeelOpenLinkBody">アプリの外部で%1$sを開きます。</string>

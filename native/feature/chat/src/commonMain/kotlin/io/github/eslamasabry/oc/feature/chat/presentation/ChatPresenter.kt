@@ -1788,6 +1788,11 @@ public class ChatPresenter(
                     textOf(world.transcript.value, target)?.takeIf { it.isNotBlank() } ?: return
                 local.update { it.copy(select = SelectTextUi(nextId++, text)) }
             }
+            MessageAction.Quote -> {
+                val text =
+                    textOf(world.transcript.value, target)?.takeIf { it.isNotBlank() } ?: return
+                local.update { it.copy(insert = ClipUi(nextId++, text, quote = true)) }
+            }
             MessageAction.EditAndResend -> {
                 val text =
                     textOf(world.transcript.value, target)?.takeIf { it.isNotBlank() } ?: return
@@ -1915,6 +1920,16 @@ public class ChatPresenter(
 
     override fun closeSelection() {
         local.update { it.copy(select = null) }
+    }
+
+    override fun quoteSelection(text: String) {
+        val chosen = text.takeIf { it.isNotBlank() }
+        local.update {
+            it.copy(
+                select = null,
+                insert = chosen?.let { words -> ClipUi(nextId++, words, quote = true) } ?: it.insert,
+            )
+        }
     }
 
     override val pictureScope: String get() = world.ref.profileId.raw
