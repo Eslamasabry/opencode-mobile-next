@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.eslamasabry.oc.core.common.Failure
-import io.github.eslamasabry.oc.core.security.Redactor
 import io.github.eslamasabry.oc.core.model.ModelRef
 import io.github.eslamasabry.oc.engine.git.GitLinkRepairResult
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationActions
@@ -51,6 +50,7 @@ import io.github.eslamasabry.oc.feature.chats.presentation.PhoneStorageAccess
 import io.github.eslamasabry.oc.feature.chats.presentation.projectPlace
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationUi
 import io.github.eslamasabry.oc.feature.chats.presentation.filterNewConversationModels
+import io.github.eslamasabry.oc.feature.chats.presentation.importFailureDetails
 import io.github.eslamasabry.oc.feature.chats.presentation.isStartableAgent
 import io.github.eslamasabry.oc.feature.chats.presentation.newConversationStarters
 import io.github.eslamasabry.oc.ui.design.color.StatusTone
@@ -1149,8 +1149,7 @@ private const val CLAUDE_CODE = "Claude Code"
 /** Why the conversations failed, raw under Details; a failure without words still leaves its step to copy. */
 @Composable
 private fun ImportFailureFold(failure: Failure?) {
-    val raw = listOfNotNull("import-list", failure?.details?.text).joinToString("\n")
-    val reason = remember(raw) { Redactor().details(raw) }
+    val reason = remember(failure) { importFailureDetails(failure) }
     KitDetailsFold(
         label = stringResource(Res.string.kitDetails),
         copyLabel = stringResource(Res.string.kitCopyAll),

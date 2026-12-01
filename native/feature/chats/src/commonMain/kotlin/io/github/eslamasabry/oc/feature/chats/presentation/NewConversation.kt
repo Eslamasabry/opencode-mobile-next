@@ -15,12 +15,14 @@ import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.FeatureId
 import io.github.eslamasabry.oc.core.common.NetworkWhy
 import io.github.eslamasabry.oc.core.common.Outcome
+import io.github.eslamasabry.oc.core.common.Redacted
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.core.domain.ImportableConversation
 import io.github.eslamasabry.oc.core.domain.ImportableConversations
 import io.github.eslamasabry.oc.core.model.ModelDisplayName
 import io.github.eslamasabry.oc.core.model.ModelRef
+import io.github.eslamasabry.oc.core.security.Redactor
 import io.github.eslamasabry.oc.engine.agents.AgentId
 import io.github.eslamasabry.oc.engine.agents.catalog.AgentCatalog
 import io.github.eslamasabry.oc.engine.agents.selection.AgentSelection
@@ -2337,3 +2339,7 @@ public fun projectPlace(directory: String): String? {
         else -> "…/" + parents.takeLast(2).joinToString("/")
     }
 }
+
+/** Why the conversations failed, redacted for Details; a failure without words still leaves its step to copy. */
+internal fun importFailureDetails(failure: Failure?): Redacted =
+    Redactor().details(listOfNotNull("import-list", failure?.details?.text).joinToString("\n"))
