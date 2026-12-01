@@ -215,7 +215,6 @@ public class FolderViewModel(
     private val mentions: ComposerMentions,
     private val storageAccess: Set<FilesStorageAccess>,
     lastKnownPorts: Set<FilesLastKnown> = emptySet(),
-    private val phoneTransfers: Set<PhoneFileTransfer> = emptySet(),
 ) : ViewModel(), FolderActions {
     private val lastKnown = lastKnownPorts.singleOrNull()
     private val keptKey = route.place.keptKey(FilePaths.normalize(route.path))
@@ -696,35 +695,22 @@ public class FolderViewModel(
         if (mine == loads && files.isCurrent(gateway)) local.update { it.copy(phoneStorage = block) }
     }
 
-    private suspend fun readPhoneImport(
-        mine: Int,
-        gateway: io.github.eslamasabry.oc.core.domain.FileGateway,
-    ) {
-        val ref = ref ?: return
-        val transfer = phoneTransfers.singleOrNull() ?: return
-        val can = transfer.canAdd(ref, local.value.path)
+    private suspend fun readPhoneImport(mine: Int, gateway: io.github.eslamasabry.oc.core.domain.FileGateway) {
+        val can = ref?.let { connections.phoneTransfer()?.canAdd(it, local.value.path) } == true
         if (mine == loads && files.isCurrent(gateway)) local.update { it.copy(canImportFromPhone = can) }
     }
 
     override fun addFromPhone() {
-        val ref = ref ?: return
-        val transfer = phoneTransfers.singleOrNull() ?: return
-        if (!local.value.canImportFromPhone || local.value.importing) return
+        val ref = ref
+        val transfer = connections.phoneTransfer()
+        val wanted = local.value.canImportFromPhone && !local.value.importing
+        if (ref == null || transfer == null || !wanted) return
         local.update { it.copy(importing = true, addedFromPhone = null, addFromPhoneFailed = false) }
         viewModelScope.launch {
             val result = transfer.addFromPhone(ref, local.value.path)
-            val name =
-                when (result) {
-                    is Outcome.Ok -> result.value
-                    is Outcome.Failed -> null
-                }
-            local.update {
-                it.copy(
-                    importing = false,
-                    addedFromPhone = name,
-                    addFromPhoneFailed = result is Outcome.Failed,
-                )
-            }
+            val name = (result as? Outcome.Ok<String?>)?.value
+            val failed = result is Outcome.Failed
+            local.update { it.copy(importing = false, addedFromPhone = name, addFromPhoneFailed = failed) }
             if (name != null) load()
         }
     }

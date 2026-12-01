@@ -95,12 +95,11 @@ class FolderViewModelTest {
     private fun phoneVm(path: String, transfer: FakePhoneTransfer, gateway: FakeFileGateway = FakeFileGateway(tree)) =
         FolderViewModel(
             FilesRoute.Folder(conversation, path),
-            FakeConnections(gateway),
+            FakeConnections(gateway, transfer = transfer),
             StackNavigator(ChatRoute(conversation)),
             emptySet(),
             FakeMentions(),
             emptySet(),
-            phoneTransfers = setOf(transfer),
         )
 
     @Test

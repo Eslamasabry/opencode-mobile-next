@@ -55,7 +55,10 @@ internal class FakeConnections(
     var changesResult: Outcome<ImmutableList<io.github.eslamasabry.oc.core.model.VersionControlFile>> =
         Outcome.Failed(Failure.Unavailable(FeatureId("projectManagement"))),
     var notGit: Boolean = false,
+    var transfer: PhoneFileTransfer? = null,
 ) : FilesConnections {
+    override fun phoneTransfer(): PhoneFileTransfer? = transfer
+
     override suspend fun changes(ref: ConversationRef) = changesResult
 
     override suspend fun notGitRepository(ref: ConversationRef): Boolean = notGit

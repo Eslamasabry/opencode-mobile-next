@@ -249,7 +249,6 @@ public class FileViewModel(
     private val storageAccess: Set<SharedStorageAccess> = emptySet(),
     private val phoneFiles: Set<PhoneFiles> = emptySet(),
     lastKnownPorts: Set<FilesLastKnown> = emptySet(),
-    private val phoneTransfers: Set<PhoneFileTransfer> = emptySet(),
 ) : ViewModel(), FileActions {
     private val lastKnown = lastKnownPorts.singleOrNull()
     private val keptKey = route.place.keptKey(FilePaths.normalize(route.path))
@@ -414,7 +413,7 @@ public class FileViewModel(
                     val localFile =
                         ref != null && phoneFiles.singleOrNull()?.available(ref, route.path) == true
                     val saveLocal =
-                        ref != null && phoneTransfers.singleOrNull()?.canSave(ref, route.path) == true
+                        ref != null && connections.phoneTransfer()?.canSave(ref, route.path) == true
                     if (mine != loads) return@launch
                     local.update {
                         it.copy(
@@ -839,9 +838,10 @@ public class FileViewModel(
     }
 
     override fun saveToPhone() {
-        val transfer = phoneTransfers.singleOrNull() ?: return
-        val ref = ref ?: return
-        if (!local.value.savesUnread || local.value.saving) return
+        val transfer = connections.phoneTransfer()
+        val ref = ref
+        val wanted = local.value.savesUnread && !local.value.saving
+        if (transfer == null || ref == null || !wanted) return
         local.update { it.copy(saving = true, notice = null) }
         viewModelScope.launch {
             val notice =

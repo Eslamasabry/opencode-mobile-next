@@ -136,17 +136,17 @@ class LoginRedirect(private val session: SessionStore) {
     }
 
     private object FolderCalls : FolderActions {
-        override fun back() {}
+        override fun back() = Unit
 
-        override fun retry() {}
+        override fun retry() = Unit
 
-        override fun open(node: FileNode) {}
+        override fun open(node: FileNode) = Unit
 
-        override fun toggleSourceFirst() {}
+        override fun toggleSourceFirst() = Unit
 
-        override fun toggleHidden() {}
+        override fun toggleHidden() = Unit
 
-        override fun search(query: String) {}
+        override fun search(query: String) = Unit
     }
 
     private val folder =

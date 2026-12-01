@@ -105,7 +105,6 @@ class FileViewModelTest {
         val connections: FakeConnections = FakeConnections(FakeFileGateway(contents = files)),
         val saver: FileSaver? = null,
         shared: WifiShare? = null,
-        val transfer: FakePhoneTransfer? = null,
     ) {
         val nav =
             StackNavigator(
@@ -129,7 +128,6 @@ class FileViewModelTest {
                 setOfNotNull(saver),
                 NoFileLinks(),
                 emptySet(),
-                phoneTransfers = setOfNotNull(transfer),
             )
     }
 
@@ -245,12 +243,12 @@ class FileViewModelTest {
             // About 20 MB: over the viewer's read limit, so the viewer never holds it.
             val apk = FileContent("AAAA".repeat(6_990_507), "binary", "base64", null)
             val transfer = FakePhoneTransfer()
+            val built = mapOf("app-release.apk" to apk)
             val setup =
                 Setup(
                     this,
                     "app-release.apk",
-                    connections = FakeConnections(FakeFileGateway(contents = mapOf("app-release.apk" to apk))),
-                    transfer = transfer,
+                    connections = FakeConnections(FakeFileGateway(contents = built), transfer = transfer),
                 )
             val ui = setup.vm.state.value
             assertEquals(FilePhase.Failed, ui.phase)
@@ -272,7 +270,8 @@ class FileViewModelTest {
     @Test
     fun `I166-FILES-SAVE a file that is not on this phone offers no Save to phone`() = runTest {
         val elsewhere = FakePhoneTransfer(local = emptySet())
-        val setup = Setup(this, "README.md", transfer = elsewhere)
+        val here = FakeConnections(FakeFileGateway(contents = files), transfer = elsewhere)
+        val setup = Setup(this, "README.md", connections = here)
         assertFalse(setup.vm.state.value.canSaveLocal)
         setup.vm.saveToPhone()
         assertTrue(elsewhere.saved.isEmpty())
