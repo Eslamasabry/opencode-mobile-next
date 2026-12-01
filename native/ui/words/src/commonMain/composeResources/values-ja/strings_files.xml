@@ -30,6 +30,6 @@
     <string name="filesReasonSaveBody">このファイルはこのスマートフォンにあります。ほかのアプリで開くには、スマートフォンのストレージに保存してください。</string>
     <string name="filesAddFromPhone">スマートフォンから追加</string>
     <string name="filesAddingFromPhone">ファイルを追加しています…</string>
-    <string name="filesAddedFromPhone">%1$s を追加しました</string>
+    <string name="filesAddedFromPhone">%1$sを追加しました</string>
     <string name="filesAddFromPhoneFailed">そのファイルを追加できませんでした。何も変更されていません。もう一度お試しください。</string>
 </resources>
