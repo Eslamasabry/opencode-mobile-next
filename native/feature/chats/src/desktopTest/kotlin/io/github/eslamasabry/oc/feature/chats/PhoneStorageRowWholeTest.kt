@@ -259,6 +259,18 @@ class PhoneStorageRowWholeTest {
         assertTapAsks("chats-new-phone-storage", newSheet) { fresh.asked }
 
     @Test
+    fun `B-373 the New project description is whole at 360 dp`() {
+        val words =
+            mapOf(
+                "en" to "Makes a folder in your projects, with Git",
+                "ar" to "ينشئ مجلدًا في مشاريعك، مع Git",
+            )
+        for (case in cases) scene(case, { newSheet(PhoneStorageAccess.Off) }) {
+            assertWhole(words.getValue(case.locale), case.label)
+        }
+    }
+
+    @Test
     fun `B-373 the Phone storage row stands clear of the New project row above it at 360 dp`() {
         for (case in cases) scene(case, { newSheet(PhoneStorageAccess.Off) }) {
             val above = onNodeWithTag("new-project-row").getUnclippedBoundsInRoot()

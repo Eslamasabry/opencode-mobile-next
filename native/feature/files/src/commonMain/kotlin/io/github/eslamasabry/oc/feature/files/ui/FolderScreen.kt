@@ -852,5 +852,5 @@ internal fun folderBarActions(
     )
 }
 
-/** Lines the phone-storage row's explanation may take: it says what the access gives, so it is never cut. */
-private const val PHONE_STORAGE_LINES = 3
+/** The phone-storage row says what the access gives and what a tap opens, so it takes every line it needs. */
+private const val PHONE_STORAGE_LINES = Int.MAX_VALUE
