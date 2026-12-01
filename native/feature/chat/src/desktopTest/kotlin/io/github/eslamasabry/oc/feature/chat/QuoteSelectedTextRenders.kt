@@ -32,7 +32,9 @@ import io.github.eslamasabry.oc.feature.chat.composer.ComposerHost
 import io.github.eslamasabry.oc.feature.chat.composer.ComposerTarget
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerActions
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerUi
+import io.github.eslamasabry.oc.feature.chat.presentation.ChatOutside
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatPresenter
+import io.github.eslamasabry.oc.feature.chat.presentation.LinkCheck
 import io.github.eslamasabry.oc.feature.chat.ui.ChatScreen
 import io.github.eslamasabry.oc.feature.chat.world.ComposerModel
 import io.github.eslamasabry.oc.feature.chat.world.ComposerModels
@@ -72,6 +74,20 @@ class QuoteSelectedTextRenders {
                 ?: File("build/quote-selected-text")
         ).also(File::mkdirs)
 
+    /** Stands for the app's platform side; nothing leaves the test. */
+    private val outside =
+        object : ChatOutside {
+            override fun mask(text: String): String = text
+
+            override fun copy(text: String): Boolean = true
+
+            override fun share(text: String): Boolean = true
+
+            override fun checkLink(url: String): LinkCheck = LinkCheck.Ask("example.com")
+
+            override fun openLink(url: String): Boolean = false
+        }
+
     private val composerActions =
         object : BasicComposerActions {
             override fun draftChanged(text: String) = Unit
@@ -108,7 +124,8 @@ class QuoteSelectedTextRenders {
         val world = FakeChatWorld()
         world.transcript.value = stateOf(*turn(1, ask = PROMPT, answer = ANSWER).toTypedArray())
         world.title.value = "Quote a message"
-        val presenter = ChatPresenter(world, RecordingNavigator(), Immediate)
+        // The menu offers Select text and Quote only where the app can reach the platform (an outside is wired).
+        val presenter = ChatPresenter(world, RecordingNavigator(), Immediate, outside = outside)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val states = presenter.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
         val composer = host(draft)
