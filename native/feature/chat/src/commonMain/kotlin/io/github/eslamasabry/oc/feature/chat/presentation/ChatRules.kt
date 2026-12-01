@@ -516,10 +516,8 @@ public object QuoteRules {
      */
     public fun carries(typed: String, commands: Collection<String>): Boolean {
         val line = typed.trim()
-        if (!line.startsWith("/")) return true
         val word = line.substringBefore(' ').substringBefore('\n')
-        if (word == line) return false
-        return word.removePrefix("/") !in commands
+        return !line.startsWith("/") || (word != line && word.removePrefix("/") !in commands)
     }
 
     private val SPACES = Regex("\\s+")

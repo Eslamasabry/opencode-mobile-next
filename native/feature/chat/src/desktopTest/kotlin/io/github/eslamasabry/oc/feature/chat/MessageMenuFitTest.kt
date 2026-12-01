@@ -125,9 +125,10 @@ class MessageMenuFitTest {
             val row = onNodeWithText("Delete message", useUnmergedTree = true).fetchSemanticsNode()
             val top = row.positionInRoot.y
             val bottom = top + row.size.height
+            val menu = "${panel.top}..${panel.bottom}"
             assertTrue(
                 top >= panel.top && bottom <= panel.bottom,
-                "Delete message lies whole in the open menu: words $top..$bottom, menu ${panel.top}..${panel.bottom} px",
+                "Delete message lies whole in the open menu: words $top..$bottom, menu $menu px",
             )
         }
 

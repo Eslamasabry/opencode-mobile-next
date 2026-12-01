@@ -74,12 +74,13 @@ class ComposerQuoteChipTest {
                 onStop = {},
                 stopping = { false },
                 sendLater = { later += it },
-                quote = { held },
+            ).apply {
+                quote = { held }
                 clearQuote = { id ->
                     cleared += id
                     if (held?.id == id) held = null
-                },
-            )
+                }
+            }
         val ui =
             BasicComposerUi(
                 available = true,

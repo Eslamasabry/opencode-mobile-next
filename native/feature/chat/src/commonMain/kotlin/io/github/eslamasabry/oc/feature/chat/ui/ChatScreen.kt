@@ -703,10 +703,11 @@ public fun ChatScreen(
                 modelPickerDone = { id -> if (modelPicker == id) modelPicker = null },
                 modelCycleRequest = { modelCycle },
                 modelCycleDone = { id -> if (modelCycle?.id == id) modelCycle = null },
+            ).apply {
                 // Issue 165 (lead decision OQ-12): the quote rides as a chip in the box until Send or its x.
-                quote = { latest.quote?.let { ComposerQuote(it.id, it.text) } },
-                clearQuote = actions::clearQuote,
-            )
+                quote = { latest.quote?.let { ComposerQuote(it.id, it.text) } }
+                clearQuote = actions::clearQuote
+            }
         }
 
     val commandEntries =
