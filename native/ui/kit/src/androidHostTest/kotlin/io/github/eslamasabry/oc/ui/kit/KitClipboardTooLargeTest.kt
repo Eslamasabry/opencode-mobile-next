@@ -47,7 +47,7 @@ class TightBinderClipboard {
         var failure: () -> Exception = { wrapped() }
         var stored: ClipData? = null
 
-        /** What `ClipboardManager.setPrimaryClip` really throws: the RemoteException rethrown from the system server. */
+        /** What `ClipboardManager.setPrimaryClip` really throws: the system server's RemoteException, rethrown. */
         fun wrapped(): Exception = RuntimeException(TransactionTooLargeException("data parcel size 4000000 bytes"))
     }
 }

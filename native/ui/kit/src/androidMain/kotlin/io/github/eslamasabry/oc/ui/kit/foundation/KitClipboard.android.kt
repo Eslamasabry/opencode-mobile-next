@@ -38,7 +38,9 @@ public object KitAndroidClipboard {
  * Shorter starts tried, in order, when a whole text is too large for the process's 1 MB Binder buffer:
  * 200 000 UTF-16 units is about 400 KB, the second try leaves room when the buffer is already busy.
  */
-private val CUT_CHARS = intArrayOf(200_000, 20_000)
+private val CUT_CHARS = intArrayOf(FIRST_CUT_CHARS, LAST_CUT_CHARS)
+private const val FIRST_CUT_CHARS = 200_000
+private const val LAST_CUT_CHARS = 20_000
 
 /**
  * Sets [clip] through [set]. A clip too large for one Binder transaction is set again with only its start, under the
@@ -72,9 +74,8 @@ private const val MAX_CAUSE_DEPTH = 8
 
 /** The clip's first text cut to at most [chars] units, never inside a surrogate pair; null if nothing to cut. */
 private fun startOf(clip: ClipData, chars: Int): ClipData? {
-    if (clip.itemCount == 0) return null
-    val text = clip.getItemAt(0).text ?: return null
-    if (text.length <= chars) return null
+    val text = clip.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
+    if (text == null || text.length <= chars) return null
     val end = if (text[chars - 1].isHighSurrogate()) chars - 1 else chars
     return ClipData(clip.description, ClipData.Item(text.subSequence(0, end)))
 }
