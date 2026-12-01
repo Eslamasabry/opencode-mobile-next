@@ -1,6 +1,7 @@
 package io.github.eslamasabry.oc.feature.files
 
 import io.github.eslamasabry.oc.core.model.FileNode
+import io.github.eslamasabry.oc.core.testing.TestDispatchers
 import io.github.eslamasabry.oc.feature.files.presentation.FolderPhase
 import io.github.eslamasabry.oc.feature.files.presentation.FolderViewModel
 import io.github.eslamasabry.oc.ui.routes.ChatRoute
@@ -72,6 +73,7 @@ class FolderViewModelTest {
                     emptySet(),
                     FakeMentions(),
                     setOfNotNull(a),
+                    TestDispatchers(UnconfinedTestDispatcher(testScheduler)),
                 )
             val top = model("", access)
             assertEquals(off, top.state.value.phoneStorage)
@@ -90,6 +92,7 @@ class FolderViewModelTest {
             emptySet(),
             FakeMentions(),
             emptySet(),
+            TestDispatchers(UnconfinedTestDispatcher()), // on Main's test scheduler
         )
 
     private val refreshFailed: io.github.eslamasabry.oc.core.common.Outcome<
@@ -153,6 +156,7 @@ class FolderViewModelTest {
                     emptySet(),
                     FakeMentions(),
                     emptySet(),
+                    TestDispatchers(UnconfinedTestDispatcher(testScheduler)),
                 )
             model.open(FileNode("lib", "lib", true))
             assertEquals(FilesRoute.Folder(conversation, "lib"), nav.top.value)

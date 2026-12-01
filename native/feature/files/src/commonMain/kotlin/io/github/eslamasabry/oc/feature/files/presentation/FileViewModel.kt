@@ -10,6 +10,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import io.github.eslamasabry.oc.core.common.AppCoroutineScope
+import io.github.eslamasabry.oc.core.common.AppDispatchers
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.MediaProblem
 import io.github.eslamasabry.oc.core.common.Outcome
@@ -229,6 +230,7 @@ public class FileViewModel(
     private val savers: Set<FileSaver>,
     private val links: FileLinks,
     private val preferences: Set<FilesReaderPreferences>,
+    private val dispatchers: AppDispatchers,
     private val storageAccess: Set<SharedStorageAccess> = emptySet(),
     private val phoneFiles: Set<PhoneFiles> = emptySet(),
     lastKnownPorts: Set<FilesLastKnown> = emptySet(),
@@ -403,7 +405,7 @@ public class FileViewModel(
                                 localFile && route.path.endsWith(".apk", ignoreCase = true),
                         )
                     }
-                    val opened = ProjectFiles.open(gateway, route.path, route.line)
+                    val opened = ProjectFiles.open(gateway, route.path, route.line, dispatchers.default)
                     if (
                         mine != loads ||
                             !files.isCurrent(gateway) ||

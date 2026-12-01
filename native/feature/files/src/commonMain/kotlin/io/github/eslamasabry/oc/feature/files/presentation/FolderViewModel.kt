@@ -9,6 +9,7 @@ import dev.zacsweers.metro.AssistedInject
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
+import io.github.eslamasabry.oc.core.common.AppDispatchers
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.model.FileNode
@@ -203,6 +204,7 @@ public class FolderViewModel(
     private val preferences: Set<FilesReaderPreferences>,
     private val mentions: ComposerMentions,
     private val storageAccess: Set<FilesStorageAccess>,
+    private val dispatchers: AppDispatchers,
     lastKnownPorts: Set<FilesLastKnown> = emptySet(),
 ) : ViewModel(), FolderActions {
     private val lastKnown = lastKnownPorts.singleOrNull()
@@ -636,7 +638,7 @@ public class FolderViewModel(
         closeActions()
         local.update { it.copy(attaching = true, attachNotice = null) }
         viewModelScope.launch {
-            val file = ProjectFiles.open(gateway, node.path)
+            val file = ProjectFiles.open(gateway, node.path, decodeDispatcher = dispatchers.default)
             if (!files.isCurrent(gateway)) {
                 local.update { it.copy(attaching = false, attachNotice = FileNotice.AttachFailed) }
                 return@launch

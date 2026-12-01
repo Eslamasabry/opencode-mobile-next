@@ -1,5 +1,6 @@
 package io.github.eslamasabry.oc.engine.files
 
+import io.github.eslamasabry.oc.core.common.CommonBindings
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.MediaProblem
 import io.github.eslamasabry.oc.core.common.Outcome
@@ -8,6 +9,8 @@ import io.github.eslamasabry.oc.core.model.FileContent
 import io.github.eslamasabry.oc.core.model.FileNode
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
 
 /** One opened file: its exact bytes and what the viewer draws. */
 public class OpenedFile(public val data: FileData, public val body: FileBody)
@@ -30,33 +33,43 @@ public object ProjectFiles {
                 )
         }
 
-    public suspend fun open(gateway: FileGateway, path: String, line: Int? = null): Outcome<OpenedFile> =
-        open(gateway, path, line, ::previewOf)
+    /**
+     * Reads [path] and builds its preview on [decodeDispatcher]: decoding up to 16 MiB never runs on the caller's
+     * (on the phone, the main) thread.
+     */
+    public suspend fun open(
+        gateway: FileGateway,
+        path: String,
+        line: Int? = null,
+        decodeDispatcher: CoroutineDispatcher = CommonBindings.dispatchers().default,
+    ): Outcome<OpenedFile> = open(gateway, path, line, decodeDispatcher, ::previewOf)
 
     /** [open] with the decoding step given: a test hands in one that fails the way a phone can. */
     internal suspend fun open(
         gateway: FileGateway,
         path: String,
         line: Int?,
+        decodeDispatcher: CoroutineDispatcher = CommonBindings.dispatchers().default,
         preview: (String, FileContent, Int?) -> OpenedFile?,
     ): Outcome<OpenedFile> =
         // A path below the project reaches here already relative. One still starting with a slash lies
         // outside it, and the server only reads inside the project: dropping the slash would glue it onto
         // the project folder and read a file that was never meant, so it is refused as not readable.
         if (path.startsWith("/")) Outcome.Failed(Failure.Media(MediaProblem.FileDenied))
-        else openInside(gateway, FilePaths.normalize(path), line, preview)
+        else openInside(gateway, FilePaths.normalize(path), line, decodeDispatcher, preview)
 
     private suspend fun openInside(
         gateway: FileGateway,
         normal: String,
         line: Int?,
+        decodeDispatcher: CoroutineDispatcher,
         preview: (String, FileContent, Int?) -> OpenedFile?,
     ): Outcome<OpenedFile> =
         when (val read = gateway.fileContent(normal)) {
             is Outcome.Failed -> read
             is Outcome.Ok ->
                 if (FilePreview.tooBig(read.value)) Outcome.Failed(Failure.Media(MediaProblem.FileTooBig))
-                else built(normal, read.value, line, preview)
+                else withContext(decodeDispatcher) { built(normal, read.value, line, preview) }
         }
 
     /**

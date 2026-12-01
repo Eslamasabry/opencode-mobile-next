@@ -5,6 +5,7 @@ import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.MediaProblem
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.model.FileContent
+import io.github.eslamasabry.oc.core.testing.TestDispatchers
 import io.github.eslamasabry.oc.engine.files.FileBody
 import io.github.eslamasabry.oc.engine.files.FileData
 import io.github.eslamasabry.oc.engine.files.FileHandoff
@@ -128,6 +129,7 @@ class FileViewModelTest {
                 setOfNotNull(saver),
                 NoFileLinks(),
                 emptySet(),
+                TestDispatchers(UnconfinedTestDispatcher(scope.testScheduler)),
             )
     }
 
