@@ -1149,8 +1149,8 @@ private const val CLAUDE_CODE = "Claude Code"
 /** Why the conversations failed, raw under Details; a failure without words still leaves its step to copy. */
 @Composable
 private fun ImportFailureFold(failure: Failure?) {
-    val reason =
-        remember(failure) { Redactor().details(listOfNotNull("import-list", failure?.details?.text).joinToString("\n")) }
+    val raw = listOfNotNull("import-list", failure?.details?.text).joinToString("\n")
+    val reason = remember(raw) { Redactor().details(raw) }
     KitDetailsFold(
         label = stringResource(Res.string.kitDetails),
         copyLabel = stringResource(Res.string.kitCopyAll),

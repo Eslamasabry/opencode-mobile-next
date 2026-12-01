@@ -88,10 +88,13 @@ class AgentErrorPlainWordsRenders {
                 "computer-no-answer" to { AgentsScreen(silentComputer, AgentsBentoTest.Recorder()) },
                 "computer-password" to { AgentsScreen(lockedComputer, AgentsBentoTest.Recorder()) },
             )
-        for ((name, scene) in scenes)
-            for (locale in listOf("en", "ar"))
-                for (mode in listOf(AppearanceMode.Light, AppearanceMode.Dark))
-                    for (scale in listOf(1f, 1.3f)) shoot(name, locale, mode, scale, scene)
+        for ((name, scene) in scenes) shootEach(name, scene)
+    }
+
+    private fun shootEach(name: String, scene: @Composable () -> Unit) {
+        for (locale in listOf("en", "ar"))
+            for (mode in listOf(AppearanceMode.Light, AppearanceMode.Dark))
+                for (scale in listOf(1f, 1.3f)) shoot(name, locale, mode, scale, scene)
     }
 
     private fun shoot(
