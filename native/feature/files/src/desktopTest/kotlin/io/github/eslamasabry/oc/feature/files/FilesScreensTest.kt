@@ -321,6 +321,10 @@ class FilesScreensTest {
             val calls = FileCalls()
             setContent { Themed { FileScreen(bigApk, calls) } }
             onNodeWithText("This file is too big to show here.").assertExists()
+            // The words above the button name the button's act, not Open with.
+            val saveWords = "It is on this phone. Save it to your phone's storage to open it in another app."
+            onNodeWithText(saveWords).assertExists()
+            onNodeWithText("choose Open with", substring = true).assertDoesNotExist()
             onNodeWithText("Save to phone").performClick()
             assertEquals(listOf("saveToPhone"), calls.calls)
             onNodeWithContentDescription("More actions").performClick()

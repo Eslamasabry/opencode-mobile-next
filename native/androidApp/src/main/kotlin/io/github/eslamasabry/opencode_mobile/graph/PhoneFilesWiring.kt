@@ -241,7 +241,9 @@ internal object PhoneTransferRules {
     /** The last part of a picked document's name, without control or direction marks, a leading dot or a path. */
     fun safeName(raw: String?): String {
         val last = raw.orEmpty().substringAfterLast('/').substringAfterLast('\\')
-        val clean = last.replace(invisible, "").replace(reserved, "_").trim().trimStart('.').trim().trimEnd('.')
+        val clean =
+            last.replace(invisible, "").replace(reserved, "_").trim().trimStart('.').trim()
+                .trimEnd { it == '.' || it.isWhitespace() }
         return fit(clean.ifEmpty { FALLBACK_NAME })
     }
 

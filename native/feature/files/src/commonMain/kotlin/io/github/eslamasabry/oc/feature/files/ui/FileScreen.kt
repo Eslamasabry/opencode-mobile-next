@@ -396,7 +396,7 @@ private fun Body(state: FileUi, actions: FileActions) {
                 )
             } else {
                 val body =
-                    if (state.savesUnread && !state.canOpenLocal) Res.string.filesReasonSaveBody
+                    if (state.savesUnread) Res.string.filesReasonSaveBody
                     else reasonBody(reason, onPhone = state.canOpenLocal)
                 KitStateView(
                     kind = KitStateKind.Error,

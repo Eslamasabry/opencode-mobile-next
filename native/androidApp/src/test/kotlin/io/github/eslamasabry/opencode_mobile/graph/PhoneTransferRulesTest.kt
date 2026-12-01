@@ -41,6 +41,15 @@ class PhoneTransferRulesTest {
     }
 
     @Test
+    fun `I166-FILES-ADD a picked name never ends in a space or a dot`() {
+        assertEquals("foo", PhoneTransferRules.safeName("foo ."))
+        assertEquals("foo", PhoneTransferRules.safeName("foo. ."))
+        assertEquals("report.pdf", PhoneTransferRules.safeName("report.pdf . "))
+        assertEquals("a b", PhoneTransferRules.safeName("a b\t."))
+        assertEquals(PhoneTransferRules.FALLBACK_NAME, PhoneTransferRules.safeName(" . . "))
+    }
+
+    @Test
     fun `I166-FILES-ADD an existing name is never overwritten, the copy takes the next free name`() {
         val taken = setOf("photo.jpg", "photo (2).jpg")
         assertEquals("photo (3).jpg", PhoneTransferRules.freeName("photo.jpg", taken::contains))
