@@ -2,11 +2,11 @@ package io.github.eslamasabry.opencode_mobile
 
 /**
  * The app's own preload for the agents' helper (`node --require`). It remembers what esbuild built and minified for
- * the helper's built-in plug-ins, so the next start skips that work. The bytes are ours: written into the phone's Linux at every
- * launch, never downloaded, and no package file is edited. It stores only esbuild's output, and every step in it is
- * guarded, so a failure inside it falls back to the real esbuild call. It works only inside the helper's own
- * processes, caches only builds of the pinned install's built-in plug-ins, and takes itself out of NODE_OPTIONS at
- * once so no agent or project build inherits it. Kept free of the dollar sign so the text is the same everywhere it
+ * the helper's built-in plug-ins, so the next start skips that work. The bytes are ours: written into the phone's
+ * Linux at every launch, never downloaded, and no package file is edited. It stores only esbuild's output, and every
+ * step in it is guarded, so a failure inside it falls back to the real esbuild call. It works only inside the
+ * helper's own processes, caches only builds of the pinned install's built-in plug-ins and their minified form, and
+ * takes itself out of NODE_OPTIONS at once so no agent or project build inherits it. Kept free of the dollar sign so the text is the same everywhere it
  * is copied (the launch script writes it from a quoted here-document).
  */
 internal object EsbuildCacheHook {
