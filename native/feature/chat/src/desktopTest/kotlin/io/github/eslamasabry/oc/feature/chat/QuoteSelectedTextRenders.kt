@@ -61,18 +61,11 @@ import kotlinx.coroutines.flow.SharingStarted
 /**
  * Capture only (nothing asserted): issue 165 on the real chat page with the real message box, 360 dp. The menu with
  * Quote, then the box after it; "Select text" with a passage chosen, then the box, which already held words, after
- * its Quote. Writes PNGs to `~/render-out/quote-selected-text` on the picture server, or `build/quote-selected-text`
- * so test runs return them via render-pull.
+ * its Quote. Writes PNGs to `build/quote-selected-text` so test runs return them via render-pull.
  */
 @OptIn(ExperimentalTestApi::class)
 class QuoteSelectedTextRenders {
-    private val out: File =
-        (
-            File(System.getProperty("user.home"), "render-out")
-                .takeIf { it.isDirectory }
-                ?.resolve("quote-selected-text")
-                ?: File("build/quote-selected-text")
-        ).also(File::mkdirs)
+    private val out: File = File("build/quote-selected-text").also(File::mkdirs)
 
     /** Stands for the app's platform side; nothing leaves the test. */
     private val outside =
