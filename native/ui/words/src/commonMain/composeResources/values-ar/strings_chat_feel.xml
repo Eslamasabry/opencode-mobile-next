@@ -16,4 +16,5 @@
     <string name="chatFeelDone">تم</string>
     <string name="chatFeelPictureLoading">جارٍ فتح الصورة…</string>
     <string name="chatFeelPictureFailed">لا يمكن عرض هذه الصورة هنا.</string>
+    <string name="chatFeelQuoteRemove">إزالة الاقتباس</string>
 </resources>

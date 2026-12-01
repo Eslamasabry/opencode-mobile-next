@@ -492,14 +492,35 @@ public data class LinkRetryFacts(
 }
 
 /**
- * Formats [passage] as a Markdown block quote and joins it onto [existing] words in the message
- * box. Outer blank lines of [passage] are dropped; inner blank lines keep `>`. A blank [passage]
- * leaves [existing] untouched.
+ * Issue 165 (lead decision OQ-12): the message Send makes from a held quote: [passage] as a Markdown block quote, a
+ * blank line, then [message] as it was typed. Outer blank lines of [passage] go; inner ones keep `>`. A blank
+ * [passage] sends [message] alone; a blank [message] sends the quote alone.
  */
-public fun formatQuotedReply(passage: String, existing: String): String {
+public fun formatQuotedReply(passage: String, message: String): String {
     val lines = passage.lines().dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }
-    if (lines.isEmpty()) return existing
-    val quote = lines.joinToString("\n") { if (it.isBlank()) ">" else "> $it" } + "\n\n"
-    val before = existing.lines().dropLastWhile { it.isBlank() }
-    return if (before.isEmpty()) quote else before.joinToString("\n") + "\n\n" + quote
+    if (lines.isEmpty()) return message
+    val quote = lines.joinToString("\n") { if (it.isBlank()) ">" else "> $it" }
+    return if (message.isBlank()) quote else "$quote\n\n$message"
+}
+
+/** Issue 165: the quote chip's rules, pure. */
+public object QuoteRules {
+    /** The chip's words: the passage's first line that has any, its runs of spaces made one. */
+    public fun preview(passage: String): String =
+        passage.lines().firstOrNull { it.isNotBlank() }.orEmpty().trim().replace(SPACES, " ")
+
+    /**
+     * Whether a send of [typed] takes the held quote. A command never does (it would stop being one): a bare `/word`
+     * (the app's own commands are bare words) or a `/name` the server offers ([commands]) followed by its arguments.
+     * The quote then waits for the next message.
+     */
+    public fun carries(typed: String, commands: Collection<String>): Boolean {
+        val line = typed.trim()
+        if (!line.startsWith("/")) return true
+        val word = line.substringBefore(' ').substringBefore('\n')
+        if (word == line) return false
+        return word.removePrefix("/") !in commands
+    }
+
+    private val SPACES = Regex("\\s+")
 }

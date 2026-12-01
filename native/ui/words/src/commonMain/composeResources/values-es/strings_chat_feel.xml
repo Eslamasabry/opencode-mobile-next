@@ -18,4 +18,5 @@
     <string name="chatFeelDone">Listo</string>
     <string name="chatFeelPictureLoading">Abriendo la imagen…</string>
     <string name="chatFeelPictureFailed">Esta imagen no se puede mostrar aquí.</string>
+    <string name="chatFeelQuoteRemove">Quitar la cita</string>
 </resources>

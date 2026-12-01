@@ -108,6 +108,7 @@ internal data class ChatLocal(
     val leaving: Boolean = false,
     val select: SelectTextUi? = null,
     val insert: ClipUi? = null,
+    val quote: QuoteUi? = null,
     val linkRefused: Boolean = false,
     val picture: PictureUi? = null,
     val confirmedPaths: PersistentSet<String> = persistentSetOf(),
@@ -623,6 +624,7 @@ public class ChatPresenter(
                 ),
             select = l.select,
             insert = l.insert,
+            quote = l.quote,
             picture = l.picture,
             readAloud = l.readAloud,
             confirmedPaths = l.confirmedPaths,
@@ -1921,11 +1923,12 @@ public class ChatPresenter(
     override fun quoteSelection(text: String) {
         val chosen = text.takeIf { it.isNotBlank() }
         local.update {
-            it.copy(
-                select = null,
-                insert = chosen?.let { words -> ClipUi(nextId++, words, quote = true) } ?: it.insert,
-            )
+            it.copy(select = null, quote = chosen?.let { words -> QuoteUi(nextId++, words) } ?: it.quote)
         }
+    }
+
+    override fun clearQuote(id: Long) {
+        local.update { if (it.quote?.id == id) it.copy(quote = null) else it }
     }
 
     override val pictureScope: String get() = world.ref.profileId.raw

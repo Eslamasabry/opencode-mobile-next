@@ -18,4 +18,5 @@
     <string name="chatFeelDone">完成</string>
     <string name="chatFeelPictureLoading">正在打开图片…</string>
     <string name="chatFeelPictureFailed">无法在这里显示此图片。</string>
+    <string name="chatFeelQuoteRemove">移除引用</string>
 </resources>

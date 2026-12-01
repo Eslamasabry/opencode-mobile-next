@@ -47,6 +47,7 @@ import io.github.eslamasabry.oc.feature.chat.composer.ChatPromptsDoor
 import io.github.eslamasabry.oc.feature.chat.composer.ComposerChrome
 import io.github.eslamasabry.oc.feature.chat.composer.ComposerHost
 import io.github.eslamasabry.oc.feature.chat.composer.ComposerTarget
+import io.github.eslamasabry.oc.feature.chat.composer.ComposerQuote
 import io.github.eslamasabry.oc.feature.chat.composer.InsertRequest
 import io.github.eslamasabry.oc.feature.chat.composer.PictureRequest
 import io.github.eslamasabry.oc.ui.kit.content.image.KitGalleryPicture
@@ -631,7 +632,7 @@ public fun ChatScreen(
                 // with cards (S5).
                 pendingInsert = {
                     commandInsert
-                        ?: latest.insert?.let { InsertRequest(it.id, it.text, replace = !it.quote, quote = it.quote) }
+                        ?: latest.insert?.let { InsertRequest(it.id, it.text, replace = true) }
                         ?: startState.insert?.let {
                             InsertRequest(it.id, it.text, replace = true, onlyIfEmpty = true)
                         }
@@ -702,6 +703,9 @@ public fun ChatScreen(
                 modelPickerDone = { id -> if (modelPicker == id) modelPicker = null },
                 modelCycleRequest = { modelCycle },
                 modelCycleDone = { id -> if (modelCycle?.id == id) modelCycle = null },
+                // Issue 165 (lead decision OQ-12): the quote rides as a chip in the box until Send or its x.
+                quote = { latest.quote?.let { ComposerQuote(it.id, it.text) } },
+                clearQuote = actions::clearQuote,
             )
         }
 
@@ -1455,13 +1459,21 @@ public fun ChatScreen(
 
 /**
  * "Select text" (P12-CHAT-FEEL, issue 165): the message's words in a sheet, selectable in full
- * with the transcript's filtered menu (Copy and Select all only, R17), plus a Quote action for
- * either the selected passage or the whole message.
+ * with the transcript's filtered menu (Copy and Select all only, R17, plus Quote). Its two actions
+ * work on the selected passage, or the whole message when nothing is selected: Quote holds it for
+ * the next message and closes the sheet; Copy (lead decision OQ-12: always visible beside Quote)
+ * copies it through the chat's one masked copy and leaves the sheet open.
  */
 @Composable
 private fun SelectTextSheet(select: SelectTextUi?, actions: ChatActions) {
     val field = remember(select?.id) { TextFieldState(select?.text.orEmpty()) }
     val quoteLabel = stringResource(Res.string.chatFeelQuote)
+    val chosen: (SelectTextUi) -> String = { shown ->
+        val range = field.selection
+        val start = range.min.coerceIn(0, field.text.length)
+        val end = range.max.coerceIn(start, field.text.length)
+        if (end > start) field.text.subSequence(start, end).toString() else shown.text
+    }
     KitSheet(
         visible = select != null,
         onDismissRequest = actions::closeSelection,
@@ -1472,15 +1484,15 @@ private fun SelectTextSheet(select: SelectTextUi?, actions: ChatActions) {
                 KitAction(
                     label = quoteLabel,
                     icon = KitIcons.reply,
-                    onClick = {
-                        val range = field.selection
-                        val start = range.min.coerceIn(0, field.text.length)
-                        val end = range.max.coerceIn(start, field.text.length)
-                        val chosen =
-                            if (end > start) field.text.subSequence(start, end).toString()
-                            else shown.text
-                        actions.quoteSelection(chosen)
-                    },
+                    onClick = { actions.quoteSelection(chosen(shown)) },
+                )
+            },
+        secondary =
+            select?.let { shown ->
+                KitAction(
+                    label = stringResource(Res.string.kitCopy),
+                    icon = KitIcons.copy,
+                    onClick = { actions.copyText(chosen(shown)) },
                 )
             },
     ) {

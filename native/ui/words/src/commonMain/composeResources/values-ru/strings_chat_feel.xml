@@ -18,4 +18,5 @@
     <string name="chatFeelDone">Готово</string>
     <string name="chatFeelPictureLoading">Открываем изображение…</string>
     <string name="chatFeelPictureFailed">Это изображение нельзя показать здесь.</string>
+    <string name="chatFeelQuoteRemove">Убрать цитату</string>
 </resources>

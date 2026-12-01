@@ -46,12 +46,18 @@ public data class InsertRequest(
     val attachments: List<PromptAttachment> = emptyList(),
     val missingAttachments: List<String> = emptyList(),
     val stillCurrent: () -> Boolean = { true },
-    /** Issue 165: formats [text] as a Markdown quote after the person's existing words. */
-    val quote: Boolean = false,
 ) {
     override fun toString(): String =
-        "InsertRequest(id=$id, textChars=${text.length}, replace=$replace, quote=$quote, " +
-            "attachments=${attachments.size}, missing=${missingAttachments.size})"
+        "InsertRequest(id=$id, textChars=${text.length}, replace=$replace, attachments=${attachments.size}, missing=${missingAttachments.size})"
+}
+
+/**
+ * Issue 165 (lead decision OQ-12): words the person chose to quote, held as a chip in the message box. Send puts them,
+ * as a Markdown quote, above the words that go; the chip's x drops them. [id] is new for each quote.
+ */
+@Immutable
+public data class ComposerQuote(val id: Long, val text: String) {
+    override fun toString(): String = "ComposerQuote(id=$id, textChars=${text.length})"
 }
 
 /**
@@ -138,6 +144,10 @@ public class ComposerChrome(
     public val loading: () -> Boolean = { false },
     /** F-023: asks the page to show the decision that waits (a tap in the box's "Waiting for your decision above…" line). */
     public val jumpToWaiting: () -> Unit = {},
+    /** Issue 165: the quote held for the next message (a chip in the box), or null. */
+    public val quote: () -> ComposerQuote? = { null },
+    /** Issue 165: the chip's x, or a send that took quote [id]: the chat drops it (a newer quote stays). */
+    public val clearQuote: (id: Long) -> Unit = {},
 )
 
 /** N-55: how the message field takes focus, registered by the composer while it is shown. */
