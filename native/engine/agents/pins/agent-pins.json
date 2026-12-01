@@ -2,11 +2,11 @@
   "schema": 1,
   "source": "lib/domain/agent_catalog.dart _builtInCatalog(), lib/builtin/agents/paseo_scripts.dart, lib/paseo/tested_versions.dart (copied verbatim; a pin moves only with an app release)",
   "paseo": {
-    "version": "0.17.3",
-    "packageLockSha256": "5fcd5dc3354c0b6ac915876597704e716eb5b9c32ba7ba3540fa6ef8821ca8cc",
+    "version": "0.18.2",
+    "packageLockSha256": "fd95c1de6d26363a6d858b37462bd3f32f799c6deb1baf21eb90397e27371618",
     "cliSha256": "2b761f40e5a6416e4aaa733f38a47d5a4639b42cc1f88fc060256d2c4ed8cf94",
-    "payloadSha256": "8620d03c3e7e6776c3bfc4d22a8875f92209a563612fe7cda63dea7512f83c09",
-    "codeTreeSha256": "dad765506bf0a72bffc5219157a8f89e994f177714eed1a5d5c96d51d039a669"
+    "payloadSha256": "5b619afde7354a76582b5fb969e346e88d49cc13a602b9a7e5812781665693cc",
+    "codeTreeSha256": "b07b287e2ce058586ea652c3b1759bad7c269bfbe612e7ee778cd2043aa7f5d5"
   },
   "node": {
     "version": "v24.23.0",
@@ -35,7 +35,8 @@
     "0.15.3",
     "0.15.4",
     "0.16.1",
-    "0.17.3"
+    "0.17.3",
+    "0.18.2"
   ],
   "agents": [
     {
