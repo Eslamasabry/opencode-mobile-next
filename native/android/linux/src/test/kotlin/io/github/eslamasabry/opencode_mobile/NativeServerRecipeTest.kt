@@ -174,11 +174,34 @@ class NativeServerRecipeTest {
             "export XDG_CONFIG_HOME=/root/.oc-opencode2/config\n" +
             "export OPENCODE_CONFIG_DIR=/root/.oc-opencode2/config/opencode\n" +
             "export OPENCODE_DB=/root/.oc-opencode2/data/opencode/opencode.db\n" +
+            "export OPENCODE_ENABLE_EXA=true\n" +
             historyGuard() + commonScriptSuffix("opencode2"), script)
         assertFalse(script.contains("AGENTS.md"))
         assertFalse(script.contains("PhoneAgentContext"))
         assertFalse(script.contains("phone_1-A"))
         assertFalse(script.contains(generation))
+    }
+
+    @Test
+    fun coldOpenCodeTwoExportsTheExaFlagBeforeServing() {
+        val script = request().restorationScript()
+        val flag = "\nexport OPENCODE_ENABLE_EXA=true\n"
+        assertTrue(flag, script.contains(flag))
+        assertTrue("before exec", script.indexOf(flag) < script.indexOf("exec opencode2 serve"))
+        val isolation = listOf(
+            "unset OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT\n",
+            "export XDG_DATA_HOME=/root/.oc-opencode2/data\n",
+            "export XDG_CACHE_HOME=/root/.oc-opencode2/cache\n",
+            "export XDG_STATE_HOME=/root/.oc-opencode2/state\n",
+            "export XDG_CONFIG_HOME=/root/.oc-opencode2/config\n",
+            "export OPENCODE_CONFIG_DIR=/root/.oc-opencode2/config/opencode\n",
+            "export OPENCODE_DB=/root/.oc-opencode2/data/opencode/opencode.db\n",
+            "export OPENCODE_SERVER_USERNAME=opencode\n",
+            NodeCompatState.SERVER_ENV,
+        )
+        for (line in isolation) {
+            assertTrue(line, script.contains(line))
+        }
     }
 
     @Test
