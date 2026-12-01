@@ -135,7 +135,7 @@ class PhoneCheckTest {
     @Test
     fun `B-LINUX-130 Claude's check ends with a sign-in read and signed-out becomes needs sign-in`() = runTest {
         val rig = Rig(Abi.Arm64V8a)
-        rig.installed(AgentId.CLAUDE, "2.1.330")
+        rig.installed(AgentId.CLAUDE, "2.1.333")
         rig.host.authResult = { _, _, _ -> AuthProjection(AuthState.SignedOut).ok() }
         val r = rig.check.run(owner, AgentId.CLAUDE)
         assertEquals(PhoneCheckFailure.NeedsSignIn, r.failure)
@@ -188,7 +188,7 @@ class PhoneCheckTest {
         val claude = catalog.byId(AgentId.CLAUDE)!!
         val sha = claude.artifactFor(AgentArchitecture.Arm64)!!.sha256
         val oldFp = io.github.eslamasabry.oc.engine.agents.json.AgentJson.encodeStrings(
-            listOf("claude", "2.1.294", sha, "0.17.3", pins.paseo.packageLockSha256, "v24.22.3"),
+            listOf("claude", "2.1.294", sha, "0.17.3", pins.paseo.packageLockSha256, "v24.23.0"),
         )
         rig.prefs.values["oc.agentPhoneGate.owner"] =
             "{\"claude\":{\"fingerprint\":${io.github.eslamasabry.oc.engine.agents.json.AgentJson.encodeStrings(listOf(oldFp)).removeSurrounding("[", "]")},\"architecture\":\"arm64\",\"activeVersion\":\"2.1.294\"}}"

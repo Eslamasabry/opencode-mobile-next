@@ -24,13 +24,13 @@ class PhoneGateTest {
     @Test
     fun `B-LINUX-134 the gate fingerprint is Dart jsonEncode of the six pins, byte for byte`() {
         assertEquals(
-            "[\"claude\",\"2.1.330\",\"6016f90cac783e367fb1aa97c768a2efb94a0128a5b46b70fb3d8fcbbd9dd444\"," +
-                "\"0.17.3\",\"5fcd5dc3354c0b6ac915876597704e716eb5b9c32ba7ba3540fa6ef8821ca8cc\",\"v24.22.3\"]",
+            "[\"claude\",\"2.1.333\",\"98fbb6645712107686cffc5813b1cf9048611ebf5b7dcc2fe843cebf95ff75b2\"," +
+                "\"0.17.3\",\"5fcd5dc3354c0b6ac915876597704e716eb5b9c32ba7ba3540fa6ef8821ca8cc\",\"v24.23.0\"]",
             PhoneGate.fingerprint(claude, AgentArchitecture.Arm64, pins),
         )
         // The x64 artifact differs, so an x64 pass can never stand in for arm64 proof.
         assertEquals(
-            "f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb",
+            "d8b4eb85b7df544a72d690779048ec5eff60c1475f00cdd4f73d0c473634967b",
             (AgentJson.parseOrNull(PhoneGate.fingerprint(claude, AgentArchitecture.X64, pins)) as JsonArray)[2]
                 .let { (it as JsonPrimitive).content },
         )
@@ -38,13 +38,13 @@ class PhoneGateTest {
 
     @Test
     fun `B-LINUX-132 an unchanged pair keeps proof and a changed pin names why a check is needed`() {
-        val v = "2.1.330"
+        val v = "2.1.333"
         val sha = claude.artifactFor(AgentArchitecture.Arm64)!!.sha256
         assertEquals(CheckRequiredReason.FirstCheck, PhoneGate.changeReason(null, claude, pins))
         assertEquals(
             CheckRequiredReason.AgentVersion,
             PhoneGate.changeReason(
-                gate("claude", "2.1.294", sha, "0.17.3", pins.paseo.packageLockSha256, "v24.22.3"),
+                gate("claude", "2.1.294", sha, "0.17.3", pins.paseo.packageLockSha256, "v24.23.0"),
                 claude,
                 pins,
             ),
@@ -52,7 +52,7 @@ class PhoneGateTest {
         assertEquals(
             CheckRequiredReason.HelperVersion,
             PhoneGate.changeReason(
-                gate("claude", v, sha, "0.9.2", pins.paseo.packageLockSha256, "v24.22.3"),
+                gate("claude", v, sha, "0.9.2", pins.paseo.packageLockSha256, "v24.23.0"),
                 claude,
                 pins,
             ),
@@ -68,7 +68,7 @@ class PhoneGateTest {
         assertEquals(
             CheckRequiredReason.InstallationChanged,
             PhoneGate.changeReason(
-                gate("claude", v, "0".repeat(64), "0.17.3", pins.paseo.packageLockSha256, "v24.22.3"),
+                gate("claude", v, "0".repeat(64), "0.17.3", pins.paseo.packageLockSha256, "v24.23.0"),
                 claude,
                 pins,
             ),
@@ -80,12 +80,12 @@ class PhoneGateTest {
     @Test
     fun `B-LINUX-133 an older qualified version is offered only for the same CPU, and a tested Claude`() {
         val sha = claude.artifactFor(AgentArchitecture.Arm64)!!.sha256
-        val older = gate("claude", "2.1.294", sha, "0.17.3", pins.paseo.packageLockSha256, "v24.22.3")
+        val older = gate("claude", "2.1.294", sha, "0.17.3", pins.paseo.packageLockSha256, "v24.23.0")
         assertEquals("2.1.294", PhoneGate.olderQualifiedVersion(older, claude, AgentArchitecture.Arm64, pins))
         assertNull(PhoneGate.olderQualifiedVersion(older, claude, AgentArchitecture.X64, pins))
-        val untested = gate("claude", "2.1.200", sha, "0.17.3", pins.paseo.packageLockSha256, "v24.22.3")
+        val untested = gate("claude", "2.1.200", sha, "0.17.3", pins.paseo.packageLockSha256, "v24.23.0")
         assertNull(PhoneGate.olderQualifiedVersion(untested, claude, AgentArchitecture.Arm64, pins))
-        val helperMoved = gate("claude", "2.1.294", sha, "0.9.2", pins.paseo.packageLockSha256, "v24.22.3")
+        val helperMoved = gate("claude", "2.1.294", sha, "0.9.2", pins.paseo.packageLockSha256, "v24.23.0")
         // Faithful to the Dart order: the agent version is compared first, so a proof whose helper also moved is still
         // offered (recorded as an open problem in the S3-AGENTSE report).
         assertEquals("2.1.294", PhoneGate.olderQualifiedVersion(helperMoved, claude, AgentArchitecture.Arm64, pins))
@@ -102,15 +102,15 @@ class PhoneGateTest {
             pins.paseo.version in pins.paseoTestedVersions,
             PhoneGate.qualifies(flutter, claude, AgentArchitecture.Arm64, pins, "2.1.316"),
         )
-        assertFalse(PhoneGate.qualifies(flutter, claude, AgentArchitecture.Arm64, pins, "2.1.330"))
+        assertFalse(PhoneGate.qualifies(flutter, claude, AgentArchitecture.Arm64, pins, "2.1.333"))
         assertFalse(PhoneGate.qualifies(flutter, claude, AgentArchitecture.X64, pins, "2.1.316"))
         assertFalse(PhoneGate.qualifies(null, claude, AgentArchitecture.Arm64, pins, "2.1.316"))
         // A helper that was never tested does not carry proof.
-        val odd = gate("claude", "2.1.316", sha, "0.1.0", lock, "v24.22.3")
+        val odd = gate("claude", "2.1.316", sha, "0.1.0", lock, "v24.23.0")
         assertFalse(PhoneGate.qualifies(odd, claude, AgentArchitecture.Arm64, pins, "2.1.316"))
         // The current pair qualifies exactly.
-        val now = gate("claude", "2.1.330", sha, "0.17.3", lock, "v24.22.3")
-        assertTrue(PhoneGate.qualifies(now, claude, AgentArchitecture.Arm64, pins, "2.1.330"))
+        val now = gate("claude", "2.1.333", sha, "0.17.3", lock, "v24.23.0")
+        assertTrue(PhoneGate.qualifies(now, claude, AgentArchitecture.Arm64, pins, "2.1.333"))
     }
 
     @Test
