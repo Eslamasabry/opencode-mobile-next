@@ -2,6 +2,7 @@ package io.github.eslamasabry.oc.engine.files
 
 import io.github.eslamasabry.oc.core.common.FeatureId
 import io.github.eslamasabry.oc.core.common.Failure
+import io.github.eslamasabry.oc.core.common.MediaProblem
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.domain.FileGateway
 import io.github.eslamasabry.oc.core.model.FileContent
@@ -12,6 +13,7 @@ import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.CoroutineDispatcher
@@ -79,5 +81,24 @@ class ProjectFilesDecodeTest {
         val caller = WatchedDispatcher(StandardTestDispatcher(testScheduler))
         val opened = leavesTheCaller(caller, "README.md", FileContent("# Hello", "text", null, null))
         assertEquals(FileBody.Markdown("# Hello", truncated = false), opened.body)
+    }
+
+    @Test
+    fun `B-MEDIA-045 a phone that runs out of memory decoding a file says it is too big, never crashes`() = runTest {
+        // A real OutOfMemoryError on the JVM, at once and without taking the memory: past the VM's array limit.
+        val opened =
+            ProjectFiles.open(OneFile(picture), "logo.png", null) { path, _, _ ->
+                OpenedFile(FileData(path, null, ByteArray(Int.MAX_VALUE)), FileBody.Binary(null, 0))
+            }
+        assertEquals(Failure.Media(MediaProblem.FileTooBig), (opened as Outcome.Failed).failure)
+        val bad = ProjectFiles.open(OneFile(FileContent("@@not base64@@", "binary", "base64", null)), "a.bin")
+        assertEquals(Failure.Media(MediaProblem.FileNotShowable), (bad as Outcome.Failed).failure)
+    }
+
+    @Test
+    fun `B-MEDIA-045 a fault other than running out of memory is never hidden as too big`() = runTest {
+        assertFailsWith<NotImplementedError> {
+            ProjectFiles.open(OneFile(picture), "logo.png", null) { _, _, _ -> TODO("a broken preview step") }
+        }
     }
 }
