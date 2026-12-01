@@ -473,10 +473,11 @@ class AgentPinsParityTest {
         assertEquals("/home/oc/.local/share/oc-paseo/0.17.3-5fcd5dc3354c", PaseoPhoneScripts.INSTALL_DIRECTORY)
         val tested = Regex("claudeCodeTestedVersions = \\{([^}]*)\\}").find(testedVersions)!!.groupValues[1]
         // 2.1.321, 2.1.325 and 2.1.327 moved after the freeze (Fable 5.2 needs 2.1.321 or newer), and 2.1.330 was
-        // proven on a phone on 2026-11-21: the freeze set plus all four.
+        // proven on a phone on 2026-11-21; 2.1.333 is listed on the project lead's decision of 2026-12-01, before a
+        // device proof: the freeze set plus all five.
         assertEquals(
             Regex("'([^']+)'").findAll(tested).map { it.groupValues[1] }.toList() +
-                listOf("2.1.321", "2.1.325", "2.1.327", "2.1.330"),
+                listOf("2.1.321", "2.1.325", "2.1.327", "2.1.330", "2.1.333"),
             pins.claudeCodeTestedVersions,
         )
         val paseoTested = Regex("paseoTestedVersions = \\{([^}]*)\\}").find(testedVersions)!!.groupValues[1]
