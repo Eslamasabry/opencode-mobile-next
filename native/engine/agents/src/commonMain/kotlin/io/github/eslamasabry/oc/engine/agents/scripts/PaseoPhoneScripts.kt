@@ -28,9 +28,9 @@ public class PaseoPinUnavailable : IllegalArgumentException("The agent host inst
  */
 public object PaseoPhoneScripts {
     public const val VERSION: String = "0.17.3"
-    public const val NODE_VERSION: String = "v24.22.3"
-    public const val NODE_ARM64_SHA256: String = "261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8"
-    public const val NODE_X64_SHA256: String = "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2"
+    public const val NODE_VERSION: String = "v24.23.0"
+    public const val NODE_ARM64_SHA256: String = "2887a787e600588c0bac69748f8544b5627aff1e6957634225e6f59940297d7b"
+    public const val NODE_X64_SHA256: String = "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369"
     public const val PACKAGE_LOCK_ASSET: String = "assets/agents/paseo-package-lock.json"
     public const val PACKAGE_LOCK_SHA256: String = "5fcd5dc3354c0b6ac915876597704e716eb5b9c32ba7ba3540fa6ef8821ca8cc"
     public const val INSTALL_DIRECTORY: String = "/home/oc/.local/share/oc-paseo/$VERSION-5fcd5dc3354c"

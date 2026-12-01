@@ -126,7 +126,7 @@ class AgentCatalogTest {
         assertEquals(AgentSignInMethod.ApiKeyHost, catalog.byId(AgentId("qwen"))!!.signInMethod)
         assertEquals(listOf("--acp"), catalog.byId(AgentId("gemini"))!!.recipe!!.launchArgs)
         assertEquals(AgentArtifactFormat.NpmTarGz, catalog.byId(AgentId("gemini"))!!.artifactFor(AgentArchitecture.Arm64)!!.format)
-        assertEquals("2.1.330", catalog.byId(AgentId("claude"))!!.recipe!!.version)
+        assertEquals("2.1.333", catalog.byId(AgentId("claude"))!!.recipe!!.version)
         assertEquals(listOf("auth", "login", "--claudeai"), catalog.byId(AgentId("claude"))!!.recipe!!.signInArgs)
         assertEquals(AgentLimitation.NeedsPhoneCheck, catalog.byId(AgentId("claude"))!!.limitation)
         assertEquals(AgentLimitation.GooseProvider, catalog.byId(AgentId("goose"))!!.limitation)
@@ -144,8 +144,8 @@ class AgentCatalogTest {
         val cline = catalog.byId(AgentId("cline"))!!
         assertEquals(AgentRoute.AcpPaseo, kilo.route)
         assertEquals(AgentRoute.AcpPaseo, cline.route)
-        assertEquals("7.8.32", kilo.recipe!!.version)
-        assertEquals("3.0.75", cline.recipe!!.version)
+        assertEquals("7.8.40", kilo.recipe!!.version)
+        assertEquals("3.0.76", cline.recipe!!.version)
         assertEquals(listOf("acp"), kilo.recipe!!.launchArgs)
         assertEquals(listOf("--acp"), cline.recipe!!.launchArgs)
         assertEquals(listOf("auth", "login"), kilo.recipe!!.signInArgs)
@@ -168,9 +168,9 @@ class AgentCatalogTest {
         assertEquals("0.17.3", pins.paseo.version)
         assertEquals("5fcd5dc3354c0b6ac915876597704e716eb5b9c32ba7ba3540fa6ef8821ca8cc", pins.paseo.packageLockSha256)
         assertEquals("/home/oc/.local/share/oc-paseo/0.17.3-5fcd5dc3354c", pins.paseo.installDirectory)
-        assertEquals("v24.22.3", pins.node.version)
-        val nodeArm64 = "261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8"
-        val nodeX64 = "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2"
+        assertEquals("v24.23.0", pins.node.version)
+        val nodeArm64 = "2887a787e600588c0bac69748f8544b5627aff1e6957634225e6f59940297d7b"
+        val nodeX64 = "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369"
         assertEquals(nodeArm64, pins.node.sha256[AgentArchitecture.Arm64])
         assertEquals(nodeX64, pins.node.sha256[AgentArchitecture.X64])
         assertTrue("2.1.327" in pins.claudeCodeTestedVersions)

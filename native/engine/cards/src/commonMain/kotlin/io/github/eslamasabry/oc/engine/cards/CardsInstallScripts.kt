@@ -6,11 +6,12 @@ import kotlin.io.encoding.Base64
 
 /**
  * The runtime pins the card tools are qualified with (Flutter `AgentCatalog` claude recipe, `PaseoPhoneScripts`).
- * Transport qualification is version-specific: refresh only with new runtime evidence.
+ * Transport qualification is version-specific: refresh only with new runtime evidence. 2.1.333 and v24.23.0 were
+ * set on the project lead's decision of 2026-12-01, before a device proof.
  */
 public data class CardsPins(
-    val claudeVersion: String = "2.1.327",
-    val nodeVersion: String = "v24.22.3",
+    val claudeVersion: String = "2.1.333",
+    val nodeVersion: String = "v24.23.0",
     /** Claude Code and the Paseo daemon are tested releases and Node is the qualified pin. */
     val qualified: Boolean = true,
 )

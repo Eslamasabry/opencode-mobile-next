@@ -75,44 +75,76 @@ class CatalogInventoryTest {
 
     /**
      * Pins that moved on native after the Flutter freeze, old text to new, applied to that agent's saved entry only:
-     * OpenCode 2 2.2.5 -> 2.3.2 (93fcf4049; the values AgentPinsParityTest checks literally); omp's set-up command; the 2026-11-14 agent upgrades
-     * below. Every other field still has to equal the inventory byte for byte.
+     * OpenCode 2 2.2.5 -> 2.4.3 (with its sizes; the values AgentPinsParityTest checks literally); omp's set-up
+     * command; the agent upgrades below. Every other field still has to equal the inventory byte for byte.
      */
     private val postFreezeMoves = mapOf(
         "opencode2" to listOf(
-            "2.2.5" to "2.3.2",
-            "f8c5a82075fede9b5b044ed6c8a6d13ad807a7e62caea1cd0a878adef49eb053" to
-                "91a937129efdae8eb8c0c5018ae533f9f35117f26ffd9a4d1f7a5f9da1e69306",
-            "873856acbaa71c5ed8df6433e312dfa0c82a86e2cddfb9d80f0a31123a917a08" to
-                "e567dcdb1310dcae4e442077e0d508e10a80c1b996131a04dc9b978cdd26e5cd",
+            "2.2.5" to "2.4.3",
+            sized(
+                "f8c5a82075fede9b5b044ed6c8a6d13ad807a7e62caea1cd0a878adef49eb053",
+                "b6310e052c3403902f637f4a56890afe4e7d570fe131f153b198006d711741a3",
+                127961794,
+                270060536,
+            ),
+            sized(
+                "873856acbaa71c5ed8df6433e312dfa0c82a86e2cddfb9d80f0a31123a917a08",
+                "802cd5f4e1a974380b3cb2fa6c2f087374fd1f0ec971891ab694d45389ba7ae0",
+                129808108,
+                275695792,
+            ),
         ),
         // 2026-11-13: omp is set up in the app's terminal with `omp login` (its bare TUI was the old sign-in command).
         "omp-acp" to listOf(
             "\"signInArgs\":[]" to "\"signInArgs\":[\"login\"]",
-            text("18.5.1", "18.20.0"),
-            text("https://github.com/can1357/oh-my-pi/releases/download/v18.5.1/omp-linux-arm64", "https://github.com/can1357/oh-my-pi/releases/download/v18.20.0/omp-linux-arm64"),
-            text("e7b81b96b3f9f391ec8afc7ee64c052ce1783290f88bbb59ba36d15b3b4e927c", "8b5e197db7c58b7ebabf83c6f03597f89bae3a766a84c6481b3a942a125f5e22"),
-            number("downloadBytes", 230476072, 244435960),
-            number("installedBytes", 230476072, 244435960),
-            text("https://github.com/can1357/oh-my-pi/releases/download/v18.5.1/omp-linux-x64", "https://github.com/can1357/oh-my-pi/releases/download/v18.20.0/omp-linux-x64"),
-            text("fb7638e82f0c9d087e96e15d3eb83a662d92374cd907187d6d4d2605e39f1e3a", "c8694be8c6e6a1f45e3636dd8a8e9eaa78878ad629a89000b403ec5e456d3f89"),
-            number("downloadBytes", 280536544, 287484080),
-            number("installedBytes", 280536544, 287484080),
+            text("18.5.1", "19.4.0"),
+            text(
+                "https://github.com/can1357/oh-my-pi/releases/download/v18.5.1/omp-linux-arm64",
+                "https://github.com/can1357/oh-my-pi/releases/download/v19.4.0/omp-linux-arm64",
+            ),
+            text(
+                "e7b81b96b3f9f391ec8afc7ee64c052ce1783290f88bbb59ba36d15b3b4e927c",
+                "3a4a9be722fcec4831627c53afa1fc69ab18cbe8f3a98b1f3a8b5122425ddec4",
+            ),
+            number("downloadBytes", 230476072, 271830008),
+            number("installedBytes", 230476072, 271830008),
+            text(
+                "https://github.com/can1357/oh-my-pi/releases/download/v18.5.1/omp-linux-x64",
+                "https://github.com/can1357/oh-my-pi/releases/download/v19.4.0/omp-linux-x64",
+            ),
+            text(
+                "fb7638e82f0c9d087e96e15d3eb83a662d92374cd907187d6d4d2605e39f1e3a",
+                "2f1c455f5c29d349608971fbb0f2b188e94868924fd447ef5107ac43209463f5",
+            ),
+            number("downloadBytes", 280536544, 331659440),
+            number("installedBytes", 280536544, 331659440),
         ),
         // 2026-11-14 agent upgrades (owner: upgrade all agents to latest), each from its own commit: Claude Code
         // 2.1.327, Codex 0.170.0, Antigravity 1.5.11, Qwen Code 0.27.3, Kilo 7.8.27, Goose 1.59.1, Oh My Pi 18.20.0 (above)
         // and fx 0.0.16. Version, URLs, hashes and sizes are the pins file's values; AgentPinsParityTest checks the
-        // same agents' pins literally. Gemini CLI did not move.
+        // same agents' pins literally. All but Codex moved again for 3.0.4.
         "claude" to listOf(
-            text("2.1.319", "2.1.330"),
-            text("https://downloads.claude.ai/claude-code-releases/2.1.319/linux-arm64/claude", "https://downloads.claude.ai/claude-code-releases/2.1.330/linux-arm64/claude"),
-            text("a7e687fd1cb054d651c7588223de3786c99d4c682365e3c3ae1e59ce7f3a591f", "6016f90cac783e367fb1aa97c768a2efb94a0128a5b46b70fb3d8fcbbd9dd444"),
-            number("downloadBytes", 339797432, 379971000),
-            number("installedBytes", 339797432, 379971000),
-            text("https://downloads.claude.ai/claude-code-releases/2.1.319/linux-x64/claude", "https://downloads.claude.ai/claude-code-releases/2.1.330/linux-x64/claude"),
-            text("dabafec82ca1319fa43d8be36a10fc61b1d11821cb98ad5df04ad95e199b8eed", "f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb"),
-            number("downloadBytes", 340226576, 381121040),
-            number("installedBytes", 340226576, 381121040),
+            text("2.1.319", "2.1.333"),
+            text(
+                "https://downloads.claude.ai/claude-code-releases/2.1.319/linux-arm64/claude",
+                "https://downloads.claude.ai/claude-code-releases/2.1.333/linux-arm64/claude",
+            ),
+            text(
+                "a7e687fd1cb054d651c7588223de3786c99d4c682365e3c3ae1e59ce7f3a591f",
+                "98fbb6645712107686cffc5813b1cf9048611ebf5b7dcc2fe843cebf95ff75b2",
+            ),
+            number("downloadBytes", 339797432, 397076048),
+            number("installedBytes", 339797432, 397076048),
+            text(
+                "https://downloads.claude.ai/claude-code-releases/2.1.319/linux-x64/claude",
+                "https://downloads.claude.ai/claude-code-releases/2.1.333/linux-x64/claude",
+            ),
+            text(
+                "dabafec82ca1319fa43d8be36a10fc61b1d11821cb98ad5df04ad95e199b8eed",
+                "d8b4eb85b7df544a72d690779048ec5eff60c1475f00cdd4f73d0c473634967b",
+            ),
+            number("downloadBytes", 340226576, 414204472),
+            number("installedBytes", 340226576, 414204472),
         ),
         "codex" to listOf(
             text("0.167.0", "0.172.0"),
@@ -145,104 +177,158 @@ class CatalogInventoryTest {
             text("codex-x86_64-unknown-linux-musl", "bin/codex"),
         ),
         "antigravity" to listOf(
-            text("1.5.3", "1.5.17"),
+            text("1.5.3", "1.5.20"),
             text(
                 "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.3-6604829099950080/linux-arm/" +
                     "cli_linux_arm64.tar.gz",
-                "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.17-4823843970351104/linux-arm/" +
+                "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.20-6722198040346624/linux-arm/" +
                     "cli_linux_arm64.tar.gz",
             ),
             text(
                 "2d50060c7b1327995e5c81ec58829c91c2564ebb9fec165d3f9f1325ec188675",
-                "d6d2b88493e6e02854da478b215cd1dd98fd8cf985b6be37829dacadea4ffc07",
+                "561694715657ff8d3e790fd723de0a5e8be624e95f8b839f171cbafdf334ab9b",
             ),
-            number("downloadBytes", 69843447, 93662528),
-            number("installedBytes", 235622776, 260657840),
+            number("downloadBytes", 69843447, 94461381),
+            number("installedBytes", 235622776, 263738080),
             text(
                 "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.3-6604829099950080/linux-x64/" +
                     "cli_linux_x64.tar.gz",
-                "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.17-4823843970351104/linux-x64/" +
+                "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.20-6722198040346624/linux-x64/" +
                     "cli_linux_x64.tar.gz",
             ),
             text(
                 "1b4850599cce73a17f94ffb422df3bf9531531b77dbddc40c1a435e0c2c16807",
-                "6304b4f592ae97e59231cfb1b365ee29c155750c9a881f0cc8efe5f5281077cf",
+                "7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb",
             ),
-            number("downloadBytes", 73694700, 102886235),
-            number("installedBytes", 246837648, 278438600),
+            number("downloadBytes", 73694700, 103733851),
+            number("installedBytes", 246837648, 281662176),
+        ),
+        // Gemini CLI first moved for 3.0.4; one npm tarball serves both architectures.
+        "gemini" to listOf(
+            text("0.66.0", "0.71.1"),
+            text(
+                "https://registry.npmjs.org/@google/gemini-cli/-/gemini-cli-0.66.0.tgz",
+                "https://registry.npmjs.org/@google/gemini-cli/-/gemini-cli-0.71.1.tgz",
+            ),
+            text(
+                "269734d35287fbd8ed2982534258ecf4a95f184b6e06e6732e0d6850c28701d9",
+                "3381cebd8a58b43ab161fd9302d5b1f097ab2eb010278176e8afd3533d1c98bc",
+            ),
+            number("downloadBytes", 20889095, 25000409),
+            number("installedBytes", 98815455, 121875875),
         ),
         "qwen" to listOf(
-            text("0.26.4", "0.28.4"),
+            text("0.26.4", "0.29.1"),
             text(
                 "https://registry.npmjs.org/@qwen-code/qwen-code/-/qwen-code-0.26.4.tgz",
-                "https://registry.npmjs.org/@qwen-code/qwen-code/-/qwen-code-0.28.4.tgz",
+                "https://registry.npmjs.org/@qwen-code/qwen-code/-/qwen-code-0.29.1.tgz",
             ),
             text(
                 "a7640f1c0656b7e54ea5995335ed6cc18ee219b8b4200fe8a6141cff148aaa89",
-                "bd9daa7bef7ab4cccea8f74372d1924f54637412f73bd21242e6740c145fdfc5",
+                "42b8cd2949aaf6ae4940fcd85fee17b3674372b8505fecf36f75d1c4b65cdf21",
             ),
-            number("downloadBytes", 42796897, 44773289),
-            number("installedBytes", 154807157, 162973081),
+            number("downloadBytes", 42796897, 45077794),
+            number("installedBytes", 154807157, 163665387),
         ),
         "cline" to listOf(
-            text("3.0.74", "3.0.75"),
+            text("3.0.74", "3.0.76"),
             text(
                 "https://registry.npmjs.org/@cline/cli-linux-arm64/-/cli-linux-arm64-3.0.74.tgz",
-                "https://registry.npmjs.org/@cline/cli-linux-arm64/-/cli-linux-arm64-3.0.75.tgz",
+                "https://registry.npmjs.org/@cline/cli-linux-arm64/-/cli-linux-arm64-3.0.76.tgz",
             ),
             text(
                 "10c1f63c143b6f7eba3320543df2f6081232d79fb1830c293cf006115dce9049",
-                "8f20880bccb5c626d44c157c3dfa3916147be09cf3ebf6066fc7288f58288743",
+                "fbbfc81d9a9d68f6e758b3402cd87bb7947b97a6868f0432350ab22ebb7490e1",
             ),
-            number("downloadBytes", 54812128, 55316566),
-            number("installedBytes", 162253096, 165464360),
+            number("downloadBytes", 54812128, 55226022),
+            number("installedBytes", 162253096, 164874536),
             text(
                 "https://registry.npmjs.org/@cline/cli-linux-x64/-/cli-linux-x64-3.0.74.tgz",
-                "https://registry.npmjs.org/@cline/cli-linux-x64/-/cli-linux-x64-3.0.75.tgz",
+                "https://registry.npmjs.org/@cline/cli-linux-x64/-/cli-linux-x64-3.0.76.tgz",
             ),
             text(
                 "52502438a8d78a451156c38df2eb31116d658c94d1d5461b4e29761d06211bfc",
-                "e2fee40340a2bb248830f8e2a361e4b93b148a9ed90d246e69af3627176ea96d",
+                "b73a234182d54400a01b65a59b03f0b5ae58245914826ecf4656b4d775295438",
             ),
-            number("downloadBytes", 55037574, 55550729),
-            number("installedBytes", 161793504, 165025248),
+            number("downloadBytes", 55037574, 55457056),
+            number("installedBytes", 161793504, 164439520),
         ),
         "kilo" to listOf(
-            text("7.8.18", "7.8.32"),
-            text("https://registry.npmjs.org/@kilocode/cli-linux-arm64/-/cli-linux-arm64-7.8.18.tgz", "https://registry.npmjs.org/@kilocode/cli-linux-arm64/-/cli-linux-arm64-7.8.32.tgz"),
-            text("0f1bd0fb983f67ec1edf53c185e9521268f8f133af2a4cec2f1967e5d60e45ef", "ef6c6384d319fd19bf2d7c731c99f32d83e15ed5732955358ca6420292cde447"),
-            number("downloadBytes", 83529597, 83986745),
-            number("installedBytes", 258264056, 264227832),
-            text("https://registry.npmjs.org/@kilocode/cli-linux-x64/-/cli-linux-x64-7.8.18.tgz", "https://registry.npmjs.org/@kilocode/cli-linux-x64/-/cli-linux-x64-7.8.32.tgz"),
-            text("bde638d0a493155088e4454fbe4a9697571443665e2a22d5a78cad645b96b554", "d37d2822060210cf9069ec7548f8866c737b391f46f0d24653c3049064b4c9dd"),
-            number("downloadBytes", 84132773, 84585073),
-            number("installedBytes", 259213488, 265234608),
+            text("7.8.18", "7.8.40"),
+            text(
+                "https://registry.npmjs.org/@kilocode/cli-linux-arm64/-/cli-linux-arm64-7.8.18.tgz",
+                "https://registry.npmjs.org/@kilocode/cli-linux-arm64/-/cli-linux-arm64-7.8.40.tgz",
+            ),
+            text(
+                "0f1bd0fb983f67ec1edf53c185e9521268f8f133af2a4cec2f1967e5d60e45ef",
+                "b26d388bd6e997a135f19b188ce275588c94d0b86163aafdd7e765150df7ddcb",
+            ),
+            number("downloadBytes", 83529597, 84132462),
+            number("installedBytes", 258264056, 264883192),
+            text(
+                "https://registry.npmjs.org/@kilocode/cli-linux-x64/-/cli-linux-x64-7.8.18.tgz",
+                "https://registry.npmjs.org/@kilocode/cli-linux-x64/-/cli-linux-x64-7.8.40.tgz",
+            ),
+            text(
+                "bde638d0a493155088e4454fbe4a9697571443665e2a22d5a78cad645b96b554",
+                "2f2237fac75e48e61fb0de99bc7ebf3bdb74a8005e9b005473c480a4f68a2cc9",
+            ),
+            number("downloadBytes", 84132773, 84743095),
+            number("installedBytes", 259213488, 265853104),
         ),
         "goose" to listOf(
-            text("1.54.0", "1.60.2"),
-            text("https://github.com/aaif-goose/goose/releases/download/v1.54.0/goose-aarch64-unknown-linux-gnu.tar.gz", "https://github.com/aaif-goose/goose/releases/download/v1.60.2/goose-aarch64-unknown-linux-gnu.tar.gz"),
-            text("0f174b5118a53888cd4e65b7ca9a4b72dd0b887e89142c8ce41e2409205e40d5", "7e74d796e93b89df374715dc669149cb634f74d778de0b87bb7c031b5b093731"),
-            number("downloadBytes", 93850226, 64482004),
-            number("installedBytes", 294298272, 199216392),
-            text("https://github.com/aaif-goose/goose/releases/download/v1.54.0/goose-x86_64-unknown-linux-gnu.tar.gz", "https://github.com/aaif-goose/goose/releases/download/v1.60.2/goose-x86_64-unknown-linux-gnu.tar.gz"),
-            text("ab396c95aebbd28b4d38c175234be8d4a3ea0c96e7ccb24c307e4618c9be57e1", "5f6e463621a8428617ae4870eecee7a00a253e9bbfccb6340dfaa4f0ec2aaf32"),
-            number("downloadBytes", 90912367, 63566822),
-            number("installedBytes", 307756800, 213003128),
+            text("1.54.0", "1.61.1"),
+            text(
+                "https://github.com/aaif-goose/goose/releases/download/v1.54.0/goose-aarch64-unknown-linux-gnu.tar.gz",
+                "https://github.com/aaif-goose/goose/releases/download/v1.61.1/goose-aarch64-unknown-linux-gnu.tar.gz",
+            ),
+            text(
+                "0f174b5118a53888cd4e65b7ca9a4b72dd0b887e89142c8ce41e2409205e40d5",
+                "f1ce19c3358df0b0270c844908bb08f5ca246f64692c5b95aeecbaa783dd925f",
+            ),
+            number("downloadBytes", 93850226, 64687700),
+            number("installedBytes", 294298272, 200915560),
+            text(
+                "https://github.com/aaif-goose/goose/releases/download/v1.54.0/goose-x86_64-unknown-linux-gnu.tar.gz",
+                "https://github.com/aaif-goose/goose/releases/download/v1.61.1/goose-x86_64-unknown-linux-gnu.tar.gz",
+            ),
+            text(
+                "ab396c95aebbd28b4d38c175234be8d4a3ea0c96e7ccb24c307e4618c9be57e1",
+                "f578c76447adf07f561201f1984318accc8f907f53e8bc07c350fe31b9c4264b",
+            ),
+            number("downloadBytes", 90912367, 63657571),
+            number("installedBytes", 307756800, 214157336),
         ),
         "fx" to listOf(
-            text("0.0.13", "0.0.17"),
-            text("https://github.com/vercel-labs/fx/releases/download/v0.0.13/fx-linux-aarch64.tar.gz", "https://github.com/vercel-labs/fx/releases/download/v0.0.17/fx-linux-aarch64.tar.gz"),
-            text("78f6a8171193a1d2033f93d1b5a2940ea4a62147daf60a37ae670a9bf85f12e9", "b4633b8987ec43f1b9454e4629f3b5a4f1e086aae36b84ae4fefeacd6a53761f"),
-            number("downloadBytes", 5692736, 4550277),
-            number("installedBytes", 11167446, 6869488),
-            text("https://github.com/vercel-labs/fx/releases/download/v0.0.13/fx-linux-x86_64.tar.gz", "https://github.com/vercel-labs/fx/releases/download/v0.0.17/fx-linux-x86_64.tar.gz"),
-            text("53a3b30ce1541048f8fa4b42b7bc68161466bb2e3708db104449a58af3807430", "78c155d59fa59e42fd56d93037fd75041868c9c67865e8c7f0ca6dcdfac23e75"),
-            number("downloadBytes", 5787883, 4769247),
-            number("installedBytes", 13194918, 8833664),
+            text("0.0.13", "0.0.18"),
+            text(
+                "https://github.com/vercel-labs/fx/releases/download/v0.0.13/fx-linux-aarch64.tar.gz",
+                "https://github.com/vercel-labs/fx/releases/download/v0.0.18/fx-linux-aarch64.tar.gz",
+            ),
+            text(
+                "78f6a8171193a1d2033f93d1b5a2940ea4a62147daf60a37ae670a9bf85f12e9",
+                "432a343b7d0fb15dce454ab1e100401df1ee4f01fb1e689a64557e6b9a57ece5",
+            ),
+            number("downloadBytes", 5692736, 4933958),
+            number("installedBytes", 11167446, 7426536),
+            text(
+                "https://github.com/vercel-labs/fx/releases/download/v0.0.13/fx-linux-x86_64.tar.gz",
+                "https://github.com/vercel-labs/fx/releases/download/v0.0.18/fx-linux-x86_64.tar.gz",
+            ),
+            text(
+                "53a3b30ce1541048f8fa4b42b7bc68161466bb2e3708db104449a58af3807430",
+                "e4912040c1fb2a1cda4162fd8f40fc66aa80a1a0a306af6332b5426bdcac99b6",
+            ),
+            number("downloadBytes", 5787883, 5167171),
+            number("installedBytes", 13194918, 9561776),
         ),
     )
 
     private fun text(old: String, new: String) = "\"$old\"" to "\"$new\""
+
+    /** A new hash for an artifact whose sizes were not known at the freeze. */
+    private fun sized(old: String, new: String, download: Long, installed: Long) =
+        "\"$old\"" to "\"$new\",\"downloadBytes\":$download,\"installedBytes\":$installed"
 
     private fun number(key: String, old: Long, new: Long) = "\"$key\":$old" to "\"$key\":$new"
 

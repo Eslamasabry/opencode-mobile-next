@@ -50,9 +50,9 @@ class AgentVersionCheckTest {
     }
 
     @Test
-    fun `Gemini CLI 0_66_0 prints exactly its pin`() {
-        assertEquals("0.66.0", pin("gemini"))
-        assertTrue(AgentVersionCheck.matches("0.66.0\n", "0.66.0"))
+    fun `Gemini CLI 0_71_1 prints exactly its pin`() {
+        assertEquals("0.71.1", pin("gemini"))
+        assertTrue(AgentVersionCheck.matches("0.71.1\n", "0.71.1"))
     }
 
     @Test

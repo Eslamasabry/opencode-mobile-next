@@ -120,7 +120,9 @@ class PaseoHandshakeTest {
         val untested =
             listOf("0.13.0", "0.13.1", "0.14.1", "0.11.3", "0.9.3", "0.16.0", "0.16.2", "0.17.0", "0.17.2", null)
         for (v in untested) assertFalse(PaseoTestedVersions.paseoSupports(v), "$v")
-        for (v in listOf("2.1.283", "2.1.294", "2.1.316", "2.1.319", "2.1.321", "2.1.325", "2.1.327")) assertTrue(PaseoTestedVersions.claudeCodeSupports(v), v)
+        val claude =
+            listOf("2.1.283", "2.1.294", "2.1.316", "2.1.319", "2.1.321", "2.1.325", "2.1.327", "2.1.330", "2.1.333")
+        for (v in claude) assertTrue(PaseoTestedVersions.claudeCodeSupports(v), v)
         for (v in listOf("2.1.317", "2.1.282", null)) assertFalse(PaseoTestedVersions.claudeCodeSupports(v), "$v")
         assertTrue(PaseoTestedVersions.paseoSupports(PaseoTestedVersions.PHONE_PIN))
     }

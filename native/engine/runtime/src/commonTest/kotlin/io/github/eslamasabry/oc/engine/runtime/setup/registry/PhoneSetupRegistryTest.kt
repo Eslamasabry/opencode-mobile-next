@@ -67,7 +67,7 @@ class PhoneSetupRegistryTest {
         assertTrue(opencode.installScript.contains("x86_64|amd64)"))
         assertFalse(opencode.installScript.contains("npm install -g") || opencode.installScript.contains("OC_PROOT_SETUP"), "never npm in the app's own Ubuntu")
         assertTrue(opencode.checkScript.contains("= '/opt/opencode2/bin/opencode2' ]"))
-        assertTrue(opencode.checkScript.contains("[ \"\$installed\" = '2.3.2' ]"))
+        assertTrue(opencode.checkScript.contains("[ \"\$installed\" = '2.4.3' ]"))
         // An unpinned or malformed version is refused by the install, never a crash of the registry.
         val other = registry.components(mapOf("opencode" to mapOf("version" to "9.9.9"))).single { it.id == "opencode" }
         assertTrue(other.installScript.contains("This app can only install its own pinned OpenCode"))
@@ -79,14 +79,14 @@ class PhoneSetupRegistryTest {
     @Test
     fun `B-LINUX-200 the registry's Node component downloads the pinned artifact per ABI and only the pinned Node passes its check`() {
         val node = all.single { it.id == SetupComponentIds.NODE }
-        assertTrue(node.checkScript.contains("[ \"\$(node --version)\" = 'v24.22.3' ]"))
+        assertTrue(node.checkScript.contains("[ \"\$(node --version)\" = 'v24.23.0' ]"))
         val arm64Line = "aarch64|arm64) node_arch=arm64; " +
-            "node_sha=261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8 ;;"
+            "node_sha=2887a787e600588c0bac69748f8544b5627aff1e6957634225e6f59940297d7b ;;"
         val x64Line = "x86_64|amd64) node_arch=x64; " +
-            "node_sha=061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2 ;;"
+            "node_sha=2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369 ;;"
         assertTrue(node.installScript.contains(arm64Line))
         assertTrue(node.installScript.contains(x64Line))
-        assertTrue(node.installScript.contains("oc_stage 'Downloading Node.js 24.22.3'\n"))
+        assertTrue(node.installScript.contains("oc_stage 'Downloading Node.js 24.23.0'\n"))
         assertTrue(
             node.installScript.contains(
                 "oc_download \"https://nodejs.org/dist/\$node_version/node-\$node_version-linux-\$node_arch.tar.gz\" \\\n" +

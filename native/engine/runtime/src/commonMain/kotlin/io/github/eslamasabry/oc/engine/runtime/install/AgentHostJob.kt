@@ -177,9 +177,9 @@ public object AgentHostJob {
 
 /** Port of lib/builtin/agents/paseo_scripts.dart's pinned Node for the private agent user (`/home/oc/.local/node`). */
 public object AgentNode {
-    public const val VERSION: String = "v24.22.3"
-    public const val ARM64_SHA256: String = "261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8"
-    public const val X64_SHA256: String = "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2"
+    public const val VERSION: String = "v24.23.0"
+    public const val ARM64_SHA256: String = "2887a787e600588c0bac69748f8544b5627aff1e6957634225e6f59940297d7b"
+    public const val X64_SHA256: String = "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369"
 
     private const val REQUIRE_AGENT_USER: String = """[ "${'$'}(id -u)" = 1000 ] && [ "${'$'}HOME" = /home/oc ] || {
   echo '[oc] Agent setup needs its private Linux user' >&2

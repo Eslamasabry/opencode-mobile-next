@@ -7,9 +7,9 @@ package io.github.eslamasabry.oc.engine.agents.scripts
  * restores the previous good generation.
  */
 public object ClaudeScripts {
-    public const val VERSION: String = "2.1.330"
-    public const val ARM64_SHA256: String = "6016f90cac783e367fb1aa97c768a2efb94a0128a5b46b70fb3d8fcbbd9dd444"
-    public const val X64_SHA256: String = "f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb"
+    public const val VERSION: String = "2.1.333"
+    public const val ARM64_SHA256: String = "98fbb6645712107686cffc5813b1cf9048611ebf5b7dcc2fe843cebf95ff75b2"
+    public const val X64_SHA256: String = "d8b4eb85b7df544a72d690779048ec5eff60c1475f00cdd4f73d0c473634967b"
 
     // Official release manifest. Do not use the remote install.sh or npm's optional dependency selection.
     public val install: String =
