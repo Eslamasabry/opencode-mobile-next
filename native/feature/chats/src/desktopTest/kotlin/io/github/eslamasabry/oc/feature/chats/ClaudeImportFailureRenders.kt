@@ -103,10 +103,9 @@ class ClaudeImportFailureRenders {
                     CompositionLocalProvider(LocalDensity provides Density(2.5f, scale)) {
                         ChatEnvironment {
                             KitTheme(
-                                appearance = KitAppearance(mode = mode, motion = MotionLevel.Off),
+                                appearance = KitAppearance(mode = mode, motion = MotionLevel.Full),
                                 platform = DesktopKitPlatform(),
                                 localeTag = locale,
-                                stillFrame = true,
                             ) {
                                 Column(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
                                     // The app's import page scrolls.

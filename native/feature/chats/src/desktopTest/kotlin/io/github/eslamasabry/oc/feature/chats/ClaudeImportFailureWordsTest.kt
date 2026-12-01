@@ -32,7 +32,11 @@ import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationSetup
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationSheet
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationViewModel
 import io.github.eslamasabry.oc.feature.chats.ui.ClaudeImportBody
+import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
+import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
+import io.github.eslamasabry.oc.ui.kit.KitTheme
+import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
 import io.github.eslamasabry.oc.ui.routes.AppNavigator
 import io.github.eslamasabry.oc.ui.routes.AppRoute
 import io.github.eslamasabry.oc.ui.routes.ChatsRoute
@@ -129,11 +133,19 @@ class ClaudeImportFailureWordsTest {
             setOfNotNull(shelf),
         ).also { it.sheet(NewConversationSheet.Import) }
 
-    /** The body in a scrolling column, as the app's import page holds it. */
+    /** The body in a scrolling column, as the app's import page holds it, with motion as on the phone. */
     @Composable
     private fun Page(model: NewConversationViewModel) {
-        Themed {
-            Column(Modifier.verticalScroll(rememberScrollState())) { ClaudeImportBody(model.state.value, model) }
+        ChatEnvironment {
+            KitTheme(
+                appearance = KitAppearance(motion = MotionLevel.Full),
+                platform = DesktopKitPlatform(),
+                localeTag = "en",
+            ) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    ClaudeImportBody(model.state.value, model)
+                }
+            }
         }
     }
 
