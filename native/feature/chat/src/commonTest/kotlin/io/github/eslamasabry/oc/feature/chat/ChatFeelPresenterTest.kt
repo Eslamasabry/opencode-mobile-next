@@ -71,22 +71,23 @@ class ChatFeelPresenterTest {
     private fun presenter() = ChatPresenter(world, nav, Immediate, outside = outside)
 
     @Test
-    fun `B-KIT-051 a prompt's menu lists copy, share, select text, edit and resend, send again, fork, undo, delete last`() {
+    fun `B-KIT-051 a prompt's menu lists copy, share, select text, quote, edit and resend, send again, fork, undo, delete last`() {
         world.transcript.value = stateOf(*turn(1, ask = "make it faster").toTypedArray())
         val p = presenter()
         p.openMessageMenu("prompt:u1")
         assertEquals(
             listOf(
-                MessageAction.Copy, MessageAction.Share, MessageAction.SelectText, MessageAction.EditAndResend,
-                MessageAction.SendAgain, MessageAction.Fork, MessageAction.UndoFromHere, MessageAction.Delete,
+                MessageAction.Copy, MessageAction.Share, MessageAction.SelectText, MessageAction.Quote,
+                MessageAction.EditAndResend, MessageAction.SendAgain, MessageAction.Fork, MessageAction.UndoFromHere,
+                MessageAction.Delete,
             ),
             p.current().menu!!.actions,
         )
         p.openMessageMenu("footer:u1")
         assertEquals(
             listOf(
-                MessageAction.Copy, MessageAction.Share, MessageAction.SelectText, MessageAction.ReadAloud,
-                MessageAction.Changes, MessageAction.Delete,
+                MessageAction.Copy, MessageAction.Share, MessageAction.SelectText, MessageAction.Quote,
+                MessageAction.ReadAloud, MessageAction.Changes, MessageAction.Delete,
             ),
             p.current().menu!!.actions,
             "a reply has no prompt-only actions; its turn's changed files are P12-REVIEW's",
@@ -199,6 +200,37 @@ class ChatFeelPresenterTest {
         p.insertDone(insert.id)
         assertNull(p.current().insert)
         assertEquals(emptyList(), world.calls, "the person sends it, the app never does")
+    }
+
+    @Test
+    fun `B-165-003 Quote hands the whole message to the composer as a quote, closes the menu and sends nothing`() {
+        world.transcript.value = stateOf(*turn(1, answer = "Use the **cache**").toTypedArray())
+        val p = presenter()
+        p.openMessageMenu("footer:u1")
+        p.messageAction(p.current().menu!!.target, MessageAction.Quote)
+        assertNull(p.current().menu)
+        val insert = assertNotNull(p.current().insert)
+        assertEquals("Use the **cache**", insert.text)
+        assertTrue(insert.quote, "a quote joins the person's words; it never replaces them")
+        p.insertDone(insert.id)
+        assertNull(p.current().insert)
+        assertEquals(emptyList(), world.calls, "the person sends it, the app never does")
+    }
+
+    @Test
+    fun `B-165-004 Quote in Select text hands only the chosen words to the composer and closes the sheet`() {
+        world.transcript.value = stateOf(*turn(1, answer = "Pick any **part** of it").toTypedArray())
+        val p = presenter()
+        p.openMessageMenu("footer:u1")
+        p.messageAction(p.current().menu!!.target, MessageAction.SelectText)
+        p.quoteSelection("any **part**")
+        assertNull(p.current().select, "the sheet closes")
+        val insert = assertNotNull(p.current().insert)
+        assertEquals("any **part**", insert.text)
+        assertTrue(insert.quote, "a quote joins the person's words; it never replaces them")
+        p.insertDone(insert.id)
+        p.quoteSelection(" \n ")
+        assertNull(p.current().insert, "blank words quote nothing")
     }
 
     @Test

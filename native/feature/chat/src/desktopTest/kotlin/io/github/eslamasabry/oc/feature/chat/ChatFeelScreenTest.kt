@@ -18,6 +18,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.TextRange
 import io.github.eslamasabry.oc.engine.transcript.state.BlockRow
 import io.github.eslamasabry.oc.engine.transcript.state.Origin
 import io.github.eslamasabry.oc.engine.transcript.state.RowKind
@@ -42,6 +48,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** P12-CHAT-FEEL screen tests, by the words a person sees (plan 09 §6.6, §9.1–9.2, R17). */
@@ -181,6 +188,76 @@ class ChatFeelScreenTest {
             onNodeWithContentDescription("Close").performClick()
             waitForIdle()
             assertEquals(null, p.current().select)
+        }
+
+    @Test
+    fun `B-165-003 a long-press offers Quote, which puts the message in the composer as a quote`() =
+        kitUiTest {
+            val p = setUp(FakeChatWorld(), Outside())
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
+            setContent {
+                val state by states.collectAsState()
+                Root { ChatScreen(state, p, composer) }
+            }
+            onNodeWithText("Show me the docs").performTouchInput { longClick() }
+            waitForIdle()
+            onNodeWithText("Quote").performClick()
+            waitForIdle()
+            assertEquals(null, p.current().menu, "the menu closes")
+            val insert = assertNotNull(p.current().insert)
+            assertEquals("Show me the docs", insert.text)
+            assertTrue(insert.quote, "a quote joins the words in the box")
+            onNodeWithTag("message-menu").assertDoesNotExist()
+        }
+
+    private val selectable =
+        SemanticsMatcher.keyIsDefined(SemanticsActions.SetSelection) and
+            (hasTestTag("chat-select-text") or hasAnyAncestor(hasTestTag("chat-select-text")))
+
+    @Test
+    fun `B-165-004 Quote in Select text quotes only the chosen words and closes the sheet`() =
+        kitUiTest {
+            val p = setUp(FakeChatWorld(), Outside())
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
+            setContent {
+                val state by states.collectAsState()
+                Root { ChatScreen(state, p, composer) }
+            }
+            p.openMessageMenu("prompt:u1")
+            waitForIdle()
+            onNodeWithText("Select text").performClick()
+            waitForIdle()
+            onNode(selectable).performTextInputSelection(TextRange(8, 16))
+            waitForIdle()
+            onNodeWithText("Quote").performClick()
+            waitForIdle()
+            assertEquals(null, p.current().select, "the sheet closes")
+            val insert = assertNotNull(p.current().insert)
+            assertEquals("the docs", insert.text, "only the chosen words")
+            assertTrue(insert.quote, "a quote joins the words in the box")
+        }
+
+    @Test
+    fun `B-165-005 Quote in Select text with nothing chosen quotes the whole message`() =
+        kitUiTest {
+            val p = setUp(FakeChatWorld(), Outside())
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
+            setContent {
+                val state by states.collectAsState()
+                Root { ChatScreen(state, p, composer) }
+            }
+            p.openMessageMenu("prompt:u1")
+            waitForIdle()
+            onNodeWithText("Select text").performClick()
+            waitForIdle()
+            onNodeWithTag("chat-select-text").assertIsDisplayed()
+            onNodeWithText("Quote").performClick()
+            waitForIdle()
+            assertEquals(null, p.current().select, "the sheet closes")
+            assertEquals("Show me the docs", p.current().insert?.text)
         }
 
     private val bearerTail = "FIX3Copy6BearerSecret" + "3H4I5J6K7L"
