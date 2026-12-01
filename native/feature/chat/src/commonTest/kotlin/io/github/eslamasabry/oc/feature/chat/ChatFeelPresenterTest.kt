@@ -71,7 +71,7 @@ class ChatFeelPresenterTest {
     private fun presenter() = ChatPresenter(world, nav, Immediate, outside = outside)
 
     @Test
-    fun `B-KIT-051 a prompt's menu lists copy, share, select text, quote, edit and resend, send again, fork, undo, delete last`() {
+    fun `B-KIT-051 a prompt's menu lists copy, share, select text, edit and resend, send again, fork, undo, delete last`() {
         world.transcript.value = stateOf(*turn(1, ask = "make it faster").toTypedArray())
         val p = presenter()
         p.openMessageMenu("prompt:u1")
@@ -203,34 +203,47 @@ class ChatFeelPresenterTest {
     }
 
     @Test
-    fun `B-165-003 Quote hands the whole message to the composer as a quote, closes the menu and sends nothing`() {
+    fun `B-165-003 Quote holds the whole message as the composer's quote, closes the menu and sends nothing`() {
         world.transcript.value = stateOf(*turn(1, answer = "Use the **cache**").toTypedArray())
         val p = presenter()
         p.openMessageMenu("footer:u1")
         p.messageAction(p.current().menu!!.target, MessageAction.Quote)
         assertNull(p.current().menu)
-        val insert = assertNotNull(p.current().insert)
-        assertEquals("Use the **cache**", insert.text)
-        assertTrue(insert.quote, "a quote joins the person's words; it never replaces them")
-        p.insertDone(insert.id)
-        assertNull(p.current().insert)
+        val quote = assertNotNull(p.current().quote)
+        assertEquals("Use the **cache**", quote.text)
+        assertNull(p.current().insert, "the words in the box are never touched: the quote is a chip of its own")
         assertEquals(emptyList(), world.calls, "the person sends it, the app never does")
     }
 
     @Test
-    fun `B-165-004 Quote in Select text hands only the chosen words to the composer and closes the sheet`() {
+    fun `B-165-004 Quote in Select text holds only the chosen words and closes the sheet`() {
         world.transcript.value = stateOf(*turn(1, answer = "Pick any **part** of it").toTypedArray())
         val p = presenter()
         p.openMessageMenu("footer:u1")
         p.messageAction(p.current().menu!!.target, MessageAction.SelectText)
         p.quoteSelection("any **part**")
         assertNull(p.current().select, "the sheet closes")
-        val insert = assertNotNull(p.current().insert)
-        assertEquals("any **part**", insert.text)
-        assertTrue(insert.quote, "a quote joins the person's words; it never replaces them")
-        p.insertDone(insert.id)
+        assertEquals("any **part**", p.current().quote?.text)
+        assertNull(p.current().insert)
         p.quoteSelection(" \n ")
-        assertNull(p.current().insert, "blank words quote nothing")
+        assertEquals("any **part**", p.current().quote?.text, "blank words quote nothing")
+    }
+
+    @Test
+    fun `B-165-007 a new quote takes the chip's place, and its x clears only that quote`() {
+        world.transcript.value = stateOf(*turn(1, ask = "rename the module", answer = "Done.").toTypedArray())
+        val p = presenter()
+        p.openMessageMenu("prompt:u1")
+        p.messageAction(p.current().menu!!.target, MessageAction.Quote)
+        val first = assertNotNull(p.current().quote)
+        p.openMessageMenu("footer:u1")
+        p.messageAction(p.current().menu!!.target, MessageAction.Quote)
+        val second = assertNotNull(p.current().quote)
+        assertEquals("Done.", second.text)
+        p.clearQuote(first.id)
+        assertEquals(second, p.current().quote, "a stale x never clears the newer quote")
+        p.clearQuote(second.id)
+        assertNull(p.current().quote)
     }
 
     @Test

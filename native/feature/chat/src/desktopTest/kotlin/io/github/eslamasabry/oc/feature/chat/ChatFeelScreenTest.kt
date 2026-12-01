@@ -48,7 +48,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** P12-CHAT-FEEL screen tests, by the words a person sees (plan 09 §6.6, §9.1–9.2, R17). */
@@ -209,9 +208,8 @@ class ChatFeelScreenTest {
             onNodeWithText("Quote").performClick()
             waitForIdle()
             assertEquals(null, p.current().menu, "the menu closes")
-            val insert = assertNotNull(p.current().insert)
-            assertEquals("Show me the docs", insert.text)
-            assertTrue(insert.quote, "a quote joins the words in the box")
+            assertEquals("Show me the docs", p.current().quote?.text)
+            assertEquals(null, p.current().insert, "the words in the box are not touched")
             // The menu's tag is on its anchor, which stays; its items are what a person sees go.
             onAllNodesWithText("Edit and resend").assertCountEquals(0)
         }
@@ -240,9 +238,33 @@ class ChatFeelScreenTest {
             onNodeWithText("Quote").performClick()
             waitForIdle()
             assertEquals(null, p.current().select, "the sheet closes")
-            val insert = assertNotNull(p.current().insert)
-            assertEquals("the docs", insert.text, "only the chosen words")
-            assertTrue(insert.quote, "a quote joins the words in the box")
+            assertEquals("the docs", p.current().quote?.text, "only the chosen words")
+            assertEquals(null, p.current().insert, "the words in the box are not touched")
+        }
+
+    // Copy sits beside Quote in Select text: it copies only the chosen words, masked, and the sheet stays open.
+    @Test
+    fun `B-165-011 Copy beside Quote`() =
+        kitUiTest {
+            val (p, outside) = screen(prompt("u1", "Show me the docs"))
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
+            setContent {
+                val state by states.collectAsState()
+                Root { ChatScreen(state, p, composer) }
+            }
+            p.openMessageMenu("prompt:u1")
+            waitForIdle()
+            onNodeWithText("Select text").performClick()
+            waitForIdle()
+            onNodeWithText("Quote").assertIsDisplayed()
+            onNode(selectable).performTextInputSelection(TextRange(8, 16))
+            waitForIdle()
+            onNodeWithText("Copy").performClick()
+            waitForIdle()
+            assertEquals(listOf("copy the docs"), outside.calls)
+            assertTrue(p.current().select != null, "Copy keeps the sheet open")
+            assertEquals(null, p.current().quote, "Copy quotes nothing")
         }
 
     // Quote in Select text with nothing chosen quotes the whole message and closes the sheet.
@@ -264,7 +286,7 @@ class ChatFeelScreenTest {
             onNodeWithText("Quote").performClick()
             waitForIdle()
             assertEquals(null, p.current().select, "the sheet closes")
-            assertEquals("Show me the docs", p.current().insert?.text)
+            assertEquals("Show me the docs", p.current().quote?.text)
         }
 
     private val bearerTail = "FIX3Copy6BearerSecret" + "3H4I5J6K7L"
