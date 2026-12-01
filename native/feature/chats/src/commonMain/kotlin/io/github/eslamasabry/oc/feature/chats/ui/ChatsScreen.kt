@@ -209,7 +209,7 @@ import io.github.eslamasabry.oc.ui.words.res.chatsHomeFailed
 import io.github.eslamasabry.oc.ui.words.res.chatsHomeIncompleteNamed
 import io.github.eslamasabry.oc.ui.words.res.chatsHomeUnreachableReason
 import io.github.eslamasabry.oc.ui.words.res.chatsHomeUnreachableShort
-import io.github.eslamasabry.oc.ui.words.res.chatsHomeAgentsUnreachable
+import io.github.eslamasabry.oc.ui.words.res.agentsPhoneConversationsNotLoaded
 import io.github.eslamasabry.oc.ui.words.res.kitTryAgain
 import io.github.eslamasabry.oc.ui.words.res.agentsInstallNeedsSpace
 import io.github.eslamasabry.oc.ui.words.res.agentsRestartLine
@@ -526,19 +526,28 @@ public fun ChatsScreen(
                             shellBar &&
                                 connection?.state == HomeConnectionState.NotAnswering &&
                                 connection.server == source.name
-                        val shownName = KitBidi.auto(serverNameShown(source.name))
-                        KitNotice(
-                            message =
-                                when {
-                                    source.agents -> stringResource(Res.string.chatsHomeAgentsUnreachable)
-                                    pillSaysNotAnswering ->
-                                        stringResource(Res.string.chatsHomeUnreachableReason, shownName)
-                                    else -> stringResource(Res.string.chatsHomeUnreachableShort, shownName)
-                                },
-                            tone = StatusTone.Attention,
-                            actionsAtEdge = true,
-                            actions = listOf(KitLineAction(stringResource(Res.string.kitTryAgain), { actions.retrySource(source.profile) })),
-                        )
+                        val shownName = KitBidi.auto(errorServerNameShown(source.name))
+                        Column {
+                            KitNotice(
+                                message =
+                                    when {
+                                        source.agents -> stringResource(Res.string.agentsPhoneConversationsNotLoaded)
+                                        pillSaysNotAnswering ->
+                                            stringResource(Res.string.chatsHomeUnreachableReason, shownName)
+                                        else -> stringResource(Res.string.chatsHomeUnreachableShort, shownName)
+                                    },
+                                tone = StatusTone.Attention,
+                                actionsAtEdge = true,
+                                actions =
+                                    listOf(
+                                        KitLineAction(
+                                            stringResource(Res.string.kitTryAgain),
+                                            { actions.retrySource(source.profile) },
+                                        )
+                                    ),
+                            )
+                            if (source.agents) AgentsFailureFold(source)
+                        }
                     }
                 }
             }
@@ -548,7 +557,7 @@ public fun ChatsScreen(
             if (shownNotice == HomeNoticeKind.ListIncomplete) {
                 item(key = "incomplete", contentType = "incomplete") {
                     Box(kitItemMotion().padding(horizontal = LocalKitTokens.current.gutter.dp)) {
-                        val names = KitBidi.auto(partial.map { serverNameShown(it) }.joinToString(", "))
+                        val names = KitBidi.auto(partial.map { errorServerNameShown(it) }.joinToString(", "))
                         KitNotice(
                             stringResource(Res.string.chatsHomeIncompleteNamed, names),
                             actions = listOf(KitLineAction(stringResource(Res.string.kitTryAgain), actions::retryList)),
@@ -862,8 +871,12 @@ private fun ConnectionStatusPill(
     /** This phone's own server, still opening: named "This phone" whatever name it was saved under. */
     ownPhone: io.github.eslamasabry.oc.feature.chats.presentation.ChatsOpeningUi? = null,
 ) {
-    val name = ownPhone?.let { openingNameShown(it) } ?: serverNameShown(connection.server)
     val state = connection.state
+    val name =
+        ownPhone?.let { openingNameShown(it) }
+            // The pill of a computer that does not answer is an error too: it and the notice say one name.
+            ?: if (state == HomeConnectionState.NotAnswering) errorServerNameShown(connection.server)
+            else serverNameShown(connection.server)
     val status = stringResource(
         when (state) {
             HomeConnectionState.Connected -> Res.string.e7WorkspaceConnected

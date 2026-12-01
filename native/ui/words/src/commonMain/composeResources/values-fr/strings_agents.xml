@@ -266,7 +266,7 @@
     <string name="agentsFailInterrupted">La configuration s’est arrêtée avant la fin. Installez-le de nouveau.</string>
     <string name="agentsFailVersion">L’agent installé n’a pas réussi la vérification de sa version.</string>
     <string name="agentsFailDaemon">La connexion de l’agent n’a pas démarré.</string>
-    <string name="agentsFailHello">Paseo n’a pas confirmé la connexion. Réessayez pour le redémarrer et vérifier à nouveau.</string>
+    <string name="agentsFailHello">L’assistant des agents n’a pas confirmé la connexion. Réessayez pour le redémarrer et vérifier à nouveau.</string>
     <string name="agentsFailArchitecture">Cet agent ne correspond pas au processeur de ce téléphone.</string>
     <string name="agentsFailStale">Cette vérification est périmée. Relancez-la.</string>
     <string name="agentsFailBusy">Une autre configuration est en cours. Attendez qu’elle se termine.</string>
@@ -443,14 +443,14 @@
     <string name="agentFeatureSaving">Enregistrement…</string>
     <string name="agentFeatureChangeFailed">Impossible de modifier %1$s. L’ancien réglage est conservé.</string>
     <string name="agentsFailNeedsSignIn">Claude Code est installé. Connectez-vous à votre compte Claude pour l’utiliser.</string>
-    <string name="agentsFailHelperVersion">Paseo doit être mis à jour avant que cet agent puisse se connecter. Mettez-le à jour et réessayez.</string>
+    <string name="agentsFailHelperVersion">L’assistant des agents doit être mis à jour avant que cet agent puisse se connecter. Mettez-le à jour et réessayez.</string>
     <string name="agentsFailTimeout">Le téléphone a mis trop de temps à terminer la vérification. Réessayez quand il sera moins occupé.</string>
     <string name="agentsCheckRetry">Réessayer</string>
-    <string name="agentsCheckUpdateHelper">Mettre à jour Paseo et réessayer</string>
+    <string name="agentsCheckUpdateHelper">Mettre à jour l’assistant des agents et réessayer</string>
     <string name="agentsCheckPrevious">Utiliser la version précédente</string>
     <string name="agentsCheckPreviousNote">La version %1$s est toujours sur ce téléphone. Elle sera vérifiée avant utilisation. Votre connexion et vos conversations sont conservées.</string>
     <string name="agentsCheckAgentChanged">La version requise de l’agent a changé. Vérifiez de nouveau ce téléphone.</string>
-    <string name="agentsCheckHelperChanged">La version requise de Paseo a changé. Vérifiez de nouveau la connexion.</string>
+    <string name="agentsCheckHelperChanged">La version requise de l’assistant des agents a changé. Vérifiez de nouveau la connexion.</string>
     <string name="agentsCheckInstallChanged">La configuration du téléphone a changé. Vérifiez-la de nouveau.</string>
     <string name="agentsCheckDownload">Téléchargement de %1$s · %2$s sur %3$s</string>
     <string name="agentsCheckDownloadUnknown">Téléchargement de %1$s · %2$s</string>
@@ -604,4 +604,8 @@
     <string name="agentsSignInCheckAgain">Vérifier la connexion à nouveau</string>
     <string name="agentsSignInCodeField">Code de connexion</string>
     <string name="agentsSignInSendCode">Envoyer le code</string>
+    <string name="agentsSignInCouldNot">Impossible de se connecter à %1$s</string>
+    <string name="agentsConversationsNotLoaded">Impossible de charger les conversations de %1$s</string>
+    <string name="agentsPhoneConversationsNotLoaded">Impossible de charger les conversations des agents du téléphone</string>
+    <string name="agentsUnnamedComputer">Votre ordinateur</string>
 </resources>

@@ -37,6 +37,7 @@ import io.github.eslamasabry.oc.feature.agents.hub.PhoneAgentStatus
 import io.github.eslamasabry.oc.feature.agents.hub.PhoneAgentUpdateNote
 import io.github.eslamasabry.oc.ui.design.tokens.Space
 import io.github.eslamasabry.oc.feature.agents.hub.AgentsTab
+import io.github.eslamasabry.oc.feature.agents.hub.agentsProblemDetails
 import io.github.eslamasabry.oc.ui.design.color.StatusTone
 import io.github.eslamasabry.oc.ui.design.type.TextTone
 import io.github.eslamasabry.oc.ui.design.type.TypeRole
@@ -80,6 +81,7 @@ import io.github.eslamasabry.oc.ui.words.res.agentComputerCodexNote
 import io.github.eslamasabry.oc.ui.words.res.agentComputerPaseo
 import io.github.eslamasabry.oc.ui.words.res.agentDraftTitle
 import io.github.eslamasabry.oc.ui.words.res.agentsHelperMayHaveStopped
+import io.github.eslamasabry.oc.ui.words.res.agentsHelperNoAnswer
 import io.github.eslamasabry.oc.ui.words.res.agentsHelperStartAgain
 import io.github.eslamasabry.oc.ui.words.res.agentsHelperStopped
 import io.github.eslamasabry.oc.ui.words.res.agentsHubAddComputer
@@ -116,6 +118,8 @@ import io.github.eslamasabry.oc.ui.words.res.cardsFromAgentsSupporting
 import io.github.eslamasabry.oc.ui.words.res.cardsFromAgentsTitle
 import io.github.eslamasabry.oc.ui.words.res.codexProjectFolder
 import io.github.eslamasabry.oc.ui.words.res.computerToolsOpen
+import io.github.eslamasabry.oc.ui.words.res.commonRetry
+import io.github.eslamasabry.oc.ui.words.res.kitCopyAll
 import io.github.eslamasabry.oc.ui.words.res.kitCopyDetails
 import io.github.eslamasabry.oc.ui.words.res.kitDetails
 import io.github.eslamasabry.oc.ui.words.res.kitTopBarBack
@@ -231,7 +235,7 @@ public fun AgentsScreen(
             verticalArrangement = Arrangement.spacedBy(Space.S3.dp),
         ) {
             val gutter = Modifier.padding(horizontal = LocalKitTokens.current.gutter.dp)
-            state.issue?.let { IssueNotice(it, gutter) }
+            state.issue?.let { IssueNotice(it, gutter, actions::checkPhoneAgents) }
             KitTip(stringResource(Res.string.whatsNewShowAgents), showArrival, dismissArrival) {
                 KitSegmented(
                     listOf(
@@ -343,17 +347,24 @@ public fun AgentsScreen(
 }
 
 @Composable
-private fun IssueNotice(issue: AgentsProblem, modifier: Modifier) {
+private fun IssueNotice(issue: AgentsProblem, modifier: Modifier, readAgain: () -> Unit) {
     if (issue.kind == AgentsIssue.Added) {
         KitNotice(stringResource(Res.string.agentsHubAdded), modifier)
         return
     }
+    val details = remember(issue) { agentsProblemDetails(issue) }
     KitErrorNotice(
         issueWords(issue),
         modifier,
         failure = issue.failure,
+        details = details,
         detailsLabel = stringResource(Res.string.kitDetails),
-        copyLabel = stringResource(Res.string.kitCopyDetails),
+        copyLabel = stringResource(Res.string.kitCopyAll),
+        // Only the phone's own read ends here, and this reads it again. The other failures come from the add form
+        // or a computer's tile, whose own buttons are the way forward.
+        retry =
+            KitLineAction(stringResource(Res.string.commonRetry), readAgain)
+                .takeIf { issue.kind == AgentsIssue.AgentsFailed },
     )
 }
 
@@ -361,15 +372,20 @@ private fun IssueNotice(issue: AgentsProblem, modifier: Modifier) {
 @Composable
 private fun issueWords(issue: AgentsProblem): String =
     stringResource(
-        when (issue.failure) {
+        when (val failure = issue.failure) {
+            is Failure.ComputerDidNotAnswer,
+            is Failure.Network,
+            is Failure.TimedOut ->
+                if (issue.kind == AgentsIssue.AgentsFailed) Res.string.agentsHelperNoAnswer
+                else Res.string.agentsHubNotAnswering
             // The daemon asked for a password and none was given (`hello.rejected` "password_required"): say the
             // computer needs one, not that it refused one.
             is Failure.SignIn ->
-                if ((issue.failure as Failure.SignIn).why == SignInWhy.PasswordMissing) Res.string.agentsHubPasswordNeeded
-                else Res.string.agentsHubSignInFailed
-            is Failure.ComputerDidNotAnswer,
-            is Failure.Network,
-            is Failure.TimedOut -> Res.string.agentsHubNotAnswering
+                when {
+                    issue.kind == AgentsIssue.AgentsFailed -> Res.string.agentsHubAgentsFailed
+                    failure.why == SignInWhy.PasswordMissing -> Res.string.agentsHubPasswordNeeded
+                    else -> Res.string.agentsHubSignInFailed
+                }
             else ->
                 when (issue.kind) {
                     AgentsIssue.CheckFailed -> Res.string.addServerCheckFailedPlain

@@ -247,7 +247,7 @@ public fun ChatsAllScreen(state: AllConversationsUi, actions: ChatsAllActions) {
                     KitNotice(
                         stringResource(
                             Res.string.chatsHomeIncompleteNamed,
-                            state.incomplete.joinToString(", "),
+                            state.incomplete.map { errorServerNameShown(it) }.joinToString(", "),
                         )
                     )
                 }

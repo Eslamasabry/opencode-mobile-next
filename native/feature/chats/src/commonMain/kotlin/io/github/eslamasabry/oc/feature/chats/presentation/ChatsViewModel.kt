@@ -10,6 +10,10 @@ import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import io.github.eslamasabry.oc.core.common.AppCoroutineScope
 import io.github.eslamasabry.oc.core.common.AppDispatchers
+import io.github.eslamasabry.oc.core.common.Failure
+import io.github.eslamasabry.oc.core.common.Redacted
+import io.github.eslamasabry.oc.core.common.label
+import io.github.eslamasabry.oc.core.security.Redactor
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.engine.agents.feed.ChatFeedItem
@@ -1223,6 +1227,13 @@ public interface HomePermissionBindings {
  * hold in the engine).
  */
 internal const val ANSWER_HOLD_MS: Long = 3_000L
+
+/** Why a list source did not load, redacted for Details; with no cause known its step is still there to copy. */
+internal fun listSourceFailureDetails(failure: Failure?): Redacted =
+    Redactor().details(
+        listOfNotNull("agents-list", failure?.label(), failure?.details?.text?.takeIf { it.isNotBlank() })
+            .joinToString("\n")
+    )
 
 private const val PHONE_STORAGE_POLLS = 30
 private const val PHONE_STORAGE_POLL_MS = 2_000L

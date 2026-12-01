@@ -25,5 +25,19 @@ internal fun serverNameShown(saved: String): String = serverNameShown(saved, str
 internal fun openingNameShown(opening: io.github.eslamasabry.oc.feature.chats.presentation.ChatsOpeningUi): String =
     if (opening.onThisPhone) stringResource(Res.string.settingsV3ThisPhone) else serverNameShown(opening.serverName)
 
+/** The name a computer saved without one carries: the helper's product name, never shown in an error (B-638). */
+private const val UNNAMED_COMPUTER = "Paseo"
+
+/** A server's name as an error says it: [serverNameShown], except a computer the person never named. */
+@Composable
+internal fun errorServerNameShown(saved: String): String =
+    if (saved == UNNAMED_COMPUTER) stringResource(Res.string.agentsUnnamedComputer) else serverNameShown(saved)
+
+/** [openingNameShown] as an error says it. */
+@Composable
+internal fun openingErrorNameShown(
+    opening: io.github.eslamasabry.oc.feature.chats.presentation.ChatsOpeningUi
+): String = if (opening.onThisPhone) openingNameShown(opening) else errorServerNameShown(opening.serverName)
+
 @Composable
 internal fun serverNameShownOrNull(saved: String?): String? = saved?.let { serverNameShown(it) }

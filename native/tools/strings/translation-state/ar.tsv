@@ -586,7 +586,7 @@ agentsCheckDownload	5b702da551
 agentsCheckDownloadUnknown	d575414b7f
 agentsCheckDownloading	a28345d1ba
 agentsCheckFailed	a6838882a8
-agentsCheckHelperChanged	5104d976bc
+agentsCheckHelperChanged	780b695b08
 agentsCheckInstallChanged	544c36af92
 agentsCheckPassed	99a14a116c
 agentsCheckPhoneTools	80be381377
@@ -597,7 +597,7 @@ agentsCheckRetry	454b12ef6b
 agentsCheckRunning	d1d6181d12
 agentsCheckSignInAgain	3c12135da4
 agentsCheckTitle	d458d9f32b
-agentsCheckUpdateHelper	c963f334aa
+agentsCheckUpdateHelper	8e8ba0ab7a
 agentsChecking	948d842958
 agentsChipCheck	b58da96465
 agentsChipResume	094fdf106d
@@ -612,8 +612,8 @@ agentsDone	d2cc2f560f
 agentsFailArchitecture	f28c33d92b
 agentsFailBusy	a0cf2c8c85
 agentsFailDaemon	f0edb805bf
-agentsFailHello	595af9da37
-agentsFailHelperVersion	e598ee3757
+agentsFailHello	e027e98035
+agentsFailHelperVersion	2b5e5264f1
 agentsFailInstall	7114dbb3ab
 agentsFailInterrupted	80bed1641a
 agentsFailNeedsSignIn	05e49334ac
@@ -652,7 +652,7 @@ agentsHostAccount	672a528201
 agentsHubAddComputer	1045a5f473
 agentsHubAddFailed	ed1b6bae7e
 agentsHubAdded	15ff849809
-agentsHubAgentsFailed	924ea6ee76
+agentsHubAgentsFailed	3c0b269202
 agentsHubCheck	34afdd65ef
 agentsHubCheckAgents	2aad082611
 agentsHubComputersEmpty	430e7b8be7
@@ -661,11 +661,11 @@ agentsHubFolderHint	36c0dee596
 agentsHubInvalidAddress	1c3372c224
 agentsHubInvalidFolder	9937ab521d
 agentsHubInvalidPassword	41becbc6ae
-agentsHubNotAnswering	8331c5b7cf
+agentsHubNotAnswering	d0767225e7
 agentsHubNotConnected	54ecc73164
 agentsHubOnComputers	bbd4aa7577
 agentsHubOnPhone	30451c91d1
-agentsHubPasswordNeeded	e0288a7fa6
+agentsHubPasswordNeeded	4cbbb71645
 agentsHubSignInFailed	f6fefd83cb
 agentsHubStartFailed	0ba87a6ee8
 agentsHubSwitchFailed	ce1fc30ff6

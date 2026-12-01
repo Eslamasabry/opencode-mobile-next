@@ -253,6 +253,7 @@ class AppChatsHome(
                         unreachable =
                             loaded.id in runtime.sourceFailures &&
                                 (!agents || (!settling && loaded.id !in runtime.helperStarting.value)),
+                        failure = runtime.sourceFailures[loaded.id],
                         agents = agents,
                         starting =
                             runtime.startingSource(loaded.id, agentsUpdating = agents && updating != null)

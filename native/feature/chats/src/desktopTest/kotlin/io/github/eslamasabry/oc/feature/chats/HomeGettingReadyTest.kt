@@ -206,7 +206,7 @@ class HomeGettingReadyTest {
     @Test
     fun `B-HOME-227 a source that did not start is said once in a notice with Try again, never on the rows`() =
         kitUiTest(360, 900) {
-            val said = "The agents on this phone didn't start"
+            val said = "Couldn't load the phone agents' conversations"
             // Waiting is not failing: while the helper starts the notice is not shown.
             val show = home(ui(phoneSource(), agentsSource(starting = AppStart.Agents)))
             assertTrue(texts().none { said in it }, "texts: ${texts()}")

@@ -15,12 +15,15 @@ import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.FeatureId
 import io.github.eslamasabry.oc.core.common.NetworkWhy
 import io.github.eslamasabry.oc.core.common.Outcome
+import io.github.eslamasabry.oc.core.common.Redacted
+import io.github.eslamasabry.oc.core.common.label
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.core.domain.ImportableConversation
 import io.github.eslamasabry.oc.core.domain.ImportableConversations
 import io.github.eslamasabry.oc.core.model.ModelDisplayName
 import io.github.eslamasabry.oc.core.model.ModelRef
+import io.github.eslamasabry.oc.core.security.Redactor
 import io.github.eslamasabry.oc.engine.agents.AgentId
 import io.github.eslamasabry.oc.engine.agents.catalog.AgentCatalog
 import io.github.eslamasabry.oc.engine.agents.selection.AgentSelection
@@ -631,6 +634,12 @@ public object PhoneStartRules {
         }
 }
 
+/** Which Claude import step failed: reading the list or importing one conversation. */
+public enum class ClaudeImportFailureStep(internal val tag: String) {
+    List("import-list"),
+    Import("import-conversation"),
+}
+
 public data class NewConversationUi(
     val servers: List<NewConversationServer> = emptyList(),
     /** False while the saved connections are still being read: an empty [servers] is then not "no server". */
@@ -656,6 +665,10 @@ public data class NewConversationUi(
     val importsReadAtMs: Long = 0,
     val importBusy: Boolean = false,
     val importFailed: Boolean = false,
+    /** Which step failed when [importFailed] is true: reading the list or importing one conversation. */
+    val importFailureStep: ClaudeImportFailureStep? = null,
+    /** Why the last import read or import failed, for Details only. */
+    val importFailure: Failure? = null,
     val draftFailed: Boolean = false,
     val attempted: Boolean = false,
     val creationUnconfirmed: Boolean = false,
@@ -717,6 +730,20 @@ public data class NewConversationUi(
     /** A separate copy is OpenCode only: a phone agent hides it (Flutter `_start`). */
     val canCopy: Boolean
         get() = phoneAgent == null && setup?.projects?.any { it.directory == directory && it.separateCopy } == true
+
+    /** Which Claude import step failed, defaulting to list read when no rows are loaded. */
+    val resolvedImportFailureStep: ClaudeImportFailureStep
+        get() =
+            importFailureStep
+                ?: if (imports == null) ClaudeImportFailureStep.List else ClaudeImportFailureStep.Import
+
+    /** Whether the import page has no usable rows to keep and shows its full-page load failure. */
+    val importLoadFailedFullPage: Boolean
+        get() {
+            if (!importFailed || importBusy) return false
+            return imports == null ||
+                (imports.items.isEmpty() && resolvedImportFailureStep == ClaudeImportFailureStep.List)
+        }
 
     /** The chosen phone agent's name (its row while offered, else the catalog's). */
     /** Issue 147: the chosen folder in phone storage is not ready for the side that will work in it; Start waits. */
@@ -2011,6 +2038,8 @@ public class NewConversationViewModel(
             it.copy(
                 importBusy = first == null,
                 importFailed = false,
+                importFailureStep = null,
+                importFailure = null,
                 imports = first?.toImports(),
                 importsReadAtMs = first?.readAtMs ?: it.importsReadAtMs,
             )
@@ -2030,8 +2059,7 @@ public class NewConversationViewModel(
                     mutable.update { it.copy(importBusy = false, imports = result.value, importsReadAtMs = at) }
                     importShelf?.keep(profile, directory, KeptImports.of(result.value, at))
                 }
-                is Outcome.Failed ->
-                    mutable.update { it.copy(importBusy = false, importFailed = true) }
+                is Outcome.Failed -> importFailed(ClaudeImportFailureStep.List, result.failure)
             }
         }
     }
@@ -2041,19 +2069,29 @@ public class NewConversationViewModel(
         val profile = shown.profile ?: return
         val directory = shown.directory ?: return
         if (shown.importBusy) return
-        mutable.update { it.copy(importBusy = true, importFailed = false) }
+        mutable.update {
+            it.copy(importBusy = true, importFailed = false, importFailureStep = null, importFailure = null)
+        }
         viewModelScope.launch {
             when (val result = host.import(profile, directory, conversation)) {
                 is Outcome.Ok -> {
                     if (shownHere()) nav.back()
                     nav.openChat(result.value)
                 }
-                is Outcome.Failed ->
-                    mutable.update { it.copy(importBusy = false, importFailed = true) }
+                is Outcome.Failed -> importFailed(ClaudeImportFailureStep.Import, result.failure)
             }
         }
     }
 
+    private fun importFailed(step: ClaudeImportFailureStep, failure: Failure) =
+        mutable.update {
+            it.copy(
+                importBusy = false,
+                importFailed = true,
+                importFailureStep = step,
+                importFailure = failure,
+            )
+        }
 
     override fun repair() {
         val shown = mutable.value
@@ -2334,3 +2372,10 @@ public fun projectPlace(directory: String): String? {
         else -> "…/" + parents.takeLast(2).joinToString("/")
     }
 }
+
+/** Why the step failed, redacted for Details; a failure without words still leaves its step and kind to copy. */
+internal fun importFailureDetails(step: ClaudeImportFailureStep, failure: Failure?): Redacted =
+    Redactor().details(
+        listOfNotNull(step.tag, failure?.label(), failure?.details?.text?.takeIf { it.isNotBlank() })
+            .joinToString("\n")
+    )

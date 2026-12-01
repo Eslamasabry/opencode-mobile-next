@@ -13,11 +13,11 @@
     <string name="agentsHubInvalidPassword">Kata sandi ini tidak dapat dipakai. Gunakan huruf, angka, dan simbol tanpa spasi.</string>
     <string name="agentsHubAdded">Tersimpan. Percakapannya muncul di Percakapan.</string>
     <string name="agentsHubAddFailed">Tidak dapat menyimpan komputer ini. Periksa detailnya dan coba lagi.</string>
-    <string name="agentsHubAgentsFailed">Tidak dapat membaca agen di komputer itu. Pastikan Paseo berjalan di sana.</string>
+    <string name="agentsHubAgentsFailed">Tidak dapat membaca agen. Pastikan pembantu agen berjalan, lalu coba lagi.</string>
     <string name="agentsHubStartFailed">Tidak dapat memulai percakapan di sana. Komputer tetap tersimpan.</string>
     <string name="agentsHubSignInFailed">Komputer itu tidak menerima kata sandi.</string>
-    <string name="agentsHubNotAnswering">Komputer itu tidak menjawab. Pastikan Paseo berjalan dan ponsel ini dapat menjangkaunya.</string>
+    <string name="agentsHubNotAnswering">Komputer itu tidak menjawab. Pastikan pembantu agennya berjalan dan ponsel ini dapat menjangkaunya.</string>
     <string name="agentsHubNotConnected">Tidak terhubung</string>
     <string name="agentsHubDefaultName">Paseo</string>
-    <string name="agentsHubPasswordNeeded">Komputer ini memerlukan kata sandi. Masukkan kata sandi daemon, lalu periksa lagi.</string>
+    <string name="agentsHubPasswordNeeded">Komputer ini memerlukan kata sandi. Masukkan, lalu periksa lagi.</string>
 </resources>

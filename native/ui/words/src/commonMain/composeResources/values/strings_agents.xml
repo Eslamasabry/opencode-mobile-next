@@ -268,7 +268,7 @@
     <string name="agentsFailInterrupted">Setup stopped before it finished. Install it again.</string>
     <string name="agentsFailVersion">The installed agent didn't pass its version check.</string>
     <string name="agentsFailDaemon">The agent connection didn't start.</string>
-    <string name="agentsFailHello">Paseo did not confirm the connection. Retry to restart it and check again.</string>
+    <string name="agentsFailHello">The agent helper did not confirm the connection. Retry to restart it and check again.</string>
     <string name="agentsFailArchitecture">This agent doesn't match this phone's processor.</string>
     <string name="agentsFailStale">This check is out of date. Run it again.</string>
     <string name="agentsFailBusy">Another setup is running. Wait for it to finish.</string>
@@ -448,14 +448,14 @@
     <string name="agentFeatureSaving">Saving…</string>
     <string name="agentFeatureChangeFailed">Could not change %1$s. It keeps its old setting.</string>
     <string name="agentsFailNeedsSignIn">Claude Code is installed. Sign in to your Claude account to use it.</string>
-    <string name="agentsFailHelperVersion">Paseo needs an update before this agent can connect. Update it and try again.</string>
+    <string name="agentsFailHelperVersion">The agent helper needs an update before this agent can connect. Update it and try again.</string>
     <string name="agentsFailTimeout">The phone took too long to finish the check. Retry when it is less busy.</string>
     <string name="agentsCheckRetry">Try again</string>
-    <string name="agentsCheckUpdateHelper">Update Paseo and try again</string>
+    <string name="agentsCheckUpdateHelper">Update the agent helper and try again</string>
     <string name="agentsCheckPrevious">Use the previous version</string>
     <string name="agentsCheckPreviousNote">Version %1$s is still on this phone. It will be checked before you use it. Your sign-in and conversations stay.</string>
     <string name="agentsCheckAgentChanged">The required agent version changed. Check this phone again.</string>
-    <string name="agentsCheckHelperChanged">The required Paseo version changed. Check the connection again.</string>
+    <string name="agentsCheckHelperChanged">The required agent helper version changed. Check the connection again.</string>
     <string name="agentsCheckInstallChanged">The phone setup changed. Check it again.</string>
     <string name="agentsCheckDownload">Downloading %1$s · %2$s of %3$s</string>
     <string name="agentsCheckDownloadUnknown">Downloading %1$s · %2$s</string>
@@ -600,4 +600,8 @@
     <string name="agentsOwnAgentReadyLater">Will be ready when the running task ends.</string>
     <string name="agentsUpdatingAgent">Updating %1$s</string>
     <string name="agentsOwnAgentFailed">That could not be done on this phone. Try again.</string>
+    <string name="agentsSignInCouldNot">Couldn't sign in to %1$s</string>
+    <string name="agentsConversationsNotLoaded">Couldn't load %1$s conversations</string>
+    <string name="agentsPhoneConversationsNotLoaded">Couldn't load the phone agents' conversations</string>
+    <string name="agentsUnnamedComputer">Your computer</string>
 </resources>

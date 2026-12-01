@@ -579,13 +579,13 @@ internal fun OpeningStatus(opening: ChatsOpeningUi, actions: ChatsActions, block
             when {
                 opening.phoneOff -> stringResource(Res.string.phoneStoppedByYou)
                 words != null -> words.title
-                else -> stringResource(Res.string.homeOpeningFailed, openingNameShown(opening))
+                else -> stringResource(Res.string.homeOpeningFailed, openingErrorNameShown(opening))
             },
         // After a tap on New conversation the card also says that nothing was started, so there is one card, not two.
         body =
             when {
                 opening.phoneOff -> null
-                blocked -> stringResource(Res.string.homeNewBlockedBody, openingNameShown(opening))
+                blocked -> stringResource(Res.string.homeNewBlockedBody, openingErrorNameShown(opening))
                 words != null -> words.body
                 else -> stringResource(Res.string.homeOpeningFailedBody)
             },
@@ -657,7 +657,7 @@ internal fun NewConversationBlocked(opening: ChatsOpeningUi, actions: ChatsActio
     KitNotice(
         message =
             if (waiting) stringResource(Res.string.homeNewWaitingOpening, openingNameShown(opening))
-            else stringResource(Res.string.homeNewBlockedOpening, openingNameShown(opening)),
+            else stringResource(Res.string.homeNewBlockedOpening, openingErrorNameShown(opening)),
         tone = StatusTone.Neutral,
         dismiss =
             if (waiting) KitLineAction(stringResource(Res.string.homeNewWaitingCancel), actions::dismissNewBlocked)

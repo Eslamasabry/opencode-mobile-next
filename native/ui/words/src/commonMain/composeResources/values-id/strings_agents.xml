@@ -260,7 +260,7 @@
     <string name="agentsFailInterrupted">Penyiapan berhenti sebelum selesai. Pasang lagi.</string>
     <string name="agentsFailVersion">Agen yang terpasang tidak lolos pemeriksaan versi.</string>
     <string name="agentsFailDaemon">Koneksi agen tidak dimulai.</string>
-    <string name="agentsFailHello">Paseo tidak mengonfirmasi koneksi. Coba lagi untuk memulai ulang dan memeriksa kembali.</string>
+    <string name="agentsFailHello">Pembantu agen tidak mengonfirmasi koneksi. Coba lagi untuk memulai ulang dan memeriksa kembali.</string>
     <string name="agentsFailArchitecture">Agen ini tidak cocok dengan prosesor ponsel ini.</string>
     <string name="agentsFailStale">Pemeriksaan ini sudah usang. Jalankan lagi.</string>
     <string name="agentsFailBusy">Penyiapan lain sedang berjalan. Tunggu sampai selesai.</string>
@@ -429,14 +429,14 @@
     <string name="agentFeatureSaving">Menyimpan…</string>
     <string name="agentFeatureChangeFailed">Tidak dapat mengubah %1$s. Pengaturan lamanya tetap dipakai.</string>
     <string name="agentsFailNeedsSignIn">Claude Code sudah terpasang. Masuk ke akun Claude Anda untuk memakainya.</string>
-    <string name="agentsFailHelperVersion">Paseo perlu diperbarui sebelum agen ini dapat terhubung. Perbarui lalu coba lagi.</string>
+    <string name="agentsFailHelperVersion">Pembantu agen perlu diperbarui sebelum agen ini dapat terhubung. Perbarui lalu coba lagi.</string>
     <string name="agentsFailTimeout">Ponsel terlalu lama menyelesaikan pemeriksaan. Coba lagi saat tidak terlalu sibuk.</string>
     <string name="agentsCheckRetry">Coba lagi</string>
-    <string name="agentsCheckUpdateHelper">Perbarui Paseo dan coba lagi</string>
+    <string name="agentsCheckUpdateHelper">Perbarui pembantu agen dan coba lagi</string>
     <string name="agentsCheckPrevious">Pakai versi sebelumnya</string>
     <string name="agentsCheckPreviousNote">Versi %1$s masih ada di ponsel ini. Versi itu akan diperiksa sebelum Anda memakainya. Akun masuk dan percakapan Anda tetap ada.</string>
     <string name="agentsCheckAgentChanged">Versi agen yang diperlukan berubah. Periksa ponsel ini lagi.</string>
-    <string name="agentsCheckHelperChanged">Versi Paseo yang diperlukan berubah. Periksa koneksi lagi.</string>
+    <string name="agentsCheckHelperChanged">Versi pembantu agen yang diperlukan berubah. Periksa koneksi lagi.</string>
     <string name="agentsCheckInstallChanged">Penyiapan ponsel berubah. Periksa lagi.</string>
     <string name="agentsCheckDownload">Mengunduh %1$s · %2$s dari %3$s</string>
     <string name="agentsCheckDownloadUnknown">Mengunduh %1$s · %2$s</string>
@@ -588,4 +588,8 @@
     <string name="agentsSignInCheckAgain">Periksa status masuk lagi</string>
     <string name="agentsSignInCodeField">Kode masuk</string>
     <string name="agentsSignInSendCode">Kirim kode</string>
+    <string name="agentsSignInCouldNot">Tidak dapat masuk ke %1$s</string>
+    <string name="agentsConversationsNotLoaded">Tidak dapat memuat percakapan %1$s</string>
+    <string name="agentsPhoneConversationsNotLoaded">Tidak dapat memuat percakapan agen ponsel</string>
+    <string name="agentsUnnamedComputer">Komputer Anda</string>
 </resources>

@@ -13,11 +13,11 @@
     <string name="agentsHubInvalidPassword">Không dùng được mật khẩu này. Hãy dùng chữ cái, chữ số và ký hiệu, không có dấu cách.</string>
     <string name="agentsHubAdded">Đã lưu. Các cuộc trò chuyện của nó xuất hiện trong Cuộc trò chuyện.</string>
     <string name="agentsHubAddFailed">Không lưu được máy tính này. Hãy kiểm tra thông tin rồi thử lại.</string>
-    <string name="agentsHubAgentsFailed">Không đọc được các tác nhân trên máy tính đó. Hãy kiểm tra Paseo có đang chạy ở đó không.</string>
+    <string name="agentsHubAgentsFailed">Không đọc được các tác nhân. Hãy kiểm tra trình hỗ trợ tác nhân có đang chạy không, rồi thử lại.</string>
     <string name="agentsHubStartFailed">Không bắt đầu được cuộc trò chuyện ở đó. Máy tính vẫn được lưu.</string>
     <string name="agentsHubSignInFailed">Máy tính đó không chấp nhận mật khẩu.</string>
-    <string name="agentsHubNotAnswering">Máy tính đó không phản hồi. Hãy kiểm tra Paseo có đang chạy và điện thoại này có truy cập được nó không.</string>
+    <string name="agentsHubNotAnswering">Máy tính đó không phản hồi. Hãy kiểm tra trình hỗ trợ tác nhân trên máy có đang chạy và điện thoại này có truy cập được nó không.</string>
     <string name="agentsHubNotConnected">Chưa kết nối</string>
     <string name="agentsHubDefaultName">Paseo</string>
-    <string name="agentsHubPasswordNeeded">Máy tính này cần mật khẩu. Hãy nhập mật khẩu daemon rồi kiểm tra lại.</string>
+    <string name="agentsHubPasswordNeeded">Máy tính này cần mật khẩu. Hãy nhập mật khẩu rồi kiểm tra lại.</string>
 </resources>

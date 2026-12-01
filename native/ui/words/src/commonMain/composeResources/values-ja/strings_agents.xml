@@ -285,7 +285,7 @@
     <string name="agentsFailInterrupted">完了前にセットアップが停止しました。もう一度インストールしてください。</string>
     <string name="agentsFailVersion">インストールされたエージェントがバージョン確認に合格しませんでした。</string>
     <string name="agentsFailDaemon">エージェント接続を開始できませんでした。</string>
-    <string name="agentsFailHello">Paseoが接続を確認できませんでした。再試行して再起動し、もう一度確認してください。</string>
+    <string name="agentsFailHello">エージェントヘルパーが接続を確認できませんでした。再試行して再起動し、もう一度確認してください。</string>
     <string name="agentsFailArchitecture">このエージェントはこのスマートフォンのプロセッサに対応していません。</string>
     <string name="agentsFailStale">この確認結果は古くなっています。もう一度実行してください。</string>
     <string name="agentsFailBusy">別のセットアップが実行中です。完了するまでお待ちください。</string>
@@ -434,14 +434,14 @@
     <string name="agentFeatureSaving">保存中…</string>
     <string name="agentFeatureChangeFailed">%1$sを変更できませんでした。以前の設定がそのまま維持されます。</string>
     <string name="agentsFailNeedsSignIn">Claude Codeはインストール済みです。使用するにはClaudeアカウントにサインインしてください。</string>
-    <string name="agentsFailHelperVersion">このエージェントが接続するにはPaseoのアップデートが必要です。アップデートしてからもう一度お試しください。</string>
+    <string name="agentsFailHelperVersion">このエージェントが接続するにはエージェントヘルパーのアップデートが必要です。アップデートしてからもう一度お試しください。</string>
     <string name="agentsFailTimeout">スマートフォンの確認に時間がかかりすぎています。負荷が少ないときにもう一度お試しください。</string>
     <string name="agentsCheckRetry">再試行</string>
-    <string name="agentsCheckUpdateHelper">Paseoをアップデートして再試行</string>
+    <string name="agentsCheckUpdateHelper">エージェントヘルパーをアップデートして再試行</string>
     <string name="agentsCheckPrevious">以前のバージョンを使う</string>
     <string name="agentsCheckPreviousNote">バージョン%1$sはこのスマートフォンに残っています。使用前に確認が行われます。サインイン状態や会話はそのまま残ります。</string>
     <string name="agentsCheckAgentChanged">必要なエージェントのバージョンが変更されました。このスマートフォンをもう一度確認してください。</string>
-    <string name="agentsCheckHelperChanged">必要なPaseoのバージョンが変更されました。接続をもう一度確認してください。</string>
+    <string name="agentsCheckHelperChanged">必要なエージェントヘルパーのバージョンが変更されました。接続をもう一度確認してください。</string>
     <string name="agentsCheckInstallChanged">スマートフォンのセットアップが変更されました。もう一度確認してください。</string>
     <string name="agentsCheckDownload">%1$sをダウンロード中 · %2$s / %3$s</string>
     <string name="agentsCheckDownloadUnknown">%1$sをダウンロード中 · %2$s</string>
@@ -589,4 +589,8 @@
     <string name="agentsSignInCheckAgain">サインインをもう一度確認</string>
     <string name="agentsSignInCodeField">サインインコード</string>
     <string name="agentsSignInSendCode">コードを送信</string>
+    <string name="agentsSignInCouldNot">%1$sにサインインできませんでした</string>
+    <string name="agentsConversationsNotLoaded">%1$sの会話を読み込めませんでした</string>
+    <string name="agentsPhoneConversationsNotLoaded">スマートフォンのエージェントの会話を読み込めませんでした</string>
+    <string name="agentsUnnamedComputer">お使いのパソコン</string>
 </resources>
