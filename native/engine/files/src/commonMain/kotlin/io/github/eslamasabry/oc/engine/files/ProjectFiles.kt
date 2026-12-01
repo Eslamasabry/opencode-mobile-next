@@ -56,10 +56,29 @@ public object ProjectFiles {
             is Outcome.Failed -> read
             is Outcome.Ok ->
                 if (FilePreview.tooBig(read.value)) Outcome.Failed(Failure.Media(MediaProblem.FileTooBig))
-                else
-                    preview(normal, read.value, line)?.let { Outcome.Ok(it) }
-                        ?: Outcome.Failed(Failure.Media(MediaProblem.FileNotShowable))
+                else built(normal, read.value, line, preview)
         }
+
+    /**
+     * A phone short of memory (its Linux running, say) can fail to hold a file under the cap: for that phone the
+     * file is too big, never a crash. Any other fault is not hidden.
+     */
+    private fun built(
+        normal: String,
+        content: FileContent,
+        line: Int?,
+        preview: (String, FileContent, Int?) -> OpenedFile?,
+    ): Outcome<OpenedFile> =
+        try {
+            preview(normal, content, line)?.let { Outcome.Ok(it) }
+                ?: Outcome.Failed(Failure.Media(MediaProblem.FileNotShowable))
+        } catch (expected: Error) {
+            // Common Kotlin has no OutOfMemoryError type: it is known by its name, as NativeCrashRecord does.
+            if (expected::class.simpleName != OUT_OF_MEMORY) throw expected
+            Outcome.Failed(Failure.Media(MediaProblem.FileTooBig))
+        }
+
+    private const val OUT_OF_MEMORY = "OutOfMemoryError"
 
     /** The exact bytes and what the viewer draws; null when base64 content does not decode. */
     private fun previewOf(path: String, content: FileContent, line: Int?): OpenedFile? =
