@@ -129,7 +129,8 @@ class OpenCodeAutoUpdateWiringTest {
         updater.changed()
         updater.changed()
         assertEquals(1, lines.size)
-        assertEquals(true, "busy=true" in lines.single() && "installed=2.1.1" in lines.single() && "pinned=2.4.3" in lines.single())
+        val line = lines.single()
+        assertEquals(true, "busy=true" in line && "installed=2.1.1" in line && "pinned=2.4.3" in line)
     }
 
     private class LateHost : OpenCodeHostFacts {
