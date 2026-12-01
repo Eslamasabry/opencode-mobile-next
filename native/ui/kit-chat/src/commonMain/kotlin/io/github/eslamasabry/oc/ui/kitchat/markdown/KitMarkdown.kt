@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.ResolvedTextDirection
 import io.github.eslamasabry.oc.ui.design.motion.CurveId
 import io.github.eslamasabry.oc.ui.kit.foundation.KitDivider
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitMotion
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -199,6 +200,7 @@ private object QuoteContextMenuKey
  * any part of a message while the caller reads [state.selection]. Context menu stays filtered to
  * Copy and Select all (R17) plus an optional Quote item, inside [KitClipboardScope].
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 public fun KitSelectableText(
     state: TextFieldState,
