@@ -75,6 +75,29 @@ class LinuxVoiceWiringTest {
     }
 
     @Test
+    fun `B-LINUX-023 the in-app server script exports OPENCODE_ENABLE_EXA before it serves, isolation kept`() {
+        val script = PhoneServerScripts.server()
+        val flag = "\nexport OPENCODE_ENABLE_EXA=true\n"
+        val serverEnv = io.github.eslamasabry.oc.engine.runtime.setup.registry.NodeCompatScripts.SERVER_ENV
+        assertTrue(flag in script, "websearch stays off without OPENCODE_ENABLE_EXA=true (issue 169)")
+        assertTrue(script.indexOf(flag) < script.indexOf("exec opencode2 serve"), "exported before the server starts")
+        val isolation =
+            listOf(
+                "unset OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT\n",
+                "export XDG_DATA_HOME=/root/.oc-opencode2/data\n",
+                "export XDG_CACHE_HOME=/root/.oc-opencode2/cache\n",
+                "export XDG_STATE_HOME=/root/.oc-opencode2/state\n",
+                "export XDG_CONFIG_HOME=/root/.oc-opencode2/config\n",
+                "export OPENCODE_CONFIG_DIR=/root/.oc-opencode2/config/opencode\n",
+                "export OPENCODE_DB=/root/.oc-opencode2/data/opencode/opencode.db\n",
+                "export OPENCODE_SERVER_USERNAME=opencode\n",
+                ") || exit 74\n",
+                serverEnv + "exec opencode2 serve",
+            )
+        for (line in isolation) assertTrue(line in script, line)
+    }
+
+    @Test
     fun `B-LINUX-024 every phone-server script parses as shell`() {
         val sh = File("/bin/sh")
         if (!sh.canExecute()) return
