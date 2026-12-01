@@ -71,7 +71,8 @@ internal class PhoneEngineNative(private val context: Context) {
     fun start(profile: String, port: Int, serverRunning: Boolean, reason: String,
         proofFactory: (File) -> PhoneEngineAttestation.Receipt?): Process {
         validateProfile(profile)
-        if (port !in 1024..65535 || port == BuiltinLinux.get(context).selectedServerPort) throw Failure("invalid_port")
+        // The engine binds a port Android picks ("port": 0 below), so `port` may equal the phone server's own port.
+        if (port !in 1024..65535) throw Failure("invalid_port")
         prepareFreshStart(profile)
         // Interrupted deletion is completed before a new profile generation is
         // allowed to recreate state. Tombstones never carry credentials.

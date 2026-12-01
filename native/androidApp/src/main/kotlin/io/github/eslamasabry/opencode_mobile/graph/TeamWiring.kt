@@ -89,7 +89,10 @@ class AppTeamHost(
             kotlinx.coroutines.withContext(dispatchers.io) { linux.installed }
     }
 
-    /** Flutter's one-tap setup, see [PhoneTeamSetup]; the engine's port is Flutter's default 4098. */
+    /**
+     * Flutter's one-tap setup, see [PhoneTeamSetup]. The engine is asked for 4098 but binds a port Android picks, so
+     * the phone server may own 4098 (the installed app) or any port it moved to.
+     */
     override fun phoneSetup(profileId: String): PhoneSetupPorts = SetupPorts(profileId)
 
     /** Flutter `turnOffTeam` for the phone's team: the engine stops (a failure leaves the team on), then the config goes. */
