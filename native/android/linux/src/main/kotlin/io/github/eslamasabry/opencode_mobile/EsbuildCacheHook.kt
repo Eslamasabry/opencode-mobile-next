@@ -6,8 +6,8 @@ package io.github.eslamasabry.opencode_mobile
  * Linux at every launch, never downloaded, and no package file is edited. It stores only esbuild's output, and every
  * step in it is guarded, so a failure inside it falls back to the real esbuild call. It works only inside the
  * helper's own processes, caches only builds of the pinned install's built-in plug-ins and their minified form, and
- * takes itself out of NODE_OPTIONS at once so no agent or project build inherits it. Kept free of the dollar sign so the text is the same everywhere it
- * is copied (the launch script writes it from a quoted here-document).
+ * takes itself out of NODE_OPTIONS at once so no agent or project build inherits it. Kept free of the dollar sign
+ * so the text is the same everywhere it is copied (the launch script writes it from a quoted here-document).
  */
 internal object EsbuildCacheHook {
     const val SOURCE: String = """'use strict';
