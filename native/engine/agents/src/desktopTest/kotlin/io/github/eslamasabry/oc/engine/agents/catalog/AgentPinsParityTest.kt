@@ -463,8 +463,8 @@ class AgentPinsParityTest {
             "nodeX64Sha256" to "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369",
         )
         fun dartConst(name: String) = node.getValue(name)
-        // Paseo moved to 0.17.3 (via 0.17.2, 0.17.1, 0.16.1, 0.15.4) after the Flutter freeze (B-193): the pins equal
-        // the install script's own checks.
+        // Paseo moved to 0.18.2 (via 0.17.3, 0.17.2, 0.17.1, 0.16.1, 0.15.4) after the Flutter freeze (B-193): the pins
+        // equal the install script's own checks.
         assertEquals(PaseoPhoneScripts.VERSION, pins.paseo.version)
         assertEquals(PaseoPhoneScripts.PACKAGE_LOCK_SHA256, pins.paseo.packageLockSha256)
         assertEquals(PaseoPhoneScripts.CLI_SHA256, pins.paseo.cliSha256)
@@ -473,7 +473,7 @@ class AgentPinsParityTest {
         assertEquals(dartConst("nodeVersion"), pins.node.version)
         assertEquals(dartConst("nodeArm64Sha256"), pins.node.sha256[AgentArchitecture.Arm64])
         assertEquals(dartConst("nodeX64Sha256"), pins.node.sha256[AgentArchitecture.X64])
-        assertEquals("/home/oc/.local/share/oc-paseo/0.17.3-5fcd5dc3354c", PaseoPhoneScripts.INSTALL_DIRECTORY)
+        assertEquals("/home/oc/.local/share/oc-paseo/0.18.2-fd95c1de6d26", PaseoPhoneScripts.INSTALL_DIRECTORY)
         val tested = Regex("claudeCodeTestedVersions = \\{([^}]*)\\}").find(testedVersions)!!.groupValues[1]
         // 2.1.321, 2.1.325 and 2.1.327 moved after the freeze (Fable 5.2 needs 2.1.321 or newer), and 2.1.330 was
         // proven on a phone on 2026-11-21; 2.1.333 is listed on the project lead's decision of 2026-12-01, before a
@@ -486,7 +486,7 @@ class AgentPinsParityTest {
         val paseoTested = Regex("paseoTestedVersions = \\{([^}]*)\\}").find(testedVersions)!!.groupValues[1]
         assertEquals(
             Regex("'([^']+)'").findAll(paseoTested).map { it.groupValues[1] }.toList() +
-                listOf("0.15.3", "0.15.4", "0.16.1", "0.17.3"),
+                listOf("0.15.3", "0.15.4", "0.16.1", "0.17.3", "0.18.2"),
             pins.paseoTestedVersions,
         )
     }

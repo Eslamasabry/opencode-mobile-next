@@ -165,9 +165,10 @@ class AgentCatalogTest {
     @Test
     fun `B-AGENT-008 shared helper pins are the verified Paseo, lock and Node`() {
         val pins = AgentPins.builtIn
-        assertEquals("0.17.3", pins.paseo.version)
-        assertEquals("5fcd5dc3354c0b6ac915876597704e716eb5b9c32ba7ba3540fa6ef8821ca8cc", pins.paseo.packageLockSha256)
-        assertEquals("/home/oc/.local/share/oc-paseo/0.17.3-5fcd5dc3354c", pins.paseo.installDirectory)
+        assertEquals("0.18.2", pins.paseo.version)
+        val lockSha = "fd95c1de6d26363a6d858b37462bd3f32f799c6deb1baf21eb90397e27371618"
+        assertEquals(lockSha, pins.paseo.packageLockSha256)
+        assertEquals("/home/oc/.local/share/oc-paseo/0.18.2-fd95c1de6d26", pins.paseo.installDirectory)
         assertEquals("v24.23.0", pins.node.version)
         val nodeArm64 = "2887a787e600588c0bac69748f8544b5627aff1e6957634225e6f59940297d7b"
         val nodeX64 = "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369"
