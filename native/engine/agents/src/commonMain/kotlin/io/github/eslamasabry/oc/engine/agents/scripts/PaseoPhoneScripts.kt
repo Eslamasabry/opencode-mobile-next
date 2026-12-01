@@ -27,22 +27,22 @@ public class PaseoPinUnavailable : IllegalArgumentException("The agent host inst
  * byte-faithful except the gzip bytes of the embedded lock, which come from [PaseoLockCodec].
  */
 public object PaseoPhoneScripts {
-    public const val VERSION: String = "0.17.3"
+    public const val VERSION: String = "0.18.2"
     public const val NODE_VERSION: String = "v24.23.0"
     public const val NODE_ARM64_SHA256: String = "2887a787e600588c0bac69748f8544b5627aff1e6957634225e6f59940297d7b"
     public const val NODE_X64_SHA256: String = "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369"
     public const val PACKAGE_LOCK_ASSET: String = "assets/agents/paseo-package-lock.json"
-    public const val PACKAGE_LOCK_SHA256: String = "5fcd5dc3354c0b6ac915876597704e716eb5b9c32ba7ba3540fa6ef8821ca8cc"
-    public const val INSTALL_DIRECTORY: String = "/home/oc/.local/share/oc-paseo/$VERSION-5fcd5dc3354c"
+    public const val PACKAGE_LOCK_SHA256: String = "fd95c1de6d26363a6d858b37462bd3f32f799c6deb1baf21eb90397e27371618"
+    public const val INSTALL_DIRECTORY: String = "/home/oc/.local/share/oc-paseo/$VERSION-fd95c1de6d26"
 
-    // Registry artifact https://registry.npmjs.org/@getpaseo/cli/-/cli-0.17.3.tgz, checked against the lock's SRI.
+    // Registry artifact https://registry.npmjs.org/@getpaseo/cli/-/cli-0.18.2.tgz, checked against the lock's SRI.
     public const val CLI_RELATIVE_PATH: String = "node_modules/@getpaseo/cli/bin/paseo"
     public const val CLI_SHA256: String = "2b761f40e5a6416e4aaa733f38a47d5a4639b42cc1f88fc060256d2c4ed8cf94"
     public const val PAYLOAD_RELATIVE_PATH: String = "node_modules/@getpaseo/cli/dist/index.js"
-    public const val PAYLOAD_SHA256: String = "8620d03c3e7e6776c3bfc4d22a8875f92209a563612fe7cda63dea7512f83c09"
+    public const val PAYLOAD_SHA256: String = "5b619afde7354a76582b5fb969e346e88d49cc13a602b9a7e5812781665693cc"
 
     // SHA256 of the sorted sha256sum manifest for every regular bin/dist file, paths relative to the npm prefix.
-    public const val CODE_TREE_SHA256: String = "dad765506bf0a72bffc5219157a8f89e994f177714eed1a5d5c96d51d039a669"
+    public const val CODE_TREE_SHA256: String = "b07b287e2ce058586ea652c3b1759bad7c269bfbe612e7ee778cd2043aa7f5d5"
 
     private const val PACKAGE_JSON = """{
   "name": "oc-phone-agent-host",

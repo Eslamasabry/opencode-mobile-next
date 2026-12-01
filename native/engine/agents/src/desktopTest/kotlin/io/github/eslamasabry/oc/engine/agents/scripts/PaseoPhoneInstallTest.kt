@@ -174,7 +174,7 @@ sync() {
     fun `B-LINUX-114 shipped lock freezes every HTTPS tarball with SRI`() {
         assertEquals(PaseoPhoneScripts.PACKAGE_LOCK_SHA256, sha256Hex(lock.toByteArray()))
         val cli = packages.getValue("node_modules/@getpaseo/cli").jsonObject
-        assertEquals("0.17.3", cli.getValue("version").jsonPrimitive.content)
+        assertEquals("0.18.2", cli.getValue("version").jsonPrimitive.content)
         for ((key, value) in packages) {
             if (key.isEmpty()) continue
             assertTrue(value.jsonObject.getValue("resolved").jsonPrimitive.content.startsWith("https://registry.npmjs.org/"), key)
@@ -192,8 +192,9 @@ sync() {
         assertEquals("bin/paseo", pkg.getValue("bin").jsonObject.getValue("paseo").jsonPrimitive.content)
         assertEquals("node_modules/@getpaseo/cli/bin/paseo", PaseoPhoneScripts.CLI_RELATIVE_PATH)
         assertEquals("2b761f40e5a6416e4aaa733f38a47d5a4639b42cc1f88fc060256d2c4ed8cf94", PaseoPhoneScripts.CLI_SHA256)
-        assertEquals("8620d03c3e7e6776c3bfc4d22a8875f92209a563612fe7cda63dea7512f83c09", PaseoPhoneScripts.PAYLOAD_SHA256)
-        val codeTree = "dad765506bf0a72bffc5219157a8f89e994f177714eed1a5d5c96d51d039a669"
+        val payload = "5b619afde7354a76582b5fb969e346e88d49cc13a602b9a7e5812781665693cc"
+        assertEquals(payload, PaseoPhoneScripts.PAYLOAD_SHA256)
+        val codeTree = "b07b287e2ce058586ea652c3b1759bad7c269bfbe612e7ee778cd2043aa7f5d5"
         assertEquals(codeTree, PaseoPhoneScripts.CODE_TREE_SHA256)
     }
 
@@ -410,7 +411,7 @@ sync() {
     @Test
     fun `B-LINUX-311 the Paseo read sweeps old leftovers while install size stays unchanged`() {
         val installScript = PaseoPhoneScripts.install(lock, JvmPaseoLockCodec)
-        assertEquals(65249, installScript.toByteArray().size, "install size changed from base")
+        assertEquals(64633, installScript.toByteArray().size, "install size changed from base")
         assertEquals(1783, ScriptPrune.FUNCTION.toByteArray().size)
         for (moved in listOf("oc_prune_stale", "oc_prune_downloads", "oc_prune_probes", "oc_prune_node_parts")) {
             assertFalse(moved in installScript, moved)
