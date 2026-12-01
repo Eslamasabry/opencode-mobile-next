@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.eslamasabry.oc.core.common.Failure
+import io.github.eslamasabry.oc.core.common.NetworkWhy
 import io.github.eslamasabry.oc.core.common.Redacted
 import io.github.eslamasabry.oc.core.common.RedactorApi
 import io.github.eslamasabry.oc.core.common.SignInWhy
@@ -191,6 +192,41 @@ class AgentErrorPlainWordsTest {
         setContent { Frame { AgentsScreen(state, actions) } }
         onNode(hasText("Try again") and hasClickAction()).performScrollTo().performClick()
         assertEquals(1, actions.rereads)
+    }
+
+    @Test
+    fun `B-638 AgentsFailed with no-answer failures speaks about this phone, never That computer`() {
+        val failures =
+            listOf(
+                Failure.ComputerDidNotAnswer(),
+                Failure.Network(NetworkWhy.Refused),
+                Failure.TimedOut(),
+            )
+        for (failure in failures) runComposeUiTest {
+            val state = AgentsUi(issue = AgentsProblem(AgentsIssue.AgentsFailed, failure))
+            setContent { Frame { AgentsScreen(state, AgentsBentoTest.Recorder()) } }
+            onAllNodesWithText("That computer", substring = true, ignoreCase = true).assertCountEquals(0)
+            onNodeWithText("Phone agents are not connected: the agent helper did not answer.").assertExists()
+            assertNoHelperName()
+        }
+    }
+
+    @Test
+    fun `B-638 Agents notice with null failure details still shows Details with kind, label and Copy all`() {
+        val cases =
+            listOf(
+                AgentsProblem(AgentsIssue.AgentsFailed, Failure.ComputerDidNotAnswer()) to "ComputerDidNotAnswer",
+                AgentsProblem(AgentsIssue.CheckFailed, Failure.SignIn(SignInWhy.PasswordMissing)) to
+                    "SignIn · PasswordMissing",
+            )
+        for ((problem, label) in cases) runComposeUiTest {
+            val state = AgentsUi(issue = problem)
+            setContent { Frame { AgentsScreen(state, AgentsBentoTest.Recorder()) } }
+            onNodeWithTag("kit-details-toggle").performScrollTo().performClick()
+            onNodeWithText(problem.kind.name, substring = true).assertExists()
+            onNodeWithText(label, substring = true).assertExists()
+            onNodeWithText("Copy all").assertExists()
+        }
     }
 
     @Test

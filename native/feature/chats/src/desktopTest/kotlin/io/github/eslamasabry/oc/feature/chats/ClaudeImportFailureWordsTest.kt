@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.FeatureId
+import io.github.eslamasabry.oc.core.common.NetworkWhy
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
@@ -22,6 +23,8 @@ import io.github.eslamasabry.oc.core.domain.ImportableConversation
 import io.github.eslamasabry.oc.core.domain.ImportableConversations
 import io.github.eslamasabry.oc.core.model.ModelRef
 import io.github.eslamasabry.oc.core.security.Redactor
+import io.github.eslamasabry.oc.feature.chats.presentation.ImportsLastKnown
+import io.github.eslamasabry.oc.feature.chats.presentation.KeptImports
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationAttempt
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationHost
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationServer
@@ -38,6 +41,8 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +57,8 @@ class ClaudeImportFailureWordsTest {
     private val phone = ProfileId("phone")
     private val dir = "/root/projects/shop"
     private val raw = "The Paseo daemon could not complete this action."
+    private val sample =
+        ImportableConversation("claude", "h1", dir, Instant.fromEpochMilliseconds(1_000), title = "Fix checkout")
 
     private class Nav : AppNavigator {
         override val top: StateFlow<AppRoute?> = MutableStateFlow(null)
@@ -62,7 +69,18 @@ class ClaudeImportFailureWordsTest {
         override fun back() = Unit
     }
 
-    private inner class Host(val failure: Failure) : NewConversationHost {
+    private class Shelf(var kept: KeptImports? = null) : ImportsLastKnown {
+        override fun peek(profile: ProfileId, directory: String): KeptImports? = kept
+        override suspend fun read(profile: ProfileId, directory: String): KeptImports? = kept
+        override suspend fun keep(profile: ProfileId, directory: String, kept: KeptImports) {
+            this.kept = kept
+        }
+    }
+
+    private inner class Host(
+        val listOutcome: Outcome<ImportableConversations>,
+        val importOutcome: Outcome<ConversationRef> = Outcome.Failed(Failure.Unavailable(FeatureId("test"))),
+    ) : NewConversationHost {
         var reads = 0
         override val servers: StateFlow<List<NewConversationServer>> =
             MutableStateFlow(listOf(NewConversationServer(phone, "This phone", connected = true)))
@@ -91,19 +109,25 @@ class ClaudeImportFailureWordsTest {
 
         override suspend fun imports(profile: ProfileId, directory: String): Outcome<ImportableConversations> {
             reads++
-            return Outcome.Failed(failure)
+            return listOutcome
         }
 
         override suspend fun import(
             profile: ProfileId,
             directory: String,
             conversation: ImportableConversation,
-        ): Outcome<ConversationRef> = Outcome.Failed(Failure.Unavailable(FeatureId("test")))
+        ): Outcome<ConversationRef> = importOutcome
     }
 
-    private fun opened(host: Host) =
-        NewConversationViewModel(ChatsRoute.New(phone), host, Nav(), Clock.System, ListenedReports())
-            .also { it.sheet(NewConversationSheet.Import) }
+    private fun opened(host: Host, shelf: ImportsLastKnown? = null) =
+        NewConversationViewModel(
+            ChatsRoute.New(phone),
+            host,
+            Nav(),
+            Clock.System,
+            ListenedReports(),
+            setOfNotNull(shelf),
+        ).also { it.sheet(NewConversationSheet.Import) }
 
     /** The body in a scrolling column, as the app's import page holds it. */
     @Composable
@@ -119,7 +143,7 @@ class ClaudeImportFailureWordsTest {
 
     @Test
     fun `B-638 conversations that did not load name the agent and the step, with Try again`() = kitUiTest(360, 800) {
-        val host = Host(Failure.ComputerDidNotAnswer(Redactor().details(raw)))
+        val host = Host(Outcome.Failed(Failure.ComputerDidNotAnswer(Redactor().details(raw))))
         val model = opened(host)
         setContent { Page(model) }
         onNodeWithText("Couldn't load Claude Code conversations").assertExists()
@@ -132,7 +156,7 @@ class ClaudeImportFailureWordsTest {
 
     @Test
     fun `B-638 the raw reason is under Details with Copy all`() = kitUiTest(360, 800) {
-        val model = opened(Host(Failure.ComputerDidNotAnswer(Redactor().details(raw))))
+        val model = opened(Host(Outcome.Failed(Failure.ComputerDidNotAnswer(Redactor().details(raw)))))
         setContent { Page(model) }
         onNodeWithTag("kit-details-toggle").performClick()
         waitForIdle()
@@ -143,10 +167,52 @@ class ClaudeImportFailureWordsTest {
     @Test
     fun `B-638 a failure with no words of its own still leaves something to copy under Details`() =
         kitUiTest(360, 800) {
-            val model = opened(Host(Failure.ComputerDidNotAnswer()))
+            val model = opened(Host(Outcome.Failed(Failure.ComputerDidNotAnswer())))
             setContent { Page(model) }
             onNodeWithTag("kit-details-toggle").performClick()
             waitForIdle()
+            onNodeWithText("ComputerDidNotAnswer", substring = true).assertExists()
+            onNodeWithText("Copy all").assertExists()
+        }
+
+    @Test
+    fun `B-638 a failed live read over a kept list names the step, keeps rows, and offers Try again and Details`() =
+        kitUiTest(360, 800) {
+            val kept = KeptImports.of(ImportableConversations(persistentListOf(sample)), 5_000)
+            val host = Host(Outcome.Failed(Failure.Network(NetworkWhy.Refused)))
+            val model = opened(host, Shelf(kept))
+            setContent { Page(model) }
+            onNodeWithText("Couldn't load Claude Code conversations").assertExists()
+            onNodeWithText("That conversation could not be imported", substring = true).assertDoesNotExist()
+            onNodeWithText("Fix checkout").assertExists()
+            val before = host.reads
+            onNode(hasText("Try again") and hasClickAction()).performClick()
+            assertEquals(before + 1, host.reads)
+            onNodeWithTag("kit-details-toggle").performClick()
+            waitForIdle()
+            onNodeWithText("import-list", substring = true).assertExists()
+            onNodeWithText("Network · Refused", substring = true).assertExists()
+            onNodeWithText("Copy all").assertExists()
+        }
+
+    @Test
+    fun `B-638 a failed import of one conversation keeps import wording and names import and cause under Details`() =
+        kitUiTest(360, 800) {
+            val host =
+                Host(
+                    listOutcome = Outcome.Ok(ImportableConversations(persistentListOf(sample))),
+                    importOutcome = Outcome.Failed(Failure.TimedOut()),
+                )
+            val model = opened(host)
+            model.import(sample)
+            setContent { Page(model) }
+            onNodeWithText("That conversation could not be imported. Try again.").assertExists()
+            onNodeWithText("Couldn't load Claude Code conversations").assertDoesNotExist()
+            onNodeWithText("Fix checkout").assertExists()
+            onNodeWithTag("kit-details-toggle").performClick()
+            waitForIdle()
+            onNodeWithText("import-conversation", substring = true).assertExists()
+            onNodeWithText("TimedOut", substring = true).assertExists()
             onNodeWithText("Copy all").assertExists()
         }
 }
