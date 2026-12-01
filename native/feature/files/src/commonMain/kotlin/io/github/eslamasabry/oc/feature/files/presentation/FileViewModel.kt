@@ -25,7 +25,7 @@ import io.github.eslamasabry.oc.engine.files.FileSaver
 import io.github.eslamasabry.oc.engine.files.PdfDocument
 import io.github.eslamasabry.oc.engine.files.PdfLimits
 import io.github.eslamasabry.oc.engine.files.PdfPages
-import io.github.eslamasabry.oc.engine.files.ProjectFiles
+import io.github.eslamasabry.oc.engine.files.ProjectFileOpener
 import io.github.eslamasabry.oc.engine.files.WifiShare
 import io.github.eslamasabry.oc.engine.media.preview.DelimitedText
 import io.github.eslamasabry.oc.engine.media.preview.StaticSvg
@@ -217,7 +217,8 @@ public interface FileActions {
  * chat's draft and returns to it.
  */
 @AssistedInject
-public class FileViewModel(
+// one collaborator (the file opener) added to an existing constructor; splitting it is its own refactor
+public class FileViewModel @Suppress("LongParameterList") constructor(
     @Assisted private val route: FilesRoute.AnyFile,
     private val connections: FilesConnections,
     private val mentions: ComposerMentions,
@@ -229,6 +230,7 @@ public class FileViewModel(
     private val savers: Set<FileSaver>,
     private val links: FileLinks,
     private val preferences: Set<FilesReaderPreferences>,
+    private val opener: ProjectFileOpener,
     private val storageAccess: Set<SharedStorageAccess> = emptySet(),
     private val phoneFiles: Set<PhoneFiles> = emptySet(),
     lastKnownPorts: Set<FilesLastKnown> = emptySet(),
@@ -403,7 +405,7 @@ public class FileViewModel(
                                 localFile && route.path.endsWith(".apk", ignoreCase = true),
                         )
                     }
-                    val opened = ProjectFiles.open(gateway, route.path, route.line)
+                    val opened = opener.open(gateway, route.path, route.line)
                     if (
                         mine != loads ||
                             !files.isCurrent(gateway) ||
