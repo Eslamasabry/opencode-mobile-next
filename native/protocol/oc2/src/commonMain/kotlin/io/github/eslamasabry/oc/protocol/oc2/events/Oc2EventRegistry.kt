@@ -22,6 +22,9 @@ private val REFRESH_HINTS =
         "skill.updated",
         "catalog.updated",
         "models-dev.refreshed",
+        // OpenCode 2.4: `/provider` and `/model` answer before the plugins have loaded; these say the lists changed.
+        "model.updated",
+        "provider.updated",
         "integration.updated",
         "credential.updated",
         "credential.switched",
@@ -36,7 +39,8 @@ private val REFRESH_HINTS =
 
 /**
  * Event type string → decoder (plan 04 §7.5). Three lists:
- * - [typed]: exactly Flutter's set in `lib/api2/events.dart` (83 types);
+ * - [typed]: Flutter's set in `lib/api2/events.dart` (83 types) and OpenCode 2.4's `model.updated` and
+ *   `provider.updated`;
  * - [passThrough]: kept by name with the raw payload (10 types);
  * - [ignored]: known types this client does not use; they decode to [Oc2Event.Unknown] with
  *   `ignored = true`. Anything else is a new type: [Oc2Event.Unknown]. [decode] never throws.
@@ -246,7 +250,7 @@ public object Oc2EventRegistry {
         )
     }
 
-    /** The 83 types with a typed variant (Flutter's set). */
+    /** The 85 types with a typed variant (Flutter's 83, `model.updated` and `provider.updated`). */
     public val typed: Set<String>
         get() = decoders.keys
 

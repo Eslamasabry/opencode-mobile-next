@@ -121,7 +121,16 @@ internal fun ModelSheet(
                             ),
                     )
                 models.choices.isEmpty() ->
-                    KitNotice(message = stringResource(Res.string.composerPreviewModelsEmpty))
+                    KitNotice(
+                        message = stringResource(Res.string.composerPreviewModelsEmpty),
+                        actions =
+                            listOf(
+                                KitLineAction(
+                                    stringResource(Res.string.composerPreviewModelsRetry),
+                                    actions::loadModels,
+                                )
+                            ),
+                    )
                 else -> {
                     if (models.failure != null)
                         KitNotice(

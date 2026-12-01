@@ -940,7 +940,9 @@ internal class Oc2EventAdapter(private val nowMs: () -> Long) {
                 "agent.updated" -> Oc2HintKind.Agents
                 "config.updated" -> Oc2HintKind.Config
                 "catalog.updated",
-                "models-dev.refreshed" -> Oc2HintKind.Catalog
+                "models-dev.refreshed",
+                "model.updated",
+                "provider.updated" -> Oc2HintKind.Catalog
                 "integration.updated",
                 "credential.updated",
                 "credential.switched" -> Oc2HintKind.Integrations
