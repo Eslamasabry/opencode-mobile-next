@@ -227,6 +227,9 @@ class Oc2EventAdapterTest {
             "config.updated" to Oc2HintKind.Config,
             "catalog.updated" to Oc2HintKind.Catalog,
             "models-dev.refreshed" to Oc2HintKind.Catalog,
+            // OpenCode 2.4: the lists the plugins filled after startup.
+            "model.updated" to Oc2HintKind.Catalog,
+            "provider.updated" to Oc2HintKind.Catalog,
             "integration.updated" to Oc2HintKind.Integrations,
             "credential.updated" to Oc2HintKind.Integrations,
             "plugin.added" to Oc2HintKind.Plugins,

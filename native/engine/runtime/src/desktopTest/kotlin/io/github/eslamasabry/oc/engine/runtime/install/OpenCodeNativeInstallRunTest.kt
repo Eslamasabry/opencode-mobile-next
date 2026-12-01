@@ -237,6 +237,103 @@ class OpenCodeNativeInstallRunTest {
         for (result in listOf(empty, broken, silent)) assertTrue(result.lastLine.startsWith("[oc] "))
     }
 
+    private val data get() = File(root, "root/.oc-opencode2/data/opencode")
+    private val backup get() = File(data, "opencode.db.pre-upgrade")
+    private val backupWal get() = File(data, "opencode.db.pre-upgrade-wal")
+    private val backupVersion get() = File(data, "opencode.db.pre-upgrade.version")
+
+    /** The conversations of an installed OpenCode at [version], its program linked as the app links it. */
+    private fun installed(version: String, text: String = "conversations") {
+        val program =
+            File(root, "opt/opencode2/bin/opencode2").apply {
+                parentFile.mkdirs()
+                writeText(fakeProgram(version))
+                Sh.chmod("755", this)
+            }
+        File(root, "usr/local/bin").mkdirs()
+        Files.createSymbolicLink(File(root, "usr/local/bin/opencode2").toPath(), program.toPath())
+        data.mkdirs()
+        File(data, "opencode.db").writeText(text)
+        File(data, "opencode.db-wal").writeText("$text wal")
+    }
+
+    private fun upgrade(): ShRun {
+        val sha = archive("up.tgz", "opencode", fakeProgram(pinned))
+        val pin = asset("up.tgz", sha, "opencode")
+        return install(OpenCodeAssets(pin, pin))
+    }
+
+    @Test
+    fun `B-LINUX-112 an update to another OpenCode keeps one copy of the conversations as they were before it`() {
+        if (!ready) return
+        installed("2.2.0")
+        val result = upgrade()
+        assertEquals(0, result.exitCode, result.stdout + result.stderr)
+        assertEquals("conversations", backup.readText())
+        assertEquals("conversations wal", backupWal.readText())
+        assertEquals("2.2.0", backupVersion.readText().trim())
+        assertEquals("conversations", File(data, "opencode.db").readText(), "the conversations themselves stay")
+        assertEquals("conversations wal", File(data, "opencode.db-wal").readText())
+        assertEquals(
+            setOf(
+                "opencode.db", "opencode.db-wal",
+                "opencode.db.pre-upgrade", "opencode.db.pre-upgrade-wal", "opencode.db.pre-upgrade.version",
+            ),
+            data.list()!!.toSet(),
+        )
+        assertEquals(pinned, check().stdout.trim())
+    }
+
+    @Test
+    fun `B-LINUX-112 the copy of one version is never overwritten and an older version's copy is replaced`() {
+        if (!ready) return
+        installed("2.2.0", "changed later")
+        backup.writeText("first copy")
+        backupVersion.writeText("2.2.0\n")
+        assertEquals(0, upgrade().exitCode)
+        assertEquals("first copy", backup.readText(), "the copy of 2.2.0 is kept")
+
+        // Another upgrade, from a version without a copy: it takes the one place.
+        File(root, "opt/opencode2").deleteRecursively()
+        File(root, "usr/local/bin/opencode2").delete()
+        File(dir, "stage-up.tgz").deleteRecursively()
+        File(data, "opencode.db-wal").delete()
+        backupWal.writeText("an older wal")
+        installed("2.3.0", "newer")
+        File(data, "opencode.db-wal").delete()
+        assertEquals(0, upgrade().exitCode)
+        assertEquals("newer", backup.readText())
+        assertFalse(backupWal.exists(), "no wal of another database stays beside the copy")
+        assertEquals("2.3.0", backupVersion.readText().trim())
+    }
+
+    @Test
+    fun `B-LINUX-112 installing the same version again or with no conversations yet makes no copy`() {
+        if (!ready) return
+        installed(pinned)
+        assertEquals(0, upgrade().exitCode)
+        assertFalse(backup.exists(), "the same version migrates nothing")
+        data.deleteRecursively()
+        File(dir, "stage-up.tgz").deleteRecursively()
+        assertEquals(0, upgrade().exitCode)
+        assertFalse(data.exists(), "a fresh install has nothing to copy")
+    }
+
+    @Test
+    fun `B-LINUX-112 a copy that cannot be made never stops the update`() {
+        if (!ready) return
+        installed("2.2.0")
+        // The copy's place is taken by a folder with something in it: the copy cannot land.
+        File(backup, "kept").mkdirs()
+        val result = upgrade()
+        assertEquals(0, result.exitCode, result.stdout + result.stderr)
+        assertEquals(pinned, check().stdout.trim())
+        assertTrue(File(backup, "kept").exists())
+        assertFalse(backupVersion.exists(), "nothing claims a copy that is not there")
+        assertTrue("[oc] OpenCode's data could not be copied before the update" in result.stdout, result.stdout)
+        assertTrue(data.list()!!.none { ".tmp" in it }, "no half copy stays: ${data.list()!!.toList()}")
+    }
+
     @Test
     fun `B-LINUX-113 the pinned smoke run's script is the production one - real download needs a real host`() {
         // test/opencode_native_install_test.dart's smoke is opt-in (OC_SMOKE_REAL_OPENCODE=1, ~150 MB from npm).

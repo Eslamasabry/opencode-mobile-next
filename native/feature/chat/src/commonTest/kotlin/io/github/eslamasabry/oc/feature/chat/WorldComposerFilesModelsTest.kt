@@ -167,7 +167,11 @@ class WorldComposerFilesModelsTest {
         /** Holds the catalog read back until completed (null answers at once). */
         var catalogGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+        /** How often the catalog was read. */
+        var catalogReads = 0
+
         override suspend fun catalog(): Outcome<CatalogSnapshot> {
+            catalogReads++
             catalogGate?.await()
             return catalog
         }
@@ -1871,6 +1875,68 @@ class WorldComposerFilesModelsTest {
         val m2 = f.world.models.value.choices.single { it.modelId == "m2" }
         assertIs<Outcome.Ok<Unit>>(f.world.selectModel(m2))
         assertEquals(listOf("m2"), f.world.models.value.recent.map { it.modelId })
+    }
+
+    // ---- OpenCode 2.4: the lists fill after startup (`model.updated` and `provider.updated` are "catalog" hints) ----
+
+    private fun catalogHint() =
+        GatewayEvent.RefreshHint(io.github.eslamasabry.oc.core.domain.events.HintKind("catalog"))
+
+    private suspend fun TestScope.openedWith(vararg models: CatalogModel): Fixture {
+        val f = Fixture(this, selection = ModelRef("prov", "m1"))
+        f.operations.catalog = Outcome.Ok(snapshot(*models))
+        f.operations.defaults = Outcome.Ok(ChatDefaults(ModelRef("prov", "m1"), null))
+        f.switchesModels()
+        f.open()
+        runCurrent()
+        return f
+    }
+
+    @Test
+    fun `B-CHAT-105 an empty startup list fills by itself when the server says its catalog changed`() = runTest {
+        val f = openedWith()
+        assertEquals(emptyList(), f.world.models.value.choices)
+        f.operations.catalog = Outcome.Ok(snapshot(catalogModel("m1"), catalogModel("m2")))
+        f.base.events.emit(catalogHint())
+        runCurrent()
+        val models = f.world.models.value
+        assertEquals(listOf("m1", "m2"), models.choices.map { it.modelId })
+        assertEquals("m1", models.selected?.modelId)
+        assertFalse(models.loading)
+        assertNull(models.failure)
+    }
+
+    @Test
+    fun `B-CHAT-105 catalog changes told during a read cause one more read once it ended`() = runTest {
+        val f = openedWith()
+        val before = f.operations.catalogReads
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        f.operations.catalogGate = gate
+        val load = async { f.world.loadModels() }
+        runCurrent()
+        repeat(3) { f.base.events.emit(catalogHint()) }
+        runCurrent()
+        assertEquals(before + 1, f.operations.catalogReads, "no second read beside the one on its way")
+        f.operations.catalogGate = null
+        gate.complete(Unit)
+        load.await()
+        runCurrent()
+        assertEquals(before + 2, f.operations.catalogReads, "the burst shares one read")
+    }
+
+    @Test
+    fun `B-CHAT-105 a catalog refresh nobody asked for that fails keeps the list and says nothing`() = runTest {
+        val f = openedWith(catalogModel("m1"))
+        val before = f.operations.catalogReads
+        f.operations.catalog = Outcome.Failed(Failure.Network(NetworkWhy.Refused))
+        f.base.events.emit(catalogHint())
+        runCurrent()
+        assertEquals(before + 1, f.operations.catalogReads, "the change was followed")
+        val models = f.world.models.value
+        assertEquals(listOf("m1"), models.choices.map { it.modelId })
+        assertEquals("m1", models.selected?.modelId)
+        assertNull(models.failure)
+        assertFalse(models.loading)
     }
 
     // ---- SEND-STALE: a phone agent's conversation opens at Accepted (one operation); its second message is sent ----
