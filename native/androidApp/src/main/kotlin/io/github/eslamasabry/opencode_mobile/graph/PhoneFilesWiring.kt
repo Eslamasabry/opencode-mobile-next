@@ -414,10 +414,6 @@ private fun displayName(resolver: ContentResolver, source: Uri): String? =
         if (row.moveToFirst() && !row.isNull(0)) row.getString(0) else null
     }
 
-private fun mimeOf(name: String): String =
-    MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
-        ?: "application/octet-stream"
-
 /**
  * Save to phone and Add from phone (issue 166) for a project the saved built-in phone owner holds: Android's own
  * create and open pickers, the bytes streamed on the IO dispatcher. The owner and every path are checked again after
@@ -434,12 +430,16 @@ class AndroidPhoneFileTransfer(
 ) : PhoneFileTransfer {
     private class Located(val place: HostPlace, val host: File)
 
-    private class SaveDocument : ActivityResultContract<Pair<String, String>, Uri?>() {
-        override fun createIntent(context: Context, input: Pair<String, String>): Intent =
-            Intent(Intent.ACTION_CREATE_DOCUMENT)
+    /** Takes the file's name; its type comes from the extension. */
+    private class SaveDocument : ActivityResultContract<String, Uri?>() {
+        override fun createIntent(context: Context, input: String): Intent {
+            val extension = input.substringAfterLast('.', "").lowercase()
+            val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+            return Intent(Intent.ACTION_CREATE_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType(input.second)
-                .putExtra(Intent.EXTRA_TITLE, input.first)
+                .setType(type ?: "application/octet-stream")
+                .putExtra(Intent.EXTRA_TITLE, input)
+        }
 
         override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
             intent?.data?.takeIf { resultCode == Activity.RESULT_OK }
@@ -490,8 +490,7 @@ class AndroidPhoneFileTransfer(
 
     override suspend fun saveToPhone(ref: ConversationRef, path: String): Outcome<Boolean> {
         val found = guarded { locate(ref, path, file = true) } ?: return failed()
-        val name = found.host.name
-        return when (val picked = pick(SaveDocument(), name to mimeOf(name))) {
+        return when (val picked = pick(SaveDocument(), found.host.name)) {
             is Outcome.Failed -> picked
             is Outcome.Ok -> picked.value?.let { saveInto(ref, path, found, it) } ?: Outcome.Ok(false)
         }
