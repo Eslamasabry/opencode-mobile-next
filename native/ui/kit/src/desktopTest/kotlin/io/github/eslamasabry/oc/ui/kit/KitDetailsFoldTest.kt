@@ -95,9 +95,10 @@ class KitDetailsFoldTest {
                 .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
             waitForIdle()
             val words = onNodeWithText(label(case), useUnmergedTree = true).fetchSemanticsNode()
-            val body = onNodeWithTag("kit-details-body").fetchSemanticsNode()
-            val gap = startGap(words, body, case)
-            assertTrue(abs(gap - INSET) <= SLACK, "$case: the words are $gap dp in from the box, its text $INSET dp")
+            // The body's tag sits inside its 12 dp padding: its bounds are where its text starts.
+            val text = onNodeWithTag("kit-details-body").fetchSemanticsNode()
+            val gap = startGap(words, text, case)
+            assertTrue(abs(gap) <= SLACK, "$case: the words start $gap dp from where the unfolded text starts")
         }
 
     private fun startGap(inner: SemanticsNode, outer: SemanticsNode, case: Case): Float =
