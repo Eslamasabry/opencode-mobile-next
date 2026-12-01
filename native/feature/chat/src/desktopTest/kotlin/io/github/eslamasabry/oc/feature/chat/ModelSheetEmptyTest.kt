@@ -40,7 +40,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** B-CHAT-105: an empty model list is never a dead end: "Try again" reads it again, and a list that arrives is shown. */
+/** B-CHAT-105: an empty model list is no dead end: "Try again" reads it again, and a list that arrives is shown. */
 @OptIn(ExperimentalTestApi::class)
 class ModelSheetEmptyTest {
     private class Actions : BasicComposerActions {
@@ -68,7 +68,7 @@ class ModelSheetEmptyTest {
             ) {
                 Box(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
                     KitSheetHost {
-                        ModelSheet(visible = true, targetKey = "p/s", models = models, actions = actions, onDismiss = {})
+                        ModelSheet(true, "p/s", models, actions, onDismiss = {})
                     }
                 }
             }
