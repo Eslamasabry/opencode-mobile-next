@@ -1409,5 +1409,5 @@ private fun phoneFolderDoneWords(state: NewConversationUi): String? {
 /** The start box's tallest height while a blocking notice shares its scroller; longer words scroll inside it. */
 private const val NOTICE_BOX_MAX_DP = 220
 
-/** Lines the phone-storage row's explanation may take: it says what the access gives, so it is never cut. */
-internal const val PHONE_STORAGE_LINES = 3
+/** The phone-storage row says what the access gives and what a tap opens, so it takes every line it needs. */
+internal const val PHONE_STORAGE_LINES = Int.MAX_VALUE
