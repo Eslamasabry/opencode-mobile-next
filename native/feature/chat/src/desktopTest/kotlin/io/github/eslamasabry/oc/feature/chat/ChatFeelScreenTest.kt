@@ -190,10 +190,14 @@ class ChatFeelScreenTest {
             assertEquals(null, p.current().select)
         }
 
+    /** Issue 165: one prompt and no reply footer, so the recorder reads the Quote flow alone. */
+    private fun promptOnly(): ChatPresenter = screen(prompt("u1", "Show me the docs")).first
+
+    // The menu's Quote puts the whole message in the composer as a quote and closes the menu.
     @Test
-    fun `B-165-003 a long-press offers Quote, which puts the message in the composer as a quote`() =
+    fun `B-165-003 Quote in the menu`() =
         kitUiTest {
-            val p = setUp(FakeChatWorld(), Outside())
+            val p = promptOnly()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
             setContent {
@@ -208,17 +212,19 @@ class ChatFeelScreenTest {
             val insert = assertNotNull(p.current().insert)
             assertEquals("Show me the docs", insert.text)
             assertTrue(insert.quote, "a quote joins the words in the box")
-            onNodeWithTag("message-menu").assertDoesNotExist()
+            // The menu's tag is on its anchor, which stays; its items are what a person sees go.
+            onAllNodesWithText("Edit and resend").assertCountEquals(0)
         }
 
     private val selectable =
         SemanticsMatcher.keyIsDefined(SemanticsActions.SetSelection) and
             (hasTestTag("chat-select-text") or hasAnyAncestor(hasTestTag("chat-select-text")))
 
+    // Quote in Select text quotes only the chosen words and closes the sheet.
     @Test
-    fun `B-165-004 Quote in Select text quotes only the chosen words and closes the sheet`() =
+    fun `B-165-004 only chosen words`() =
         kitUiTest {
-            val p = setUp(FakeChatWorld(), Outside())
+            val p = promptOnly()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
             setContent {
@@ -239,10 +245,11 @@ class ChatFeelScreenTest {
             assertTrue(insert.quote, "a quote joins the words in the box")
         }
 
+    // Quote in Select text with nothing chosen quotes the whole message and closes the sheet.
     @Test
-    fun `B-165-005 Quote in Select text with nothing chosen quotes the whole message`() =
+    fun `B-165-005 the whole message`() =
         kitUiTest {
-            val p = setUp(FakeChatWorld(), Outside())
+            val p = promptOnly()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
             setContent {
