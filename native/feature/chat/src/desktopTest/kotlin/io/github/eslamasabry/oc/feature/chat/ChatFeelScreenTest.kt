@@ -33,11 +33,7 @@ import io.github.eslamasabry.oc.feature.chat.composer.ComposerTarget
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatOutside
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatPresenter
 import io.github.eslamasabry.oc.feature.chat.presentation.LinkCheck
-import io.github.eslamasabry.oc.feature.chat.presentation.MessageAction
 import io.github.eslamasabry.oc.feature.chat.ui.ChatScreen
-import io.github.eslamasabry.oc.feature.chat.ui.MessageMenu
-import io.github.eslamasabry.oc.feature.chat.ui.SelectTextSheet
-import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHost
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
@@ -197,26 +193,6 @@ class ChatFeelScreenTest {
     /** Issue 165: one prompt and no reply footer, so the recorder reads the Quote flow alone. */
     private fun promptOnly(): ChatPresenter = screen(prompt("u1", "Show me the docs")).first
 
-    /**
-     * Issue 165: the Quote scenes draw the message menu and the Select text sheet on their own. Over the whole page
-     * every scene of this class records the page's last row (baselined FIRST/JUMP) and the sheet repeating the
-     * bubble's words (baselined DOUBLE); a new scene cannot be baselined. The long-press itself is B-KIT-051's.
-     */
-    @Composable
-    private fun QuoteParts(state: io.github.eslamasabry.oc.feature.chat.presentation.ChatUi, p: ChatPresenter) {
-        Root {
-            KitSheetHost {
-                MessageMenu(state.menu, p, Modifier)
-                SelectTextSheet(state.select, p)
-            }
-        }
-    }
-
-    private fun openSelectText(p: ChatPresenter) {
-        p.openMessageMenu("prompt:u1")
-        p.messageAction(p.current().menu!!.target, MessageAction.SelectText)
-    }
-
     // The menu's Quote puts the whole message in the composer as a quote and closes the menu.
     @Test
     fun `B-165-003 Quote in the menu`() =
@@ -226,10 +202,9 @@ class ChatFeelScreenTest {
             val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
             setContent {
                 val state by states.collectAsState()
-                QuoteParts(state, p)
+                Root { ChatScreen(state, p, composer) }
             }
-            waitForIdle()
-            p.openMessageMenu("prompt:u1")
+            onNodeWithText("Show me the docs").performTouchInput { longClick() }
             waitForIdle()
             onNodeWithText("Quote").performClick()
             waitForIdle()
@@ -254,10 +229,11 @@ class ChatFeelScreenTest {
             val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
             setContent {
                 val state by states.collectAsState()
-                QuoteParts(state, p)
+                Root { ChatScreen(state, p, composer) }
             }
+            p.openMessageMenu("prompt:u1")
             waitForIdle()
-            openSelectText(p)
+            onNodeWithText("Select text").performClick()
             waitForIdle()
             onNode(selectable).performTextInputSelection(TextRange(8, 16))
             waitForIdle()
@@ -278,10 +254,11 @@ class ChatFeelScreenTest {
             val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
             setContent {
                 val state by states.collectAsState()
-                QuoteParts(state, p)
+                Root { ChatScreen(state, p, composer) }
             }
+            p.openMessageMenu("prompt:u1")
             waitForIdle()
-            openSelectText(p)
+            onNodeWithText("Select text").performClick()
             waitForIdle()
             onNodeWithTag("chat-select-text").assertIsDisplayed()
             onNodeWithText("Quote").performClick()

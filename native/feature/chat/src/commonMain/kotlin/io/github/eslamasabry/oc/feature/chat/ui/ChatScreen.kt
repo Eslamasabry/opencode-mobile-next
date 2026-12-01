@@ -1459,7 +1459,7 @@ public fun ChatScreen(
  * either the selected passage or the whole message.
  */
 @Composable
-internal fun SelectTextSheet(select: SelectTextUi?, actions: ChatActions) {
+private fun SelectTextSheet(select: SelectTextUi?, actions: ChatActions) {
     val field = remember(select?.id) { TextFieldState(select?.text.orEmpty()) }
     val quoteLabel = stringResource(Res.string.chatFeelQuote)
     KitSheet(
