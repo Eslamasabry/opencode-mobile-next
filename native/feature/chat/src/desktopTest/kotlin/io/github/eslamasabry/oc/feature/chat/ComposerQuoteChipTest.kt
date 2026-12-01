@@ -75,8 +75,9 @@ class ComposerQuoteChipTest {
                 stopping = { false },
                 sendLater = { later += it },
             ).apply {
-                quote = { held }
-                clearQuote = { id ->
+                // `this.`: the scene's own [quote] (its words) would shadow the chrome's.
+                this.quote = { held }
+                this.clearQuote = { id ->
                     cleared += id
                     if (held?.id == id) held = null
                 }
@@ -115,7 +116,8 @@ class ComposerQuoteChipTest {
         kitUiTest {
             val scene = Scene(draft = "my words", quote = "the docs\nsay so")
             show(scene)
-            assertTrue(onAllNodesWithText("the docs say so", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+            // The chip's words are the passage's first line (QuoteRules.preview).
+            assertTrue(onAllNodesWithText("the docs", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
             words().assert(hasText("my words"))
             assertTrue(scene.actions.drafts.none { ">" in it }, "nothing is pasted into the box")
         }
