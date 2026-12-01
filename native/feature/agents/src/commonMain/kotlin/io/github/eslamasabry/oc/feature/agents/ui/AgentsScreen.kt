@@ -116,6 +116,8 @@ import io.github.eslamasabry.oc.ui.words.res.cardsFromAgentsSupporting
 import io.github.eslamasabry.oc.ui.words.res.cardsFromAgentsTitle
 import io.github.eslamasabry.oc.ui.words.res.codexProjectFolder
 import io.github.eslamasabry.oc.ui.words.res.computerToolsOpen
+import io.github.eslamasabry.oc.ui.words.res.commonRetry
+import io.github.eslamasabry.oc.ui.words.res.kitCopyAll
 import io.github.eslamasabry.oc.ui.words.res.kitCopyDetails
 import io.github.eslamasabry.oc.ui.words.res.kitDetails
 import io.github.eslamasabry.oc.ui.words.res.kitTopBarBack
@@ -231,7 +233,7 @@ public fun AgentsScreen(
             verticalArrangement = Arrangement.spacedBy(Space.S3.dp),
         ) {
             val gutter = Modifier.padding(horizontal = LocalKitTokens.current.gutter.dp)
-            state.issue?.let { IssueNotice(it, gutter) }
+            state.issue?.let { IssueNotice(it, gutter, actions::checkPhoneAgents) }
             KitTip(stringResource(Res.string.whatsNewShowAgents), showArrival, dismissArrival) {
                 KitSegmented(
                     listOf(
@@ -343,7 +345,7 @@ public fun AgentsScreen(
 }
 
 @Composable
-private fun IssueNotice(issue: AgentsProblem, modifier: Modifier) {
+private fun IssueNotice(issue: AgentsProblem, modifier: Modifier, readAgain: () -> Unit) {
     if (issue.kind == AgentsIssue.Added) {
         KitNotice(stringResource(Res.string.agentsHubAdded), modifier)
         return
@@ -353,7 +355,11 @@ private fun IssueNotice(issue: AgentsProblem, modifier: Modifier) {
         modifier,
         failure = issue.failure,
         detailsLabel = stringResource(Res.string.kitDetails),
-        copyLabel = stringResource(Res.string.kitCopyDetails),
+        copyLabel = stringResource(Res.string.kitCopyAll),
+        // The other failures come from the add form, whose own buttons are the way forward.
+        retry =
+            KitLineAction(stringResource(Res.string.commonRetry), readAgain)
+                .takeIf { issue.kind == AgentsIssue.AgentsFailed },
     )
 }
 

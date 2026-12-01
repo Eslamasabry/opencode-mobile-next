@@ -656,6 +656,8 @@ public data class NewConversationUi(
     val importsReadAtMs: Long = 0,
     val importBusy: Boolean = false,
     val importFailed: Boolean = false,
+    /** Why the last import read or import failed, for Details only. */
+    val importFailure: Failure? = null,
     val draftFailed: Boolean = false,
     val attempted: Boolean = false,
     val creationUnconfirmed: Boolean = false,
@@ -2011,6 +2013,7 @@ public class NewConversationViewModel(
             it.copy(
                 importBusy = first == null,
                 importFailed = false,
+                importFailure = null,
                 imports = first?.toImports(),
                 importsReadAtMs = first?.readAtMs ?: it.importsReadAtMs,
             )
@@ -2030,8 +2033,7 @@ public class NewConversationViewModel(
                     mutable.update { it.copy(importBusy = false, imports = result.value, importsReadAtMs = at) }
                     importShelf?.keep(profile, directory, KeptImports.of(result.value, at))
                 }
-                is Outcome.Failed ->
-                    mutable.update { it.copy(importBusy = false, importFailed = true) }
+                is Outcome.Failed -> importFailed(result.failure)
             }
         }
     }
@@ -2041,19 +2043,20 @@ public class NewConversationViewModel(
         val profile = shown.profile ?: return
         val directory = shown.directory ?: return
         if (shown.importBusy) return
-        mutable.update { it.copy(importBusy = true, importFailed = false) }
+        mutable.update { it.copy(importBusy = true, importFailed = false, importFailure = null) }
         viewModelScope.launch {
             when (val result = host.import(profile, directory, conversation)) {
                 is Outcome.Ok -> {
                     if (shownHere()) nav.back()
                     nav.openChat(result.value)
                 }
-                is Outcome.Failed ->
-                    mutable.update { it.copy(importBusy = false, importFailed = true) }
+                is Outcome.Failed -> importFailed(result.failure)
             }
         }
     }
 
+    private fun importFailed(failure: Failure) =
+        mutable.update { it.copy(importBusy = false, importFailed = true, importFailure = failure) }
 
     override fun repair() {
         val shown = mutable.value

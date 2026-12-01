@@ -613,4 +613,6 @@
     <string name="agentsSignInCheckAgain">Проверить вход ещё раз</string>
     <string name="agentsSignInCodeField">Код входа</string>
     <string name="agentsSignInSendCode">Отправить код</string>
+    <string name="agentsSignInCouldNot">Не удалось войти в %1$s</string>
+    <string name="agentsConversationsNotLoaded">Не удалось загрузить чаты %1$s</string>
 </resources>

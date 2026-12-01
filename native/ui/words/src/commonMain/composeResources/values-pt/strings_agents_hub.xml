@@ -13,11 +13,11 @@
     <string name="agentsHubInvalidPassword">Esta senha não pode ser usada. Use letras, números e símbolos sem espaços.</string>
     <string name="agentsHubAdded">Salvo. As conversas dele aparecem em Conversas.</string>
     <string name="agentsHubAddFailed">Não foi possível salvar este computador. Confira os dados e tente novamente.</string>
-    <string name="agentsHubAgentsFailed">Não foi possível ler os agentes desse computador. Confira se o Paseo está rodando lá.</string>
+    <string name="agentsHubAgentsFailed">Não foi possível ler os agentes. Confira se o auxiliar de agentes está rodando e tente novamente.</string>
     <string name="agentsHubStartFailed">Não foi possível iniciar uma conversa lá. O computador continua salvo.</string>
     <string name="agentsHubSignInFailed">Esse computador não aceitou a senha.</string>
-    <string name="agentsHubNotAnswering">Esse computador não respondeu. Confira se o Paseo está rodando e se este celular consegue alcançá-lo.</string>
+    <string name="agentsHubNotAnswering">Esse computador não respondeu. Confira se o auxiliar de agentes dele está rodando e se este celular consegue alcançá-lo.</string>
     <string name="agentsHubNotConnected">Não conectado</string>
     <string name="agentsHubDefaultName">Paseo</string>
-    <string name="agentsHubPasswordNeeded">Este computador precisa de uma senha. Digite a senha do daemon e verifique de novo.</string>
+    <string name="agentsHubPasswordNeeded">Este computador precisa de uma senha. Digite a senha e verifique de novo.</string>
 </resources>

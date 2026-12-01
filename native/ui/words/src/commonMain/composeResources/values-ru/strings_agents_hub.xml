@@ -13,11 +13,11 @@
     <string name="agentsHubInvalidPassword">Этот пароль использовать нельзя. Используйте буквы, цифры и символы без пробелов.</string>
     <string name="agentsHubAdded">Сохранено. Его чаты появятся в разделе «Чаты».</string>
     <string name="agentsHubAddFailed">Не удалось сохранить этот компьютер. Проверьте данные и повторите попытку.</string>
-    <string name="agentsHubAgentsFailed">Не удалось прочитать список агентов на этом компьютере. Убедитесь, что там запущен Paseo.</string>
+    <string name="agentsHubAgentsFailed">Не удалось прочитать список агентов. Убедитесь, что помощник агентов запущен, и попробуйте ещё раз.</string>
     <string name="agentsHubStartFailed">Не удалось начать чат на этом компьютере. Сам компьютер остался сохранённым.</string>
     <string name="agentsHubSignInFailed">Этот компьютер не принял пароль.</string>
-    <string name="agentsHubNotAnswering">Этот компьютер не ответил. Убедитесь, что Paseo запущен и телефон может до него добраться.</string>
+    <string name="agentsHubNotAnswering">Этот компьютер не ответил. Убедитесь, что на нём запущен помощник агентов и телефон может до него добраться.</string>
     <string name="agentsHubNotConnected">Нет подключения</string>
     <string name="agentsHubDefaultName">Paseo</string>
-    <string name="agentsHubPasswordNeeded">Этому компьютеру нужен пароль. Введите пароль демона и проверьте ещё раз.</string>
+    <string name="agentsHubPasswordNeeded">Этому компьютеру нужен пароль. Введите его и проверьте ещё раз.</string>
 </resources>

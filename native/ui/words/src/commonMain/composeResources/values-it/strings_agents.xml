@@ -604,4 +604,6 @@
     <string name="agentsOwnAgentReadyLater">Sarà pronto quando finisce l'attività in corso.</string>
     <string name="agentsUpdatingAgent">Aggiornamento di %1$s</string>
     <string name="agentsOwnAgentFailed">Non è stato possibile farlo su questo telefono. Riprova.</string>
+    <string name="agentsSignInCouldNot">Impossibile accedere a %1$s</string>
+    <string name="agentsConversationsNotLoaded">Impossibile caricare le conversazioni di %1$s</string>
 </resources>

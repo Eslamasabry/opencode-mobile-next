@@ -631,4 +631,6 @@
     <string name="agentsSignInCheckAgain">التحقق من تسجيل الدخول مرة أخرى</string>
     <string name="agentsSignInCodeField">رمز تسجيل الدخول</string>
     <string name="agentsSignInSendCode">إرسال الرمز</string>
+    <string name="agentsSignInCouldNot">تعذّر تسجيل الدخول إلى %1$s</string>
+    <string name="agentsConversationsNotLoaded">تعذّر تحميل محادثات %1$s</string>
 </resources>

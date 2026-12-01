@@ -6,12 +6,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalClipboardManager
+import io.github.eslamasabry.oc.core.security.Redactor
 import io.github.eslamasabry.oc.feature.agents.signin.SignInStartStep
+import io.github.eslamasabry.oc.ui.kit.frame.kitPageScrollState
 import io.github.eslamasabry.oc.ui.words.res.agentsSignInPaste
 import io.github.eslamasabry.oc.ui.words.res.agentsSignInStartAttach
 import io.github.eslamasabry.oc.ui.words.res.agentsSignInStartCheck
@@ -35,10 +38,12 @@ import io.github.eslamasabry.oc.ui.kit.content.terminal.TerminalLinkHost
 import io.github.eslamasabry.oc.ui.kit.state.KitDetailsFold
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import io.github.eslamasabry.oc.ui.words.res.agentsSignInAction
 import io.github.eslamasabry.oc.ui.words.res.agentsSignInCheckAgain
 import io.github.eslamasabry.oc.ui.words.res.agentsSignInCheckingAgent
 import io.github.eslamasabry.oc.ui.words.res.agentsSignInCheckingBusy
 import io.github.eslamasabry.oc.ui.words.res.agentsSignInCodeField
+import io.github.eslamasabry.oc.ui.words.res.agentsSignInCouldNot
 import io.github.eslamasabry.oc.ui.words.res.agentsSignInCouldNotCheck
 import io.github.eslamasabry.oc.ui.words.res.agentsSignInCouldNotCheckBody
 import io.github.eslamasabry.oc.ui.words.res.agentsSignInSendCode
@@ -90,7 +95,6 @@ import io.github.eslamasabry.oc.ui.words.res.kitCapPermNotificationsWhy
 import io.github.eslamasabry.oc.ui.words.res.kitTopBarBack
 import io.github.eslamasabry.oc.ui.words.res.libraryTerminalTitle
 import io.github.eslamasabry.oc.ui.words.res.localTerminalFailedBody
-import io.github.eslamasabry.oc.ui.words.res.localTerminalFailedTitle
 import io.github.eslamasabry.oc.ui.words.res.localTerminalStarting
 import io.github.eslamasabry.oc.ui.words.res.terminalScreenReadableMode
 import org.jetbrains.compose.resources.stringResource
@@ -232,7 +236,7 @@ public fun SignInTerminalScreen(
                             primary =
                                 KitAction(stringResource(Res.string.agentsSignInCheckAgain), actions::finish),
                         )
-                        state.checkCode?.let { DetailsFold(it) }
+                        state.checkCode?.let { FailureFold(it) }
                     }
                     SignInStep.NotYet -> {
                         Running(state, actions, Modifier.weight(1f))
@@ -256,34 +260,7 @@ public fun SignInTerminalScreen(
                         )
                     }
                     SignInStep.Failed,
-                    SignInStep.NotificationsBlocked -> {
-                        val title =
-                            if (state.step == SignInStep.NotificationsBlocked) {
-                                stringResource(Res.string.kitCapPermNotificationsWhy)
-                            } else {
-                                stringResource(Res.string.localTerminalFailedTitle)
-                            }
-                        val reason = state.startStep?.let { startStepWords(it) }
-                        KitPageState(
-                            KitStateKind.Error,
-                            title,
-                            icon = KitIcons.error,
-                            details = state.failureDetails ?: state.failureCode,
-                            body =
-                                if (state.step == SignInStep.Failed)
-                                    listOfNotNull(
-                                            reason,
-                                            stringResource(Res.string.localTerminalFailedBody),
-                                        )
-                                        .joinToString(" ")
-                                else null,
-                            primary =
-                                KitAction(
-                                    stringResource(Res.string.agentsSignInStart, state.agentName),
-                                    actions::startAgain,
-                                ),
-                        )
-                    }
+                    SignInStep.NotificationsBlocked -> SignInFailed(state, actions)
                     SignInStep.ProviderKeyOnHost ->
                         KitPageState(
                             KitStateKind.Calm,
@@ -330,6 +307,33 @@ public fun SignInTerminalScreen(
             actions::confirmSignInPage,
             actions::dismissSignInPage,
         )
+    }
+}
+
+/**
+ * A sign-in that did not start (B-638): the agent and the step by name, why in plain words, one button that signs in to
+ * that agent, and the technical reason last, folded under Details with Copy all.
+ */
+@Composable
+private fun SignInFailed(state: SignInTerminalUi, actions: SignInTerminalActions) {
+    val blocked = state.step == SignInStep.NotificationsBlocked
+    val reason = state.startStep?.let { startStepWords(it) }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(kitPageScrollState()),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        KitPageState(
+            KitStateKind.Error,
+            if (blocked) stringResource(Res.string.kitCapPermNotificationsWhy)
+            else stringResource(Res.string.agentsSignInCouldNot, state.agentName),
+            icon = KitIcons.error,
+            body =
+                if (blocked) null
+                else listOfNotNull(reason, stringResource(Res.string.localTerminalFailedBody)).joinToString(" "),
+            primary =
+                KitAction(stringResource(Res.string.agentsSignInAction, state.agentName), actions::startAgain),
+        )
+        (state.failureDetails ?: state.failureCode)?.let { FailureFold(it) }
     }
 }
 
@@ -411,7 +415,19 @@ private fun RunningActions(state: SignInTerminalUi, actions: SignInTerminalActio
     )
 }
 
-/** Technical text the page keeps out of its reading text: the page's address, a check's reason. */
+/** A failure's technical reason, raw under Details, with Copy all. */
+@Composable
+private fun FailureFold(text: String) {
+    val reason = remember(text) { Redactor().details(text) }
+    KitDetailsFold(
+        label = stringResource(Res.string.kitDetails),
+        copyLabel = stringResource(Res.string.kitCopyAll),
+        text = reason,
+        modifier = Modifier.padding(horizontal = LocalKitTokens.current.gutter.dp),
+    )
+}
+
+/** Technical text the page keeps out of its reading text: the page's address. */
 @Composable
 private fun DetailsFold(text: String) {
     KitDetailsFold(

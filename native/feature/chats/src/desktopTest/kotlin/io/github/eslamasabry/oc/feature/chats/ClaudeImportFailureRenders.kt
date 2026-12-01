@@ -11,6 +11,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
+import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationActions
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationUi
 import io.github.eslamasabry.oc.feature.chats.ui.ClaudeImportBody
@@ -44,6 +45,8 @@ class ClaudeImportFailureRenders {
             }
         } as NewConversationActions
 
+    private val failed = NewConversationUi(importFailed = true, importFailure = Failure.ComputerDidNotAnswer())
+
     @Test
     fun `renders of conversations that did not load at 360 dp`() {
         for (locale in listOf("en", "ar"))
@@ -66,7 +69,7 @@ class ClaudeImportFailureRenders {
                                 stillFrame = true,
                             ) {
                                 Column(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
-                                    ClaudeImportBody(NewConversationUi(importFailed = true), actions)
+                                    ClaudeImportBody(failed, actions)
                                 }
                             }
                         }

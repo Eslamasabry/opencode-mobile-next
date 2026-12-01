@@ -588,4 +588,6 @@
     <string name="agentsSignInCheckAgain">Periksa status masuk lagi</string>
     <string name="agentsSignInCodeField">Kode masuk</string>
     <string name="agentsSignInSendCode">Kirim kode</string>
+    <string name="agentsSignInCouldNot">Tidak dapat masuk ke %1$s</string>
+    <string name="agentsConversationsNotLoaded">Tidak dapat memuat percakapan %1$s</string>
 </resources>

@@ -11,11 +11,11 @@
     <string name="agentsHubInvalidPassword">لا يمكن استخدام كلمة المرور هذه. استخدم حروفًا وأرقامًا ورموزًا بلا مسافات.</string>
     <string name="agentsHubAdded">تم الحفظ. تظهر محادثاته في المحادثات.</string>
     <string name="agentsHubAddFailed">تعذّر حفظ هذا الحاسوب. تحقّق من التفاصيل وحاول مجددًا.</string>
-    <string name="agentsHubAgentsFailed">تعذّرت قراءة الوكلاء على ذلك الحاسوب. تأكّد من أن Paseo يعمل هناك.</string>
+    <string name="agentsHubAgentsFailed">تعذّرت قراءة الوكلاء. تأكّد من أن مساعد الوكلاء يعمل، ثم حاول مجددًا.</string>
     <string name="agentsHubStartFailed">تعذّر بدء محادثة هناك. لا يزال الحاسوب محفوظًا.</string>
     <string name="agentsHubSignInFailed">لم يقبل ذلك الحاسوب كلمة المرور.</string>
-    <string name="agentsHubNotAnswering">لم يُجب ذلك الحاسوب. تأكّد من أن Paseo يعمل وأن هذا الهاتف يصل إليه.</string>
+    <string name="agentsHubNotAnswering">لم يُجب ذلك الحاسوب. تأكّد من أن مساعد الوكلاء يعمل عليه وأن هذا الهاتف يصل إليه.</string>
     <string name="agentsHubNotConnected">غير متصل</string>
     <string name="agentsHubDefaultName">Paseo</string>
-    <string name="agentsHubPasswordNeeded">يحتاج هذا الحاسوب إلى كلمة مرور. أدخل كلمة مرور الخدمة، ثم تحقق مرة أخرى.</string>
+    <string name="agentsHubPasswordNeeded">يحتاج هذا الحاسوب إلى كلمة مرور. أدخلها، ثم تحقق مرة أخرى.</string>
 </resources>

@@ -588,4 +588,6 @@
     <string name="agentsSignInCheckAgain">Kiểm tra đăng nhập lại</string>
     <string name="agentsSignInCodeField">Mã đăng nhập</string>
     <string name="agentsSignInSendCode">Gửi mã</string>
+    <string name="agentsSignInCouldNot">Không thể đăng nhập %1$s</string>
+    <string name="agentsConversationsNotLoaded">Không tải được các cuộc trò chuyện của %1$s</string>
 </resources>

@@ -13,11 +13,11 @@
     <string name="agentsHubInvalidPassword">无法使用此密码。请使用不含空格的字母、数字和符号。</string>
     <string name="agentsHubAdded">已保存。它的对话会显示在“对话”中。</string>
     <string name="agentsHubAddFailed">无法保存这台电脑。请检查信息后重试。</string>
-    <string name="agentsHubAgentsFailed">无法读取那台电脑上的智能体。请检查 Paseo 是否正在那里运行。</string>
+    <string name="agentsHubAgentsFailed">无法读取智能体。请检查助手程序是否正在运行，然后重试。</string>
     <string name="agentsHubStartFailed">无法在那里开始对话。这台电脑仍已保存。</string>
     <string name="agentsHubSignInFailed">那台电脑不接受这个密码。</string>
-    <string name="agentsHubNotAnswering">那台电脑没有响应。请检查 Paseo 是否在运行，以及这部手机能否访问它。</string>
+    <string name="agentsHubNotAnswering">那台电脑没有响应。请检查它的助手程序是否在运行，以及这部手机能否访问它。</string>
     <string name="agentsHubNotConnected">未连接</string>
     <string name="agentsHubDefaultName">Paseo</string>
-    <string name="agentsHubPasswordNeeded">这台电脑需要密码。请输入守护进程密码，然后再检查一次。</string>
+    <string name="agentsHubPasswordNeeded">这台电脑需要密码。请输入密码，然后再检查一次。</string>
 </resources>

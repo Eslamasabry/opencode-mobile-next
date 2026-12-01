@@ -604,4 +604,6 @@
     <string name="agentsSignInCheckAgain">Vérifier la connexion à nouveau</string>
     <string name="agentsSignInCodeField">Code de connexion</string>
     <string name="agentsSignInSendCode">Envoyer le code</string>
+    <string name="agentsSignInCouldNot">Impossible de se connecter à %1$s</string>
+    <string name="agentsConversationsNotLoaded">Impossible de charger les conversations de %1$s</string>
 </resources>

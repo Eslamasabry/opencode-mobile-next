@@ -605,4 +605,6 @@
     <string name="agentsSignInCheckAgain">Volver a comprobar el inicio de sesión</string>
     <string name="agentsSignInCodeField">Código de inicio de sesión</string>
     <string name="agentsSignInSendCode">Enviar código</string>
+    <string name="agentsSignInCouldNot">No se pudo iniciar sesión en %1$s</string>
+    <string name="agentsConversationsNotLoaded">No se pudieron cargar las conversaciones de %1$s</string>
 </resources>

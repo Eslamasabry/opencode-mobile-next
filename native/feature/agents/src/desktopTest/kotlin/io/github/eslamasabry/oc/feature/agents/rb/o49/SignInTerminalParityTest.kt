@@ -128,11 +128,11 @@ class SignInTerminalParityTest {
                     )
                 }
             }
-            onNodeWithText("The shell didn't start").assertExists()
+            onNodeWithText("Couldn't sign in to Codex").assertExists()
             onNodeWithText("sign-in-start").assertDoesNotExist()
             onNodeWithText("Details").performScrollTo().performClick()
             onNodeWithText("sign-in-start", substring = true).assertExists()
-            onNode(hasText("Sign in with Codex") and hasClickAction()).performScrollTo().performClick()
+            onNode(hasText("Sign in to Codex") and hasClickAction()).performScrollTo().performClick()
             assertEquals(1, actions.restarted)
         }
 
@@ -159,7 +159,7 @@ class SignInTerminalParityTest {
             onNodeWithText("Runtime (ServerStartUnavailable)", substring = true).assertDoesNotExist()
             onNodeWithText("Details").performScrollTo().performClick()
             onNodeWithText("Runtime (ServerStartUnavailable)", substring = true).assertExists()
-            onNode(hasText("Sign in with Antigravity") and hasClickAction()).performScrollTo().performClick()
+            onNode(hasText("Sign in to Antigravity") and hasClickAction()).performScrollTo().performClick()
             assertEquals(1, actions.restarted)
         }
 

@@ -589,4 +589,6 @@
     <string name="agentsSignInCheckAgain">再次检查登录</string>
     <string name="agentsSignInCodeField">登录代码</string>
     <string name="agentsSignInSendCode">发送代码</string>
+    <string name="agentsSignInCouldNot">无法登录 %1$s</string>
+    <string name="agentsConversationsNotLoaded">无法加载 %1$s 的对话</string>
 </resources>

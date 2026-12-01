@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.eslamasabry.oc.core.common.Failure
+import io.github.eslamasabry.oc.core.security.Redactor
 import io.github.eslamasabry.oc.core.model.ModelRef
 import io.github.eslamasabry.oc.engine.git.GitLinkRepairResult
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationActions
@@ -98,6 +99,7 @@ import io.github.eslamasabry.oc.ui.kit.row.KitRowLeading
 import io.github.eslamasabry.oc.ui.kit.row.KitRowTrailing
 import io.github.eslamasabry.oc.ui.kit.row.KitSectionLabel
 import io.github.eslamasabry.oc.ui.kit.row.KitSwitchRow
+import io.github.eslamasabry.oc.ui.kit.state.KitDetailsFold
 import io.github.eslamasabry.oc.ui.kit.state.KitErrorNotice
 import io.github.eslamasabry.oc.ui.kit.state.KitNotice
 import io.github.eslamasabry.oc.ui.kit.action.KitActionBlock
@@ -1141,13 +1143,29 @@ private fun unconfirmedWords(state: NewConversationUi): String =
 private fun importFolder(directory: String): String =
     directory.trimEnd('/').substringAfterLast('/').ifEmpty { directory }
 
+/** The agent whose conversations the import page lists; a product name, the same in every language. */
+private const val CLAUDE_CODE = "Claude Code"
+
+/** Why the conversations failed, raw under Details; a failure without words still leaves its step to copy. */
+@Composable
+private fun ImportFailureFold(failure: Failure?) {
+    val reason =
+        remember(failure) { Redactor().details(listOfNotNull("import-list", failure?.details?.text).joinToString("\n")) }
+    KitDetailsFold(
+        label = stringResource(Res.string.kitDetails),
+        copyLabel = stringResource(Res.string.kitCopyAll),
+        text = reason,
+        modifier = Modifier.padding(horizontal = LocalKitTokens.current.gutter.dp),
+    )
+}
+
 @Composable
 internal fun ClaudeImportBody(state: NewConversationUi, actions: NewConversationActions) {
     val found = state.imports
     if (state.importFailed && found == null && !state.importBusy) {
         KitStateView(
             kind = KitStateKind.Error,
-            title = stringResource(Res.string.claudeImportLoadFailedTitle),
+            title = stringResource(Res.string.agentsConversationsNotLoaded, CLAUDE_CODE),
             body = stringResource(Res.string.claudeImportLoadFailedBody),
             primary =
                 KitAction(
@@ -1155,6 +1173,7 @@ internal fun ClaudeImportBody(state: NewConversationUi, actions: NewConversation
                     { actions.sheet(NewConversationSheet.Import) },
                 ),
         )
+        ImportFailureFold(state.importFailure)
         return
     }
     if (found == null) {
@@ -1182,6 +1201,7 @@ internal fun ClaudeImportBody(state: NewConversationUi, actions: NewConversation
             tone = StatusTone.Failure,
             modifier = Modifier.padding(horizontal = LocalKitTokens.current.gutter.dp),
         )
+        ImportFailureFold(state.importFailure)
         Spacer(Modifier.height(Space.S3.dp))
     }
     KitRowGroup(leadingTiles = true) {

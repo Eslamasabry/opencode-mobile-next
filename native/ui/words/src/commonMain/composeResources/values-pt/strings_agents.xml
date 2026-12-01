@@ -605,4 +605,6 @@
     <string name="agentsSignInCheckAgain">Verificar o login de novo</string>
     <string name="agentsSignInCodeField">Código de login</string>
     <string name="agentsSignInSendCode">Enviar código</string>
+    <string name="agentsSignInCouldNot">Não foi possível entrar no %1$s</string>
+    <string name="agentsConversationsNotLoaded">Não foi possível carregar as conversas do %1$s</string>
 </resources>
