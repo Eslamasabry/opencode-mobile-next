@@ -219,11 +219,12 @@ public class LiveServiceBody(
      * `onTimeout(startId, fgsType)` (API 35+, the 6 h `dataSync` budget): save the pause, so an old
      * opt-in never restarts it, then tell the app. The shell has already stopped its service in the
      * same callback (Android kills an app whose service is still foreground seconds later); this
-     * runs right after on the main scope while the process is still alive.
+     * runs right after on the main scope while the process is still alive. It is inactive from the
+     * first line: a slow save never reports a stopped service as running.
      */
     public suspend fun onTimeout() {
-        receipts.timeout()
         signals.active = false
+        receipts.timeout()
         onStopped(LiveModeController.REASON_SYSTEM_TIMEOUT, receipts.status(active = false))
     }
 

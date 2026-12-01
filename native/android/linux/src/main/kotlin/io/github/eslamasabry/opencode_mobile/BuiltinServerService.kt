@@ -139,10 +139,15 @@ class BuiltinServerService : Service() {
 
     // No foreground service has an unbounded lifetime, including specialUse.
     override fun onTimeout(startId: Int, fgsType: Int) {
-        stopRuntime(startId, "systemTimeout", PhoneServerStopRecord.Cause.SystemTimeout)
+        // Android gives only a few seconds and then ends the whole app: leave the foreground and stop first. Revoking
+        // the runtime takes its locks and writes to disk, so it runs on a worker and can never delay the stop.
         releaseStatus()
-        // Android gives only a few seconds: tree shutdown must not delay revocation.
         try { stopSelf(startId) } catch (_: Throwable) { }
+        try {
+            Thread({
+                stopRuntime(startId, "systemTimeout", PhoneServerStopRecord.Cause.SystemTimeout)
+            }, "phone-service-timeout").start()
+        } catch (_: Throwable) { /* The service has stopped; its onDestroy still revokes the foreground work. */ }
     }
 
     private fun stopRuntime(startId: Int, reason: String = "stopped", cause: PhoneServerStopRecord.Cause) {
@@ -171,10 +176,10 @@ class BuiltinServerService : Service() {
      * owner removes it, otherwise it stays for the live connection.
      */
     private fun releaseStatus() {
-        try {
-            val last = StatusNotification.end(this, StatusNotification.OWNER_SERVER)
-            stopForeground(if (last) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
-        } catch (_: Throwable) { }
+        // A row that cannot be redrawn must never keep the service in the foreground.
+        val last =
+            try { StatusNotification.end(this, StatusNotification.OWNER_SERVER) } catch (_: Throwable) { true }
+        try { stopForeground(if (last) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH) } catch (_: Throwable) { }
     }
 
     override fun onDestroy() {
