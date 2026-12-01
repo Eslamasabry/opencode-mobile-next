@@ -17,7 +17,10 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 
-/** All Android text writes, including sign-in and terminal OSC 52, end here. No payload is logged or altered. */
+/**
+ * All Android text writes, including sign-in and terminal OSC 52, end here. No payload is logged; a text that fits is
+ * copied unchanged, and only one too large for a Binder transaction is cut to its start (see [setWithinBinder]).
+ */
 public object KitAndroidClipboard {
     public fun write(context: Context, text: String, mode: KitClipboardMode, label: CharSequence? = "") {
         val clip = ClipData.newPlainText(label, text)
