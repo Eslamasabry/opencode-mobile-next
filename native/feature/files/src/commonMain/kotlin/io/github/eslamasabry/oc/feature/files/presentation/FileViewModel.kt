@@ -218,7 +218,8 @@ public interface FileActions {
  * chat's draft and returns to it.
  */
 @AssistedInject
-public class FileViewModel(
+// one collaborator (the decode dispatcher) added to an existing constructor; splitting it is its own refactor
+public class FileViewModel @Suppress("LongParameterList") constructor(
     @Assisted private val route: FilesRoute.AnyFile,
     private val connections: FilesConnections,
     private val mentions: ComposerMentions,

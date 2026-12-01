@@ -197,7 +197,8 @@ public interface FolderActions {
  * supersedes an older one.
  */
 @AssistedInject
-public class FolderViewModel(
+// one collaborator (the decode dispatcher) added to an existing constructor; splitting it is its own refactor
+public class FolderViewModel @Suppress("LongParameterList") constructor(
     @Assisted private val route: FilesRoute.AnyFolder,
     private val connections: FilesConnections,
     private val nav: AppNavigator,
