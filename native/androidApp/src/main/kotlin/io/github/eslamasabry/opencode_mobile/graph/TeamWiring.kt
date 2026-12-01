@@ -90,8 +90,8 @@ class AppTeamHost(
     }
 
     /**
-     * Flutter's one-tap setup, see [PhoneTeamSetup]. The engine is asked for 4098 but binds a port Android picks, so the
-     * phone server may own 4098 (the installed app) or any port it moved to.
+     * Flutter's one-tap setup, see [PhoneTeamSetup]. The engine is asked for 4098 but binds a port Android picks, so
+     * the phone server may own 4098 (the installed app) or any port it moved to.
      */
     override fun phoneSetup(profileId: String): PhoneSetupPorts = SetupPorts(profileId)
 
