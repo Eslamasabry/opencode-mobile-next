@@ -20,8 +20,14 @@ public object PaseoTestedVersions {
     /** The daemon version the phone helper installs. */
     public const val PHONE_PIN: String = "0.17.3"
 
-    /** Claude Code builds. 2.1.327 is the current pin; 2.1.325, 2.1.321, 2.1.319, 2.1.316, 2.1.294 (the 0.11.2 pin) and 2.1.283 stay accepted. */
-    public val claudeCode: ImmutableSet<String> = persistentSetOf("2.1.283", "2.1.294", "2.1.316", "2.1.319", "2.1.321", "2.1.325", "2.1.327")
+    /**
+     * Claude Code builds. 2.1.333 is the current pin, listed on the project lead's decision of 2026-12-01 before a
+     * device proof; 2.1.330 was proven on a phone on 2026-11-21; 2.1.327, 2.1.325, 2.1.321, 2.1.319, 2.1.316, 2.1.294
+     * (the 0.11.2 pin) and 2.1.283 stay accepted.
+     */
+    public val claudeCode: ImmutableSet<String> = persistentSetOf(
+        "2.1.283", "2.1.294", "2.1.316", "2.1.319", "2.1.321", "2.1.325", "2.1.327", "2.1.330", "2.1.333",
+    )
 
     /** Whether [version] (the number the daemon reported) is a tested release. */
     public fun paseoSupports(version: String?): Boolean = version != null && version in paseo

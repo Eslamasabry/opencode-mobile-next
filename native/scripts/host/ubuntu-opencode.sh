@@ -43,12 +43,12 @@ readonly UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 readonly UNIT_FILE="$UNIT_DIR/$SERVICE_NAME.service"
 
 # OpenCode 2 is the only supported server. Reviewed npm tarball hashes.
-readonly OPENCODE_VERSION="2.3.2"
+readonly OPENCODE_VERSION="2.4.3"
 readonly OPENCODE_RELEASES="https://registry.npmjs.org/@opencode"
-readonly OPENCODE_X64_ASSET="cli-linux-x64-baseline-2.3.2.tgz"
-readonly OPENCODE_X64_SHA256="e567dcdb1310dcae4e442077e0d508e10a80c1b996131a04dc9b978cdd26e5cd"
-readonly OPENCODE_ARM64_ASSET="cli-linux-arm64-2.3.2.tgz"
-readonly OPENCODE_ARM64_SHA256="91a937129efdae8eb8c0c5018ae533f9f35117f26ffd9a4d1f7a5f9da1e69306"
+readonly OPENCODE_X64_ASSET="cli-linux-x64-baseline-2.4.3.tgz"
+readonly OPENCODE_X64_SHA256="802cd5f4e1a974380b3cb2fa6c2f087374fd1f0ec971891ab694d45389ba7ae0"
+readonly OPENCODE_ARM64_ASSET="cli-linux-arm64-2.4.3.tgz"
+readonly OPENCODE_ARM64_SHA256="b6310e052c3403902f637f4a56890afe4e7d570fe131f153b198006d711741a3"
 readonly OPENCODE_MEMBER="package/bin/opencode"
 readonly OPENCODE_BIN_DIR="$HOME/.opencode/bin"
 

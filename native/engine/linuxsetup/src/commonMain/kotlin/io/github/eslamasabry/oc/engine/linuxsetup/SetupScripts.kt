@@ -365,9 +365,9 @@ public data class OpenCodeAsset(val url: String, val sha256: String, val member:
 
 public data class OpenCodeAssets(val arm64: OpenCodeAsset, val x64: OpenCodeAsset)
 
-/** The pinned OpenCode 2 program (`@opencode/cli` 2.3.2 per-platform packages; SHA-256 of those tarballs). */
+/** The pinned OpenCode 2 program (`@opencode/cli` 2.4.3 per-platform packages; SHA-256 of those tarballs). */
 public object OpenCodePins {
-    public const val VERSION: String = "2.3.2"
+    public const val VERSION: String = "2.4.3"
     public const val RUNTIME: String = "opencode2"
     public const val COMMAND: String = "opencode2"
     public const val DIR: String = "/opt/opencode2"
@@ -376,16 +376,16 @@ public object OpenCodePins {
         OpenCodeAssets(
             arm64 =
                 OpenCodeAsset(
-                    url = "https://registry.npmjs.org/@opencode/cli-linux-arm64/-/cli-linux-arm64-2.3.2.tgz",
-                    sha256 = "91a937129efdae8eb8c0c5018ae533f9f35117f26ffd9a4d1f7a5f9da1e69306",
+                    url = "https://registry.npmjs.org/@opencode/cli-linux-arm64/-/cli-linux-arm64-2.4.3.tgz",
+                    sha256 = "b6310e052c3403902f637f4a56890afe4e7d570fe131f153b198006d711741a3",
                     member = "package/bin/opencode",
                 ),
             x64 =
                 OpenCodeAsset(
                     url =
                         "https://registry.npmjs.org/@opencode/cli-linux-x64-baseline/" +
-                            "-/cli-linux-x64-baseline-2.3.2.tgz",
-                    sha256 = "e567dcdb1310dcae4e442077e0d508e10a80c1b996131a04dc9b978cdd26e5cd",
+                            "-/cli-linux-x64-baseline-2.4.3.tgz",
+                    sha256 = "802cd5f4e1a974380b3cb2fa6c2f087374fd1f0ec971891ab694d45389ba7ae0",
                     member = "package/bin/opencode",
                 ),
         )
@@ -393,10 +393,10 @@ public object OpenCodePins {
 
 /** The pinned Node.js (termuxLocalAgentsPins in lib/termux/scripts/local_agents_script.dart). */
 public object NodePins {
-    public const val VERSION: String = "v24.22.3"
+    public const val VERSION: String = "v24.23.0"
     public const val BASE_URL: String = "https://nodejs.org/dist"
-    public const val SHA256_ARM64: String = "261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8"
-    public const val SHA256_X64: String = "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2"
+    public const val SHA256_ARM64: String = "2887a787e600588c0bac69748f8544b5627aff1e6957634225e6f59940297d7b"
+    public const val SHA256_X64: String = "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369"
 }
 
 /** Wraps an install body in the setup prelude (`withSetupPrelude`, bound by the wiring to :engine:setupscripts). */
