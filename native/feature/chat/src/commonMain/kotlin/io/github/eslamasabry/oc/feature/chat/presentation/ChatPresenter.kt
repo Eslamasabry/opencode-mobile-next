@@ -1788,11 +1788,7 @@ public class ChatPresenter(
                     textOf(world.transcript.value, target)?.takeIf { it.isNotBlank() } ?: return
                 local.update { it.copy(select = SelectTextUi(nextId++, text)) }
             }
-            MessageAction.Quote -> {
-                val text =
-                    textOf(world.transcript.value, target)?.takeIf { it.isNotBlank() } ?: return
-                local.update { it.copy(insert = ClipUi(nextId++, text, quote = true)) }
-            }
+            MessageAction.Quote -> quoteSelection(textOf(world.transcript.value, target).orEmpty())
             MessageAction.EditAndResend -> {
                 val text =
                     textOf(world.transcript.value, target)?.takeIf { it.isNotBlank() } ?: return

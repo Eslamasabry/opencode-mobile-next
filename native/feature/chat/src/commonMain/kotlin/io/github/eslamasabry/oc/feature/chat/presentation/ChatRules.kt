@@ -500,7 +500,6 @@ public fun formatQuotedReply(passage: String, existing: String): String {
     val lines = passage.lines().dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }
     if (lines.isEmpty()) return existing
     val quote = lines.joinToString("\n") { if (it.isBlank()) ">" else "> $it" } + "\n\n"
-    if (existing.isBlank()) return quote
-    val before = existing.lines().dropLastWhile { it.isBlank() }.joinToString("\n")
-    return "$before\n\n$quote"
+    val before = existing.lines().dropLastWhile { it.isBlank() }
+    return if (before.isEmpty()) quote else before.joinToString("\n") + "\n\n" + quote
 }
