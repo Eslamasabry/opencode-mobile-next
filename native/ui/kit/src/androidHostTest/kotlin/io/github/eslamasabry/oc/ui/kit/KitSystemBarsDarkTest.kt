@@ -11,15 +11,22 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import io.github.eslamasabry.oc.ui.design.effects.AppearanceMode
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
+import io.github.eslamasabry.oc.ui.design.style.Style
+import io.github.eslamasabry.oc.ui.kit.frame.KitScreen
+import io.github.eslamasabry.oc.ui.kit.input.KitStartBox
 import io.github.eslamasabry.oc.ui.kit.modal.KitMenu
 import io.github.eslamasabry.oc.ui.kit.modal.KitMenuItem
 import io.github.eslamasabry.oc.ui.kit.modal.KitPageOverlay
@@ -27,6 +34,7 @@ import io.github.eslamasabry.oc.ui.kit.platform.AndroidKitPlatform
 import io.github.eslamasabry.oc.ui.kit.platform.KitPlatform
 import io.github.eslamasabry.oc.ui.kit.platform.applySystemBars
 import io.github.eslamasabry.oc.ui.kit.teaching.KitTip
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -104,6 +112,41 @@ class KitSystemBarsDarkTest {
         themed.decorView.dispatchConfigurationChanged(Configuration())
         compose.waitForIdle()
         assertBars(themed, ground, lightBars = false)
+    }
+
+    // Coverage of the app's own window only: dispatched insets, no real keyboard window and no drawn bar.
+    @Test
+    fun `B-544 a dark page with the start box focused keeps its dark bars through keyboard insets in every style`() {
+        val themed = compose.activity.window
+        val platform = AndroidKitPlatform(themed.decorView, themed)
+        var style by mutableStateOf(Style.Solid)
+        var shown = 0
+        val words = TextFieldState()
+        compose.setContent {
+            KitTheme(platform = platform, localeTag = "en") {
+                KitTheme(
+                    appearance = KitAppearance(mode = AppearanceMode.Dark, style = style, motion = MotionLevel.Off),
+                    platform = platform,
+                    localeTag = "en",
+                ) {
+                    shown = LocalKitColors.current.ground.toArgb()
+                    KitScreen(bottom = { KitText("Start") }) {
+                        KitStartBox(words, "What to build?", autofocus = true)
+                    }
+                }
+            }
+        }
+        for (next in listOf(Style.Solid, Style.Soft, Style.Glass)) {
+            style = next
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("What to build?").assertIsFocused()
+            assertBars(themed, shown, lightBars = false)
+            for (bottom in listOf(keyboardHeight, 0)) {
+                compose.runOnUiThread { themed.decorView.dispatchApplyWindowInsets(imeInsets(bottom)) }
+                compose.waitForIdle()
+                assertBars(themed, shown, lightBars = false)
+            }
+        }
     }
 
     @Test
