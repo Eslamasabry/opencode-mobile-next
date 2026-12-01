@@ -108,10 +108,15 @@ class ModelSheetEmptyTest {
             setContent { Sheet(models, actions, 1f, 1f, AppearanceMode.Dark) }
             waitForIdle()
             onNodeWithText(RETRY).assertIsDisplayed()
+            mainClock.advanceTimeBy(WAIT_MS)
+            waitForIdle()
             models = ComposerModels(loading = true)
             waitForIdle()
             onAllNodesWithText(EMPTY).assertCountEquals(0)
             onAllNodesWithText(RETRY).assertCountEquals(0)
+            // Let the loading row stay on screen past the flicker blink window before the models arrive.
+            mainClock.advanceTimeBy(WAIT_MS)
+            waitForIdle()
             models = ComposerModels(choices = listOf(ComposerModel("prov", "m1", "Model One", true)))
             waitForIdle()
             onNodeWithText("Model One").assertIsDisplayed()
@@ -145,5 +150,6 @@ class ModelSheetEmptyTest {
     private companion object {
         const val EMPTY = "No models are available right now."
         const val RETRY = "Try again"
+        const val WAIT_MS = 200L
     }
 }
