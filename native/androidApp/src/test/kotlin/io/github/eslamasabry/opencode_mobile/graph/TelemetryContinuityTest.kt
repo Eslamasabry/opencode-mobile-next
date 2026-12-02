@@ -246,4 +246,41 @@ class TelemetryContinuityTest {
             assertEquals(crash.exit!!.timestampMs, off.lastOfferedMs())
             assertFalse(off.enabled())
         }
+
+    @Test
+    fun `B-190-056 a finger dragging at 120 Hz marks scrolling at most once per 100 ms, and its lift always does`() {
+        var t = 0L
+        val tracker = ScrollTracker(slop = 8, gapMs = SCROLL_WRITE_GAP_MS) { t }
+        tracker.down(0f, 0f)
+        assertFalse(tracker.move(0f, 4f), "inside the touch slop nothing is a scroll")
+        var writes = 0
+        // 400 ms of samples every 8 ms (about 120 Hz), each 4 px further.
+        for (i in 1..50) {
+            t = i * 8L
+            if (tracker.move(0f, 4f + i * 4f)) writes++
+        }
+        assertTrue(writes in 1..5, "one write per 100 ms of dragging, not one per sample: $writes")
+        t += 3
+        assertTrue(tracker.up(), "the lift marks the scroll's end at once")
+        assertFalse(tracker.up(), "a second lift without a drag marks nothing")
+        tracker.down(0f, 0f)
+        t += 1
+        assertTrue(tracker.move(0f, 40f), "a new drag marks at once")
+    }
+
+    @Test
+    fun `B-190-057 frame metrics run on one background thread, opened once and closed when the window is let go`() {
+        var opened = 0
+        var closed = 0
+        val lane = FrameLane(open = { ++opened }, close = { closed++ })
+        assertEquals(1, lane.take())
+        assertEquals(1, lane.take(), "a second window reuses the thread")
+        assertEquals(1, opened)
+        lane.release()
+        lane.release()
+        assertEquals(1, closed, "let go once, closed once")
+        assertEquals(2, lane.take(), "a window after the release opens a new thread")
+        lane.release()
+        assertEquals(2, closed)
+    }
 }
