@@ -104,6 +104,7 @@ class FolderViewModelTest {
             emptySet(),
             FakeMentions(),
             emptySet(),
+            ProjectFileOpener(TestDispatchers(UnconfinedTestDispatcher())), // on Main's test scheduler
         )
 
     @Test
