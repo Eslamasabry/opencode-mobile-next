@@ -109,7 +109,10 @@ private class GrowOnlyNode(var enabled: Boolean) : Modifier.Node(), LayoutModifi
         // rows again on each of them.
         val snap = !enabled || target < anim.targetValue || target - anim.value > MAX_GLIDE.toPx()
         when {
-            snap -> if (anim.targetValue != target || anim.value != target) coroutineScope.launch { anim.snapTo(target) }
+            snap ->
+                if (anim.targetValue != target || anim.value != target) {
+                    coroutineScope.launch { anim.snapTo(target) }
+                }
             target > anim.targetValue ->
                 // replyGrow: ζ = 1, stiffness 700 (≈ 210 ms a line; 06 §4.8 token, Flutter KitMotion.replyGrow).
                 coroutineScope.launch { anim.animateTo(target, spring(dampingRatio = 1f, stiffness = 700f)) }

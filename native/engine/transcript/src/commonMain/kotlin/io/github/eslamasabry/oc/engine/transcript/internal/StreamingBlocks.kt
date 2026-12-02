@@ -54,15 +54,25 @@ private class InlineSpans(private val text: CharSequence, private val limit: Int
         get() = tickRun == 0 && brackets == 0 && dest == 0
 
     /** Takes in the character at [i] (a whole backtick run, or `](`) and returns how many characters it took. */
-    fun step(i: Int): Int {
-        val c = text[i]
-        var taken = 1
+    fun step(i: Int): Int =
         when {
-            c == '`' -> {
-                while (i + taken < limit && text[i + taken] == '`') taken++
-                tickRun = if (tickRun == 0) taken else if (tickRun == taken) 0 else tickRun
-            }
-            tickRun > 0 -> Unit
+            text[i] == '`' -> backticks(i)
+            tickRun > 0 -> 1
+            else -> link(i)
+        }
+
+    /** A backtick run opens a code span, or closes the one opened by a run of the same length. */
+    private fun backticks(i: Int): Int {
+        var taken = 1
+        while (i + taken < limit && text[i + taken] == '`') taken++
+        tickRun = if (tickRun == 0) taken else if (tickRun == taken) 0 else tickRun
+        return taken
+    }
+
+    /** Outside a code span: a link's [text] and its (destination), parentheses nested in it counted. */
+    private fun link(i: Int): Int {
+        val c = text[i]
+        when {
             dest > 0 && c == '(' -> dest++
             dest > 0 && c == ')' -> dest--
             c == '[' -> brackets++
@@ -70,11 +80,11 @@ private class InlineSpans(private val text: CharSequence, private val limit: Int
                 brackets--
                 if (i + 1 < limit && text[i + 1] == '(') {
                     dest = 1
-                    taken = 2
+                    return 2
                 }
             }
         }
-        return taken
+        return 1
     }
 }
 
