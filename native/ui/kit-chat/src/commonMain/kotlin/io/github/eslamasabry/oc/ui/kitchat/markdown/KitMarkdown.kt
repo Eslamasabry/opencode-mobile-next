@@ -196,6 +196,29 @@ public fun KitMarkdownSelection(modifier: Modifier = Modifier, content: @Composa
 private object QuoteContextMenuKey
 
 /**
+ * The message box's held quote (issue 165, lead decision OQ-12): the kit's removable KitChip with the reply glyph, on
+ * the composer's own pill face. The floating box is surface3 in dark
+ * (kitFloatingFill), the chip's own face, so there the chip steps down to surface2, as the box's model chip does
+ * (KitComposerChip), and reads as a capsule; light keeps the chip's grey on the box. One line; the x drops the quote.
+ */
+@Composable
+public fun KitQuoteChip(label: String, removeLabel: String, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalKitColors.current
+    val face = if (colors.dark) colors.copy(surface2 = colors.surface3, surface3 = colors.surface2) else colors
+    CompositionLocalProvider(LocalKitColors provides face) {
+        io.github.eslamasabry.oc.ui.kit.chip.KitChip(
+            label = label,
+            modifier = modifier,
+            kind = io.github.eslamasabry.oc.ui.kit.chip.KitChipKind.Removable,
+            icon = io.github.eslamasabry.oc.ui.kit.icon.KitIcons.reply,
+            removeLabel = removeLabel,
+            onRemove = onRemove,
+            wraps = false,
+        )
+    }
+}
+
+/**
  * A read-only selectable passage for "Select text" (issue 165): the person drags handles to pick
  * any part of a message while the caller reads [state.selection]. Context menu stays filtered to
  * Copy and Select all (R17) plus an optional Quote item, inside [KitClipboardScope].

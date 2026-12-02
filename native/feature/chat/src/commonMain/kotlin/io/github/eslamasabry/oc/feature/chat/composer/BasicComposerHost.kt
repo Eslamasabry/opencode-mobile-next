@@ -1182,13 +1182,10 @@ public fun BasicComposer(
                         // Issue 165 (lead decision OQ-12): the held quote, a chip inside the box above the words
                         // (no new level); its x drops the quote and nothing else.
                         chrome.quote()?.let { quote ->
-                            KitChip(
+                            io.github.eslamasabry.oc.ui.kitchat.markdown.KitQuoteChip(
                                 label = QuoteRules.preview(quote.text),
-                                kind = KitChipKind.Removable,
-                                icon = KitIcons.reply,
                                 removeLabel = stringResource(Res.string.chatFeelQuoteRemove),
                                 onRemove = { chrome.clearQuote(quote.id) },
-                                wraps = false,
                                 modifier = Modifier.padding(horizontal = Space.S2.dp).testTag("chat-quote-chip"),
                             )
                         }
