@@ -225,7 +225,9 @@ class KitAgentCardTest {
     @Test
     fun `B-CHAT-061 a prompt over 24 lines fills its share and a short prompt still hugs its longest line`() =
         runComposeUiTest {
-            val word = "internationalization"
+            // Too wide for two on a line of the share (two "internationalization" fit, 306 of 313 dp): each line holds
+            // one word, so a short prompt's longest line is far narrower than its share.
+            val word = "antiestablishmentarianism"
             setContent {
                 ChatTestTheme {
                     Column(Modifier.width(400.dp)) {
