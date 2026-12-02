@@ -229,17 +229,18 @@ class KitAgentCardTest {
             setContent {
                 ChatTestTheme {
                     Column(Modifier.width(400.dp)) {
-                        KitPromptBubble(List(80) { word }.joinToString(" "))
-                        KitPromptBubble(List(6) { word }.joinToString(" "))
-                        // A bubble with an attachment always takes the whole share: the width to compare with.
+                        // A bubble with an attachment always takes the whole share: the width to compare with. It
+                        // comes first: the 80-line bubble runs past the window, and a bubble under it has no bounds.
                         KitPromptBubble("See the notes", attachments = listOf(KitPromptAttachment("notes.md")))
+                        KitPromptBubble(List(6) { word }.joinToString(" "))
+                        KitPromptBubble(List(80) { word }.joinToString(" "))
                     }
                 }
             }
             val bubbles = onAllNodesWithTag(PROMPT_BUBBLE_TAG)
-            val long = bubbles[0].getBoundsInRoot().width
+            val share = bubbles[0].getBoundsInRoot().width
             val short = bubbles[1].getBoundsInRoot().width
-            val share = bubbles[2].getBoundsInRoot().width
+            val long = bubbles[2].getBoundsInRoot().width
             assertEquals(share.value, long.value, 0.5f, "an 80-line prompt fills the share without scanning its lines")
             assertTrue(short < share - 24.dp, "a 6-line prompt hugs its longest line ($short of $share)")
         }
