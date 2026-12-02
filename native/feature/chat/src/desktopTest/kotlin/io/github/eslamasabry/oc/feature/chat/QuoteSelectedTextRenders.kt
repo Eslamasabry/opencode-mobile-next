@@ -67,6 +67,10 @@ import kotlinx.coroutines.flow.SharingStarted
 class QuoteSelectedTextRenders {
     private val out: File = File("build/quote-selected-text").also(File::mkdirs)
 
+    init {
+        QuoteFlickerProbe.install() // TEMPORARY: removed once the findings are read
+    }
+
     /** Stands for the app's platform side; nothing leaves the test. */
     private val outside =
         object : ChatOutside {
