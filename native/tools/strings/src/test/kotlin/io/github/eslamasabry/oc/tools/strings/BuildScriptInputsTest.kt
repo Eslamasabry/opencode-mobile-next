@@ -12,8 +12,8 @@ import kotlin.test.fail
 
 /**
  * `:tools:strings:test` reads the repository through system properties, outside `src/`, and Gradle fingerprinted only
- * `src/`: an edited `strings_*.xml` or ARB left the task UP-TO-DATE and a broken translation reached CI. The build
- * script must declare what the tests read as inputs of `tasks.test`. Reads it as text.
+ * `src/`: an edited `strings_*.xml`, ARB or TSV left the task UP-TO-DATE and a broken translation reached CI. The
+ * build script must declare what the tests read as inputs of `tasks.test`. Reads it as text.
  */
 class BuildScriptInputsTest {
     private val toolDir = File(requireNotNull(System.getProperty("strings.toolDir")) { "run through Gradle" })
@@ -23,7 +23,7 @@ class BuildScriptInputsTest {
     /**
      * Folders the tests read outside `src/`, from the repository root, and the only files in them that matter: the
      * committed `:ui:words` XML, and the frozen ARB and Android res the drift check converts again (frozen/README.md).
-     * The `values-ja` XML is one tree instead: see the japanese-spacing test below.
+     * Not the whole of it: every `values*` XML under `native/` and the tool's TSV files are two trees, see below.
      */
     private val readOutsideSrc = listOf(
         "native/ui/words/src/commonMain/composeResources" to "values*/*.xml",
@@ -31,9 +31,18 @@ class BuildScriptInputsTest {
         "native/tools/strings/frozen/android-res" to "values*/*.xml",
     )
 
-    /** What the japanese-spacing test (TranslationQualityTest) takes under `native/`, and what it leaves out. */
-    private val valuesJaXml = "**/values-ja/*.xml"
-    private val valuesJaSkips = listOf("**/build/**", "tools/strings/src/test/resources/golden/**")
+    /**
+     * The two trees. `translationXml` is every XML in a `values*` folder under `native/`: the live Android res roots
+     * (TranslationCatalog), `ui/words/android-res` and `unused` (Drift), and every `values-ja` folder
+     * TranslationQualityTest walks. `translationTsv` is every TSV under the tool: hand recipes, reviewed divergences
+     * and translation state (Drift), the glossaries (TranslationQualityTest).
+     */
+    private val translationXml = "**/values*/*.xml"
+    private val translationTsv = "**/*.tsv"
+
+    /** What the tests leave out of the XML tree (TranslationQualityTest's walk): Gradle output and the golden. */
+    private val xmlSkips = listOf("**/build/**", "tools/strings/src/test/resources/golden/**")
+    private val tsvSkips = listOf("build/**")
 
     /** `tasks.test { ... }` without its `//` comments: a path in a comment is not an input. */
     private val testTask: String by lazy {
@@ -91,17 +100,39 @@ class BuildScriptInputsTest {
         )
     }
 
-    /** The `values-ja` XML under `native/` the japanese-spacing test reads: not under `build/`, not the golden. */
-    private fun walkedValuesJaXml(): List<String> =
+    /** TranslationQualityTest's two conditions: a folder under `native/` that is under `build/` or the golden. */
+    private fun skippedByTheTests(rel: String): Boolean =
+        "/build/" in "/$rel/" || rel.startsWith("tools/strings/src/test/resources/golden")
+
+    /** The XML the `translationXml` tree takes under `native/`: in a `values*` folder, the skipped folders left out. */
+    private fun walkedValuesXml(): List<String> =
         nativeRoot.walkTopDown()
-            .filter { it.isDirectory && it.name == "values-ja" }
-            .filter { dir ->
-                val rel = dir.relativeTo(nativeRoot).invariantSeparatorsPath
-                "/build/" !in "/$rel/" && !rel.startsWith("tools/strings/src/test/resources/golden")
-            }
+            .filter { it.isDirectory && it.name.startsWith("values") }
+            .filterNot { skippedByTheTests(it.relativeTo(nativeRoot).invariantSeparatorsPath) }
             .flatMap { dir -> dir.listFiles().orEmpty().filter { it.extension == "xml" } }
             .map { it.relativeTo(nativeRoot).invariantSeparatorsPath }
             .toList()
+
+    /** The TSV files the `translationTsv` tree takes under the tool: every one, Gradle output left out. */
+    private fun walkedTsv(): List<String> =
+        toolDir.walkTopDown()
+            .filter { it.isFile && it.extension == "tsv" }
+            .map { it.relativeTo(toolDir).invariantSeparatorsPath }
+            .filterNot { it.startsWith("build/") }
+            .toList()
+
+    /** `tasks.test` declares one `inputs.files(fileTree(root) { .. })` for [pattern], skipping every one of [skips]. */
+    private fun assertOneTree(pattern: String, root: String, skips: List<String>) {
+        val calls = declared.filter { "\"$pattern\"" in it.arguments }
+        val found = declared.joinToString("\n") { it.arguments }
+        assertEquals(1, calls.size, "tasks.test must declare inputs.files for $pattern once:\n$found")
+        val call = calls[0]
+        assertTrue(root in call.arguments, "the tree is walked from $root: ${call.arguments}")
+        for (skip in skips) {
+            assertTrue("\"$skip\"" in call.arguments, "the tree must skip $skip, as the tests do: ${call.arguments}")
+        }
+        assertRelativeToItsRoot(call, pattern)
+    }
 
     @Test
     fun `the test task declares what the tests read outside src as its input, by relative path`() {
@@ -128,20 +159,23 @@ class BuildScriptInputsTest {
     }
 
     @Test
-    fun `the values-ja XML the japanese-spacing test walks is one input, minus what the test skips`() {
-        val calls = declared.filter { "\"$valuesJaXml\"" in it.arguments }
-        val found = declared.joinToString("\n") { it.arguments }
-        assertEquals(1, calls.size, "tasks.test must declare inputs.files for $valuesJaXml once:\n$found")
-        val call = calls[0]
-        assertTrue("fileTree(nativeRoot)" in call.arguments, "the tree is walked from native/: ${call.arguments}")
-        for (skip in valuesJaSkips) {
-            assertTrue("\"$skip\"" in call.arguments, "the tree must skip $skip, as the test does: ${call.arguments}")
-        }
-        assertRelativeToItsRoot(call, valuesJaXml)
-        val walked = walkedValuesJaXml()
-        assertTrue(walked.isNotEmpty(), "no values-ja XML is left under native/: the tree matches nothing")
-        val beyondWords = walked.filterNot { it.startsWith("ui/words/src/commonMain/composeResources/") }
-        assertTrue(beyondWords.isNotEmpty(), "the tree adds nothing over the words XML input, drop it: $walked")
+    fun `every values folder XML under native is one input, minus the folders the tests skip`() {
+        assertOneTree(translationXml, "fileTree(nativeRoot)", xmlSkips)
+        val walked = walkedValuesXml()
+        assertTrue(walked.isNotEmpty(), "no values* XML is left under native/: the tree matches nothing")
+        val xmlFolders = readOutsideSrc.filter { it.second == "values*/*.xml" }.map { it.first.removePrefix("native/") }
+        val beyond = walked.filterNot { path -> xmlFolders.any { path.startsWith("$it/") } }
+        assertTrue(beyond.isNotEmpty(), "the tree adds nothing over the folder inputs, drop it: $walked")
+    }
+
+    @Test
+    fun `every TSV file under the tool is one input, minus Gradle output`() {
+        assertOneTree(translationTsv, "fileTree(projectDir)", tsvSkips)
+        val walked = walkedTsv()
+        assertTrue(
+            walked.any { !it.startsWith("src/") },
+            "the tree adds nothing over the test resources, drop it: $walked",
+        )
     }
 
     /** The pattern with `*` as any run that is not a slash, over the paths under a folder. */
