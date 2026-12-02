@@ -66,11 +66,15 @@ public sealed interface OverseerLinkResult {
  */
 public object OverseerPairLink {
     private const val PREFIX = "overseer://pair"
+
+    /** The longest link read at all; a longer one is refused before any parsing. */
+    public const val MAX_LINK_LENGTH: Int = 8192
     private val PATH = Regex("""^(/[A-Za-z0-9\-._~!$&'()*+,;=:@%]*)*$""")
     private val BAD_SEGMENTS = setOf("", ".", "..")
 
     public fun parse(link: String): OverseerLinkResult {
         val text = link.trim()
+        if (text.length > MAX_LINK_LENGTH) return OverseerLinkResult.Refused(OverseerLinkProblem.NotAPairLink)
         val query = extractQuery(text)
         val fields = query?.let(::readQuery)
         return when {

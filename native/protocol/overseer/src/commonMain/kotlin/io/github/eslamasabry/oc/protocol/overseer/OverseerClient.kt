@@ -1,6 +1,7 @@
 package io.github.eslamasabry.oc.protocol.overseer
 
 import io.github.eslamasabry.oc.core.common.Failure
+import io.github.eslamasabry.oc.core.common.FeatureId
 import io.github.eslamasabry.oc.core.common.IncompatibleKind
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.Redacted
@@ -222,7 +223,7 @@ public class OverseerClient(
         query: Map<String, String> = emptyMap(),
         decode: (String) -> Outcome<T>,
     ): Outcome<T> {
-        val pairing = pairState.pairing.value ?: return Failure.Unexpected().failed()
+        val pairing = pairState.pairing.value ?: return notPaired()
         return net.exchange(
                 build = {
                     method = HttpMethod.Get
@@ -247,7 +248,7 @@ public class OverseerClient(
         val projectPart = project.takeIf { it !in BAD_SEGMENTS }?.encodeURLParameter()
         val jobPart = job.takeIf { it !in BAD_SEGMENTS }?.encodeURLParameter()
         return when {
-            pairing == null -> Failure.Unexpected().failed()
+            pairing == null -> notPaired()
             projectPart == null || jobPart == null -> Failure.Unexpected().failed()
             else ->
                 net.exchange(
@@ -280,6 +281,9 @@ public class OverseerClient(
                     .flatMap { it }
         }
     }
+
+    /** While unpaired every call fails here, before any request is built. */
+    private fun <T> notPaired(): Outcome<T> = Failure.Unavailable(OVERSEER_FEATURE).failed()
 
     /** A bounded body, decoded; a body that is too large or not the expected JSON is `UnreadableReply`. */
     private suspend fun <T> readJson(
@@ -314,6 +318,7 @@ public class OverseerClient(
         private const val HTTP_UNAUTHORIZED: Int = 401
         private const val MAX_BODY_BYTES: Long = 8_388_608L
         private val BAD_SEGMENTS = setOf("", ".", "..")
+        private val OVERSEER_FEATURE = FeatureId("overseer")
 
         /** Transport rules for one paired [endpoint]: plain HTTP only on loopback, LAN or Tailscale. */
         public fun transportSpec(endpoint: OverseerEndpoint): TransportSpec =
