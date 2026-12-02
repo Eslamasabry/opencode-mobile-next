@@ -14,6 +14,8 @@ warnings.simplefilter("ignore", ResourceWarning)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+SETUP_SCRIPTS = ('native/engine/linuxsetup/src/commonMain/kotlin/io/github/eslamasabry/oc/engine/linuxsetup/'
+                 'SetupScripts.kt')
 
 FAKE_GH = r'''#!/usr/bin/env python3
 import json, os, sys
@@ -42,15 +44,18 @@ class ReleaseGate(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         t = self.tmp
         for rel in ('scripts/native-release.sh', 'native/version.properties', 'native/tool/ci/release_verdict.py',
-                    'native/tool/qa/check_tested_pins.py'):
+                    'native/tool/qa/check_tested_pins.py', 'native/tool/qa/verify_pin_checksums.py', SETUP_SCRIPTS,
+                    'native/e2e/fixtures/servers/fx_linuxdl.py'):
             os.makedirs(os.path.join(t, 'work', os.path.dirname(rel)), exist_ok=True)
             shutil.copy(os.path.join(REPO, rel), os.path.join(t, 'work', rel))
         # The release script's tested-pin gate reads the pins: plant pins whose Claude Code and Paseo ARE in their tested
         # lists, so these tests judge the rest of the script (scripts/native-release.sh's own harness proves the gate).
+        # The checksum gate runs offline here (OC_SKIP_LIVE_PIN_CHECK=1) and needs the real Node pin its copies repeat.
         pins = os.path.join(t, 'work/native/engine/agents/pins/agent-pins.json')
         os.makedirs(os.path.dirname(pins), exist_ok=True)
+        node = json.load(open(os.path.join(REPO, 'native/engine/agents/pins/agent-pins.json')))['node']
         json.dump({'agents': [{'id': 'claude', 'recipe': {'version': '1.0.0'}}], 'claudeCodeTestedVersions': ['1.0.0'],
-                   'paseo': {'version': '0.1.0'}, 'paseoTestedVersions': ['0.1.0']}, open(pins, 'w'))
+                   'paseo': {'version': '0.1.0'}, 'paseoTestedVersions': ['0.1.0'], 'node': node}, open(pins, 'w'))
         vc = os.path.join(t, 'work/native/tool/version_code.sh')
         # The allocator's answer for a release: the next multiple of ten above the tree's versionCode (a fixed number
         # goes stale as soon as a build number passes it, as 10061 did).
@@ -93,7 +98,7 @@ class ReleaseGate(unittest.TestCase):
 
     def release(self):
         env = dict(os.environ, OC_GH=os.path.join(self.tmp, 'bin/gh'), FAKE_GH_DIR=os.path.join(self.tmp, 'bin'),
-                   OC_SMOKE_RESULT_DIR=self.smoke_dir, OC_RELEASE_REMOTE='origin')
+                   OC_SMOKE_RESULT_DIR=self.smoke_dir, OC_RELEASE_REMOTE='origin', OC_SKIP_LIVE_PIN_CHECK='1')
         p = subprocess.run(['bash', 'scripts/native-release.sh', '--no-build'], cwd=os.path.join(self.tmp, 'work'), env=env,
                            capture_output=True, text=True)
         return p.returncode, p.stdout + p.stderr
@@ -284,6 +289,15 @@ class ReleaseGate(unittest.TestCase):
         text = open(os.path.join(REPO, 'scripts/native-release.sh')).read()
         self.assertIn('":android:$(basename "$d"):test"', text)
         self.assertIn('"${android_tests[@]}"', text)
+
+
+class PinChecksums(unittest.TestCase):
+    def test_B_BUILD_029_the_pin_checksum_gate_passes_its_own_tests(self):
+        """B-BUILD-029: native/tool/qa/test_verify_pin_checksums.py (offline, a local mock server) is green."""
+        env = {k: v for k, v in os.environ.items() if not k.lower().endswith('_proxy')}
+        p = subprocess.run([sys.executable, '-I', 'native/tool/qa/test_verify_pin_checksums.py'], cwd=REPO, env=env,
+                           capture_output=True, text=True, timeout=300)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
 
 
 class SmokeScript(unittest.TestCase):

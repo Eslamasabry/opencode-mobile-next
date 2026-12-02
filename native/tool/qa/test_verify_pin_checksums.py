@@ -115,7 +115,8 @@ class Fixture(unittest.TestCase):
 
     def run_tool(self, *args, root=None):
         env = {k: v for k, v in os.environ.items() if not k.lower().endswith('_proxy')}
-        cmd = [sys.executable, '-I', TOOL, '--native-root', root or self.root, '--node-dist', f'{self.base}/dist', *args]
+        cmd = [sys.executable, '-I', TOOL, '--native-root', root or self.root,
+               '--node-dist', f'{self.base}/dist', *args]
         p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60)
         return p.returncode, p.stdout + p.stderr
 
