@@ -32,7 +32,10 @@ import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** CX-100: the board says what is happening (loading, off) and a filter that empties a lane can be cleared in one tap. */
+/**
+ * CX-100: the board says what is happening (loading, off, with Try again) and a filter that empties a lane can be
+ * cleared in one tap.
+ */
 @OptIn(ExperimentalTestApi::class)
 class TeamBoardStateTest {
     private class Recorder : TeamBoardActions {
