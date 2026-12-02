@@ -218,13 +218,21 @@ new_release_repo() {
   git config user.name "Test Bot"; git config user.email "12345+bot@users.noreply.github.com"; git config commit.gpgsign false
   cp "$ROOT/scripts/native-release.sh" scripts/
   mkdir -p native/tool/qa native/engine/agents/pins
-  cp "$NATIVE/tool/qa/check_tested_pins.py" native/tool/qa/
+  cp "$NATIVE/tool/qa/check_tested_pins.py" "$NATIVE/tool/qa/verify_pin_checksums.py" native/tool/qa/
+  # The pin checksum gate (B-BUILD-029) runs offline here (OC_SKIP_LIVE_PIN_CHECK=1): the real Node pin and its copies.
+  local setup=engine/linuxsetup/src/commonMain/kotlin/io/github/eslamasabry/oc/engine/linuxsetup/SetupScripts.kt node
+  mkdir -p "native/$(dirname "$setup")" native/e2e/fixtures/servers
+  cp "$NATIVE/$setup" "native/$setup"
+  cp "$NATIVE/e2e/fixtures/servers/fx_linuxdl.py" native/e2e/fixtures/servers/
+  node="$(python3 -I -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["node"]))' \
+    "$NATIVE/engine/agents/pins/agent-pins.json")"
   cat >native/engine/agents/pins/agent-pins.json <<PINS
 {
   "agents": [{"id": "claude", "recipe": {"version": "${2:-2.1.327}"}}],
   "claudeCodeTestedVersions": ["2.1.327"],
   "paseo": {"version": "0.16.1"},
-  "paseoTestedVersions": ["0.16.1"]
+  "paseoTestedVersions": ["0.16.1"],
+  "node": $node
 }
 PINS
   cp "$NATIVE/tool/version_code.sh" native/tool/; cp -r "$NATIVE/tool/lib" native/tool/lib
@@ -249,7 +257,7 @@ case "$1 $2" in
 esac
 GH
 chmod +x "$TMP_ROOT/gh"
-export OC_GH="$TMP_ROOT/gh" OC_SMOKE_RESULT_DIR="$TMP_ROOT/smoke"
+export OC_GH="$TMP_ROOT/gh" OC_SMOKE_RESULT_DIR="$TMP_ROOT/smoke" OC_SKIP_LIVE_PIN_CHECK=1
 mkdir -p "$OC_SMOKE_RESULT_DIR"
 pass_smoke() { # pass_smoke <repo> [versionCode]
   local sha; sha="$(git -C "$1" rev-parse HEAD)"
