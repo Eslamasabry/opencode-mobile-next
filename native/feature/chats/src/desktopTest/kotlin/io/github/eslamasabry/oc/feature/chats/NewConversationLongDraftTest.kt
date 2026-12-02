@@ -9,6 +9,10 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import io.github.eslamasabry.oc.core.common.Failure
@@ -20,17 +24,25 @@ import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.core.domain.ImportableConversation
 import io.github.eslamasabry.oc.core.domain.ImportableConversations
 import io.github.eslamasabry.oc.core.model.ModelRef
+import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationActions
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationAttempt
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationHost
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationModel
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationServer
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationSetup
+import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationSheet
+import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationUi
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationViewModel
 import io.github.eslamasabry.oc.feature.chats.ui.NewConversationScreen
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
 import io.github.eslamasabry.oc.ui.routes.AppNavigator
 import io.github.eslamasabry.oc.ui.routes.AppRoute
 import io.github.eslamasabry.oc.ui.routes.ChatsRoute
+import io.github.eslamasabry.oc.ui.words.res.Res
+import io.github.eslamasabry.oc.ui.words.res.chatReceiptCheckAgain
+import io.github.eslamasabry.oc.ui.words.res.nativePendingDiscard
+import io.github.eslamasabry.oc.ui.words.res.p12NewOpenCreated
+import org.jetbrains.compose.resources.stringResource
 import java.util.Collections
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -56,7 +68,9 @@ import kotlinx.coroutines.withContext
  * GitHub #170 (Android phone, server over adb reverse): a very long prompt typed on New conversation and started came
  * back in the box of the next New conversation, and that screen stopped answering (no typing, no model or agent
  * change) until the person left it. A started conversation must leave the next New conversation empty, and a 100 000
- * letter draft must not hold typing, its saving, or a model or agent change back.
+ * letter draft must not hold typing, its saving, or a model or agent change back. And a long first message whose
+ * delivery was not confirmed must leave the ways out (Refresh or Open, and Discard) whole on the page, not squashed
+ * under the box.
  */
 @OptIn(ExperimentalCoroutinesApi::class, ExperimentalTestApi::class)
 class NewConversationLongDraftTest {
@@ -241,7 +255,101 @@ class NewConversationLongDraftTest {
             assertEquals(LONG + 1 + 3 * BURST, fieldText()?.length, "every key is in the box")
         }
 
+    /** The page's ways out of an unconfirmed send, for a phone that does not answer whether the first words arrived. */
+    private object Unconfirmed : NewConversationActions {
+        var discarded = 0
+
+        override fun discardUnconfirmed() {
+            discarded++
+        }
+
+        override fun back() = Unit
+
+        override fun addServer() = Unit
+
+        override fun chooseServer(profile: ProfileId) = Unit
+
+        override fun draftChanged(text: String) = Unit
+
+        override fun chooseDirectory(directory: String) = Unit
+
+        override fun chooseModel(model: ModelRef?) = Unit
+
+        override fun chooseAgent(agent: String?) = Unit
+
+        override fun separateCopy(on: Boolean) = Unit
+
+        override fun sheet(sheet: NewConversationSheet?) = Unit
+
+        override fun start() = Unit
+
+        override fun import(conversation: ImportableConversation) = Unit
+
+        override fun retryLoad() = Unit
+    }
+
+    /** The node's bounds as a person sees them (cut by the scroller around it), in dp (the test's density is 1). */
+    private fun ComposeUiTest.seen(text: String) =
+        onAllNodesWithText(text).fetchSemanticsNodes().singleOrNull()?.boundsInRoot
+            ?: error("one \"$text\" on the page")
+
+    private fun longUnconfirmed(open: Boolean) =
+        kitUiTest(PHONE_W, PHONE_H) {
+            Unconfirmed.discarded = 0
+            val words = (1..PROMPT_LINES).joinToString("\n") { "Line $it of the long first message." }
+            val ui =
+                NewConversationUi(
+                    servers = listOf(NewConversationServer(phone, "This phone", connected = true)),
+                    profile = phone,
+                    setup = ready,
+                    directory = dir,
+                    text = words,
+                    attempted = true,
+                    deliveryUnconfirmed = true,
+                    reviewConversation = ConversationRef(phone, SessionId("s170")).takeIf { open },
+                )
+            var discard = ""
+            var way = ""
+            setContent {
+                Themed {
+                    discard = stringResource(Res.string.nativePendingDiscard)
+                    way = stringResource(if (open) Res.string.p12NewOpenCreated else Res.string.chatReceiptCheckAgain)
+                    NewConversationScreen(ui, Unconfirmed)
+                }
+            }
+            waitForIdle()
+            mainClock.advanceTimeBy(SETTLE_MS)
+            waitForIdle()
+            assertTrue(
+                onAllNodesWithText("Line $PROMPT_LINES of", substring = true).fetchSemanticsNodes().isNotEmpty(),
+                "the long first message is in the box",
+            )
+            val start = onNodeWithTag("kit-button-hero").fetchSemanticsNode().boundsInRoot
+            for (label in listOf(way, discard)) {
+                val b = seen(label)
+                assertTrue(b.height >= MIN_TAP_DP, "\"$label\" is squashed to ${b.height} dp under the long box")
+                assertTrue(b.top >= 0f && b.bottom <= start.top, "\"$label\" sits on the page above Start: $b")
+            }
+            onNodeWithText(discard).performClick()
+            waitForIdle()
+            assertEquals(1, Unconfirmed.discarded, "Discard answers its tap")
+        }
+
+    @Test
+    fun `B-170-3 a long unconfirmed first message leaves Refresh and Discard whole and Discard answers at 360 x 640`() =
+        longUnconfirmed(open = false)
+
+    @Test
+    fun `B-170-4 a long unconfirmed first message leaves Open and Discard whole and Discard answers at 360 x 640`() =
+        longUnconfirmed(open = true)
+
     private companion object {
+        const val PHONE_W = 360
+        const val PHONE_H = 640
+        const val PROMPT_LINES = 60
+        const val SETTLE_MS = 1_500L
+        /** Less than this is no button a finger can take (the kit's smallest tap target is 48 dp). */
+        const val MIN_TAP_DP = 24f
         const val LONG = 100_000
         const val BURST = 8
         /** One whole write of the long draft on a slow phone. */
