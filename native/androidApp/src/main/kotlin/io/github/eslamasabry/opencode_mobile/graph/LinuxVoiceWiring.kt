@@ -240,6 +240,7 @@ internal object PhoneServerScripts {
                 "export XDG_CONFIG_HOME=/root/.oc-opencode2/config\n" +
                 "export OPENCODE_CONFIG_DIR=/root/.oc-opencode2/config/opencode\n" +
                 "export OPENCODE_DB=/root/.oc-opencode2/data/opencode/opencode.db\n" +
+                "export OPENCODE_ENABLE_EXA=true\n" +
                 "(\n$HISTORY_COPY) || exit 74\n"
         return "set -eu\n" +
             "mkdir -p $PROJECTS_DIR\n" +
