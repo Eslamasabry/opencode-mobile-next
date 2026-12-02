@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -27,6 +28,7 @@ import io.github.eslamasabry.oc.ui.kit.input.KitSecretSink
 import io.github.eslamasabry.oc.ui.kit.input.LocalKitSecretSink
 import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
 import kotlinx.collections.immutable.persistentListOf
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -70,7 +72,7 @@ class TeamBoardStateTest {
                 localeTag = "en",
                 stillFrame = true,
             ) {
-                Box(Modifier.width(360.dp).height(800.dp)) { content() }
+                Box(Modifier.width(360.dp).height(800.dp).testTag("board-frame")) { content() }
             }
         }
     }
@@ -103,7 +105,14 @@ class TeamBoardStateTest {
             )
         setContent { Themed { TeamBoardScreen(state, actions) } }
         onAllNodesWithText("No tasks in this view.").onFirst().assertExists()
-        onAllNodesWithText("Clear filters").onFirst().performClick()
+        // The paged board also composes the lanes beside the shown one: tap the button of the lane in the middle.
+        val clears = onAllNodesWithText("Clear filters")
+        val middle = onNodeWithTag("board-frame").fetchSemanticsNode().boundsInRoot.center.x
+        val shown =
+            clears.fetchSemanticsNodes().indices.minBy { i ->
+                abs(clears[i].fetchSemanticsNode().boundsInRoot.center.x - middle)
+            }
+        clears[shown].performClick()
         assertEquals(listOf("milestone null", "repo null"), actions.calls)
     }
 }
