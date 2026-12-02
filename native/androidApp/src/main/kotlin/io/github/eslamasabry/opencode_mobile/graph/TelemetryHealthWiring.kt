@@ -542,12 +542,10 @@ internal class ScrollTracker(private val slop: Int, private val gapMs: Long, pri
     /** True when this move should be marked. */
     fun move(x: Float, y: Float): Boolean {
         if (!dragging) dragging = kotlin.math.abs(x - downX) > slop || kotlin.math.abs(y - downY) > slop
-        if (!dragging) return false
         val at = now()
-        val last = markedAt
-        if (last != null && at - last < gapMs) return false
-        markedAt = at
-        return true
+        val due = dragging && markedAt.let { it == null || at - it >= gapMs }
+        if (due) markedAt = at
+        return due
     }
 
     /** True when the finger lifts off a drag. */
