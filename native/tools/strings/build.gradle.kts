@@ -36,10 +36,13 @@ tasks.test {
     ).withPropertyName("frozenAndroidRes").withPathSensitivity(PathSensitivity.RELATIVE).ignoreEmptyDirectories()
     inputs.files(
         fileTree(nativeRoot) {
-            include("**/values-ja/*.xml")
+            include("**/values*/*.xml")
             exclude("**/build/**", "tools/strings/src/test/resources/golden/**")
         }
-    ).withPropertyName("valuesJaXml").withPathSensitivity(PathSensitivity.RELATIVE).ignoreEmptyDirectories()
+    ).withPropertyName("translationXml").withPathSensitivity(PathSensitivity.RELATIVE).ignoreEmptyDirectories()
+    inputs.files(
+        fileTree(projectDir) { include("**/*.tsv"); exclude("build/**") }
+    ).withPropertyName("translationTsv").withPathSensitivity(PathSensitivity.RELATIVE).ignoreEmptyDirectories()
     maxHeapSize = "2g"
     testLogging {
         events("failed")
