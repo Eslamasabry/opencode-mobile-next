@@ -267,10 +267,10 @@ public object ReplyText {
             part = row.partId
             // Chunks of one long block were cut at a line end: they join with that one newline, so
             // a fence or a
-            // line continuation pastes back exactly as written. Separate blocks keep their blank
-            // line.
-            val sameBlock = previous != null && previous.continues && row.continued
-            if (sb.isNotEmpty()) sb.append(if (sameBlock) "\n" else "\n\n")
+            // line continuation pastes back exactly as written; chunks cut before a word (Issue #175) join
+            // with nothing. Separate blocks keep their blank line.
+            val joint = previous?.takeIf { it.continues && row.continued }?.joinTo(row)
+            if (sb.isNotEmpty()) sb.append(joint ?: "\n\n")
             sb.append(row.text)
             previous = row
         }
@@ -370,7 +370,7 @@ public object LongTable {
             while (j >= 0 && previous.continues) {
                 val next = rows[j] as? BlockRow ?: break
                 if (next.partId != head.partId || !next.continued) break
-                sb.append('\n').append(next.text)
+                sb.append(previous.joinTo(next)).append(next.text)
                 tails += next.key
                 previous = next
                 j--

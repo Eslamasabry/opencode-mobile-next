@@ -18,6 +18,9 @@ import io.github.eslamasabry.oc.ui.kit.foundation.kitMaxWidth
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTokens
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTypography
 
+/** Issue #175: a draft longer than this takes two rows unmeasured; one row holds far fewer characters. */
+private const val STACK_CHARS = 200
+
 /**
  * Flutter's measured one-row composer; growing text puts the controls below the full-width field. [text] is a lambda
  * so typing is not read here: only the one-row/two-row answer is.
@@ -48,7 +51,10 @@ public fun KitComposerTextBox(
             derivedStateOf {
                 if (!allowStacking) return@derivedStateOf false
                 val words = text()
-                words.contains('\n') ||
+                // Issue #175: a draft over STACK_CHARS never fits one row, so it is not measured: measuring a long
+                // draft on every key press was work that grew with the draft.
+                words.length > STACK_CHARS ||
+                    words.contains('\n') ||
                     (words.isNotEmpty() &&
                         measure.measure(AnnotatedString(words), style = style, maxLines = 1, constraints = Constraints(maxWidth = px)).hasVisualOverflow)
             }

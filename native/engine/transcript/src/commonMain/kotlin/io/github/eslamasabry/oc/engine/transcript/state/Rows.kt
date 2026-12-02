@@ -85,13 +85,20 @@ public data class BlockRow(
      * STREAM-FIX: a long block (a fence or paragraph over 16 lines) is published as chunks of 16
      * lines, each its own row, so a tail update re-lays out one chunk, never the whole block.
      * [continued]: a chunk after the first; [continues]: more chunks of the same block follow. The
-     * renderer joins them without a seam.
+     * renderer joins them without a seam. Issue #175: a paragraph over 1,200 characters is also cut, before a word;
+     * [joinTo] gives what goes between two chunks when their texts are joined back.
      */
     val continued: Boolean = false,
     val continues: Boolean = false,
     /** N-49: list nesting of this block (a nested item, or a quote/table/fence inside an item); 0 at the margin. */
     val depth: Int = 0,
-) : TranscriptRow
+) : TranscriptRow {
+    /**
+     * What joins this chunk's text to [next], the following chunk of the same block: a cut at a line end dropped
+     * that one newline; a cut before a word (Issue #175) dropped nothing, so [next] starts where this text ends.
+     */
+    public fun joinTo(next: BlockRow): String = if (next.start == start + text.length) "" else "\n"
+}
 
 public data class ThoughtRow(
     override val key: String,
