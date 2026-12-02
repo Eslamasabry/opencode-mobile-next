@@ -28,6 +28,18 @@ tasks.test {
     inputs.files(
         fileTree(repoRoot.resolve("native/ui/words/src/commonMain/composeResources")) { include("values*/*.xml") }
     ).withPropertyName("wordsXml").withPathSensitivity(PathSensitivity.RELATIVE).ignoreEmptyDirectories()
+    inputs.files(
+        fileTree(repoRoot.resolve("native/tools/strings/frozen/arb")) { include("*.arb") }
+    ).withPropertyName("frozenArb").withPathSensitivity(PathSensitivity.RELATIVE).ignoreEmptyDirectories()
+    inputs.files(
+        fileTree(repoRoot.resolve("native/tools/strings/frozen/android-res")) { include("values*/*.xml") }
+    ).withPropertyName("frozenAndroidRes").withPathSensitivity(PathSensitivity.RELATIVE).ignoreEmptyDirectories()
+    inputs.files(
+        fileTree(nativeRoot) {
+            include("**/values-ja/*.xml")
+            exclude("**/build/**", "tools/strings/src/test/resources/golden/**")
+        }
+    ).withPropertyName("valuesJaXml").withPathSensitivity(PathSensitivity.RELATIVE).ignoreEmptyDirectories()
     maxHeapSize = "2g"
     testLogging {
         events("failed")
