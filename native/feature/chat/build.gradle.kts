@@ -56,21 +56,45 @@ tasks.withType<Test>().configureEach {
     }
 }
 
-// The capture-only suites (*Renders, *RendersTest) write pictures for a person to look at and assert nothing, and
-// they took most of a plain desktopTest run. A default run leaves them out; -Poc.runRenders=true or a --tests filter
-// on the command line asks for them. CaptureSuitesScopeTest reads the decision from the oc.renders.* properties.
+// The capture-only suites named below write pictures for a person to look at and assert nothing of the app, and
+// they took most of a plain desktopTest run. A default run leaves out exactly these: a suffix wildcard would also
+// take the two suites that assert (B605ChatAutomationLabelRendersTest is B-AUTO-017's only proof in native/;
+// DemoOwnQuestionRenders asserts B-428). -Poc.runRenders=true or a --tests filter on the command line asks for the
+// suites. CaptureSuitesScopeTest reads the decision from the oc.renders.* properties. A capture-only class added
+// later runs by default until it is listed here.
+val captureOnlySuites =
+    listOf(
+        "B605ChatBeforeRendersTest",
+        "ChatEdgesBuildRenders",
+        "ChatRootFileChipRenders",
+        "ChatRunningRenders",
+        "ChatTitleDirectionRenders",
+        "ComputerReconnectsRenders",
+        "FirstReplyAskRenders",
+        "LimitCardRenders",
+        "ListPaneChatRenders",
+        "MessageMenuOnBubbleRenders",
+        "ModelGoneWordsRenders",
+        "OldAgentWaitsRenders",
+        "OneStatusSlotRenders",
+        "SmoothFollowScrollRenders",
+        "StartPageChatFrameRenders",
+        "StatusInCapsuleRenders",
+        "UndoRowDoorRenders",
+    )
+val captureOnlyPatterns = captureOnlySuites.map { "*.$it" }
 val captureSuitesByProperty = providers.gradleProperty("oc.runRenders").orNull == "true"
 val taskOptionArgs: List<String> = gradle.startParameter.taskRequests.flatMap { it.args }
 val captureSuitesByFilter = taskOptionArgs.any { it == "--tests" || it.startsWith("--tests=") }
 tasks.named<Test>("desktopTest") {
     if (!captureSuitesByProperty && !captureSuitesByFilter) {
         filter {
-            excludeTestsMatching("*Renders")
-            excludeTestsMatching("*RendersTest")
+            captureOnlyPatterns.forEach { pattern -> excludeTestsMatching(pattern) }
         }
     }
     systemProperty("oc.renders.property", captureSuitesByProperty.toString())
     systemProperty("oc.renders.filter", captureSuitesByFilter.toString())
+    systemProperty("oc.renders.defaultExcludes", captureOnlyPatterns.joinToString(","))
     systemProperty("oc.renders.excludes", filter.excludePatterns.joinToString(","))
 }
 
