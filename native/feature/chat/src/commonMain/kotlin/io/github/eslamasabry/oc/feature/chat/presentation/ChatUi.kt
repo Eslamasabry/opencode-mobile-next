@@ -55,6 +55,11 @@ public data class ChatUi(
      * ([ChatActions.insertDone]).
      */
     val insert: ClipUi? = null,
+    /**
+     * Issue 165 (lead decision OQ-12): the words the person chose to quote, shown as a chip in the message box until
+     * they send (the quote goes above their words) or dismiss it ([ChatActions.clearQuote]); null = none.
+     */
+    val quote: QuoteUi? = null,
     /** P12-CHAT-FEEL: the picture viewer over the chat; null = closed. */
     val picture: PictureUi? = null,
     /**
@@ -327,6 +332,8 @@ public enum class MessageAction {
     Copy,
     Share,
     SelectText,
+    /** Issue 165: hold the whole message as the composer's quote; the words in the box stay as they are. */
+    Quote,
     /** P12-VOICE: hear a reply (shown only where the app has a reply reader). */
     ReadAloud,
     /**
@@ -436,6 +443,9 @@ public class PictureUi(
 public data class SelectTextUi(val id: Long, val text: String)
 
 public data class ClipUi(val id: Long, val text: String)
+
+/** Issue 165: one quote held for the next message ([id] grows with each new quote). */
+public data class QuoteUi(val id: Long, val text: String)
 
 /** One copy made ([id] grows with each); [masked] = the redactor hid something that looked like a password or key. */
 public data class CopiedUi(val id: Long, val masked: Boolean)
@@ -676,6 +686,12 @@ public interface ChatActions {
     public fun copyText(text: String) {}
 
     public fun closeSelection() {}
+
+    /** Issue 165: hold the chosen words from "Select text" as the composer's quote and close the sheet. */
+    public fun quoteSelection(text: String) {}
+
+    /** Issue 165: the quote chip's x, or a send that took the quote: drops quote [id] (a newer quote stays). */
+    public fun clearQuote(id: Long) {}
 
     /** The composer took the "Edit and resend" words. */
     public fun insertDone(id: Long) {}

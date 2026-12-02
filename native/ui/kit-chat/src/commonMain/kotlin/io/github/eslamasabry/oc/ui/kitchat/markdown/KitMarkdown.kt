@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.ResolvedTextDirection
 import io.github.eslamasabry.oc.ui.design.motion.CurveId
 import io.github.eslamasabry.oc.ui.kit.foundation.KitDivider
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitMotion
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -38,11 +39,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.contextmenu.builder.item
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
+import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
 import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.ui.graphics.SolidColor
+import io.github.eslamasabry.oc.ui.design.layout.CapRole
 import io.github.eslamasabry.oc.ui.kit.foundation.KitClipboardSelection
+import io.github.eslamasabry.oc.ui.kit.foundation.KitClipboardScope
 import io.github.eslamasabry.oc.ui.kit.foundation.KitClipboardMode
+import io.github.eslamasabry.oc.ui.kit.foundation.kitMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -181,6 +191,86 @@ public fun KitMarkdownSelection(modifier: Modifier = Modifier, content: @Composa
         },
         content = content,
     )
+}
+
+private object QuoteContextMenuKey
+
+/**
+ * The message box's held quote (issue 165, lead decision OQ-12): the kit's removable KitChip with the reply glyph, on
+ * the composer's own pill face. The floating box is surface3 in dark
+ * (kitFloatingFill), the chip's own face, so there the chip steps down to surface2, as the box's model chip does
+ * (KitComposerChip), and reads as a capsule; light keeps the chip's grey on the box. One line; the x drops the quote.
+ */
+@Composable
+public fun KitQuoteChip(label: String, removeLabel: String, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalKitColors.current
+    val face = if (colors.dark) colors.copy(surface2 = colors.surface3, surface3 = colors.surface2) else colors
+    CompositionLocalProvider(LocalKitColors provides face) {
+        io.github.eslamasabry.oc.ui.kit.chip.KitChip(
+            label = label,
+            modifier = modifier,
+            kind = io.github.eslamasabry.oc.ui.kit.chip.KitChipKind.Removable,
+            icon = io.github.eslamasabry.oc.ui.kit.icon.KitIcons.reply,
+            removeLabel = removeLabel,
+            onRemove = onRemove,
+            wraps = false,
+        )
+    }
+}
+
+/**
+ * A read-only selectable passage for "Select text" (issue 165): the person drags handles to pick
+ * any part of a message while the caller reads [state.selection]. Context menu stays filtered to
+ * Copy and Select all (R17) plus an optional Quote item, inside [KitClipboardScope].
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+public fun KitSelectableText(
+    state: TextFieldState,
+    modifier: Modifier = Modifier,
+    quoteLabel: String? = null,
+    onQuote: ((String) -> Unit)? = null,
+) {
+    val style =
+        LocalKitTypography.current
+            .style(TypeRole.Body)
+            .copy(
+                color = LocalKitColors.current.text1,
+                textDirection = TextDirection.Content,
+            )
+    val quote =
+        if (quoteLabel != null && onQuote != null) {
+            Modifier.appendTextContextMenuComponents {
+                item(key = QuoteContextMenuKey, label = quoteLabel) {
+                    val range = state.selection
+                    val start = range.min.coerceIn(0, state.text.length)
+                    val end = range.max.coerceIn(start, state.text.length)
+                    val chosen =
+                        if (end > start) state.text.subSequence(start, end).toString()
+                        else state.text.toString()
+                    onQuote(chosen)
+                    close()
+                }
+            }
+        } else Modifier
+    KitClipboardScope(KitClipboardMode.Public) {
+        BasicTextField(
+            state = state,
+            modifier =
+                modifier
+                    .kitMaxWidth(CapRole.Reading)
+                    .then(quote)
+                    .filterTextContextMenuComponents {
+                        it.key == TextContextMenuKeys.CopyKey ||
+                            it.key == TextContextMenuKeys.SelectAllKey ||
+                            it.key == QuoteContextMenuKey
+                    },
+            readOnly = true,
+            textStyle = style,
+            lineLimits = TextFieldLineLimits.MultiLine(),
+            cursorBrush = SolidColor(Color.Transparent),
+        )
+    }
 }
 
 /**

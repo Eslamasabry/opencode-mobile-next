@@ -52,6 +52,15 @@ public data class InsertRequest(
 }
 
 /**
+ * Issue 165 (lead decision OQ-12): words the person chose to quote, held as a chip in the message box. Send puts them,
+ * as a Markdown quote, above the words that go; the chip's x drops them. [id] is new for each quote.
+ */
+@Immutable
+public data class ComposerQuote(val id: Long, val text: String) {
+    override fun toString(): String = "ComposerQuote(id=$id, textChars=${text.length})"
+}
+
+/**
  * What the chat hands the composer. Every getter is read in draw, layout or an effect, so a change
  * never recomposes the chat. Slice-2 additions to the plan's shape (request K-1):
  * [focusRequest]/[focusDone] carry the "ready to type" arrival (07 §2.5, B-NAV-005);
@@ -135,7 +144,13 @@ public class ComposerChrome(
     public val loading: () -> Boolean = { false },
     /** F-023: asks the page to show the decision that waits (a tap in the box's "Waiting for your decision above…" line). */
     public val jumpToWaiting: () -> Unit = {},
-)
+) {
+    /** Issue 165: the quote held for the next message (a chip in the box), or null. The chat sets it once, at build. */
+    public var quote: () -> ComposerQuote? = { null }
+
+    /** Issue 165: the chip's x, or a send that took quote `id`: the chat drops it (a newer quote stays). */
+    public var clearQuote: (id: Long) -> Unit = {}
+}
 
 /** N-55: how the message field takes focus, registered by the composer while it is shown. */
 public class ComposerTypingTarget {

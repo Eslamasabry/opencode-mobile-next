@@ -3,6 +3,7 @@
 <resources>
     <string name="chatFeelShare">共有</string>
     <string name="chatFeelSelectText">テキストを選択</string>
+    <string name="chatFeelQuote">引用</string>
     <string name="chatFeelEditAndResend">編集して再送信</string>
     <string name="chatFeelOpenLinkTitle">リンクを開きますか？</string>
     <string name="chatFeelOpenLinkBody">アプリの外部で%1$sを開きます。</string>
@@ -17,4 +18,5 @@
     <string name="chatFeelDone">完了</string>
     <string name="chatFeelPictureLoading">画像を開いています…</string>
     <string name="chatFeelPictureFailed">ここではこの画像を表示できません。</string>
+    <string name="chatFeelQuoteRemove">引用を削除</string>
 </resources>

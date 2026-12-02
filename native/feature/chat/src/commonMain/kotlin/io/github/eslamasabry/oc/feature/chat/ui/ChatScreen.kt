@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +47,7 @@ import io.github.eslamasabry.oc.feature.chat.composer.ChatPromptsDoor
 import io.github.eslamasabry.oc.feature.chat.composer.ComposerChrome
 import io.github.eslamasabry.oc.feature.chat.composer.ComposerHost
 import io.github.eslamasabry.oc.feature.chat.composer.ComposerTarget
+import io.github.eslamasabry.oc.feature.chat.composer.ComposerQuote
 import io.github.eslamasabry.oc.feature.chat.composer.InsertRequest
 import io.github.eslamasabry.oc.feature.chat.composer.PictureRequest
 import io.github.eslamasabry.oc.ui.kit.content.image.KitGalleryPicture
@@ -130,7 +132,7 @@ import io.github.eslamasabry.oc.ui.kitchat.image.KitPictureContent
 import io.github.eslamasabry.oc.ui.kitchat.image.KitPictureView
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMarkdownActions
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMdBlock
-import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMarkdownSelection
+import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectableText
 import io.github.eslamasabry.oc.ui.kitchat.stream.KitMotionLevel
 import io.github.eslamasabry.oc.ui.kitchat.stream.KitPromptLiftHost
 import io.github.eslamasabry.oc.ui.kitchat.stream.rememberRevealRegistry
@@ -169,6 +171,7 @@ import io.github.eslamasabry.oc.ui.words.res.chatFeelPictureFailed
 import io.github.eslamasabry.oc.ui.words.res.chatFeelPictureLoading
 import io.github.eslamasabry.oc.ui.words.res.chatFeelPictureOnServer
 import io.github.eslamasabry.oc.ui.words.res.chatFeelPictureOnWeb
+import io.github.eslamasabry.oc.ui.words.res.chatFeelQuote
 import io.github.eslamasabry.oc.ui.words.res.chatFeelSelectText
 import io.github.eslamasabry.oc.ui.words.res.chatFeelUndoAction
 import io.github.eslamasabry.oc.ui.words.res.chatFeelUndoBody
@@ -700,7 +703,11 @@ public fun ChatScreen(
                 modelPickerDone = { id -> if (modelPicker == id) modelPicker = null },
                 modelCycleRequest = { modelCycle },
                 modelCycleDone = { id -> if (modelCycle?.id == id) modelCycle = null },
-            )
+            ).apply {
+                // Issue 165 (lead decision OQ-12): the quote rides as a chip in the box until Send or its x.
+                quote = { latest.quote?.let { ComposerQuote(it.id, it.text) } }
+                clearQuote = actions::clearQuote
+            }
         }
 
     val commandEntries =
@@ -1452,21 +1459,51 @@ public fun ChatScreen(
 }
 
 /**
- * "Select text" (P12-CHAT-FEEL): the message's words in a sheet, selectable in full with the
- * transcript's filtered menu (Copy and Select all only, R17).
+ * "Select text" (P12-CHAT-FEEL, issue 165): the message's words in a sheet, selectable in full
+ * with the transcript's filtered menu (Copy and Select all only, R17, plus Quote). Its two actions
+ * work on the selected passage, or the whole message when nothing is selected: Quote holds it for
+ * the next message and closes the sheet; Copy (lead decision OQ-12: always visible beside Quote)
+ * copies it through the chat's one masked copy and leaves the sheet open.
  */
 @Composable
 private fun SelectTextSheet(select: SelectTextUi?, actions: ChatActions) {
+    val field = remember(select?.id) { TextFieldState(select?.text.orEmpty()) }
+    val quoteLabel = stringResource(Res.string.chatFeelQuote)
+    val chosen: (SelectTextUi) -> String = { shown ->
+        val range = field.selection
+        val start = range.min.coerceIn(0, field.text.length)
+        val end = range.max.coerceIn(start, field.text.length)
+        if (end > start) field.text.subSequence(start, end).toString() else shown.text
+    }
     KitSheet(
         visible = select != null,
         onDismissRequest = actions::closeSelection,
         title = stringResource(Res.string.chatFeelSelectText),
         closeLabel = stringResource(Res.string.kitSheetClose),
+        primary =
+            select?.let { shown ->
+                KitAction(
+                    label = quoteLabel,
+                    icon = KitIcons.reply,
+                    onClick = { actions.quoteSelection(chosen(shown)) },
+                )
+            },
+        secondary =
+            select?.let { shown ->
+                KitAction(
+                    label = stringResource(Res.string.kitCopy),
+                    icon = KitIcons.copy,
+                    onClick = { actions.copyText(chosen(shown)) },
+                )
+            },
     ) {
         if (select != null) {
-            KitMarkdownSelection(Modifier.fillMaxWidth().testTag("chat-select-text")) {
-                KitText(select.text)
-            }
+            KitSelectableText(
+                state = field,
+                modifier = Modifier.fillMaxWidth().testTag("chat-select-text"),
+                quoteLabel = quoteLabel,
+                onQuote = actions::quoteSelection,
+            )
         }
     }
 }

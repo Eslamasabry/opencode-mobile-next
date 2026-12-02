@@ -3,6 +3,7 @@
 <resources>
     <string name="chatFeelShare">Condividi</string>
     <string name="chatFeelSelectText">Seleziona testo</string>
+    <string name="chatFeelQuote">Cita</string>
     <string name="chatFeelEditAndResend">Modifica e reinvia</string>
     <string name="chatFeelOpenLinkTitle">Aprire il link?</string>
     <string name="chatFeelOpenLinkBody">%1$s si apre all'esterno dell'app.</string>
@@ -17,4 +18,5 @@
     <string name="chatFeelDone">Fatto</string>
     <string name="chatFeelPictureLoading">Apertura dell'immagine…</string>
     <string name="chatFeelPictureFailed">Questa immagine non può essere mostrata qui.</string>
+    <string name="chatFeelQuoteRemove">Rimuovi citazione</string>
 </resources>

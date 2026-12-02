@@ -77,16 +77,17 @@ class ChatFeelPresenterTest {
         p.openMessageMenu("prompt:u1")
         assertEquals(
             listOf(
-                MessageAction.Copy, MessageAction.Share, MessageAction.SelectText, MessageAction.EditAndResend,
-                MessageAction.SendAgain, MessageAction.Fork, MessageAction.UndoFromHere, MessageAction.Delete,
+                MessageAction.Copy, MessageAction.Share, MessageAction.SelectText, MessageAction.Quote,
+                MessageAction.EditAndResend, MessageAction.SendAgain, MessageAction.Fork, MessageAction.UndoFromHere,
+                MessageAction.Delete,
             ),
             p.current().menu!!.actions,
         )
         p.openMessageMenu("footer:u1")
         assertEquals(
             listOf(
-                MessageAction.Copy, MessageAction.Share, MessageAction.SelectText, MessageAction.ReadAloud,
-                MessageAction.Changes, MessageAction.Delete,
+                MessageAction.Copy, MessageAction.Share, MessageAction.SelectText, MessageAction.Quote,
+                MessageAction.ReadAloud, MessageAction.Changes, MessageAction.Delete,
             ),
             p.current().menu!!.actions,
             "a reply has no prompt-only actions; its turn's changed files are P12-REVIEW's",
@@ -199,6 +200,50 @@ class ChatFeelPresenterTest {
         p.insertDone(insert.id)
         assertNull(p.current().insert)
         assertEquals(emptyList(), world.calls, "the person sends it, the app never does")
+    }
+
+    @Test
+    fun `B-165-003 Quote holds the whole message as the composer's quote, closes the menu and sends nothing`() {
+        world.transcript.value = stateOf(*turn(1, answer = "Use the **cache**").toTypedArray())
+        val p = presenter()
+        p.openMessageMenu("footer:u1")
+        p.messageAction(p.current().menu!!.target, MessageAction.Quote)
+        assertNull(p.current().menu)
+        val quote = assertNotNull(p.current().quote)
+        assertEquals("Use the **cache**", quote.text)
+        assertNull(p.current().insert, "the words in the box are never touched: the quote is a chip of its own")
+        assertEquals(emptyList(), world.calls, "the person sends it, the app never does")
+    }
+
+    @Test
+    fun `B-165-004 Quote in Select text holds only the chosen words and closes the sheet`() {
+        world.transcript.value = stateOf(*turn(1, answer = "Pick any **part** of it").toTypedArray())
+        val p = presenter()
+        p.openMessageMenu("footer:u1")
+        p.messageAction(p.current().menu!!.target, MessageAction.SelectText)
+        p.quoteSelection("any **part**")
+        assertNull(p.current().select, "the sheet closes")
+        assertEquals("any **part**", p.current().quote?.text)
+        assertNull(p.current().insert)
+        p.quoteSelection(" \n ")
+        assertEquals("any **part**", p.current().quote?.text, "blank words quote nothing")
+    }
+
+    @Test
+    fun `B-165-007 a new quote takes the chip's place, and its x clears only that quote`() {
+        world.transcript.value = stateOf(*turn(1, ask = "rename the module", answer = "Done.").toTypedArray())
+        val p = presenter()
+        p.openMessageMenu("prompt:u1")
+        p.messageAction(p.current().menu!!.target, MessageAction.Quote)
+        val first = assertNotNull(p.current().quote)
+        p.openMessageMenu("footer:u1")
+        p.messageAction(p.current().menu!!.target, MessageAction.Quote)
+        val second = assertNotNull(p.current().quote)
+        assertEquals("Done.", second.text)
+        p.clearQuote(first.id)
+        assertEquals(second, p.current().quote, "a stale x never clears the newer quote")
+        p.clearQuote(second.id)
+        assertNull(p.current().quote)
     }
 
     @Test

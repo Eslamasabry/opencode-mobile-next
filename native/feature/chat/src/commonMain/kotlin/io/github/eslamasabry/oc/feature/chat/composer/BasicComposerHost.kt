@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +66,8 @@ import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposer
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.ComposerQuery
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.SendFieldRules
 import io.github.eslamasabry.oc.feature.chat.presentation.RunTailRules
+import io.github.eslamasabry.oc.feature.chat.presentation.QuoteRules
+import io.github.eslamasabry.oc.feature.chat.presentation.formatQuotedReply
 import io.github.eslamasabry.oc.ui.design.color.StatusTone
 import io.github.eslamasabry.oc.ui.kit.KitButton
 import io.github.eslamasabry.oc.ui.kit.KitButtonRole
@@ -118,6 +121,7 @@ import io.github.eslamasabry.oc.ui.words.res.Res
 import io.github.eslamasabry.oc.ui.words.res.agentErrorOpenSettings
 import io.github.eslamasabry.oc.ui.words.res.composerLaterScheduled
 import io.github.eslamasabry.oc.ui.words.res.chatDraftAlreadySent
+import io.github.eslamasabry.oc.ui.words.res.chatFeelQuoteRemove
 import io.github.eslamasabry.oc.ui.words.res.chatDraftRepeatAction
 import io.github.eslamasabry.oc.ui.words.res.chatDraftRepeatBody
 import io.github.eslamasabry.oc.ui.words.res.chatDraftRepeatTitle
@@ -366,6 +370,15 @@ public fun BasicComposer(
             chrome.focusDone(focusId)
         }
     }
+    // Issue 165: a new quote brings the box focus once, ready for the reply (the chip sits in the box).
+    val quoteId = chrome.quote()?.id
+    var focusedQuote by remember(state.targetKey) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(quoteId, editorReady) {
+        if (quoteId != null && quoteId != focusedQuote && editorReady) {
+            focusedQuote = quoteId
+            focus.requestFocus()
+        }
+    }
     // One composer insert at a time, after the draft is restored. Saved prompts and slash commands
     // (P12-PROMPTS): an
     // empty field takes the words whole, otherwise they go on a new line after the words. "Edit and
@@ -424,8 +437,18 @@ public fun BasicComposer(
     val scope = rememberCoroutineScope()
     val lift = LocalKitPromptLift.current
     var followed by remember(state.targetKey) { mutableStateOf<FollowedSend?>(null) }
+    // Issue 165: the quote a Send later schedule took, dropped once the schedule is saved.
+    var laterQuote by remember(state.targetKey) { mutableStateOf<Long?>(null) }
+    // Issue 165 (lead decision OQ-12): a quote rides as a chip, never in the words; Send puts it above them.
+    val draftNow by rememberUpdatedState(state.draft)
+    val quoteFor: (String) -> ComposerQuote? = { words ->
+        chrome.quote()?.takeIf { QuoteRules.carries(words, chrome.slashCommands().map { it.slash }) }
+    }
+    val withQuote: (String) -> String = { words -> quoteFor(words)?.let { formatQuotedReply(it.text, words) } ?: words }
     val send: () -> Unit = {
-        val text = field.text.toString()
+        val typedWords = field.text.toString()
+        val held = quoteFor(typedWords)
+        val text = withQuote(typedWords)
         val liftId = lift?.offer(text)
         // P-003: the words leave the box at the tap (they are on their bubble now). The draft owner
         // keeps them until the server acknowledges the send, so this clear is not reported; its
@@ -440,12 +463,20 @@ public fun BasicComposer(
                 // A local admission is not a server acknowledgement. The draft owner publishes its
                 // clear revision.
                 followed = FollowedSend(text, serial)
+                // A later restore of this send (P-003) puts the whole message back, the quote in its words.
+                held?.let { chrome.clearQuote(it.id) }
                 chrome.onSent()
             } else {
                 if (liftId != null) lift?.cancel(liftId)
+                // A send that may already have gone keeps its exact words (the repeat guard is keyed to them); any
+                // other refusal gives back the words as typed, and the quote stays on its chip.
+                val back = if (held != null && !draftNow.sendBlocked) typedWords else text
                 if (SendFieldRules.restoreAfterFailedSend(field.text.toString(), serial, editor.userEditSerial)) {
-                    field.edit { replace(0, length, text) }
-                    editor.adopted(text)
+                    field.edit { replace(0, length, back) }
+                    editor.adopted(back)
+                    if (back != text) actions.draftChanged(back)
+                    // The quote is in the words put back: the chip would repeat it.
+                    if (held != null && back == text) chrome.clearQuote(held.id)
                 }
             }
         }
@@ -591,6 +622,9 @@ public fun BasicComposer(
             editor.userEditSerial += 1
             editor.lastReported = ""
             actions.draftChanged("")
+            // Issue 165: the schedule took the quote with the words.
+            laterQuote?.let(chrome.clearQuote)
+            laterQuote = null
             laterNote = true
             chrome.laterShown(laterId)
         }
@@ -829,7 +863,8 @@ public fun BasicComposer(
                                 {
                                     // N-44: the keyboard goes first, so the sheet's wheel is never under its button.
                                     focusManager.clearFocus()
-                                    later(field.text.toString())
+                                    laterQuote = quoteFor(field.text.toString())?.id
+                                    later(withQuote(field.text.toString()))
                                 }
                             },
                     clearText = clearWords.takeIf { !wordsEmpty },
@@ -1144,6 +1179,16 @@ public fun BasicComposer(
                     // B-483: stack every item in KitComposerBox's `above` slot vertically so a voice note,
                     // phrase row, limit strip, and "+" tray never overlap each other (even mid-transition).
                     Column(Modifier.fillMaxWidth()) {
+                        // Issue 165 (lead decision OQ-12): the held quote, a chip inside the box above the words
+                        // (no new level); its x drops the quote and nothing else.
+                        chrome.quote()?.let { quote ->
+                            io.github.eslamasabry.oc.ui.kitchat.markdown.KitQuoteChip(
+                                label = QuoteRules.preview(quote.text),
+                                removeLabel = stringResource(Res.string.chatFeelQuoteRemove),
+                                onRemove = { chrome.clearQuote(quote.id) },
+                                modifier = Modifier.padding(horizontal = Space.S2.dp).testTag("chat-quote-chip"),
+                            )
+                        }
                         // A dictation that ended with something to say (nothing heard, microphone off,
                         // failed, no speech model) says it here, inside the box, with its way forward.
                         voice?.Note(voiceField, Modifier.fillMaxWidth().padding(horizontal = Space.S3.dp))
@@ -1345,7 +1390,8 @@ public fun BasicComposer(
                                                     // N-44: the keyboard goes first (the wheel stays in sight).
                                                     focusManager.clearFocus()
                                                     sendTipUsed()
-                                                    later(field.text.toString())
+                                                    laterQuote = quoteFor(field.text.toString())?.id
+                                                    later(withQuote(field.text.toString()))
                                                 }
                                             },
                                     onLongClickLabel = stringResource(Res.string.tipSendLaterTitle),

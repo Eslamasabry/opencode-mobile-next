@@ -408,6 +408,10 @@ public class ChatViewModel(
 
     override fun closeSelection(): Unit = presenter.closeSelection()
 
+    override fun quoteSelection(text: String): Unit = presenter.quoteSelection(text)
+
+    override fun clearQuote(id: Long): Unit = presenter.clearQuote(id)
+
     override fun insertDone(id: Long): Unit = presenter.insertDone(id)
 
     override fun confirmUndo(): Unit = presenter.confirmUndo()

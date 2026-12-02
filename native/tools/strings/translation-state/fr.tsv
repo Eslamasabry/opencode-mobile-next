@@ -1601,6 +1601,8 @@ chatFeelPictureFailed	604f06bd35
 chatFeelPictureLoading	3a5118e6cc
 chatFeelPictureOnServer	55f723c652
 chatFeelPictureOnWeb	829d499903
+chatFeelQuote	fd95ca169c
+chatFeelQuoteRemove	a1d871c0d9
 chatFeelSelectText	f4eaa7872c
 chatFeelShare	824dab65e0
 chatFeelUndoAction	2a590c7b0c

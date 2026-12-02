@@ -59,6 +59,8 @@ internal fun MessageMenu(
                             MessageAction.Share -> stringResource(Res.string.chatFeelShare)
                             MessageAction.SelectText ->
                                 stringResource(Res.string.chatFeelSelectText)
+                            MessageAction.Quote ->
+                                stringResource(Res.string.chatFeelQuote)
                             MessageAction.EditAndResend ->
                                 stringResource(Res.string.chatFeelEditAndResend)
                             MessageAction.ReadAloud ->
@@ -79,6 +81,7 @@ internal fun MessageMenu(
                             MessageAction.Copy -> KitIcons.copy
                             MessageAction.Share -> KitIcons.externalLink
                             MessageAction.SelectText -> KitIcons.text
+                            MessageAction.Quote -> KitIcons.reply
                             MessageAction.EditAndResend -> KitIcons.edit
                             MessageAction.ReadAloud -> KitIcons.volume
                             MessageAction.ReadAloudOtherVoice -> KitIcons.speakUser

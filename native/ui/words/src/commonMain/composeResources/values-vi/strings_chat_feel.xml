@@ -3,6 +3,7 @@
 <resources>
     <string name="chatFeelShare">Chia sẻ</string>
     <string name="chatFeelSelectText">Chọn văn bản</string>
+    <string name="chatFeelQuote">Trích dẫn</string>
     <string name="chatFeelEditAndResend">Sửa và gửi lại</string>
     <string name="chatFeelOpenLinkTitle">Mở liên kết?</string>
     <string name="chatFeelOpenLinkBody">Thao tác này mở %1$s bên ngoài ứng dụng.</string>
@@ -17,4 +18,5 @@
     <string name="chatFeelDone">Xong</string>
     <string name="chatFeelPictureLoading">Đang mở ảnh…</string>
     <string name="chatFeelPictureFailed">Không thể hiển thị ảnh này ở đây.</string>
+    <string name="chatFeelQuoteRemove">Xóa trích dẫn</string>
 </resources>

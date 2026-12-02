@@ -18,6 +18,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.TextRange
 import io.github.eslamasabry.oc.engine.transcript.state.BlockRow
 import io.github.eslamasabry.oc.engine.transcript.state.Origin
 import io.github.eslamasabry.oc.engine.transcript.state.RowKind
@@ -30,6 +36,7 @@ import io.github.eslamasabry.oc.feature.chat.presentation.LinkCheck
 import io.github.eslamasabry.oc.feature.chat.ui.ChatScreen
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
+import io.github.eslamasabry.oc.ui.gate.flicker.Allow
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
 import io.github.eslamasabry.oc.ui.kit.KitText
 import io.github.eslamasabry.oc.ui.kit.KitTheme
@@ -181,6 +188,118 @@ class ChatFeelScreenTest {
             onNodeWithContentDescription("Close").performClick()
             waitForIdle()
             assertEquals(null, p.current().select)
+        }
+
+    /** Issue 165: one prompt and no reply footer, so the recorder reads the Quote flow alone. */
+    private fun promptOnly(): ChatPresenter = screen(prompt("u1", "Show me the docs")).first
+
+    // Family #1 (lead, 12-02): KitScreen pads the transcript for its bottom box one frame after it measures it,
+    // so the prompt settles from frame 0 to 1 before any tap. KitScreen.kt is outside this job's fence.
+    private val family1 =
+        "pre-existing KitScreen frame 0->1 bottom-box padding measurement (Family #1, outside fence)"
+
+    private val pageSettles =
+        setOf(Allow.first("#kit-prompt-bubble", family1), Allow.jump("#kit-prompt-bubble", family1))
+
+    // The menu's Quote puts the whole message in the composer as a quote and closes the menu.
+    @Test
+    fun `B-165-003 Quote in the menu`() =
+        kitUiTest(allow = pageSettles) {
+            val p = promptOnly()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
+            setContent {
+                val state by states.collectAsState()
+                Root { ChatScreen(state, p, composer) }
+            }
+            onNodeWithText("Show me the docs").performTouchInput { longClick() }
+            waitForIdle()
+            onNodeWithText("Quote").performClick()
+            waitForIdle()
+            assertEquals(null, p.current().menu, "the menu closes")
+            assertEquals("Show me the docs", p.current().quote?.text)
+            assertEquals(null, p.current().insert, "the words in the box are not touched")
+            // The menu's tag is on its anchor, which stays; its items are what a person sees go.
+            onAllNodesWithText("Edit and resend").assertCountEquals(0)
+        }
+
+    private val selectable =
+        SemanticsMatcher.keyIsDefined(SemanticsActions.SetSelection) and
+            (hasTestTag("chat-select-text") or hasAnyAncestor(hasTestTag("chat-select-text")))
+
+    // Select text shows the person's message in its sheet over the transcript, which still holds it.
+    private val sheetShows =
+        setOf(Allow.double("Show me the docs", "Select text shows the message in its sheet, on the person's tap"))
+
+    // Quote in Select text quotes only the chosen words and closes the sheet.
+    @Test
+    fun `B-165-004 only chosen words`() =
+        kitUiTest(allow = pageSettles + sheetShows) {
+            val p = promptOnly()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
+            setContent {
+                val state by states.collectAsState()
+                Root { ChatScreen(state, p, composer) }
+            }
+            p.openMessageMenu("prompt:u1")
+            waitForIdle()
+            onNodeWithText("Select text").performClick()
+            waitForIdle()
+            onNode(selectable).performTextInputSelection(TextRange(8, 16))
+            waitForIdle()
+            onNodeWithText("Quote").performClick()
+            waitForIdle()
+            assertEquals(null, p.current().select, "the sheet closes")
+            assertEquals("the docs", p.current().quote?.text, "only the chosen words")
+            assertEquals(null, p.current().insert, "the words in the box are not touched")
+        }
+
+    // Copy sits beside Quote in Select text: it copies only the chosen words, masked, and the sheet stays open.
+    @Test
+    fun `B-165-011 Copy beside Quote`() =
+        kitUiTest(allow = pageSettles) {
+            val (p, outside) = screen(prompt("u1", "Show me the docs"))
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
+            setContent {
+                val state by states.collectAsState()
+                Root { ChatScreen(state, p, composer) }
+            }
+            p.openMessageMenu("prompt:u1")
+            waitForIdle()
+            onNodeWithText("Select text").performClick()
+            waitForIdle()
+            onNodeWithText("Quote").assertIsDisplayed()
+            onNode(selectable).performTextInputSelection(TextRange(8, 16))
+            waitForIdle()
+            onNodeWithText("Copy").performClick()
+            waitForIdle()
+            assertEquals(listOf("copy the docs"), outside.calls)
+            assertTrue(p.current().select != null, "Copy keeps the sheet open")
+            assertEquals(null, p.current().quote, "Copy quotes nothing")
+        }
+
+    // Quote in Select text with nothing chosen quotes the whole message and closes the sheet.
+    @Test
+    fun `B-165-005 the whole message`() =
+        kitUiTest(allow = pageSettles + sheetShows) {
+            val p = promptOnly()
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
+            setContent {
+                val state by states.collectAsState()
+                Root { ChatScreen(state, p, composer) }
+            }
+            p.openMessageMenu("prompt:u1")
+            waitForIdle()
+            onNodeWithText("Select text").performClick()
+            waitForIdle()
+            onNodeWithTag("chat-select-text").assertIsDisplayed()
+            onNodeWithText("Quote").performClick()
+            waitForIdle()
+            assertEquals(null, p.current().select, "the sheet closes")
+            assertEquals("Show me the docs", p.current().quote?.text)
         }
 
     private val bearerTail = "FIX3Copy6BearerSecret" + "3H4I5J6K7L"
