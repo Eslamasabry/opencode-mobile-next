@@ -36,6 +36,7 @@ import io.github.eslamasabry.oc.feature.chat.presentation.LinkCheck
 import io.github.eslamasabry.oc.feature.chat.ui.ChatScreen
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
+import io.github.eslamasabry.oc.ui.gate.flicker.Allow
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
 import io.github.eslamasabry.oc.ui.kit.KitText
 import io.github.eslamasabry.oc.ui.kit.KitTheme
@@ -218,10 +219,14 @@ class ChatFeelScreenTest {
         SemanticsMatcher.keyIsDefined(SemanticsActions.SetSelection) and
             (hasTestTag("chat-select-text") or hasAnyAncestor(hasTestTag("chat-select-text")))
 
+    // Select text shows the person's message in its sheet over the transcript, which still holds it.
+    private val sheetShows =
+        setOf(Allow.double("Show me the docs", "Select text shows the message in its sheet, on the person's tap"))
+
     // Quote in Select text quotes only the chosen words and closes the sheet.
     @Test
     fun `B-165-004 only chosen words`() =
-        kitUiTest {
+        kitUiTest(allow = sheetShows) {
             val p = promptOnly()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
@@ -270,7 +275,7 @@ class ChatFeelScreenTest {
     // Quote in Select text with nothing chosen quotes the whole message and closes the sheet.
     @Test
     fun `B-165-005 the whole message`() =
-        kitUiTest {
+        kitUiTest(allow = sheetShows) {
             val p = promptOnly()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)

@@ -29,6 +29,7 @@ import io.github.eslamasabry.oc.feature.chat.world.ComposerModels
 import io.github.eslamasabry.oc.feature.chat.world.DraftFacts
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
+import io.github.eslamasabry.oc.ui.gate.flicker.Allow
 import io.github.eslamasabry.oc.ui.gate.flicker.KitUiTest
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
 import io.github.eslamasabry.oc.ui.kit.KitTheme
@@ -108,6 +109,10 @@ class ComposerQuoteChipTest {
         waitForIdle()
     }
 
+    // The chip leaving takes its row out of the box, so the words move up into it: the person's own tap (x or Send).
+    private val chipGoes =
+        setOf(Allow.jump("chat-composer-field", "the quote chip's row leaves the box on the person's tap"))
+
     private fun KitUiTest.words() =
         onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("chat-composer-field")), useUnmergedTree = true)
 
@@ -124,7 +129,7 @@ class ComposerQuoteChipTest {
 
     @Test
     fun `B-165-007 the chip's x clears the quote and leaves the words alone`() =
-        kitUiTest {
+        kitUiTest(allow = chipGoes) {
             val scene = Scene(draft = "my words", quote = "the docs")
             show(scene)
             onNodeWithContentDescription("Remove quote").performClick()
@@ -136,7 +141,7 @@ class ComposerQuoteChipTest {
 
     @Test
     fun `B-165-008 Send puts the quote above the words and the chip goes`() =
-        kitUiTest {
+        kitUiTest(allow = chipGoes) {
             val scene = Scene(draft = "my words", quote = "the docs\nsay so")
             show(scene)
             onNodeWithTag("chat-send-button").performClick()

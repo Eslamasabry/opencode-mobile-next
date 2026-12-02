@@ -43,6 +43,7 @@ import io.github.eslamasabry.oc.ui.design.effects.AppearanceMode
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.design.style.Style
+import io.github.eslamasabry.oc.ui.gate.flicker.Allow
 import io.github.eslamasabry.oc.ui.gate.flicker.KitUiTest
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
 import io.github.eslamasabry.oc.ui.kit.KitTheme
@@ -115,7 +116,13 @@ class QuoteSelectedTextRenders {
             }
         }
 
-    private fun page(dark: Boolean, scale: Float, draft: String, act: KitUiTest.(shot: (String) -> Unit) -> Unit) {
+    private fun page(
+        dark: Boolean,
+        scale: Float,
+        draft: String,
+        allow: Set<Allow>,
+        act: KitUiTest.(shot: (String) -> Unit) -> Unit,
+    ) {
         val dir = out
         Locale.setDefault(Locale.forLanguageTag("en"))
         val world = FakeChatWorld()
@@ -127,7 +134,7 @@ class QuoteSelectedTextRenders {
         val states = presenter.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
         val composer = host(draft)
         val tag = "${if (dark) "dark" else "light"}-360-$scale"
-        kitUiTest(WIDTH, HEIGHT) {
+        kitUiTest(WIDTH, HEIGHT, allow = allow) {
             setContent {
                 val state by states.collectAsState()
                 CompositionLocalProvider(LocalDensity provides Density(DENSITY, scale)) {
@@ -161,16 +168,28 @@ class QuoteSelectedTextRenders {
         }
     }
 
+    // Quote puts its chip in the box: the box grows and the transcript makes room above it. KitScreen pads the
+    // transcript one frame after it measures the box (onSizeChanged), the kit's owner's to change, not this job's.
+    private val chipArrives =
+        setOf(
+            Allow.jump("kit-screen-bottom", "the quote chip's row joins the box on the person's Quote"),
+            Allow.jump("chat-turn-footer", "the transcript makes room for the box the quote chip grew"),
+        )
+
+    // Select text shows the person's message in its sheet over the transcript, which still holds it.
+    private val sheetShows =
+        setOf(Allow.double("Name the longest river", "Select text shows the message in its sheet, on the person's tap"))
+
     // One look per test: a flicker finding on one page never costs the other pictures.
     private fun menu(dark: Boolean, scale: Float) =
-        page(dark, scale, draft = "") { shot ->
+        page(dark, scale, draft = "", allow = chipArrives) { shot ->
             shot("1-menu")
             onNodeWithText("Quote").performClick()
             shot("2-box-after-menu")
         }
 
     private fun selectText(dark: Boolean, scale: Float) =
-        page(dark, scale, draft = "My own words") { shot ->
+        page(dark, scale, draft = "My own words", allow = chipArrives + sheetShows) { shot ->
             onNodeWithText("Select text").performClick()
             waitForIdle()
             val start = PROMPT.indexOf(PASSAGE)
