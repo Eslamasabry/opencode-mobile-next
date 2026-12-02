@@ -153,6 +153,41 @@ class KitClipboardTooLargeTest {
     }
 
     @Test
+    fun `B-SEC-145 a long copy is capped before it reaches the clipboard`() {
+        TightBinderClipboard.limit = Int.MAX_VALUE
+        KitAndroidClipboard.write(app, "a".repeat(300_000), KitClipboardMode.Sensitive)
+        assertEquals(CAP_CHARS, storedText().length)
+        assertTrue(storedSensitive())
+        val atCap = "b".repeat(CAP_CHARS)
+        KitAndroidClipboard.write(app, atCap, KitClipboardMode.Sensitive)
+        assertEquals(atCap, storedText())
+        KitAndroidClipboard.write(app, "x" + FACE.repeat(150_000), KitClipboardMode.Sensitive)
+        assertEquals(CAP_CHARS - 1, storedText().length)
+        assertFalse("A surrogate pair was split", storedText().last().isHighSurrogate())
+    }
+
+    @Test
+    fun `B-SEC-145 a long native selection is capped before it reaches the clipboard`() = runTest {
+        TightBinderClipboard.limit = Int.MAX_VALUE
+        var clipboard: Clipboard? = null
+        compose.setContent {
+            KitAndroidClipboardBoundary(app, KitClipboardMode.Sensitive) { clipboard = LocalClipboard.current }
+        }
+        compose.waitForIdle()
+        clipboard!!.setClipEntry(ClipEntry(ClipData.newPlainText("", "s".repeat(300_000))))
+        assertEquals(CAP_CHARS, storedText().length)
+        assertTrue(storedSensitive())
+    }
+
+    @Test
+    fun `B-SEC-145 a refused capped copy falls back to a shorter start`() {
+        TightBinderClipboard.limit = 50_000
+        KitAndroidClipboard.write(app, "c".repeat(300_000), KitClipboardMode.Sensitive)
+        assertEquals(SHORT_CHARS, storedText().length)
+        assertTrue(storedSensitive())
+    }
+
+    @Test
     fun `B-SEC-145 a copy that is too large never writes its text to the log`() {
         val marker = "zq-clipboard-payload"
         for (limit in listOf(TightBinderClipboard.BINDER_CHARS, 0)) {
@@ -167,5 +202,11 @@ class KitClipboardTooLargeTest {
         const val FACE = "😀"
 
         const val MIN_USEFUL_CHARS = 100_000
+
+        /** The most any copy may send: about 400 KB of a 1 MB Binder buffer. */
+        const val CAP_CHARS = 200_000
+
+        /** The start tried when the capped copy is refused. */
+        const val SHORT_CHARS = 20_000
     }
 }
