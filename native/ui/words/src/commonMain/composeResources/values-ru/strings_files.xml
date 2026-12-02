@@ -26,4 +26,10 @@
     <string name="filesReasonNotShowablePhoneBody">Это не текст и не картинка. Файл на этом телефоне, поэтому его может открыть другое приложение: выберите «Открыть с помощью».</string>
     <string name="filesShowingSaved">Показаны сохранённые данные. Сейчас не удаётся подключиться к серверу.</string>
     <string name="filesReasonOutside">Этот файл находится вне проекта, и его нельзя открыть здесь.</string>
+    <string name="filesSaveToPhone">Сохранить на телефон</string>
+    <string name="filesReasonSaveBody">Файл на этом телефоне. Сохраните его в память телефона, чтобы открыть в другом приложении.</string>
+    <string name="filesAddFromPhone">Добавить с телефона</string>
+    <string name="filesAddingFromPhone">Добавляем файл…</string>
+    <string name="filesAddedFromPhone">Добавлен файл %1$s</string>
+    <string name="filesAddFromPhoneFailed">Не удалось добавить файл. Ничего не изменилось. Повторите попытку.</string>
 </resources>

@@ -26,4 +26,10 @@
     <string name="filesReasonNotShowablePhoneBody">Não é texto nem imagem. Ele está neste celular, então outro app pode abri-lo: escolha Abrir com.</string>
     <string name="filesShowingSaved">Mostrando o que foi salvo. Não é possível acessar o servidor agora.</string>
     <string name="filesReasonOutside">Este arquivo está fora do projeto e não pode ser aberto aqui.</string>
+    <string name="filesSaveToPhone">Salvar no celular</string>
+    <string name="filesReasonSaveBody">Ele está neste celular. Salve no armazenamento do celular para abrir em outro app.</string>
+    <string name="filesAddFromPhone">Adicionar do celular</string>
+    <string name="filesAddingFromPhone">Adicionando o arquivo…</string>
+    <string name="filesAddedFromPhone">%1$s adicionado</string>
+    <string name="filesAddFromPhoneFailed">Não foi possível adicionar esse arquivo. Nada foi alterado. Tente novamente.</string>
 </resources>

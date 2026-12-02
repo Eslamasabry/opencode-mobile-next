@@ -78,7 +78,6 @@ import io.github.eslamasabry.oc.ui.words.res.filePdfFailed
 import io.github.eslamasabry.oc.ui.words.res.filePdfLimit
 import io.github.eslamasabry.oc.ui.words.res.filePdfUnavailable
 import io.github.eslamasabry.oc.ui.words.res.fileReload
-import io.github.eslamasabry.oc.ui.words.res.fileSave
 import io.github.eslamasabry.oc.ui.words.res.fileShareAction
 import io.github.eslamasabry.oc.ui.words.res.fileSource
 import io.github.eslamasabry.oc.ui.words.res.filesAddReference
@@ -108,7 +107,9 @@ import io.github.eslamasabry.oc.ui.words.res.filesReasonNotShowablePhoneBody
 import io.github.eslamasabry.oc.ui.words.res.filesReasonTooBig
 import io.github.eslamasabry.oc.ui.words.res.filesReasonTooBigBody
 import io.github.eslamasabry.oc.ui.words.res.filesReasonTooBigPhoneBody
+import io.github.eslamasabry.oc.ui.words.res.filesReasonSaveBody
 import io.github.eslamasabry.oc.ui.words.res.filesSaveFailed
+import io.github.eslamasabry.oc.ui.words.res.filesSaveToPhone
 import io.github.eslamasabry.oc.ui.words.res.filesShowPreview
 import io.github.eslamasabry.oc.ui.words.res.filesUnavailable
 import io.github.eslamasabry.oc.ui.words.res.filesUnwrapCode
@@ -157,7 +158,7 @@ public fun FileScreen(state: FileUi, actions: FileActions) {
         val offerOpenWith = (ready && state.canOpenWith || state.canOpenLocal) && !openWithShown
         val installLabel = stringResource(Res.string.phoneFileInstallAction)
         val openWithLabel = stringResource(Res.string.filesOpenWith)
-        val saveLabel = stringResource(Res.string.fileSave)
+        val saveLabel = stringResource(Res.string.filesSaveToPhone)
         val shareLabel = stringResource(Res.string.fileShareAction)
         val moreLabel = stringResource(Res.string.filesMoreActions)
         // The file's other acts live in the page's bar menu (Back, Find, Copy contents and the one Wrap lines are the
@@ -182,9 +183,19 @@ public fun FileScreen(state: FileUi, actions: FileActions) {
                             enabled = !state.opening,
                         ),
                     )
+                // One Save to phone: the read bytes when the viewer has them, else the file straight from this phone.
                 if (ready && state.canSave)
                     add(
                         KitViewerMenuItem(saveLabel, actions::save, icon = KitIcons.save, enabled = !state.saving),
+                    )
+                else if (state.savesUnread)
+                    add(
+                        KitViewerMenuItem(
+                            saveLabel,
+                            actions::saveToPhone,
+                            icon = KitIcons.save,
+                            enabled = !state.saving,
+                        ),
                     )
                 if (ready && state.canShare)
                     add(KitViewerMenuItem(shareLabel, actions::shareOnWifi))
@@ -384,10 +395,22 @@ private fun Body(state: FileUi, actions: FileActions) {
                     retryLabel = stringResource(Res.string.kitTryAgain),
                 )
             } else {
+                val body =
+                    if (state.savesUnread) Res.string.filesReasonSaveBody
+                    else reasonBody(reason, onPhone = state.canOpenLocal)
                 KitStateView(
                     kind = KitStateKind.Error,
                     title = stringResource(reasonTitle(reason)),
-                    body = reasonBody(reason, onPhone = state.canOpenLocal)?.let { stringResource(it) },
+                    body = body?.let { stringResource(it) },
+                    primary =
+                        if (state.savesUnread)
+                            KitAction(
+                                stringResource(Res.string.filesSaveToPhone),
+                                actions::saveToPhone,
+                                icon = KitIcons.save,
+                                working = state.saving,
+                            )
+                        else null,
                     failure = state.failure,
                     onRetry = if (reason.retryHelps) actions::retry else null,
                     retryLabel = if (reason.retryHelps) stringResource(Res.string.kitTryAgain) else null,

@@ -44,6 +44,7 @@ import io.github.eslamasabry.oc.feature.files.presentation.FilesExternalLinks
 import io.github.eslamasabry.oc.feature.files.presentation.FilesProjectTools
 import io.github.eslamasabry.oc.feature.files.presentation.FilesReaderPreferences
 import io.github.eslamasabry.oc.feature.files.presentation.FilesStorageAccess
+import io.github.eslamasabry.oc.feature.files.presentation.PhoneFileTransfer
 import io.github.eslamasabry.oc.feature.files.presentation.ProjectFilesSource
 import kotlin.io.encoding.Base64
 import kotlin.time.Clock
@@ -102,7 +103,12 @@ public object FilesProviders {
 
 @Inject
 @ContributesBinding(AppScope::class)
-public class GraphFilesConnections(private val registry: ConnectionRegistry) : FilesConnections {
+public class GraphFilesConnections(
+    private val registry: ConnectionRegistry,
+    private val phoneTransfers: Set<PhoneFileTransfer>,
+) : FilesConnections {
+    override fun phoneTransfer(): PhoneFileTransfer? = phoneTransfers.singleOrNull()
+
     private fun live(ref: ConversationRef): ServerGateway? =
         (registry.graphFor(ref) as? FilesGraphAccessors)?.filesGateway
 

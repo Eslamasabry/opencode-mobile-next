@@ -26,4 +26,10 @@
     <string name="filesReasonNotShowablePhoneBody">テキストまたは画像ではありません。このスマートフォン上にあるため、他のアプリで開けます。「別のアプリで開く」を選んでください。</string>
     <string name="filesShowingSaved">保存済みの内容を表示しています。現在サーバーに接続できません。</string>
     <string name="filesReasonOutside">このファイルはプロジェクトの外にあるため、ここでは開けません。</string>
+    <string name="filesSaveToPhone">スマートフォンに保存</string>
+    <string name="filesReasonSaveBody">このファイルはこのスマートフォンにあります。ほかのアプリで開くには、スマートフォンのストレージに保存してください。</string>
+    <string name="filesAddFromPhone">スマートフォンから追加</string>
+    <string name="filesAddingFromPhone">ファイルを追加しています…</string>
+    <string name="filesAddedFromPhone">%1$sを追加しました</string>
+    <string name="filesAddFromPhoneFailed">そのファイルを追加できませんでした。何も変更されていません。もう一度お試しください。</string>
 </resources>

@@ -4884,7 +4884,11 @@ fileTableTooLarge	70fd659d00
 fileTableTooWide	2a867311cf
 filesAccessNeededBody	2b13b97dd0
 filesAccessNeededTitle	c064b99552
+filesAddFromPhone	c7d422a7e5
+filesAddFromPhoneFailed	1e3e1e9220
 filesAddReference	15fbf8fac4
+filesAddedFromPhone	077cae8edc
+filesAddingFromPhone	872509a344
 filesAskAboutFile	4d6f7319a5
 filesAttachFailed	d1ab6937ad
 filesAttachmentReady	f358084f17
@@ -4926,12 +4930,14 @@ filesReasonNotShowable	6efb1098dc
 filesReasonNotShowableBody	2b0e5b87de
 filesReasonNotShowablePhoneBody	3d23731966
 filesReasonOutside	3ec540c855
+filesReasonSaveBody	f2fc6405c0
 filesReasonTooBig	e75b6c52e8
 filesReasonTooBigBody	abc505e8c5
 filesReasonTooBigPhoneBody	94b3cc8594
 filesReviewStorage	ea7bc620f6
 filesRowActions	1897a63f80
 filesSaveFailed	41ce719217
+filesSaveToPhone	99442728f6
 filesScopedEmpty	d35a2a0368
 filesSearchInside	1c74398f25
 filesSearchNames	a6b7dd70e7

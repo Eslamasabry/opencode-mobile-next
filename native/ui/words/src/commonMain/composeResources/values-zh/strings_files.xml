@@ -26,4 +26,10 @@
     <string name="filesReasonNotShowablePhoneBody">它不是文本或图片。它在这部手机上，所以其他应用可以打开它：请选择“打开方式”。</string>
     <string name="filesShowingSaved">显示的是已保存的内容。目前无法连接到服务器。</string>
     <string name="filesReasonOutside">此文件在项目之外，无法在这里打开。</string>
+    <string name="filesSaveToPhone">保存到手机</string>
+    <string name="filesReasonSaveBody">它在这部手机上。保存到手机存储后即可用其他应用打开。</string>
+    <string name="filesAddFromPhone">从手机添加</string>
+    <string name="filesAddingFromPhone">正在添加文件…</string>
+    <string name="filesAddedFromPhone">已添加 %1$s</string>
+    <string name="filesAddFromPhoneFailed">无法添加该文件。没有任何更改。请重试。</string>
 </resources>

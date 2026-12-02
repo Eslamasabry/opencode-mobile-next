@@ -42,6 +42,9 @@ public interface FilesConnections {
      */
     public suspend fun directory(ref: ConversationRef): String?
 
+    /** Save to phone and Add from phone (issue 166); null where this platform has no phone storage. */
+    public fun phoneTransfer(): PhoneFileTransfer? = null
+
     public fun canSearchText(ref: ConversationRef): Boolean = false
 
     public fun canSearchSymbols(ref: ConversationRef): Boolean = false

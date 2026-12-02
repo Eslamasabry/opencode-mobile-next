@@ -96,6 +96,71 @@ class FolderViewModelTest {
             ProjectFileOpener(TestDispatchers(UnconfinedTestDispatcher())), // on Main's test scheduler
         )
 
+    private fun phoneVm(path: String, transfer: FakePhoneTransfer, gateway: FakeFileGateway = FakeFileGateway(tree)) =
+        FolderViewModel(
+            FilesRoute.Folder(conversation, path),
+            FakeConnections(gateway, transfer = transfer),
+            StackNavigator(ChatRoute(conversation)),
+            emptySet(),
+            FakeMentions(),
+            emptySet(),
+            ProjectFileOpener(TestDispatchers(UnconfinedTestDispatcher())), // on Main's test scheduler
+        )
+
+    @Test
+    fun `I166-FILES-ADD Add from phone copies into the open folder, lists it again and says Added`() = runTest {
+        val gateway = FakeFileGateway(tree)
+        val transfer = FakePhoneTransfer(add = io.github.eslamasabry.oc.core.common.Outcome.Ok("photo.jpg"))
+        val model = phoneVm("lib", transfer, gateway)
+        assertTrue(model.state.value.canImportFromPhone)
+        val reads = gateway.listed.size
+        val added = FileNode("photo.jpg", "lib/photo.jpg", false)
+        gateway.nodes = tree + ("lib" to listOf(FileNode("main.dart", "lib/main.dart", false), added))
+        model.addFromPhone()
+        assertEquals(listOf(conversation to "lib"), transfer.added)
+        assertEquals("photo.jpg", model.state.value.addedFromPhone)
+        assertFalse(model.state.value.addFromPhoneFailed)
+        assertFalse(model.state.value.importing)
+        assertTrue(gateway.listed.size > reads, "the folder is read again")
+        assertEquals(listOf("main.dart", "photo.jpg"), model.state.value.entries.map { it.name })
+    }
+
+    @Test
+    fun `I166-FILES-ADD a cancelled pick changes nothing and a failed copy says so plainly`() = runTest {
+        val gateway = FakeFileGateway(tree)
+        val transfer = FakePhoneTransfer(add = io.github.eslamasabry.oc.core.common.Outcome.Ok(null))
+        val model = phoneVm("", transfer, gateway)
+        val reads = gateway.listed.size
+        model.addFromPhone()
+        assertEquals(listOf(conversation to ""), transfer.added)
+        assertNull(model.state.value.addedFromPhone)
+        assertFalse(model.state.value.addFromPhoneFailed)
+        assertEquals(reads, gateway.listed.size, "a cancel reads nothing again")
+        transfer.add =
+            io.github.eslamasabry.oc.core.common.Outcome.Failed(
+                io.github.eslamasabry.oc.core.common.Failure.Media(
+                    io.github.eslamasabry.oc.core.common.MediaProblem.SaveFailed
+                )
+            )
+        model.addFromPhone()
+        assertTrue(model.state.value.addFromPhoneFailed)
+        assertNull(model.state.value.addedFromPhone)
+        assertFalse(model.state.value.importing)
+        assertEquals(FolderPhase.Ready, model.state.value.phase)
+        model.dismissPhoneNotice()
+        assertFalse(model.state.value.addFromPhoneFailed)
+    }
+
+    @Test
+    fun `I166-FILES-ADD a project that is not on this phone offers no Add from phone`() = runTest {
+        val elsewhere = FakePhoneTransfer(folders = emptySet())
+        val model = phoneVm("", elsewhere)
+        assertFalse(model.state.value.canImportFromPhone)
+        model.addFromPhone()
+        assertTrue(elsewhere.added.isEmpty())
+        assertFalse(vm().state.value.canImportFromPhone, "no transfer on this platform")
+    }
+
     private val refreshFailed: io.github.eslamasabry.oc.core.common.Outcome<
         kotlinx.collections.immutable.ImmutableList<io.github.eslamasabry.oc.core.model.VersionControlFile>
     > =

@@ -26,4 +26,10 @@
     <string name="filesReasonNotShowablePhoneBody">Ce n’est ni du texte ni une image. Il est sur ce téléphone, une autre application peut donc l’ouvrir\u00A0: choisissez Ouvrir avec.</string>
     <string name="filesShowingSaved">Affichage de ce qui a été enregistré. Le serveur est injoignable pour le moment.</string>
     <string name="filesReasonOutside">Ce fichier est en dehors du projet et ne peut pas être ouvert ici.</string>
+    <string name="filesSaveToPhone">Enregistrer sur le téléphone</string>
+    <string name="filesReasonSaveBody">Il est sur ce téléphone. Enregistrez-le dans le stockage du téléphone pour l'ouvrir dans une autre app.</string>
+    <string name="filesAddFromPhone">Ajouter depuis le téléphone</string>
+    <string name="filesAddingFromPhone">Ajout du fichier…</string>
+    <string name="filesAddedFromPhone">%1$s ajouté</string>
+    <string name="filesAddFromPhoneFailed">Impossible d'ajouter ce fichier. Rien n'a été modifié. Réessayez.</string>
 </resources>

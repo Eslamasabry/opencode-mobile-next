@@ -26,4 +26,10 @@
     <string name="filesReasonNotShowablePhoneBody">Nó không phải văn bản hay hình ảnh. Tệp nằm trên điện thoại này nên ứng dụng khác có thể mở: hãy chọn Mở bằng.</string>
     <string name="filesShowingSaved">Đang hiện dữ liệu đã lưu. Hiện chưa kết nối được với máy chủ.</string>
     <string name="filesReasonOutside">Tệp này nằm ngoài dự án và không thể mở ở đây.</string>
+    <string name="filesSaveToPhone">Lưu vào điện thoại</string>
+    <string name="filesReasonSaveBody">Tệp nằm trên điện thoại này. Hãy lưu vào bộ nhớ điện thoại để mở bằng ứng dụng khác.</string>
+    <string name="filesAddFromPhone">Thêm từ điện thoại</string>
+    <string name="filesAddingFromPhone">Đang thêm tệp…</string>
+    <string name="filesAddedFromPhone">Đã thêm %1$s</string>
+    <string name="filesAddFromPhoneFailed">Không thể thêm tệp đó. Chưa có gì thay đổi. Thử lại.</string>
 </resources>

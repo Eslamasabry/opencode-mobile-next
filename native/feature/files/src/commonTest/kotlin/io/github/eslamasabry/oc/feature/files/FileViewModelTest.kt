@@ -241,6 +241,47 @@ class FileViewModelTest {
     }
 
     @Test
+    fun `I166-FILES-SAVE a too-big file on this phone offers Save to phone and hands it to the streaming copy`() =
+        runTest {
+            // About 20 MB: over the viewer's read limit, so the viewer never holds it.
+            val apk = FileContent("AAAA".repeat(6_990_507), "binary", "base64", null)
+            val transfer = FakePhoneTransfer()
+            val built = mapOf("app-release.apk" to apk)
+            val setup =
+                Setup(
+                    this,
+                    "app-release.apk",
+                    connections = FakeConnections(FakeFileGateway(contents = built), transfer = transfer),
+                )
+            val ui = setup.vm.state.value
+            assertEquals(FilePhase.Failed, ui.phase)
+            assertEquals(FileReadReason.TooBig, FileReadReason.of(ui.failure))
+            assertTrue(ui.canSaveLocal)
+            setup.vm.saveToPhone()
+            assertEquals(listOf(conversation to "app-release.apk"), transfer.saved)
+            assertEquals(FileNotice.Saved, setup.vm.state.value.notice)
+            assertFalse(setup.vm.state.value.saving)
+            transfer.save = Outcome.Ok(false) // cancelled in Android's picker
+            setup.vm.saveToPhone()
+            assertNull(setup.vm.state.value.notice)
+            transfer.save = Outcome.Failed(Failure.Media(MediaProblem.SaveFailed))
+            setup.vm.saveToPhone()
+            assertEquals(FileNotice.SaveFailed, setup.vm.state.value.notice)
+            assertEquals(3, transfer.saved.size)
+        }
+
+    @Test
+    fun `I166-FILES-SAVE a file that is not on this phone offers no Save to phone`() = runTest {
+        val elsewhere = FakePhoneTransfer(local = emptySet())
+        val here = FakeConnections(FakeFileGateway(contents = files), transfer = elsewhere)
+        val setup = Setup(this, "README.md", connections = here)
+        assertFalse(setup.vm.state.value.canSaveLocal)
+        setup.vm.saveToPhone()
+        assertTrue(elsewhere.saved.isEmpty())
+        assertFalse(Setup(this, "README.md").vm.state.value.canSaveLocal, "no transfer on this platform")
+    }
+
+    @Test
     fun `B-MEDIA-001 a PDF opens page by page, each page rendered once`() = runTest {
         val rendered = mutableListOf<Int>()
         val pages =
