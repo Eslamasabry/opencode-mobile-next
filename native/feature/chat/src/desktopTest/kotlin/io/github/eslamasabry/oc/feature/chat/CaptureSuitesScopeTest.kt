@@ -38,10 +38,13 @@ class CaptureSuitesScopeTest {
         val byDefault =
             patterns("oc.renders.defaultExcludes")
                 ?: fail("desktopTest does not name the suites it leaves out by default")
+        val actual =
+            patterns("oc.renders.excludes")
+                ?: fail("desktopTest does not say which suites its filter leaves out")
         val expected = if (byProperty || byFilter) emptySet() else byDefault.toSet()
         assertEquals(
             expected,
-            patterns("oc.renders.excludes").toSet(),
+            actual.toSet(),
             "property asked: $byProperty, filter asked: $byFilter",
         )
     }
