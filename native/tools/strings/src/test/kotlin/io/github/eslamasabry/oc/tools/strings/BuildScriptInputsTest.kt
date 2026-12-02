@@ -2,7 +2,7 @@ package io.github.eslamasabry.oc.tools.strings
 
 import java.io.File
 import java.nio.file.Files
-import kotlin.io.path.invariantSeparatorsPath
+import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
 import kotlin.test.Test
@@ -88,7 +88,7 @@ class BuildScriptInputsTest {
             val root = File(repoRoot, path).toPath()
             assertTrue(root.isDirectory(), "$path is gone: build.gradle.kts declares an input that matches nothing")
             val names = Files.walk(root).use { s ->
-                s.filter { it.isRegularFile() }.map { root.relativize(it).invariantSeparatorsPath }.toList()
+                s.filter { it.isRegularFile() }.map { root.relativize(it).invariantSeparatorsPathString }.toList()
             }
             assertTrue(names.any { glob(pattern).matches(it) }, "$path holds no $pattern file: ${names.take(5)}")
         }
