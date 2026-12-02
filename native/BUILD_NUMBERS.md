@@ -163,3 +163,4 @@ wiped (see Floor); they never come back and do not raise the floor.
 | 10162 | build | 2026-12-02 | 3.0.4 candidate build 2 (editorial goldens + llms.txt) |
 | 10163 | build | 2026-12-02 | 3.0.4 candidate build 3 (fix Node 24.23.0 tar.gz SHA-256 pins) |
 | 10164 | build | 2026-12-02 | 3.0.4 candidate build 4 (script hash + deterministic decode test) |
+| 10170 | release | 2026-12-02 | native release 3.0.4+10170 (public lineage) |
