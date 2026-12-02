@@ -222,7 +222,10 @@ private fun FoldToggle(label: String, expanded: Boolean, onTap: () -> Unit) {
         shape = KitShapeId.Code, // the details radius, 14 dp (FlutterKitTokens.DETAILS_RADIUS = CODE_RADIUS)
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = tokens.minTarget.dp), // F: lib/ui/kit/kit_details_fold.dart:271
+            // B-642: in by the details surface's own padding, so the words line up with the text they unfold.
+            Modifier.fillMaxWidth()
+                .heightIn(min = tokens.minTarget.dp) // F: lib/ui/kit/kit_details_fold.dart:271
+                .padding(horizontal = Space.S3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             KitText(label, Modifier.weight(1f), role = TypeRole.Secondary, tone = TextTone.Secondary) // F: lib/ui/kit/kit_details_fold.dart:276-278
