@@ -4,7 +4,11 @@ import androidx.compose.foundation.Indication
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -32,6 +36,8 @@ import io.github.eslamasabry.oc.ui.kit.status.KitStatus
 import io.github.eslamasabry.oc.ui.kit.status.KitStatusSlot
 import io.github.eslamasabry.oc.ui.kitchat.code.KitStandaloneRedaction
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.io.File
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -102,7 +108,14 @@ class ApprovalChipCxTest {
                 hasText("Auto-approve", substring = true) and hasAnyAncestor(hasTestTag("chat-approval-chip")),
                 useUnmergedTree = true,
             ).assertExists("a phone shows the automatic mode in words, not the filled shield alone")
+            savePicture("approval-chip-compact")
         }
+
+    /** The screen as the test left it, for a person to look at (build/renders, pulled after the check run). */
+    private fun ComposeUiTest.savePicture(name: String) {
+        val file = File("build/renders/$name.png").apply { parentFile.mkdirs() }
+        ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", file)
+    }
 
     @Test
     fun `B-CX100-002 approving everything is confirmed as a destructive act`() =

@@ -7,11 +7,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -28,6 +32,8 @@ import io.github.eslamasabry.oc.ui.kit.input.KitSecretSink
 import io.github.eslamasabry.oc.ui.kit.input.LocalKitSecretSink
 import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
 import kotlinx.collections.immutable.persistentListOf
+import java.io.File
+import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -88,6 +94,7 @@ class TeamBoardStateTest {
     fun `B-CX100-010 while the board loads it shows placeholder rows, not a blank page`() = runComposeUiTest {
         setContent { Themed { TeamBoardScreen(TeamBoardUi(phase = TeamPhase.Loading), Recorder()) } }
         onNodeWithTag("kit-skeleton-rows").assertExists()
+        savePicture("team-board-loading")
     }
 
     @Test
@@ -95,6 +102,7 @@ class TeamBoardStateTest {
         setContent { Themed { TeamBoardScreen(TeamBoardUi(phase = TeamPhase.PhoneOff), Recorder()) } }
         onNodeWithText("AI Team is off").assertExists()
         onNodeWithText("Select a project").assertDoesNotExist()
+        savePicture("team-board-error")
     }
 
     @Test
@@ -120,6 +128,7 @@ class TeamBoardStateTest {
             )
         setContent { Themed { TeamBoardScreen(state, actions) } }
         onAllNodesWithText("No tasks in this view.").onFirst().assertExists()
+        savePicture("team-board-empty-lane")
         // The paged board also composes the lanes beside the shown one: tap the button of the lane in the middle.
         val clears = onAllNodesWithText("Clear filters")
         val middle = onNodeWithTag("board-frame").fetchSemanticsNode().boundsInRoot.center.x
@@ -129,5 +138,11 @@ class TeamBoardStateTest {
             }
         clears[shown].performClick()
         assertEquals(listOf("milestone null", "repo null"), actions.calls)
+    }
+
+    /** The screen as the test left it, for a person to look at (build/renders, pulled after the check run). */
+    private fun ComposeUiTest.savePicture(name: String) {
+        val file = File("build/renders/$name.png").apply { parentFile.mkdirs() }
+        ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", file)
     }
 }
