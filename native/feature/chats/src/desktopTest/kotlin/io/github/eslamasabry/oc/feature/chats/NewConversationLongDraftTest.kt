@@ -350,6 +350,8 @@ class NewConversationLongDraftTest {
             waitForIdle()
             mainClock.advanceTimeBy(SETTLE_MS)
             waitForIdle()
+            // The picture first: it shows what the page drew, whatever the checks below find.
+            shoot(shot)
             assertTrue(
                 onAllNodesWithText("Line $PROMPT_LINES of", substring = true).fetchSemanticsNodes().isNotEmpty(),
                 "the long first message is in the box",
@@ -360,7 +362,6 @@ class NewConversationLongDraftTest {
                 assertTrue(b.height >= MIN_TAP_DP, "\"$label\" is squashed to ${b.height} dp under the long box")
                 assertTrue(b.top >= 0f && b.bottom <= start.top, "\"$label\" sits on the page above Start: $b")
             }
-            shoot(shot)
             onNodeWithText(discard).performClick()
             waitForIdle()
             assertEquals(1, Unconfirmed.discarded, "Discard answers its tap")
@@ -368,11 +369,11 @@ class NewConversationLongDraftTest {
 
     @Test
     fun `B-170-3 a long unconfirmed first message leaves Refresh and Discard whole and Discard answers at 360 x 640`() =
-        longUnconfirmed(open = false, AppearanceMode.Dark, "i170-after-dark")
+        longUnconfirmed(open = false, AppearanceMode.Dark, "i170-before-dark")
 
     @Test
     fun `B-170-4 a long unconfirmed first message leaves Open and Discard whole and Discard answers at 360 x 640`() =
-        longUnconfirmed(open = true, AppearanceMode.Light, "i170-after-light")
+        longUnconfirmed(open = true, AppearanceMode.Light, "i170-before-light")
 
     private companion object {
         const val PHONE_W = 360

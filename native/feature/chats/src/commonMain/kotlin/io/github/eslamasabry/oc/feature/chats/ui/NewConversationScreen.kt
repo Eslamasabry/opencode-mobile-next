@@ -200,9 +200,6 @@ public fun NewConversationScreen(state: NewConversationUi, actions: NewConversat
     // A page that could not read its server says that, never "the conversation didn't start" (nothing was sent).
     val setupFailed = state.setup == null && state.failure != null
     val failureShown = state.failure != null && !state.deliveryUnconfirmed
-    // #170: any notice or way out under the box joins it in the one scroller, the box capped, so a long prompt never
-    // squashes them to nothing (an unconfirmed send's Discard was out of reach under a full-height box).
-    val noticeBelow = phoneBlocks || state.deliveryUnconfirmed || state.phoneOff || failureShown || state.folderMissing
     // Issue 147: with words typed, Start takes the tap while the page gets ready and starts once it is (the button
     // shows it is working); only with nothing typed does it say what it waits for.
     val keepsTap = preparing && state.text.isNotBlank() && !state.phoneOff
@@ -386,12 +383,12 @@ public fun NewConversationScreen(state: NewConversationUi, actions: NewConversat
                             },
                         )
                     }
-                    if (!noticeBelow) startBox()
+                    if (!phoneBlocks) startBox()
                     Column(
                         Modifier.weight(1f).verticalScroll(kitPageScrollState()),
                         verticalArrangement = Arrangement.spacedBy(Space.S3.dp),
                     ) {
-                    if (noticeBelow) Box(Modifier.heightIn(max = NOTICE_BOX_MAX_DP.dp)) { startBox() }
+                    if (phoneBlocks) Box(Modifier.heightIn(max = NOTICE_BOX_MAX_DP.dp)) { startBox() }
                     // Ways to start fill the empty prompt; nothing is sent until Start.
                     KitReveal(
                         visible =
