@@ -60,8 +60,9 @@ tasks.withType<Test>().configureEach {
 // they took most of a plain desktopTest run. A default run leaves out exactly these: a suffix wildcard would also
 // take the two suites that assert (B605ChatAutomationLabelRendersTest is B-AUTO-017's only proof in native/;
 // DemoOwnQuestionRenders asserts B-428). -Poc.runRenders=true or a --tests filter on the command line asks for the
-// suites. CaptureSuitesScopeTest reads the decision from the oc.renders.* properties. A capture-only class added
-// later runs by default until it is listed here.
+// suites. CaptureSuitesScopeTest reads the decision from the oc.renders.* properties; oc.renders.excludes holds only
+// what this script added, because the root scripts exclude the picture classes from the same filter in the fast lane
+// (-PskipGoldens=true). A capture-only class added later runs by default until it is listed here.
 val captureOnlySuites =
     listOf(
         "B605ChatBeforeRendersTest",
@@ -87,6 +88,7 @@ val captureSuitesByProperty = providers.gradleProperty("oc.runRenders").orNull =
 val taskOptionArgs: List<String> = gradle.startParameter.taskRequests.flatMap { it.args }
 val captureSuitesByFilter = taskOptionArgs.any { it == "--tests" || it.startsWith("--tests=") }
 tasks.named<Test>("desktopTest") {
+    val excludesBefore = filter.excludePatterns.toSet()
     if (!captureSuitesByProperty && !captureSuitesByFilter) {
         filter {
             captureOnlyPatterns.forEach { pattern -> excludeTestsMatching(pattern) }
@@ -95,7 +97,7 @@ tasks.named<Test>("desktopTest") {
     systemProperty("oc.renders.property", captureSuitesByProperty.toString())
     systemProperty("oc.renders.filter", captureSuitesByFilter.toString())
     systemProperty("oc.renders.defaultExcludes", captureOnlyPatterns.joinToString(","))
-    systemProperty("oc.renders.excludes", filter.excludePatterns.joinToString(","))
+    systemProperty("oc.renders.excludes", (filter.excludePatterns - excludesBefore).joinToString(","))
 }
 
 // The frame recorder for this module's UI tests (kitUiTest): mode, baseline, where findings go.
