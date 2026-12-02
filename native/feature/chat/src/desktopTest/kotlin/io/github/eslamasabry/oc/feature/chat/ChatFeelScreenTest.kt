@@ -193,10 +193,18 @@ class ChatFeelScreenTest {
     /** Issue 165: one prompt and no reply footer, so the recorder reads the Quote flow alone. */
     private fun promptOnly(): ChatPresenter = screen(prompt("u1", "Show me the docs")).first
 
+    // Family #1 (lead, 12-02): KitScreen pads the transcript for its bottom box one frame after it measures it,
+    // so the prompt settles from frame 0 to 1 before any tap. KitScreen.kt is outside this job's fence.
+    private val family1 =
+        "pre-existing KitScreen frame 0->1 bottom-box padding measurement (Family #1, outside fence)"
+
+    private val pageSettles =
+        setOf(Allow.first("#kit-prompt-bubble", family1), Allow.jump("#kit-prompt-bubble", family1))
+
     // The menu's Quote puts the whole message in the composer as a quote and closes the menu.
     @Test
     fun `B-165-003 Quote in the menu`() =
-        kitUiTest {
+        kitUiTest(allow = pageSettles) {
             val p = promptOnly()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
@@ -226,7 +234,7 @@ class ChatFeelScreenTest {
     // Quote in Select text quotes only the chosen words and closes the sheet.
     @Test
     fun `B-165-004 only chosen words`() =
-        kitUiTest(allow = sheetShows) {
+        kitUiTest(allow = pageSettles + sheetShows) {
             val p = promptOnly()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
@@ -250,7 +258,7 @@ class ChatFeelScreenTest {
     // Copy sits beside Quote in Select text: it copies only the chosen words, masked, and the sheet stays open.
     @Test
     fun `B-165-011 Copy beside Quote`() =
-        kitUiTest {
+        kitUiTest(allow = pageSettles) {
             val (p, outside) = screen(prompt("u1", "Show me the docs"))
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
@@ -275,7 +283,7 @@ class ChatFeelScreenTest {
     // Quote in Select text with nothing chosen quotes the whole message and closes the sheet.
     @Test
     fun `B-165-005 the whole message`() =
-        kitUiTest(allow = sheetShows) {
+        kitUiTest(allow = pageSettles + sheetShows) {
             val p = promptOnly()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
