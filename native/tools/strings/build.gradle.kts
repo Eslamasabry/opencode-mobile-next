@@ -25,6 +25,9 @@ tasks.test {
     systemProperty("strings.toolDir", projectDir.canonicalPath)
     // ./gradlew :tools:strings:test -PupdateGoldens=true rewrites src/test/resources/golden from the fixture.
     systemProperty("strings.updateGoldens", providers.gradleProperty("updateGoldens").getOrElse("false"))
+    inputs.files(
+        fileTree(repoRoot.resolve("native/ui/words/src/commonMain/composeResources")) { include("values*/*.xml") }
+    ).withPropertyName("wordsXml").withPathSensitivity(PathSensitivity.RELATIVE).ignoreEmptyDirectories()
     maxHeapSize = "2g"
     testLogging {
         events("failed")
