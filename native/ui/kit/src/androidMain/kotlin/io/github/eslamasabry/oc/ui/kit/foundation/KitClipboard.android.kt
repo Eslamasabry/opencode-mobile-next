@@ -18,8 +18,9 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 
 /**
- * All Android text writes, including sign-in and terminal OSC 52, end here. No payload is logged; a text that fits is
- * copied unchanged, and only one too large for a Binder transaction is cut to its start (see [setWithinBinder]).
+ * All Android text writes, including sign-in and terminal OSC 52, end here. No payload is logged; texts up to
+ * [FIRST_CUT_CHARS] UTF-16 units are copied unchanged, longer texts are always cut to their start before reaching
+ * Binder, and a refused copy falls back to a shorter start (see [setWithinBinder]).
  */
 public object KitAndroidClipboard {
     public fun write(context: Context, text: String, mode: KitClipboardMode, label: CharSequence? = "") {
@@ -38,24 +39,23 @@ public object KitAndroidClipboard {
 }
 
 /**
- * Shorter starts tried, in order, when a whole text is too large for the process's 1 MB Binder buffer:
- * 200 000 UTF-16 units is about 400 KB, the second try leaves room when the buffer is already busy.
+ * Cap applied before a copy reaches the process's 1 MB Binder buffer: 200 000 UTF-16 units is about 400 KB, and
+ * [LAST_CUT_CHARS] is the shorter start tried if even the capped copy is refused because the buffer is busy.
  */
-private val CUT_CHARS = intArrayOf(FIRST_CUT_CHARS, LAST_CUT_CHARS)
 private const val FIRST_CUT_CHARS = 200_000
 private const val LAST_CUT_CHARS = 20_000
 
 /**
- * Sets [clip] through [set]. A clip too large for one Binder transaction is set again with only its start, under the
- * same description (label, Sensitive flag); if even the shortest start is refused, nothing is copied and the app runs
- * on. Any other failure is thrown as before. Text that fits is never altered, and no text is logged.
+ * Sets [clip] through [set]. Texts over [FIRST_CUT_CHARS] units are always cut to their start before reaching Binder,
+ * under the same description (label, Sensitive flag); if the capped clip is still too large for one Binder
+ * transaction, [LAST_CUT_CHARS] is tried once, and if that is also refused nothing is copied and the app runs on. Any
+ * other failure is thrown as before. No text is logged.
  */
 private inline fun setWithinBinder(clip: ClipData, set: (ClipData) -> Unit) {
-    if (trySet(clip, set)) return
-    for (chars in CUT_CHARS) {
-        val start = startOf(clip, chars) ?: continue
-        if (trySet(start, set)) return
-    }
+    val capped = startOf(clip, FIRST_CUT_CHARS) ?: clip
+    if (trySet(capped, set)) return
+    val shorter = startOf(clip, LAST_CUT_CHARS) ?: return
+    trySet(shorter, set)
 }
 
 /** False when the transaction was too large; Android wraps that refusal in a RuntimeException, older paths do not. */

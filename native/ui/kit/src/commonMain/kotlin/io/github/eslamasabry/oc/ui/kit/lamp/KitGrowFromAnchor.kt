@@ -8,11 +8,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -89,10 +86,7 @@ public class KitGrowFromAnchorState internal constructor(open: Boolean) {
     internal val body: Animatable<Float, AnimationVector1D> = Animatable(if (open) 1f else 0f)
     internal val content: Animatable<Float, AnimationVector1D> = Animatable(if (open) 1f else 0f)
     internal var back: () -> Float = { 0f }
-    internal var anchorInPane: Rect by mutableStateOf(Rect.Zero)
-
-    /** How far down its space the pane's top sits (a pane as tall as its content stands at the bottom). */
-    internal var paneTop: Float by mutableFloatStateOf(0f)
+    internal var anchorInPane: Rect = Rect.Zero
 
     public val fraction: Float get() = body.value
     public val contentShown: Float get() = content.value
@@ -192,20 +186,13 @@ public fun KitGrowFromAnchor(
     val look = kitSurfaceLook(KitSurfaceInput(role = role, shape = shape, level = level, ownFill = colors.surface1, cornerShapes = corners))
     val calm = level0 == MotionLevel.Calm
     val rise = MotionTokens.ENTRANCE_RISE_DP.dp
+    val clips = remember { BodyClipCache() }
     Layout(
         content = {
             // The body: the face on the moving bounds, so its outline stays whole all the way round.
             Box(Modifier.testTag(GROW_BODY_TAG).kitSurface(look))
             // The content: laid out once at the pane's size, clipped to the body, never scaled.
-            Box(
-                Modifier
-                    .testTag(GROW_CONTENT_TAG)
-                    .graphicsLayer {
-                        val r = GrowFromAnchorRules.bounds(state.anchorInPane.translate(0f, -state.paneTop), Rect(Offset.Zero, size), state.body.value)
-                        this.shape = BodyClip(r, look.shape)
-                        clip = true
-                    },
-            ) {
+            Box(Modifier.testTag(GROW_CONTENT_TAG)) {
                 Box(
                     Modifier
                         .graphicsLayer {
@@ -243,27 +230,42 @@ public fun KitGrowFromAnchor(
             if (wrapHeight) measurables[1].measure(Constraints(minWidth = w, maxWidth = w, minHeight = 0, maxHeight = h))
             else measurables[1].measure(Constraints.fixed(w, h))
         val top = if (wrapHeight) (h - contentP.height).coerceAtLeast(0) else 0
-        if (top.toFloat() != state.paneTop) state.paneTop = top.toFloat()
         val pane = Rect(0f, top.toFloat(), w.toFloat(), (top + contentP.height).toFloat())
         val a = anchorNow().translate(-place.at.x, -place.at.y)
-        if (a != state.anchorInPane) state.anchorInPane = a
+        state.anchorInPane = a
         val r = GrowFromAnchorRules.bounds(a, pane, state.body.value)
         val bodyP = measurables[0].measure(Constraints.fixed(r.width.toInt().coerceAtLeast(0), r.height.toInt().coerceAtLeast(0)))
         layout(w, h) {
             bodyP.place(r.left.toInt(), r.top.toInt())
-            contentP.place(0, top)
+            contentP.placeWithLayer(0, top) {
+                val clipRect = GrowFromAnchorRules.bounds(
+                    a.translate(0f, -top.toFloat()),
+                    Rect(Offset.Zero, size),
+                    state.body.value,
+                )
+                this.shape = clips.of(clipRect, look.shape)
+                clip = true
+            }
         }
     }
 }
 
 /** The body's bounds [r] (pane px) in the face's [face] shape, as the content's clip; a new one each frame it moves. */
-private data class BodyClip(private val r: Rect, private val face: Shape) : Shape {
+private data class BodyClip(val r: Rect, val face: Shape) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
         when (val o = face.createOutline(r.size, layoutDirection, density)) {
             is Outline.Rounded -> Outline.Rounded(o.roundRect.translate(r.topLeft))
             is Outline.Rectangle -> Outline.Rectangle(o.rect.translate(r.topLeft))
             is Outline.Generic -> Outline.Rounded(RoundRect(r, CornerRadius.Zero))
         }
+}
+
+/** Reuses the last [BodyClip] instance when bounds and face shape are unchanged so the layer skips outline churn. */
+private class BodyClipCache {
+    private var last: BodyClip? = null
+
+    fun of(r: Rect, face: Shape): BodyClip =
+        last?.takeIf { it.r == r && it.face == face } ?: BodyClip(r, face).also { last = it }
 }
 
 /** Where the pane sits in the window, kept outside the snapshot state (it is read in layout). */
