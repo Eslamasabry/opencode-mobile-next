@@ -163,6 +163,30 @@ class KitGrowFromAnchorTest {
             near(W.toFloat(), body().w(), "Calm: the body is at the pane's size at once")
         }
 
+    @Test
+    fun `B-LAMP-K1-035 a moved anchor lays the open pane out once`() =
+        runDesktopComposeUiTest(W, H) {
+            var anchor by mutableStateOf(ANCHOR)
+            var reads = 0
+            val still = KitAppearance(mode = AppearanceMode.Dark, style = Style.Solid, motion = MotionLevel.Off)
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                    KitTheme(still, FakeKitPlatform(), "en") {
+                        Box(Modifier.size(W.dp, H.dp)) {
+                            KitGrowFromAnchor(true, { reads++; anchor }, {}, Modifier.size(W.dp, H.dp)) {
+                                Box(Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+                }
+            }
+            waitForIdle()
+            reads = 0
+            anchor = Rect(284f, 100f, 300f, 148f)
+            waitForIdle()
+            assertEquals(1, reads, "the pane is laid out once for one move of its anchor")
+        }
+
     private companion object {
         const val W = 300
         const val H = 400

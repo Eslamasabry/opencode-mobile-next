@@ -24,6 +24,7 @@ import io.github.eslamasabry.oc.engine.delivery.receipts.CommandReceiptState
 import io.github.eslamasabry.oc.engine.delivery.receipts.DispatchProof
 import io.github.eslamasabry.oc.engine.delivery.receipts.PendingCommandJournal
 import io.github.eslamasabry.oc.engine.delivery.receipts.PendingCommandJournals
+import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableSet
@@ -142,7 +143,8 @@ public class OfflineQueue(
     private var cacheStamp: io.github.eslamasabry.oc.core.data.kv.PrefValue? = null
     private var lastReadable = true
     private var inFlight: String? = null
-    private val onlineInFlight = LinkedHashSet<String>()
+    // Immutable snapshot: written only on the lane, read from any thread.
+    @Volatile private var onlineInFlight: Set<String> = emptySet()
     private val acceptedUnrecorded = LinkedHashSet<String>()
     private val explicitResends = LinkedHashSet<String>()
     private val closedProfiles = HashSet<ProfileId>()
@@ -528,7 +530,7 @@ public class OfflineQueue(
         if (QueueLimits.enforce(next, clock.now().toEpochMilliseconds()).removed > 0)
             return@withLock false
         if (!store.save(next)) return@withLock false
-        onlineInFlight += prompt.id
+        onlineInFlight = onlineInFlight + prompt.id
         cache = next
         cacheStamp = store.loadedStamp
         publish()
@@ -577,7 +579,7 @@ public class OfflineQueue(
                     if (store.save(next)) cache = next
                 }
             } finally {
-                onlineInFlight -= id
+                onlineInFlight = onlineInFlight - id
                 publish()
             }
         }
@@ -1025,7 +1027,7 @@ public class OfflineQueue(
     }
 
     /** Online sends in flight (bubbles, not queue rows). */
-    public fun onlineInFlight(): Set<String> = onlineInFlight.toSet()
+    public fun onlineInFlight(): Set<String> = onlineInFlight
 
     /** Dispatched, not confirmed: the draft never restores one of these (09 §10.8). */
     public fun unconfirmedTexts(ref: ConversationRef): Set<String> =
