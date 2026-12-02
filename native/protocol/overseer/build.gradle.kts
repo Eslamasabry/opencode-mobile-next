@@ -8,7 +8,7 @@ kotlin {
         api(project(":core:model"))
         api(project(":core:net"))
         implementation(project(":core:security"))
-        // Lists whose item shape the server has not frozen yet are handed on as JSON (OverseerModels.kt).
+        // Lists whose item shape the server has not frozen yet are handed on as JSON (OverseerClient.kt).
         api(libs.kotlinx.serialization.json)
     }
     sourceSets.commonTest.dependencies {
