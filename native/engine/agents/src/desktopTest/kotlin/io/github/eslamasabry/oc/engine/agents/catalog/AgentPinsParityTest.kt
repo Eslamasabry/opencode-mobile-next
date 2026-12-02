@@ -459,8 +459,8 @@ class AgentPinsParityTest {
         // v24.23.0; native-owned since 2026-11-13.
         val node = mapOf(
             "nodeVersion" to "v24.23.0",
-            "nodeArm64Sha256" to "2887a787e600588c0bac69748f8544b5627aff1e6957634225e6f59940297d7b",
-            "nodeX64Sha256" to "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369",
+            "nodeArm64Sha256" to "bf65da170e4379961830989f2ae8e56cc537797ff836568da955ea66a267a7fd",
+            "nodeX64Sha256" to "87245483164e626bcc267117435d5642609c53df37a26cc51d9545cc9956b49a",
         )
         fun dartConst(name: String) = node.getValue(name)
         // Paseo moved to 0.18.2 (via 0.17.3, 0.17.2, 0.17.1, 0.16.1, 0.15.4) after the Flutter freeze (B-193): the pins

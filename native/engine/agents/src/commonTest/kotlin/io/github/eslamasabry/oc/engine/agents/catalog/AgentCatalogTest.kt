@@ -170,8 +170,8 @@ class AgentCatalogTest {
         assertEquals(lockSha, pins.paseo.packageLockSha256)
         assertEquals("/home/oc/.local/share/oc-paseo/0.18.2-fd95c1de6d26", pins.paseo.installDirectory)
         assertEquals("v24.23.0", pins.node.version)
-        val nodeArm64 = "2887a787e600588c0bac69748f8544b5627aff1e6957634225e6f59940297d7b"
-        val nodeX64 = "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369"
+        val nodeArm64 = "bf65da170e4379961830989f2ae8e56cc537797ff836568da955ea66a267a7fd"
+        val nodeX64 = "87245483164e626bcc267117435d5642609c53df37a26cc51d9545cc9956b49a"
         assertEquals(nodeArm64, pins.node.sha256[AgentArchitecture.Arm64])
         assertEquals(nodeX64, pins.node.sha256[AgentArchitecture.X64])
         assertTrue("2.1.327" in pins.claudeCodeTestedVersions)

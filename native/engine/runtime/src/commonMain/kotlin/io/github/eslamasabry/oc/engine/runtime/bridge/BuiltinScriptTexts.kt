@@ -204,9 +204,9 @@ public object BuiltinScriptTexts {
         "if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then\n" +
         "  case \"\$(uname -m)\" in\n" +
         "    aarch64|arm64) node_arch=arm64; " +
-        "node_sha=2887a787e600588c0bac69748f8544b5627aff1e6957634225e6f59940297d7b ;;\n" +
+        "node_sha=bf65da170e4379961830989f2ae8e56cc537797ff836568da955ea66a267a7fd ;;\n" +
         "    x86_64|amd64) node_arch=x64; " +
-        "node_sha=2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369 ;;\n" +
+        "node_sha=87245483164e626bcc267117435d5642609c53df37a26cc51d9545cc9956b49a ;;\n" +
         "    *) echo \"[oc] Unsupported CPU: \$(uname -m)\" >&2; exit 64 ;;\n" +
         "  esac\n" +
         "  node_version=v24.23.0\n" +

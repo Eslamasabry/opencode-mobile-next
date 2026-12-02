@@ -81,9 +81,9 @@ class PhoneSetupRegistryTest {
         val node = all.single { it.id == SetupComponentIds.NODE }
         assertTrue(node.checkScript.contains("[ \"\$(node --version)\" = 'v24.23.0' ]"))
         val arm64Line = "aarch64|arm64) node_arch=arm64; " +
-            "node_sha=2887a787e600588c0bac69748f8544b5627aff1e6957634225e6f59940297d7b ;;"
+            "node_sha=bf65da170e4379961830989f2ae8e56cc537797ff836568da955ea66a267a7fd ;;"
         val x64Line = "x86_64|amd64) node_arch=x64; " +
-            "node_sha=2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369 ;;"
+            "node_sha=87245483164e626bcc267117435d5642609c53df37a26cc51d9545cc9956b49a ;;"
         assertTrue(node.installScript.contains(arm64Line))
         assertTrue(node.installScript.contains(x64Line))
         assertTrue(node.installScript.contains("oc_stage 'Downloading Node.js 24.23.0'\n"))

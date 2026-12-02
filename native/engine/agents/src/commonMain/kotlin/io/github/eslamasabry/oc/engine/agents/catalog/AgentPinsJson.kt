@@ -16,8 +16,8 @@ internal const val AGENT_PINS_JSON: String = """{
   "node": {
     "version": "v24.23.0",
     "sha256": {
-      "arm64": "2887a787e600588c0bac69748f8544b5627aff1e6957634225e6f59940297d7b",
-      "x64": "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369"
+      "arm64": "bf65da170e4379961830989f2ae8e56cc537797ff836568da955ea66a267a7fd",
+      "x64": "87245483164e626bcc267117435d5642609c53df37a26cc51d9545cc9956b49a"
     }
   },
   "claudeCodeTestedVersions": [
