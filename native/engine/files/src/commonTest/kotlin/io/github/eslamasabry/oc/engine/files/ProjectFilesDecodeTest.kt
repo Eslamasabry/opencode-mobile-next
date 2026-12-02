@@ -60,12 +60,18 @@ class ProjectFilesDecodeTest {
     private val bytes = byteArrayOf(1, 2, 3, 4)
     private val picture = FileContent(Base64.encode(bytes), "binary", "base64", null)
 
-    /** The caller is only dispatched to again when the work left it and came back. */
-    private suspend fun leavesTheCaller(caller: WatchedDispatcher, path: String, content: FileContent): OpenedFile =
+    /** The preview runs on [decode], never on [caller], and returns on [caller]. */
+    private suspend fun leavesTheCaller(
+        caller: WatchedDispatcher,
+        decode: WatchedDispatcher,
+        path: String,
+        content: FileContent,
+    ): OpenedFile =
         withContext(caller) {
             val before = caller.dispatched
-            val opened = ProjectFiles.open(OneFile(content), path) as Outcome.Ok
+            val opened = ProjectFiles.open(OneFile(content), path, decodeDispatcher = decode) as Outcome.Ok
             assertTrue(caller.running, "open returns on the caller's dispatcher")
+            assertEquals(1, decode.dispatched, "the preview did not dispatch to the decode dispatcher")
             assertEquals(before + 1, caller.dispatched, "the preview was built on the caller's dispatcher")
             opened.value
         }
@@ -73,13 +79,17 @@ class ProjectFilesDecodeTest {
     @Test
     fun `B-MEDIA-045 a base64 file is decoded off the caller's dispatcher and its bytes stay exact`() = runTest {
         val caller = WatchedDispatcher(StandardTestDispatcher(testScheduler))
-        assertContentEquals(bytes, leavesTheCaller(caller, "logo.png", picture).data.bytes)
+        val decode = WatchedDispatcher(StandardTestDispatcher(testScheduler))
+        assertContentEquals(bytes, leavesTheCaller(caller, decode, "logo.png", picture).data.bytes)
+        val defaultOpened = ProjectFiles.open(OneFile(picture), "logo.png") as Outcome.Ok
+        assertContentEquals(bytes, defaultOpened.value.data.bytes)
     }
 
     @Test
     fun `B-MEDIA-045 a text file's preview is built off the caller's dispatcher`() = runTest {
         val caller = WatchedDispatcher(StandardTestDispatcher(testScheduler))
-        val opened = leavesTheCaller(caller, "README.md", FileContent("# Hello", "text", null, null))
+        val decode = WatchedDispatcher(StandardTestDispatcher(testScheduler))
+        val opened = leavesTheCaller(caller, decode, "README.md", FileContent("# Hello", "text", null, null))
         assertEquals(FileBody.Markdown("# Hello", truncated = false), opened.body)
     }
 

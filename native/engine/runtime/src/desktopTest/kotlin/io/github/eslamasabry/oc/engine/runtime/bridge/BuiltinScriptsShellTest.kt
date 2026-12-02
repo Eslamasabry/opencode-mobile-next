@@ -111,8 +111,8 @@ class BuiltinScriptsShellTest {
                 "UBUNTU_SETUP" to "c777eea3f666671ba72c4a130dfec804dd2766ce3336056771fa776eee541b10",
                 "HISTORY_COPY" to "b14970782f0daaaeccb46365605ca14abdced821b839ba33da960a58163cd1c1",
                 "PHONE_CONTEXT" to "8e06d46d604a993e196664dae531f06af56050e08d2de2a1c2beeebad2888352",
-                "FAST_PREREQUISITES" to "7b1c48aa5f855cdcb4dd826f5ff774d6a394a1148e1f793250feed6af195a83e",
-                "install" to "073e7f65ab5fdaa7cd8d6c34c1236c587a3a9cdd60151ae6fa5e74b7290ac7a9",
+                "FAST_PREREQUISITES" to "ebdbbbe270570834433dd1ae7aaf7fcd13cda9e8efd88ad7ec47872cf34a3f3e",
+                "install" to "7469f7e9a643bb48ad64b6737d702a992e3ae92e8d943306e8a98d8096bc6411",
                 "server" to "deac5091b852089a39d1a3ae9c115acb0a40436ad416012435b9fa7d86592fda",
             )
         val actual =
