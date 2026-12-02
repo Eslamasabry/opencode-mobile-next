@@ -97,7 +97,7 @@ public fun TeamBoardScreen(state: TeamBoardUi, actions: TeamBoardActions) {
             // CX-100: the shape of the board to come, not a blank page, while the first read runs.
             state.phase == TeamPhase.Loading -> KitSkeletonRows()
             // CX-100: a team that is off or not answering says so, not "Select a project".
-            state.phase == TeamPhase.Off || state.phase == TeamPhase.PhoneOff -> TeamOff(state.phase)
+            state.phase == TeamPhase.Off || state.phase == TeamPhase.PhoneOff -> TeamOff(state.phase, actions)
             !ready -> KitStateView(KitStateKind.Empty, stringResource(Res.string.teamProjectSelect))
             state.graph -> Graph(state, actions)
             else -> Lanes(state, actions)
@@ -107,13 +107,15 @@ public fun TeamBoardScreen(state: TeamBoardUi, actions: TeamBoardActions) {
 
 /** The team is off ([TeamPhase.Off]) or on but not answering ([TeamPhase.PhoneOff], with the reason why). */
 @Composable
-private fun TeamOff(phase: TeamPhase) {
+private fun TeamOff(phase: TeamPhase, actions: TeamBoardActions) {
     KitStateView(
         KitStateKind.Missing,
         stringResource(Res.string.phoneTeamOffTitle),
         Modifier.testTag("team-board-off"),
         body = if (phase == TeamPhase.PhoneOff) stringResource(Res.string.phoneTeamOffBody) else null,
         icon = KitIcons.cloudOff,
+        // CX-100: a way forward from the board itself: read the team again.
+        primary = KitAction(stringResource(Res.string.kitTryAgain), actions::retry),
     )
 }
 

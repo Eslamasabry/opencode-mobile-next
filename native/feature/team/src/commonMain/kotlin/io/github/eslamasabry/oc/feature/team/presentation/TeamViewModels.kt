@@ -376,6 +376,11 @@ public class TeamBoardViewModel(
         nav.open(TeamRoute.Task(route.profileId, route.projectId, taskId))
     }
 
+    /** The board's off state: the same read the board makes when it opens. */
+    override fun retry() {
+        viewModelScope.launch { engine.refresh(profile) }
+    }
+
     @AssistedFactory
     @ManualViewModelAssistedFactoryKey
     @ContributesIntoMap(AppScope::class)
