@@ -37,6 +37,8 @@
 # NO build, NO identity gate and no key file here: the public files are built, signed and checked by the Native release
 # workflow on the tag (native-release.yml), which makes the draft. It needs the release notes docs/releases/<tag>.md.
 # Without --go it is a dry run of exactly that: it prints every command it would run and changes nothing.
+# Pin checksums (B-BUILD-029): native/tool/qa/verify_pin_checksums.py checks the Node and agent pins against upstream
+# (SHASUMS256.txt, HEAD on every artifact); --offline-pins or OC_SKIP_LIVE_PIN_CHECK=1 keeps it to the offline checks.
 # Environment: OC_RELEASE_REMOTE (default origin); OC_RELEASE_GH_REPO (owner/repo for the CI verdict, default from the
 # remote's URL); OC_SMOKE_RESULT_DIR (default native/build/release-smoke).
 # Exit: 0 done (dry run or release), 1 refused or a gate failed, 2 could not run.
@@ -47,16 +49,18 @@ readonly OWNER_LOCAL="1DE5BF08146F269BCD9EB5C2FFC94469CE4617D37806285955F978A624
 readonly PUBLIC_CI="842284B27AA297FB74CF831779FD16498517E1BC2104451459FEC2EA7AC11D1C"
 readonly REMOTE="${OC_RELEASE_REMOTE:-origin}"
 
-usage() { sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,44p' "$0" | sed 's/^# \{0,1\}//'; }
 fail() { echo "native-release: REFUSED: $*" >&2; exit 1; }
 cannot() { echo "native-release: cannot run: $*" >&2; exit 2; }
 say() { printf '%s\n' "$*"; }
 
-GO=false BUILD=true LINEAGE=public TAG_ONLY=false
+GO=false BUILD=true LINEAGE=public TAG_ONLY=false LIVE_PINS=true
+[[ "${OC_SKIP_LIVE_PIN_CHECK:-}" == 1 ]] && LIVE_PINS=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -h | --help) usage; exit 0 ;;
     --go) GO=true; shift ;;
+    --offline-pins) LIVE_PINS=false; shift ;;
     --no-build) BUILD=false; shift ;;
     --tag-only) TAG_ONLY=true; shift ;;
     --lineage)
@@ -91,6 +95,8 @@ git fetch --quiet "$REMOTE" "$RELEASE_BRANCH" || cannot "cannot fetch $REMOTE/$R
   fail "$RELEASE_BRANCH is not synchronized with $REMOTE/$RELEASE_BRANCH (pull or push first)."
 
 python3 -I "$NATIVE/tool/qa/check_tested_pins.py"
+if $LIVE_PINS; then python3 -I "$NATIVE/tool/qa/verify_pin_checksums.py"
+else python3 -I "$NATIVE/tool/qa/verify_pin_checksums.py" --offline; fi
 prop() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\([^[:space:]#]*\).*/\1/p" "$NATIVE/version.properties" | tail -n 1; }
 NAME="$(prop versionName)"
 CURRENT="$(prop versionCode)"
