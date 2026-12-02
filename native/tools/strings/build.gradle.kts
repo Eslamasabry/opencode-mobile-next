@@ -25,6 +25,24 @@ tasks.test {
     systemProperty("strings.toolDir", projectDir.canonicalPath)
     // ./gradlew :tools:strings:test -PupdateGoldens=true rewrites src/test/resources/golden from the fixture.
     systemProperty("strings.updateGoldens", providers.gradleProperty("updateGoldens").getOrElse("false"))
+    inputs.files(
+        fileTree(repoRoot.resolve("native/ui/words/src/commonMain/composeResources")) { include("values*/*.xml") }
+    ).withPropertyName("wordsXml").withPathSensitivity(PathSensitivity.RELATIVE).ignoreEmptyDirectories()
+    inputs.files(
+        fileTree(repoRoot.resolve("native/tools/strings/frozen/arb")) { include("*.arb") }
+    ).withPropertyName("frozenArb").withPathSensitivity(PathSensitivity.RELATIVE).ignoreEmptyDirectories()
+    inputs.files(
+        fileTree(repoRoot.resolve("native/tools/strings/frozen/android-res")) { include("values*/*.xml") }
+    ).withPropertyName("frozenAndroidRes").withPathSensitivity(PathSensitivity.RELATIVE).ignoreEmptyDirectories()
+    inputs.files(
+        fileTree(nativeRoot) {
+            include("**/values*/*.xml")
+            exclude("**/build/**", "tools/strings/src/test/resources/golden/**")
+        }
+    ).withPropertyName("translationXml").withPathSensitivity(PathSensitivity.RELATIVE).ignoreEmptyDirectories()
+    inputs.files(
+        fileTree(projectDir) { include("**/*.tsv"); exclude("build/**") }
+    ).withPropertyName("translationTsv").withPathSensitivity(PathSensitivity.RELATIVE).ignoreEmptyDirectories()
     maxHeapSize = "2g"
     testLogging {
         events("failed")
