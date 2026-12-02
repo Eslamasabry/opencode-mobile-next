@@ -52,6 +52,38 @@ class ComposerTypingRecompositionTest {
         assertTrue((early["parent"] ?: 0) >= 20, "control: reading the words in the parent recomposes it per key: $early")
     }
 
+    /**
+     * Issue #175: the one-row check measured the whole draft on every key, however long it was. A draft over 200
+     * characters takes two rows without that measure. The proof: 240 zero-width spaces, which one row would hold if
+     * they were measured, still stack. A short draft is still measured and stays on one row.
+     */
+    @Test
+    fun `B-CHAT-089 a draft over 200 characters takes two rows without measuring it`() {
+        assertEquals(true, stackedFor("​".repeat(240)), "a 240-character draft was measured for one row")
+        assertEquals(false, stackedFor("Fix the login test"), "a short draft stays on one row")
+        assertEquals(true, stackedFor("Two\nlines"), "a line break always stacks")
+    }
+
+    private fun stackedFor(draft: String): Boolean? {
+        var stacked: Boolean? = null
+        runComposeUiTest {
+            setContent {
+                KitTheme(
+                    appearance = KitAppearance(mode = AppearanceMode.Dark, motion = MotionLevel.Off),
+                    platform = DesktopKitPlatform(),
+                    localeTag = "en",
+                    stillFrame = true,
+                ) {
+                    Box(Modifier.width(412.dp)) {
+                        KitComposerTextBox(text = { draft }, running = false, field = { stacked = it })
+                    }
+                }
+            }
+            waitForIdle()
+        }
+        return stacked
+    }
+
     private fun typeTwentyKeys(lateRead: Boolean): Map<String, Int> {
         var result: Map<String, Int> = emptyMap()
         runComposeUiTest {
