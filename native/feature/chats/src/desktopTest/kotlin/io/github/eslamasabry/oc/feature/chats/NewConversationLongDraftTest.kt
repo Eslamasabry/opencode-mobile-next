@@ -369,11 +369,11 @@ class NewConversationLongDraftTest {
 
     @Test
     fun `B-170-3 a long unconfirmed first message leaves Refresh and Discard whole and Discard answers at 360 x 640`() =
-        longUnconfirmed(open = false, AppearanceMode.Dark, "i170-before-dark")
+        longUnconfirmed(open = false, AppearanceMode.Dark, "i170-after-dark")
 
     @Test
     fun `B-170-4 a long unconfirmed first message leaves Open and Discard whole and Discard answers at 360 x 640`() =
-        longUnconfirmed(open = true, AppearanceMode.Light, "i170-before-light")
+        longUnconfirmed(open = true, AppearanceMode.Light, "i170-after-light")
 
     private companion object {
         const val PHONE_W = 360
