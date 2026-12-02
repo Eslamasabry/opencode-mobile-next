@@ -449,6 +449,9 @@ public interface TeamBoardActions {
 
     /** A card or graph node: the task's conversation. */
     public fun openTask(taskId: String) {}
+
+    /** The board's off or not-answering state: read the team again. */
+    public fun retry() {}
 }
 
 // ---- one task (Dart TeamProjectConversation)

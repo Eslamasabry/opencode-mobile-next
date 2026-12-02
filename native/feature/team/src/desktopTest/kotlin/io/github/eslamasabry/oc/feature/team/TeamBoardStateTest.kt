@@ -61,6 +61,10 @@ class TeamBoardStateTest {
         override fun selectColumn(column: BoardColumn) {
             calls += "column $column"
         }
+
+        override fun retry() {
+            calls += "retry"
+        }
     }
 
     @Composable
@@ -88,6 +92,14 @@ class TeamBoardStateTest {
         setContent { Themed { TeamBoardScreen(TeamBoardUi(phase = TeamPhase.PhoneOff), Recorder()) } }
         onNodeWithText("AI Team is off").assertExists()
         onNodeWithText("Select a project").assertDoesNotExist()
+    }
+
+    @Test
+    fun `B-CX100-013 a team that is not answering offers Try again on the board`() = runComposeUiTest {
+        val actions = Recorder()
+        setContent { Themed { TeamBoardScreen(TeamBoardUi(phase = TeamPhase.PhoneOff), actions) } }
+        onNodeWithText("Try again").performClick()
+        assertEquals(listOf("retry"), actions.calls)
     }
 
     @Test
