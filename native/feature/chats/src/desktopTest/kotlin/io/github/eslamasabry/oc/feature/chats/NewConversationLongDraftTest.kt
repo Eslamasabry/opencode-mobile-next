@@ -1,17 +1,21 @@
 package io.github.eslamasabry.oc.feature.chats
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
@@ -34,7 +38,11 @@ import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationSheet
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationUi
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationViewModel
 import io.github.eslamasabry.oc.feature.chats.ui.NewConversationScreen
+import io.github.eslamasabry.oc.ui.design.effects.AppearanceMode
+import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
+import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
+import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.routes.AppNavigator
 import io.github.eslamasabry.oc.ui.routes.AppRoute
 import io.github.eslamasabry.oc.ui.routes.ChatsRoute
@@ -43,7 +51,9 @@ import io.github.eslamasabry.oc.ui.words.res.chatReceiptCheckAgain
 import io.github.eslamasabry.oc.ui.words.res.nativePendingDiscard
 import io.github.eslamasabry.oc.ui.words.res.p12NewOpenCreated
 import org.jetbrains.compose.resources.stringResource
+import java.io.File
 import java.util.Collections
+import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -293,7 +303,27 @@ class NewConversationLongDraftTest {
         onAllNodesWithText(text).fetchSemanticsNodes().singleOrNull()?.boundsInRoot
             ?: error("one \"$text\" on the page")
 
-    private fun longUnconfirmed(open: Boolean) =
+    /** The page in [mode], as the app draws it at rest (no motion), in English. */
+    @Composable
+    private fun Scene(mode: AppearanceMode, content: @Composable () -> Unit) {
+        ChatEnvironment {
+            KitTheme(
+                appearance = KitAppearance(mode = mode, motion = MotionLevel.Off),
+                platform = TestKitPlatform(),
+                localeTag = "en",
+                stillFrame = true,
+                content = content,
+            )
+        }
+    }
+
+    /** A picture of the settled page for the issue's pages: `build/issue-170-notice-cap/<name>.png`. */
+    private fun ComposeUiTest.shoot(name: String) {
+        val out = File("build/issue-170-notice-cap").also { it.mkdirs() }
+        ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(out, "$name.png"))
+    }
+
+    private fun longUnconfirmed(open: Boolean, mode: AppearanceMode, shot: String) =
         kitUiTest(PHONE_W, PHONE_H) {
             Unconfirmed.discarded = 0
             val words = (1..PROMPT_LINES).joinToString("\n") { "Line $it of the long first message." }
@@ -311,7 +341,7 @@ class NewConversationLongDraftTest {
             var discard = ""
             var way = ""
             setContent {
-                Themed {
+                Scene(mode) {
                     discard = stringResource(Res.string.nativePendingDiscard)
                     way = stringResource(if (open) Res.string.p12NewOpenCreated else Res.string.chatReceiptCheckAgain)
                     NewConversationScreen(ui, Unconfirmed)
@@ -330,6 +360,7 @@ class NewConversationLongDraftTest {
                 assertTrue(b.height >= MIN_TAP_DP, "\"$label\" is squashed to ${b.height} dp under the long box")
                 assertTrue(b.top >= 0f && b.bottom <= start.top, "\"$label\" sits on the page above Start: $b")
             }
+            shoot(shot)
             onNodeWithText(discard).performClick()
             waitForIdle()
             assertEquals(1, Unconfirmed.discarded, "Discard answers its tap")
@@ -337,11 +368,11 @@ class NewConversationLongDraftTest {
 
     @Test
     fun `B-170-3 a long unconfirmed first message leaves Refresh and Discard whole and Discard answers at 360 x 640`() =
-        longUnconfirmed(open = false)
+        longUnconfirmed(open = false, AppearanceMode.Dark, "i170-after-dark")
 
     @Test
     fun `B-170-4 a long unconfirmed first message leaves Open and Discard whole and Discard answers at 360 x 640`() =
-        longUnconfirmed(open = true)
+        longUnconfirmed(open = true, AppearanceMode.Light, "i170-after-light")
 
     private companion object {
         const val PHONE_W = 360
