@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.engine.team.TeamPhase
 import io.github.eslamasabry.oc.feature.team.presentation.BoardColumn
@@ -23,6 +24,7 @@ import io.github.eslamasabry.oc.feature.team.presentation.TeamBoardActions
 import io.github.eslamasabry.oc.feature.team.presentation.TeamBoardUi
 import io.github.eslamasabry.oc.feature.team.presentation.TeamRules
 import io.github.eslamasabry.oc.ui.design.tokens.Space
+import io.github.eslamasabry.oc.ui.kit.KitAction
 import io.github.eslamasabry.oc.ui.kit.choice.KitSegment
 import io.github.eslamasabry.oc.ui.kit.choice.KitSegmented
 import io.github.eslamasabry.oc.ui.kit.frame.KitScreen
@@ -30,8 +32,10 @@ import io.github.eslamasabry.oc.ui.kit.frame.KitTopBar
 import io.github.eslamasabry.oc.ui.kit.frame.KitTopBarExit
 import io.github.eslamasabry.oc.ui.kit.modal.KitMenu
 import io.github.eslamasabry.oc.ui.kit.modal.KitMenuItem
+import io.github.eslamasabry.oc.ui.kit.icon.KitIcons
 import io.github.eslamasabry.oc.ui.kit.row.KitRow
 import io.github.eslamasabry.oc.ui.kit.row.KitRowTrailing
+import io.github.eslamasabry.oc.ui.kit.state.KitSkeletonRows
 import io.github.eslamasabry.oc.ui.kit.state.KitStateKind
 import io.github.eslamasabry.oc.ui.kit.state.KitStateSize
 import io.github.eslamasabry.oc.ui.kit.state.KitStateView
@@ -90,12 +94,27 @@ public fun TeamBoardScreen(state: TeamBoardUi, actions: TeamBoardActions) {
         edges = KitScreenEdges.Bleed,
     ) {
         when {
-            state.phase == TeamPhase.Loading -> Unit
+            // CX-100: the shape of the board to come, not a blank page, while the first read runs.
+            state.phase == TeamPhase.Loading -> KitSkeletonRows()
+            // CX-100: a team that is off or not answering says so, not "Select a project".
+            state.phase == TeamPhase.Off || state.phase == TeamPhase.PhoneOff -> TeamOff(state.phase)
             !ready -> KitStateView(KitStateKind.Empty, stringResource(Res.string.teamProjectSelect))
             state.graph -> Graph(state, actions)
             else -> Lanes(state, actions)
         }
     }
+}
+
+/** The team is off ([TeamPhase.Off]) or on but not answering ([TeamPhase.PhoneOff], with the reason why). */
+@Composable
+private fun TeamOff(phase: TeamPhase) {
+    KitStateView(
+        KitStateKind.Missing,
+        stringResource(Res.string.phoneTeamOffTitle),
+        Modifier.testTag("team-board-off"),
+        body = if (phase == TeamPhase.PhoneOff) stringResource(Res.string.phoneTeamOffBody) else null,
+        icon = KitIcons.cloudOff,
+    )
 }
 
 /** Dart `KitPickerRow`: the filter's name, its choice, and the choices in a menu ("Everything" first). */
@@ -122,6 +141,12 @@ private fun Filter(title: String, choices: List<FilterChoice>, selected: String?
 private fun Lanes(state: TeamBoardUi, actions: TeamBoardActions) {
     val columns = BoardColumn.entries
     val noTasks = stringResource(Res.string.teamProjectNoTasks)
+    val filtered = state.milestone != null || state.repo != null || state.server != null
+    // CX-100: a lane the filters emptied clears them in one tap.
+    val clear =
+        if (!filtered) null
+        else
+            KitAction(stringResource(Res.string.chatsHomeClearFilters), { clearFilters(state, actions) })
     KitBoardLanes(
         columns = columns.map { c -> KitBoardColumn(columnWord(c), state.cards.count { it.column == c }) },
         selected = state.column.ordinal,
@@ -133,9 +158,16 @@ private fun Lanes(state: TeamBoardUi, actions: TeamBoardActions) {
                 state.cards
                     .filter { it.column == columns[index] }
                     .map { card -> KitBoardCard(card.id) { KitTaskCard(card.title, card.mark.kit(), onOpen = { actions.openTask(card.id) }) } },
-            empty = { KitStateView(KitStateKind.Empty, noTasks, size = KitStateSize.Inline) },
+            empty = { KitStateView(KitStateKind.Empty, noTasks, size = KitStateSize.Inline, primary = clear) },
         )
     }
+}
+
+/** Clears only the filters that are set, so nothing else on the board changes. */
+private fun clearFilters(state: TeamBoardUi, actions: TeamBoardActions) {
+    if (state.milestone != null) actions.filterMilestone(null)
+    if (state.repo != null) actions.filterRepo(null)
+    if (state.server != null) actions.filterServer(null)
 }
 
 @Composable

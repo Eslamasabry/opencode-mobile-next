@@ -623,7 +623,8 @@ private fun allRowMenu(row: AllRowUi, unknownLocation: String, actions: ChatsAll
 /** Select mode's acts, then the one undo offer, at the bottom of the page. */
 @Composable
 private fun Bottom(state: AllConversationsUi, actions: ChatsAllActions) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.S1.dp)) {
+    // CX-100: 8 dp between the acts, so a tap meant for "Archive selected" cannot land on "Delete selected".
+    Column(verticalArrangement = Arrangement.spacedBy(Space.S2.dp)) {
         if (state.selecting && state.selectedCount > 0) {
             val n = state.selectedCount
             if (n == 1) {
