@@ -68,6 +68,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -783,10 +784,13 @@ private fun SheetPanel(
     // whenever nothing blurs); every other style keeps surface2.
     // Brutal and Paper dress the panel (audit 2026-11-14): the style's edge on the paper face, Brutal's softened and
     // Paper's square corners; Brutal casts no shadow from a sheet (it lies on the scrim).
-    val face =
-        kitModalGlassFace(shape, shrink)
-            ?: kitDressedLook(KitSurfaceInput(role = SurfaceRole.Sheet, shape = shape, level = SurfaceLevel.Surface2))?.modifier
-            ?: Modifier.background(colors.surface2)
+    val glassFace = kitModalGlassFace(shape, shrink)
+    val sheetInput = KitSurfaceInput(role = SurfaceRole.Sheet, shape = shape, level = SurfaceLevel.Surface2)
+    val dressedFace = if (glassFace != null) null else kitDressedLook(sheetInput)?.modifier
+    val face = glassFace ?: dressedFace ?: Modifier.background(colors.surface2)
+    // Issue #175: on the plain surface2 face the body's fade paints that colour over its foot instead of clearing it
+    // through an offscreen layer the size of the sheet. Glass and the dressed faces are not one flat colour.
+    val bodyGround = if (glassFace == null && dressedFace == null) colors.surface2 else Color.Unspecified
     Column(
         modifier
             .then(face)
@@ -899,6 +903,7 @@ private fun SheetPanel(
                             topReach = 0.dp,
                             fadeFromBottom = if (pinned) ({ if (scroll.canScrollForward) fadePx else 0f }) else null,
                             bottomReach = fadeReach,
+                            ground = bodyGround,
                         )
                         .then(intoView.viewport())
                         .verticalScroll(scroll)
