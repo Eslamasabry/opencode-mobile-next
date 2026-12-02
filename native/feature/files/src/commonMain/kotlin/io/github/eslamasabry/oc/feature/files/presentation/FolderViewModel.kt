@@ -17,6 +17,7 @@ import io.github.eslamasabry.oc.core.model.VersionControlFile
 import io.github.eslamasabry.oc.core.model.WorkspaceSymbol
 import io.github.eslamasabry.oc.engine.files.FilePaths
 import io.github.eslamasabry.oc.engine.files.FolderListing
+import io.github.eslamasabry.oc.engine.files.ProjectFileOpener
 import io.github.eslamasabry.oc.engine.files.ProjectFiles
 import io.github.eslamasabry.oc.ui.routes.AppNavigator
 import io.github.eslamasabry.oc.ui.routes.FilesPlace
@@ -207,13 +208,15 @@ public interface FolderActions {
  * supersedes an older one.
  */
 @AssistedInject
-public class FolderViewModel(
+// one collaborator (the file opener) added to an existing constructor; splitting it is its own refactor
+public class FolderViewModel @Suppress("LongParameterList") constructor(
     @Assisted private val route: FilesRoute.AnyFolder,
     private val connections: FilesConnections,
     private val nav: AppNavigator,
     private val preferences: Set<FilesReaderPreferences>,
     private val mentions: ComposerMentions,
     private val storageAccess: Set<FilesStorageAccess>,
+    private val opener: ProjectFileOpener,
     lastKnownPorts: Set<FilesLastKnown> = emptySet(),
 ) : ViewModel(), FolderActions {
     private val lastKnown = lastKnownPorts.singleOrNull()
@@ -648,7 +651,7 @@ public class FolderViewModel(
         closeActions()
         local.update { it.copy(attaching = true, attachNotice = null) }
         viewModelScope.launch {
-            val file = ProjectFiles.open(gateway, node.path)
+            val file = opener.open(gateway, node.path)
             if (!files.isCurrent(gateway)) {
                 local.update { it.copy(attaching = false, attachNotice = FileNotice.AttachFailed) }
                 return@launch

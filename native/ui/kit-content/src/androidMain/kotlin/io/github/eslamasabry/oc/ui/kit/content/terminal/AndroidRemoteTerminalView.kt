@@ -126,6 +126,7 @@ public class AndroidRemoteTerminalView(
         val bytes = text.encodeToByteArray()
         emulator.append(bytes, bytes.size)
         if (!selection) top = 0
+        clampViewport()
         invalidate()
     }
 
@@ -159,12 +160,48 @@ public class AndroidRemoteTerminalView(
 
     private fun clearSelection() {
         selection = false
+        dropSelectedRows()
+        invalidate()
+    }
+
+    private fun dropSelectedRows() {
         startX = -1
         startY = -1
         endX = -1
         endY = -1
-        invalidate()
     }
+
+    /**
+     * The alternate screen, a resize or a cleared scrollback can shrink the history under the view. The renderer
+     * throws on a row outside the screen and its history, so the scroll offset and the selection follow it.
+     */
+    private fun clampViewport() {
+        val oldest = -emulator.screen.activeTranscriptRows
+        top = top.coerceIn(oldest, 0)
+        clampSelection(oldest, emulator.mRows - 1)
+    }
+
+    /** A selection whose rows all went is dropped (the mode stays on); one partly gone keeps the rows that exist. */
+    private fun clampSelection(oldest: Int, last: Int) {
+        val gone = maxOf(startY, endY) < oldest || minOf(startY, endY) > last
+        if (startX < 0 || gone) {
+            dropSelectedRows()
+            return
+        }
+        val lastColumn = emulator.mColumns - 1
+        startX = clampColumn(startX, startY, oldest, last, lastColumn)
+        startY = startY.coerceIn(oldest, last)
+        endX = clampColumn(endX, endY, oldest, last, lastColumn)
+        endY = endY.coerceIn(oldest, last)
+    }
+
+    /** A point above the oldest row moves to that row's start; one below the screen moves to its last row's end. */
+    private fun clampColumn(x: Int, y: Int, oldest: Int, last: Int, lastColumn: Int): Int =
+        when {
+            y < oldest -> 0
+            y > last -> lastColumn
+            else -> x.coerceIn(0, lastColumn)
+        }
 
     private fun column(x: Float): Int =
         floor(x / renderer.fontWidth).toInt().coerceIn(0, emulator.mColumns - 1)
@@ -187,6 +224,8 @@ public class AndroidRemoteTerminalView(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (selection && event.actionMasked == MotionEvent.ACTION_DOWN) selectAt(event)
         if (selection && event.actionMasked == MotionEvent.ACTION_MOVE) {
+            // The selected rows went mid-drag (see clampSelection): the drag starts a fresh selection here.
+            if (startX < 0) selectAt(event)
             endX = column(event.x)
             endY = row(event.y)
             invalidate()
@@ -198,6 +237,7 @@ public class AndroidRemoteTerminalView(
         val cols = floor(w / renderer.fontWidth).toInt().coerceIn(2, 2000)
         val rows = (h / renderer.fontLineSpacing).coerceIn(2, 1000)
         emulator.resize(cols, rows, 1, 1)
+        clampViewport()
         removeCallbacks(resizeTask)
         postDelayed(resizeTask, 150)
     }
@@ -264,6 +304,7 @@ public class AndroidRemoteTerminalView(
     }
 
     override fun onDraw(canvas: Canvas) {
+        clampViewport()
         renderer.render(emulator, canvas, top, startY, endY, startX, endX)
     }
 

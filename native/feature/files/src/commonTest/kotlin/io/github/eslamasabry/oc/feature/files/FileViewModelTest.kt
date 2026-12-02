@@ -5,12 +5,14 @@ import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.MediaProblem
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.model.FileContent
+import io.github.eslamasabry.oc.core.testing.TestDispatchers
 import io.github.eslamasabry.oc.engine.files.FileBody
 import io.github.eslamasabry.oc.engine.files.FileData
 import io.github.eslamasabry.oc.engine.files.FileHandoff
 import io.github.eslamasabry.oc.engine.files.FileSaver
 import io.github.eslamasabry.oc.engine.files.PdfDocument
 import io.github.eslamasabry.oc.engine.files.PdfPages
+import io.github.eslamasabry.oc.engine.files.ProjectFileOpener
 import io.github.eslamasabry.oc.engine.files.ShareHandler
 import io.github.eslamasabry.oc.engine.files.ShareHost
 import io.github.eslamasabry.oc.engine.files.ShareServer
@@ -128,6 +130,7 @@ class FileViewModelTest {
                 setOfNotNull(saver),
                 NoFileLinks(),
                 emptySet(),
+                ProjectFileOpener(TestDispatchers(UnconfinedTestDispatcher(scope.testScheduler))),
             )
     }
 
