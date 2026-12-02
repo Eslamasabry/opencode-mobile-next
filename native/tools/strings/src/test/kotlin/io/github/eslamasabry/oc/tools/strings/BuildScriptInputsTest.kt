@@ -11,16 +11,29 @@ import kotlin.test.assertTrue
 import kotlin.test.fail
 
 /**
- * `:tools:strings:test` reads the committed `:ui:words` XML through system properties, outside `src/`, and Gradle
- * fingerprinted only `src/`: an edited `strings_*.xml` left the task UP-TO-DATE and a broken translation reached CI.
- * The build script must declare what the tests read as an input of `tasks.test`. Reads it as text.
+ * `:tools:strings:test` reads the repository through system properties, outside `src/`, and Gradle fingerprinted only
+ * `src/`: an edited `strings_*.xml` or ARB left the task UP-TO-DATE and a broken translation reached CI. The build
+ * script must declare what the tests read as inputs of `tasks.test`. Reads it as text.
  */
 class BuildScriptInputsTest {
     private val toolDir = File(requireNotNull(System.getProperty("strings.toolDir")) { "run through Gradle" })
     private val repoRoot = File(requireNotNull(System.getProperty("strings.repoRoot")) { "run through Gradle" })
+    private val nativeRoot = File(requireNotNull(System.getProperty("strings.nativeRoot")) { "run through Gradle" })
 
-    /** What the tests read outside `src/` (from the repository root) and the only files in it that matter. */
-    private val readOutsideSrc = listOf("native/ui/words/src/commonMain/composeResources" to "values*/*.xml")
+    /**
+     * Folders the tests read outside `src/`, from the repository root, and the only files in them that matter: the
+     * committed `:ui:words` XML, and the frozen ARB and Android res the drift check converts again (frozen/README.md).
+     * The `values-ja` XML is one tree instead: see the japanese-spacing test below.
+     */
+    private val readOutsideSrc = listOf(
+        "native/ui/words/src/commonMain/composeResources" to "values*/*.xml",
+        "native/tools/strings/frozen/arb" to "*.arb",
+        "native/tools/strings/frozen/android-res" to "values*/*.xml",
+    )
+
+    /** What the japanese-spacing test (TranslationQualityTest) takes under `native/`, and what it leaves out. */
+    private val valuesJaXml = "**/values-ja/*.xml"
+    private val valuesJaSkips = listOf("**/build/**", "tools/strings/src/test/resources/golden/**")
 
     /** `tasks.test { ... }` without its `//` comments: a path in a comment is not an input. */
     private val testTask: String by lazy {
@@ -63,6 +76,33 @@ class BuildScriptInputsTest {
         return if (end < 0) testTask.substring(close) else testTask.substring(close, end)
     }
 
+    /**
+     * The chain after an `inputs.files(...)` call: its paths count relative to the input's root, and an empty folder is
+     * no input.
+     */
+    private fun assertRelativeToItsRoot(call: Declared, what: String) {
+        assertTrue(
+            "withPathSensitivity(PathSensitivity.RELATIVE)" in call.chain,
+            "the input $what must be relative to its root: ${call.chain}",
+        )
+        assertTrue(
+            "ignoreEmptyDirectories()" in call.chain,
+            "the input $what must ignore empty folders: ${call.chain}",
+        )
+    }
+
+    /** The `values-ja` XML under `native/` the japanese-spacing test reads: not under `build/`, not the golden. */
+    private fun walkedValuesJaXml(): List<String> =
+        nativeRoot.walkTopDown()
+            .filter { it.isDirectory && it.name == "values-ja" }
+            .filter { dir ->
+                val rel = dir.relativeTo(nativeRoot).invariantSeparatorsPath
+                "/build/" !in "/$rel/" && !rel.startsWith("tools/strings/src/test/resources/golden")
+            }
+            .flatMap { dir -> dir.listFiles().orEmpty().filter { it.extension == "xml" } }
+            .map { it.relativeTo(nativeRoot).invariantSeparatorsPath }
+            .toList()
+
     @Test
     fun `the test task declares what the tests read outside src as its input, by relative path`() {
         for ((path, pattern) in readOutsideSrc) {
@@ -71,14 +111,7 @@ class BuildScriptInputsTest {
             assertEquals(1, calls.size, "tasks.test must declare inputs.files for $path once:\n$found")
             val call = calls[0]
             assertTrue("\"$pattern\"" in call.arguments, "only $pattern under $path may be an input: ${call.arguments}")
-            assertTrue(
-                "withPathSensitivity(PathSensitivity.RELATIVE)" in call.chain,
-                "the input under $path must be relative to its root: ${call.chain}",
-            )
-            assertTrue(
-                "ignoreEmptyDirectories()" in call.chain,
-                "the input under $path must ignore empty folders: ${call.chain}",
-            )
+            assertRelativeToItsRoot(call, path)
         }
     }
 
@@ -92,6 +125,23 @@ class BuildScriptInputsTest {
             }
             assertTrue(names.any { glob(pattern).matches(it) }, "$path holds no $pattern file: ${names.take(5)}")
         }
+    }
+
+    @Test
+    fun `the values-ja XML the japanese-spacing test walks is one input, minus what the test skips`() {
+        val calls = declared.filter { "\"$valuesJaXml\"" in it.arguments }
+        val found = declared.joinToString("\n") { it.arguments }
+        assertEquals(1, calls.size, "tasks.test must declare inputs.files for $valuesJaXml once:\n$found")
+        val call = calls[0]
+        assertTrue("fileTree(nativeRoot)" in call.arguments, "the tree is walked from native/: ${call.arguments}")
+        for (skip in valuesJaSkips) {
+            assertTrue("\"$skip\"" in call.arguments, "the tree must skip $skip, as the test does: ${call.arguments}")
+        }
+        assertRelativeToItsRoot(call, valuesJaXml)
+        val walked = walkedValuesJaXml()
+        assertTrue(walked.isNotEmpty(), "no values-ja XML is left under native/: the tree matches nothing")
+        val beyondWords = walked.filterNot { it.startsWith("ui/words/src/commonMain/composeResources/") }
+        assertTrue(beyondWords.isNotEmpty(), "the tree adds nothing over the words XML input, drop it: $walked")
     }
 
     /** The pattern with `*` as any run that is not a slash, over the paths under a folder. */
