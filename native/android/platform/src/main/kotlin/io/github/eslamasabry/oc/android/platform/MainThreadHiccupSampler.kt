@@ -17,38 +17,52 @@ public class MainThreadHiccupSampler(
     private val nowMs: () -> Long,
     private val startThread: (Runnable) -> Thread = ::daemonThread,
 ) {
-    @Volatile private var thread: Thread? = null
+    /**
+     * One run of the sampler thread. It is live before its thread starts: the thread may run before [startThread]
+     * returns, so it must never wait to learn which thread it is.
+     */
+    private class Run {
+        @Volatile var live = true
+
+        @Volatile var thread: Thread? = null
+    }
+
+    @Volatile private var run: Run? = null
 
     /** A sampler thread is running (or starting). */
     public val running: Boolean
-        get() = thread != null
+        get() = run != null
 
     /** Reads the switch: starts the one sampler thread when on, stops it when off. Repeat-safe from any thread. */
     @Synchronized
     public fun sync() {
-        val current = thread
+        val current = run
         if (isOn()) {
-            if (current == null) thread = startThread(Runnable { sample() })
+            if (current == null) {
+                val next = Run()
+                run = next
+                next.thread = startThread(Runnable { sample(next) })
+            }
         } else if (current != null) {
-            thread = null
-            current.interrupt()
+            run = null
+            current.live = false
+            current.thread?.interrupt()
         }
     }
 
-    private fun sample() {
-        val me = Thread.currentThread()
+    private fun sample(run: Run) {
         val watch = HiccupWatch(HiccupFrames.THRESHOLD_MS, nowMs) { MainThreadStack.frames(mainStack()) }
         try {
-            while (thread === me) {
+            while (run.live) {
                 watch.ping()
                 postToMain(watch.pong)
-                while (thread === me && !watch.look()) Thread.sleep(TICK_MS)
+                while (run.live && !watch.look()) Thread.sleep(TICK_MS)
                 watch.hiccup()?.let { onHiccup(it.stallMs, it.frames) }
                 Thread.sleep(TICK_MS)
             }
         } catch (_: InterruptedException) {
             // Switched off while asleep: the thread ends here.
-            me.interrupt()
+            Thread.currentThread().interrupt()
         }
     }
 
