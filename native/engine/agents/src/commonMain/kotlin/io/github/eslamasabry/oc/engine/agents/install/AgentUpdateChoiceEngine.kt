@@ -172,7 +172,9 @@ public class AgentUpdateChoiceEngine(
         val targets = current.sharedTargets
         if (targets.isEmpty() || targets == sharedAttempt) return@withLock false
         val updates = current.items.filter { it.choice == AgentUpdateChoice.Update }
-        recordSharedConsent(current, updates, meteredAllowed, alongsideAgents)
+        if (current.grantsSharedConsent(updates, meteredAllowed, alongsideAgents, allowed(AgentId.OPENCODE))) {
+            sharedConsent = current.sharedPins
+        }
         val approved = sharedConsent.containsAll(current.sharedPins) || updates.any { mobile.covers(it.id) }
         val eligible = current.sharedEligible(updates, approved, meteredAllowed && !alongsideAgents)
         (eligible && !host.busy() && start()).also { started ->
@@ -182,18 +184,17 @@ public class AgentUpdateChoiceEngine(
             }
         }
     }
+}
 
-    private fun recordSharedConsent(
-        current: AgentUpdateOffer,
-        updates: List<AgentUpdateItem>,
-        meteredAllowed: Boolean,
-        alongsideAgents: Boolean,
-    ) {
-        if (!meteredAllowed) return
-        val standalone = current.neededGoesAhead && updates.isEmpty()
-        val withOpenCode = alongsideAgents && allowed(AgentId.OPENCODE)
-        if (standalone || withOpenCode) sharedConsent = current.sharedPins
-    }
+private fun AgentUpdateOffer.grantsSharedConsent(
+    updates: List<AgentUpdateItem>,
+    meteredAllowed: Boolean,
+    alongsideAgents: Boolean,
+    openCodeAllowed: Boolean,
+): Boolean {
+    val standalone = neededGoesAhead && updates.isEmpty()
+    val withOpenCode = alongsideAgents && openCodeAllowed
+    return meteredAllowed && (standalone || withOpenCode)
 }
 
 private fun AgentUpdateOffer.sharedEligible(
