@@ -84,7 +84,6 @@
 :feature:computer	F	build-protocols	parity-p12
 :engine:linuxsetup	F	build-runtime-c (P12-BUILD-RUNTIME-C)	parity-p12
 :engine:setupassist	F	build-runtime-c (P12-BUILD-RUNTIME-C)	parity-p12
-:engine:linuxtools	F	build-runtime-c (P12-BUILD-RUNTIME-C)	parity-p12
 :engine:lifecycle	F	build-runtime-c (P12-BUILD-RUNTIME-C)	parity-p12
 :engine:setupscripts	F	build-runtime-c (P12-BUILD-RUNTIME-C)	parity-p12
 :feature:phonesetup	F	build-runtime-c (P12-BUILD-RUNTIME-C)	parity-p12
@@ -111,8 +110,6 @@
 :feature:desktopupdates	F	50-blocked-5-NAV-STATE-BUILD	parity-p12
 :feature:capabilities	F	50-blocked-5-NAV-STATE-BUILD	parity-p12
 
-:feature:manage-space	F	47-port-rest-2	parity-p12
-:feature:widget-panels	F	47-port-rest-2	parity-p12
 :ui:gate	S	design-authority	rebuild
 
 :engine:factsbook	F	s23-factsbook	parity-p12

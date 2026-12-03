@@ -88,7 +88,6 @@ internal object CacheFirstGate {
             f("linux", "ui/LinuxPackagesScreen.kt") to Review(1, Local),
             f("linux", "ui/LinuxPortsScreen.kt") to Review(1, Local),
             f("linux", "ui/LinuxStorageScreen.kt") to Review(1, Local),
-            f("manage-space", "ui/ManageSpaceScreen.kt") to Review(1, Local),
             f("phone", "ui/RunningScreen.kt") to Review(1, Local),
             f("plans", "ui/PlansScreen.kt") to Review(1, Cold("CF-85")),
             f("projects", "ui/IsolatedTaskSheet.kt") to Review(1, Local),

@@ -12077,8 +12077,6 @@ Lio/github/eslamasabry/oc/ui/routes/LinuxRoute$Storage;
 SPLio/github/eslamasabry/oc/ui/routes/LinuxRoute$Storage;-><clinit>()V
 Lio/github/eslamasabry/oc/ui/routes/LocalTerminalRoute;
 SPLio/github/eslamasabry/oc/ui/routes/LocalTerminalRoute;-><clinit>()V
-Lio/github/eslamasabry/oc/ui/routes/ManageSpaceRoute$Home;
-SPLio/github/eslamasabry/oc/ui/routes/ManageSpaceRoute$Home;-><clinit>()V
 Lio/github/eslamasabry/oc/ui/routes/McpCatalogRoute;
 Lio/github/eslamasabry/oc/ui/routes/McpCatalogRoute$$serializer;
 SPLio/github/eslamasabry/oc/ui/routes/McpCatalogRoute$$serializer;-><clinit>()V
