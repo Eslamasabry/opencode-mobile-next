@@ -1,10 +1,14 @@
 package io.github.eslamasabry.oc.android.platform
 
+import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.FrameInteraction
+import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.FrameTagSnapshot
+import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.PerfDebugRecorder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -25,7 +29,7 @@ class MainThreadHiccupSamplerTest {
         val sampler =
             MainThreadHiccupSampler(
                 isOn = { on },
-                onHiccup = { _, _ -> error("no hiccup while off") },
+                onHiccup = { _, _, _ -> error("no hiccup while off") },
                 postToMain = { posts++ },
                 mainStack = {
                     stacks++
@@ -85,6 +89,56 @@ class MainThreadHiccupSamplerTest {
     }
 
     @Test
+    fun `B-PERFDBG-017 a stall answered at 65 ms, first seen at 70 ms, is kept by its answer time`() {
+        var now = 0L
+        var stacks = 0
+        val watch =
+            HiccupWatch(thresholdMs = 60, nowMs = { now }, stack = {
+                stacks++
+                listOf("a.B.c:1")
+            })
+        watch.ping()
+        now = 60
+        assertFalse(watch.look(), "unanswered at 60 ms: not yet past the threshold")
+        now = 65
+        watch.pong.run()
+        now = 70
+        assertTrue(watch.look())
+        val hiccup = assertNotNull(watch.hiccup(), "the answer came 65 ms after the ping: a hiccup")
+        assertEquals(65L, hiccup.stallMs)
+        assertEquals(emptyList(), hiccup.frames, "the sampler missed the stack: it stays unavailable")
+        assertEquals(0, stacks, "no stack is taken after the main thread has moved on")
+    }
+
+    @Test
+    fun `B-PERFDBG-018 a stall sampled while streaming keeps its streaming tags after the person goes idle`() {
+        var now = 0L
+        var interaction = FrameInteraction.Streaming
+        val watch =
+            HiccupWatch(
+                thresholdMs = 60,
+                nowMs = { now },
+                stack = { listOf("a.B.c:1") },
+                tag = { FrameTagSnapshot("chat", interaction, "solid") },
+            )
+        watch.ping()
+        now = 70
+        assertFalse(watch.look(), "70 ms unanswered: the stack and the tags are taken now")
+        interaction = FrameInteraction.Idle
+        now = 120
+        watch.pong.run()
+        now = 130
+        assertTrue(watch.look())
+        val hiccup = watch.hiccup()!!
+        assertEquals(listOf("a.B.c:1"), hiccup.frames)
+        assertEquals(FrameTagSnapshot("chat", FrameInteraction.Streaming, "solid"), hiccup.tag)
+        val recorder = PerfDebugRecorder(nowMs = { now }).also { it.switch.set(true) }
+        recorder.interactionWord = { "idle" }
+        recorder.hiccup(hiccup.stallMs, hiccup.frames, hiccup.tag)
+        assertEquals(FrameInteraction.Streaming, recorder.hiccups.entries().single().tag.interaction)
+    }
+
+    @Test
     fun `B-PERFDBG-011 a stack becomes at most 20 frames of class, method and line, never a file or a message`() {
         val trace =
             Array(25) { i ->
@@ -104,15 +158,18 @@ class MainThreadHiccupSamplerTest {
         val reported = CountDownLatch(1)
         var stall = 0L
         var frames: List<String> = emptyList()
+        var tag = FrameTagSnapshot.Unknown
         var started: Thread? = null
         val sampler =
             MainThreadHiccupSampler(
                 isOn = { on },
-                onHiccup = { ms, top ->
+                onHiccup = { ms, top, at ->
                     stall = ms
                     frames = top
+                    tag = at
                     reported.countDown()
                 },
+                tagNow = { FrameTagSnapshot("chat", FrameInteraction.Streaming, "solid") },
                 // The "main thread" answers 200 ms late.
                 postToMain = { pong ->
                     Thread {
@@ -130,6 +187,7 @@ class MainThreadHiccupSamplerTest {
         assertTrue(reported.await(10, TimeUnit.SECONDS), "a 200 ms stall is reported")
         assertTrue(stall >= 60, "stall $stall ms")
         assertEquals(listOf("io.example.Slow.work:9"), frames)
+        assertEquals(FrameInteraction.Streaming, tag.interaction, "the tags taken during the stall")
         on = false
         sampler.sync()
         started!!.join(5_000)
