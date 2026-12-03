@@ -88,14 +88,14 @@ class MainThreadHiccupSamplerTest {
     fun `B-PERFDBG-011 a stack becomes at most 20 frames of class, method and line, never a file or a message`() {
         val trace =
             Array(25) { i ->
-                element("io.example.Chat\$Row", "draw", "token-sk-ant-api03-FAKEFAKEFAKE.kt", i + 1)
+                element("io.example.Chat\$Row", "draw", "PrivateNotes.kt", i + 1)
             }
         trace[0] = element("io.example.Send", "lambda\$0", "Send.kt", -2)
         val frames = MainThreadStack.frames(trace)
         assertEquals(20, frames.size)
         assertEquals("io.example.Send.lambda\$0:-2", frames[0])
         assertEquals("io.example.Chat\$Row.draw:2", frames[1])
-        assertTrue(frames.none { ".kt" in it || "sk-ant" in it || "FAKE" in it }, frames.toString())
+        assertTrue(frames.none { ".kt" in it || "PrivateNotes" in it }, frames.toString())
     }
 
     @Test

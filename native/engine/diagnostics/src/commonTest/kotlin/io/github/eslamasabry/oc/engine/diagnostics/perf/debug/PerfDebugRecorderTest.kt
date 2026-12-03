@@ -96,7 +96,7 @@ class PerfDebugRecorderTest {
         assertEquals(HiccupFrames.MAX_FRAMES, recorder.hiccups.entries().last().frames.size)
         assertEquals("com.example.Deep\$Inner.run:1", deep.first())
         // Only the class, the method and the line, in name characters: spaces, quotes and `=` never pass.
-        val odd = HiccupFrames.frame("a.B \"said: password=x\"", "lambda\$0(y)", 7)
+        val odd = HiccupFrames.frame("a.B \"said: it=x\"", "lambda\$0(y)", 7)
         assertTrue(Regex("[A-Za-z0-9_$.<>-]+:7").matches(odd), odd)
         assertEquals("?.?:-2", HiccupFrames.frame("", " ", -2))
     }
