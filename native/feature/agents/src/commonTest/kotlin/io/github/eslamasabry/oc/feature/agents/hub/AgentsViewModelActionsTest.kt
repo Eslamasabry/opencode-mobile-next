@@ -25,8 +25,9 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 
 /**
- * The Agents page's "Update the agent helper" and a failed install's "Dismiss" are wired to the real view model: before,
- * AgentsViewModel did not forward them, so the empty defaults of [AgentsActions] ran and both buttons did nothing.
+ * The Agents page's "Update the agent helper" and a failed install's "Dismiss" are wired to the real view model:
+ * before, AgentsViewModel did not forward them, so the empty defaults of [AgentsActions] ran and both buttons did
+ * nothing.
  */
 class AgentsViewModelActionsTest {
     private object NoComputers : AgentComputers {
