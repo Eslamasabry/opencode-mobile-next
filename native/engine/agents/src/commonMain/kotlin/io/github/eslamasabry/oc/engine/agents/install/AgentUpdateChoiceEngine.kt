@@ -172,11 +172,12 @@ public class AgentUpdateChoiceEngine(
         val targets = current.sharedTargets
         if (targets.isEmpty() || targets == sharedAttempt) return@withLock false
         val updates = current.items.filter { it.choice == AgentUpdateChoice.Update }
-        if (current.grantsSharedConsent(updates, meteredAllowed, alongsideAgents, allowed(AgentId.OPENCODE))) {
-            sharedConsent = current.sharedPins
-        }
+        val granted = SharedUpdateRules.grantsConsent(
+            current, updates, meteredAllowed, alongsideAgents, allowed(AgentId.OPENCODE),
+        )
+        if (granted) sharedConsent = current.sharedPins
         val approved = sharedConsent.containsAll(current.sharedPins) || updates.any { mobile.covers(it.id) }
-        val eligible = current.sharedEligible(updates, approved, meteredAllowed && !alongsideAgents)
+        val eligible = SharedUpdateRules.eligible(current, updates, approved, meteredAllowed && !alongsideAgents)
         (eligible && !host.busy() && start()).also { started ->
             if (started) {
                 sharedAttempt = targets
@@ -186,26 +187,30 @@ public class AgentUpdateChoiceEngine(
     }
 }
 
-private fun AgentUpdateOffer.grantsSharedConsent(
-    updates: List<AgentUpdateItem>,
-    meteredAllowed: Boolean,
-    alongsideAgents: Boolean,
-    openCodeAllowed: Boolean,
-): Boolean {
-    val standalone = neededGoesAhead && updates.isEmpty()
-    val withOpenCode = alongsideAgents && openCodeAllowed
-    return meteredAllowed && (standalone || withOpenCode)
-}
+private object SharedUpdateRules {
+    fun grantsConsent(
+        offer: AgentUpdateOffer,
+        updates: List<AgentUpdateItem>,
+        meteredAllowed: Boolean,
+        alongsideAgents: Boolean,
+        openCodeAllowed: Boolean,
+    ): Boolean {
+        val standalone = offer.neededGoesAhead && updates.isEmpty()
+        val withOpenCode = alongsideAgents && openCodeAllowed
+        return meteredAllowed && (standalone || withOpenCode)
+    }
 
-private fun AgentUpdateOffer.sharedEligible(
-    updates: List<AgentUpdateItem>,
-    approved: Boolean,
-    helperConsent: Boolean,
-): Boolean {
-    if (network != AgentUpdateNetwork.Unmetered && !approved && !helperConsent) return false
-    val needed = neededGoesAhead || (updates.any { approved || it.id == AgentId.OPENCODE } &&
-        items.any { it.neededWhen == AgentNeedRule.WithAnyUpdate })
-    return needed && (approved || updates.none { it.id != AgentId.OPENCODE })
+    fun eligible(
+        offer: AgentUpdateOffer,
+        updates: List<AgentUpdateItem>,
+        approved: Boolean,
+        helperConsent: Boolean,
+    ): Boolean {
+        if (offer.network != AgentUpdateNetwork.Unmetered && !approved && !helperConsent) return false
+        val needed = offer.neededGoesAhead || (updates.any { approved || it.id == AgentId.OPENCODE } &&
+            offer.items.any { it.neededWhen == AgentNeedRule.WithAnyUpdate })
+        return needed && (approved || updates.none { it.id != AgentId.OPENCODE })
+    }
 }
 
 private val AgentUpdateOffer.sharedTargets: List<Pair<AgentId, String?>>
