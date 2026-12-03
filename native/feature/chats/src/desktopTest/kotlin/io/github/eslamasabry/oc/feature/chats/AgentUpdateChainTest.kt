@@ -238,18 +238,29 @@ class AgentUpdateChainTest {
     }
 
     @Test
-    fun `B-UPD-029 Update all keeps the mobile choice after the last agent was switched off`() = runTest {
-        val offer = FakeAgentUpdateChoices.dueOffer().copy(network = AgentUpdateNetwork.Metered)
-        val port = FakeAgentUpdateChoices(offer)
-        val sheet = AgentUpdateSheetModel(port, backgroundScope)
-        val agent = offer.items.single().id
-        sheet.chooseWifiOnly(false)
-        sheet.choose(agent, AgentUpdateChoice.Keep)
-        sheet.applyChoices(AgentUpdateSubmit.UpdateAll)
+    fun `B-UPD-029 Update all honors mobile choice when visible and waits when hidden`() = runTest {
+        val base = FakeAgentUpdateChoices.dueOffer().copy(network = AgentUpdateNetwork.Metered)
+        val codex = base.items.single()
+        val claude = codex.copy(id = AgentId.CLAUDE, name = "Claude Code")
+        val visiblePort = FakeAgentUpdateChoices(base.copy(items = listOf(codex, claude)))
+        val visibleSheet = AgentUpdateSheetModel(visiblePort, backgroundScope)
+        visibleSheet.chooseWifiOnly(false)
+        visibleSheet.choose(codex.id, AgentUpdateChoice.Keep)
+        visibleSheet.applyChoices(AgentUpdateSubmit.UpdateAll)
         runCurrent()
 
-        assertEquals(AgentUpdateChoice.Update, port.current.items.single().choice)
-        assertEquals(listOf(false), port.waitForWifiCalls)
+        assertTrue(visiblePort.current.items.all { it.choice == AgentUpdateChoice.Update })
+        assertEquals(listOf(false), visiblePort.waitForWifiCalls)
+
+        val hiddenPort = FakeAgentUpdateChoices(base)
+        val hiddenSheet = AgentUpdateSheetModel(hiddenPort, backgroundScope)
+        hiddenSheet.chooseWifiOnly(false)
+        hiddenSheet.choose(codex.id, AgentUpdateChoice.Keep)
+        hiddenSheet.applyChoices(AgentUpdateSubmit.UpdateAll)
+        runCurrent()
+
+        assertEquals(AgentUpdateChoice.Update, hiddenPort.current.items.single().choice)
+        assertEquals(listOf(true), hiddenPort.waitForWifiCalls)
     }
 
     private fun chainHost(network: () -> AgentUpdateNetwork): AgentChoiceHost =
