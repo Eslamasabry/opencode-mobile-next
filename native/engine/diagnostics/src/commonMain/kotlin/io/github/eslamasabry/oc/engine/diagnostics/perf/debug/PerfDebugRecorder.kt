@@ -85,55 +85,57 @@ public class PerfDebugRecorder(
         }
     }
 
-    private fun JsonObjectBuilder.frameFields(entry: FrameStageEntry, redactor: Redactor) {
-        val s = entry.stages
-        put("atMs", entry.atMs)
-        put("stage", entry.kind.wire)
-        put("totalMs", ms(s.totalNs))
-        put("deadlineMs", ms(s.deadlineNs))
-        put("inputMs", ms(s.inputNs))
-        put("animationMs", ms(s.animationNs))
-        put("layoutMeasureMs", ms(s.layoutMeasureNs))
-        put("drawMs", ms(s.drawNs))
-        put("syncMs", ms(s.syncNs))
-        put("commandIssueMs", ms(s.commandIssueNs))
-        put("swapBuffersMs", ms(s.swapBuffersNs))
-        s.gpuNs?.let { put("gpuMs", ms(it)) }
-        tagFields(entry.tag, redactor)
-    }
-
-    private fun JsonObjectBuilder.hiccupFields(entry: HiccupEntry, redactor: Redactor) {
-        put("atMs", entry.atMs)
-        put("stallMs", entry.stallMs)
-        putJsonArray("frames") { for (frame in entry.frames) add(redactor.maskKnown(frame)) }
-        tagFields(entry.tag, redactor)
-    }
-
-    private fun JsonObjectBuilder.burstFields(burst: RecompBurst, redactor: Redactor) {
-        put("atMs", burst.atMs)
-        put("surface", redactor.redact(burst.surface))
-        put("perSecond", burst.perSecond)
-        tagFields(burst.tag, redactor)
-    }
-
-    private fun JsonObjectBuilder.tagFields(tag: FrameTagSnapshot, redactor: Redactor) {
-        put("route", redactor.redact(tag.route))
-        put("interaction", tag.interaction.wire)
-        put("surfaceStyle", redactor.redact(tag.surfaceStyle))
-    }
-
     private companion object {
-        private const val NANOS_PER_TENTH_MS = 100_000L
-        private const val TENTHS_PER_MS = 10.0
-
-        /** Milliseconds to one decimal. */
-        fun ms(ns: Long): Double = (ns / NANOS_PER_TENTH_MS) / TENTHS_PER_MS
-
         fun monotonicMs(): () -> Long {
             val start = TimeSource.Monotonic.markNow()
             return { start.elapsedNow().inWholeMilliseconds }
         }
     }
+}
+
+// ---- the report's fields (file-private, so the recorder holds only its own behaviour)
+
+private const val NANOS_PER_TENTH_MS = 100_000L
+private const val TENTHS_PER_MS = 10.0
+
+/** Milliseconds to one decimal. */
+private fun ms(ns: Long): Double = (ns / NANOS_PER_TENTH_MS) / TENTHS_PER_MS
+
+private fun JsonObjectBuilder.frameFields(entry: FrameStageEntry, redactor: Redactor) {
+    val s = entry.stages
+    put("atMs", entry.atMs)
+    put("stage", entry.kind.wire)
+    put("totalMs", ms(s.totalNs))
+    put("deadlineMs", ms(s.deadlineNs))
+    put("inputMs", ms(s.inputNs))
+    put("animationMs", ms(s.animationNs))
+    put("layoutMeasureMs", ms(s.layoutMeasureNs))
+    put("drawMs", ms(s.drawNs))
+    put("syncMs", ms(s.syncNs))
+    put("commandIssueMs", ms(s.commandIssueNs))
+    put("swapBuffersMs", ms(s.swapBuffersNs))
+    s.gpuNs?.let { put("gpuMs", ms(it)) }
+    tagFields(entry.tag, redactor)
+}
+
+private fun JsonObjectBuilder.hiccupFields(entry: HiccupEntry, redactor: Redactor) {
+    put("atMs", entry.atMs)
+    put("stallMs", entry.stallMs)
+    putJsonArray("frames") { for (frame in entry.frames) add(redactor.maskKnown(frame)) }
+    tagFields(entry.tag, redactor)
+}
+
+private fun JsonObjectBuilder.burstFields(burst: RecompBurst, redactor: Redactor) {
+    put("atMs", burst.atMs)
+    put("surface", redactor.redact(burst.surface))
+    put("perSecond", burst.perSecond)
+    tagFields(burst.tag, redactor)
+}
+
+private fun JsonObjectBuilder.tagFields(tag: FrameTagSnapshot, redactor: Redactor) {
+    put("route", redactor.redact(tag.route))
+    put("interaction", tag.interaction.wire)
+    put("surfaceStyle", redactor.redact(tag.surfaceStyle))
 }
 
 /**
