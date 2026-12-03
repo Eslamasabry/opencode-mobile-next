@@ -40,4 +40,63 @@ class NativeProcessTreeTest {
         assertNull(NativeProcessTree.tracerOf("Name:\tbash\n"))
         assertNull(NativeProcessTree.tracerOf("TracerPid:\tx\n"))
     }
+
+    // Issue #176: AI Team's step 3 said restart_required right after step 2 had stopped OpenCode and the terminals.
+
+    @Test fun `B-LINUX-620 a zombie or ended child is no stray that blocks the phone engine`() {
+        assertEquals('Z', PhoneEngineGate.procState("4242 (bash) Z 1 4242 4242 0 -1"))
+        // comm may hold spaces and parens: the state follows the last one.
+        assertEquals('S', PhoneEngineGate.procState("77 (a) b (c)) S 1 77 77 0 -1"))
+        assertNull(PhoneEngineGate.procState("77"))
+        assertEquals(true, PhoneEngineGate.procGone('Z'))
+        assertEquals(true, PhoneEngineGate.procGone('X'))
+        assertEquals(false, PhoneEngineGate.procGone('S'))
+        assertEquals(false, PhoneEngineGate.procGone('R'))
+        // Unreadable state: not proven gone, so it still counts.
+        assertEquals(false, PhoneEngineGate.procGone(null))
+    }
+
+    @Test fun `B-LINUX-620 the real uid comes from status when the folder looks root-owned`() {
+        assertEquals(10234, PhoneEngineGate.statusRealUid("Name:\tnode\nState:\tS\nUid:\t10234\t10234\t10234\t10234\n"))
+        assertNull(PhoneEngineGate.statusRealUid("Name:\tnode\n"))
+        assertNull(PhoneEngineGate.statusRealUid("Uid:\tx\n"))
+    }
+
+    @Test fun `B-LINUX-620 a root-owned process whose status cannot be read is not the app's`() {
+        val app = 10234
+        // SELinux refuses /proc/1/status (init) and other system processes: never a stray of the app.
+        assertEquals(false, PhoneEngineGate.runsAsApp(0, app) { null })
+        // A non-dumpable app process looks root-owned; its status still names the app.
+        assertEquals(true, PhoneEngineGate.runsAsApp(0, app) { app })
+        assertEquals(false, PhoneEngineGate.runsAsApp(0, app) { 1000 })
+        assertEquals(true, PhoneEngineGate.runsAsApp(app, app) { null })
+        assertEquals(false, PhoneEngineGate.runsAsApp(1000, app) { app })
+    }
+
+    @Test fun `B-LINUX-620 a server or terminal still exiting clears within the bounded wait`() {
+        var clock = 0L
+        val pauses = mutableListOf<Long>()
+        var left = 2
+        val blocker =
+            PhoneEngineGate.awaitNoBlocker(1_500L, 100L, { clock }, { clock += it; pauses += it }) {
+                if (left-- > 0) "server" else null
+            }
+        assertNull(blocker)
+        assertEquals(listOf(100L, 100L), pauses)
+    }
+
+    @Test fun `B-LINUX-620 a real blocker is named once the bounded wait is over`() {
+        var clock = 0L
+        var pauses = 0
+        val blocker =
+            PhoneEngineGate.awaitNoBlocker(1_500L, 100L, { clock }, { clock += it; pauses++ }) { "terminal" }
+        assertEquals("terminal", blocker)
+        assertEquals(15, pauses)
+    }
+
+    @Test fun `B-LINUX-620 nothing blocking starts at once, without a wait`() {
+        var pauses = 0
+        assertNull(PhoneEngineGate.awaitNoBlocker(1_500L, 100L, { 0L }, { pauses++ }) { null })
+        assertEquals(0, pauses)
+    }
 }
