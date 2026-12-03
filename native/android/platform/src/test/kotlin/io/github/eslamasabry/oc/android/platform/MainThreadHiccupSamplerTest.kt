@@ -62,10 +62,10 @@ class MainThreadHiccupSamplerTest {
         var now = 0L
         var stacks = 0
         val watch =
-            HiccupWatch(thresholdMs = 60, nowMs = { now }) {
+            HiccupWatch(thresholdMs = 60, nowMs = { now }, stack = {
                 stacks++
                 listOf("a.B.c:1")
-            }
+            })
         watch.ping()
         now = 30
         assertFalse(watch.look())
