@@ -129,9 +129,24 @@ class BuiltinLinux(private val context: Context) {
 
     /** Which kind of untrusted child keeps the protected engine away, by name only (no pid or path), or null. */
     private fun unconfinedChild(): String? {
-        if (processes.any { it.isAlive && processConfinement[it] != true }) return "unconfined_process"
-        val terminal = LocalTerminal.get(context)
-        if (terminal.hasUnconfinedSessions()) return "unconfined_terminal"
+        val confined = processes.none { it.isAlive && processConfinement[it] != true }
+        val terminalUnconfined = confined && LocalTerminal.get(context).hasUnconfinedSessions()
+        val known = if (confined && !terminalUnconfined) trackedPids() else null
+        // A surviving, untracked app-UID child is not silently trusted after
+        // app restart. Inventory failure is also an unavailable prerequisite.
+        val entries = if (known != null) File("/proc").listFiles() else null
+        return when {
+            !confined -> "unconfined_process"
+            terminalUnconfined -> "unconfined_terminal"
+            known == null -> "untracked_process"
+            entries == null -> "proc_unreadable"
+            entries.any { strayAppProcess(it, known) } -> "stray_app_process"
+            else -> null
+        }
+    }
+
+    /** This app's own processes and every child it tracks, with their descendants; null when a pid is unknown. */
+    private fun trackedPids(): Set<Int>? {
         val known = mutableSetOf(AndroidProcess.myPid())
         // Trust only zygote processes registered by ActivityManager. A worker
         // can forge /proc cmdline or exec -a, but cannot invent an AMS record.
@@ -144,31 +159,32 @@ class BuiltinLinux(private val context: Context) {
         known.addAll(
             registeredAppProcessIds(registered, context.packageName, AndroidProcess.myUid())
         )
-        for (process in processes.filter { it.isAlive }) {
-            val pid = pidOf(process) ?: return "untracked_process"
+        val live = processes.filter { it.isAlive }
+        val livePids = live.mapNotNull { pidOf(it) }
+        val engine = services[PHONE_ENGINE]?.process?.takeIf { it.isAlive }
+        val enginePid = engine?.let { pidOf(it) }
+        if (livePids.size < live.size || (engine != null && enginePid == null)) return null
+        for (pid in livePids) {
             known.add(pid)
             known.addAll(descendants(pid))
         }
-        services[PHONE_ENGINE]
-            ?.process
-            ?.takeIf { it.isAlive }
-            ?.let {
-                known.add(pidOf(it) ?: return "untracked_engine")
-            }
-        for (session in terminal.list().filter { it.running }) {
+        enginePid?.let { known.add(it) }
+        for (session in LocalTerminal.get(context).list().filter { it.running }) {
             known.add(session.pid)
             known.addAll(descendants(session.pid))
         }
-        // A surviving, untracked app-UID child is not silently trusted after
-        // app restart. Inventory failure is also an unavailable prerequisite.
-        val entries = File("/proc").listFiles() ?: return "proc_unreadable"
-        return "stray_app_process".takeIf { entries.any { strayAppProcess(it, known) } }
+        return known
     }
 
     /** True for a live process of this app's uid that nothing here tracks; one that cannot be read counts too. */
     private fun strayAppProcess(entry: File, known: Set<Int>): Boolean {
-        val pid = entry.name.toIntOrNull() ?: return false
-        if (pid in known) return false
+        val pid = entry.name.toIntOrNull()
+        // Issue #176: a child that has ended but is not reaped yet (zombie) runs nothing.
+        return pid != null && pid !in known && runsAsApp(entry) && !endedProcess(entry, pid)
+    }
+
+    /** Whether the process of [entry] runs as this app's uid; when that cannot be told, it counts as the app's. */
+    private fun runsAsApp(entry: File): Boolean {
         val myUid = AndroidProcess.myUid()
         val uid =
             try {
@@ -176,16 +192,13 @@ class BuiltinLinux(private val context: Context) {
             } catch (e: ErrnoException) {
                 return e.errno != OsConstants.ENOENT
             }
-        val ours =
-            when (uid) {
-                myUid -> true
-                // PR_SET_DUMPABLE=0 can make an app-UID /proc directory appear
-                // root-owned. Directory ownership alone cannot prove its UID.
-                0 -> statusUid(entry)?.let { it == myUid } ?: return entry.exists()
-                else -> false
-            }
-        // Issue #176: a child that has ended but is not reaped yet (zombie) runs nothing.
-        return ours && !endedProcess(entry, pid)
+        return when (uid) {
+            myUid -> true
+            // PR_SET_DUMPABLE=0 can make an app-UID /proc directory appear
+            // root-owned. Directory ownership alone cannot prove its UID.
+            0 -> statusUid(entry)?.let { it == myUid } ?: entry.exists()
+            else -> false
+        }
     }
 
     private fun statusUid(entry: File): Int? =
@@ -206,9 +219,8 @@ class BuiltinLinux(private val context: Context) {
             } catch (_: Exception) {
                 null
             }
-        if (!PhoneEngineGate.procGone(state)) return false
-        val tasks = File(entry, "task").list() ?: return false
-        return tasks.all { it == pid.toString() }
+        val tasks = if (PhoneEngineGate.procGone(state)) File(entry, "task").list() else null
+        return tasks != null && tasks.all { it == pid.toString() }
     }
 
     /**
