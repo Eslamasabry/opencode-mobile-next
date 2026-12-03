@@ -1,5 +1,6 @@
 package io.github.eslamasabry.oc.feature.terminal
 
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -52,6 +53,21 @@ class TerminalListStateTest {
         }
         onNodeWithText("Running · /work").assertExists()
         onNodeWithText("Ended · code 2 · /work").assertExists()
+        onNodeWithText("New terminal").performClick()
+        assertEquals(1, actions.created)
+    }
+
+    @Test
+    fun `B-AGENT-159 a terminal ID can match the New terminal action without hiding either`() = runComposeUiTest {
+        val actions = Recording()
+        val terminal = TerminalProcess("new-terminal", "Build", "bash", persistentListOf(), "/work", true, 7, null)
+        val state = RemoteTerminalState(loading = false, terminals = persistentListOf(terminal))
+        setContent {
+            KitTheme(platform = DesktopKitPlatform(), localeTag = "en", stillFrame = true) {
+                SharedTransitionLayout { TerminalScreen(state, actions) }
+            }
+        }
+        onNodeWithText("Build").assertExists()
         onNodeWithText("New terminal").performClick()
         assertEquals(1, actions.created)
     }
