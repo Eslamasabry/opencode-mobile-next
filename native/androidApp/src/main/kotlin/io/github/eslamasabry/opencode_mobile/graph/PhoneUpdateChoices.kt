@@ -18,6 +18,7 @@ import io.github.eslamasabry.oc.engine.agents.install.AgentUpdateChoice
 import io.github.eslamasabry.oc.engine.agents.install.AgentUpdateChoiceEngine
 import io.github.eslamasabry.oc.engine.agents.install.AgentUpdateChoices
 import io.github.eslamasabry.oc.engine.agents.install.AgentUpdateInventory
+import io.github.eslamasabry.oc.engine.agents.install.AgentUpdateNetwork
 import io.github.eslamasabry.oc.engine.agents.install.AgentUpdateOffer
 import io.github.eslamasabry.oc.engine.agents.removal.RemovalRefusal
 import io.github.eslamasabry.oc.engine.agents.removal.RemovalResult
