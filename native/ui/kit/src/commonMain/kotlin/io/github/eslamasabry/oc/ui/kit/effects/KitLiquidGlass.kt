@@ -76,6 +76,7 @@ import io.github.eslamasabry.oc.ui.design.effects.LiquidRole
 import io.github.eslamasabry.oc.ui.design.style.GlassSpec
 import io.github.eslamasabry.oc.ui.design.style.Style
 import io.github.eslamasabry.oc.ui.kit.foundation.KitFrostState
+import io.github.eslamasabry.oc.ui.kit.foundation.KitFrostUse
 import io.github.eslamasabry.oc.ui.kit.foundation.KitGlassBackdrop
 import io.github.eslamasabry.oc.ui.kit.foundation.LocalKitGlassBackdrop
 import io.github.eslamasabry.oc.ui.kit.foundation.kitFrostSource
@@ -432,6 +433,7 @@ private fun liquidFace(
             onDispose { if (asking) users.users-- }
         }
     }
+    KitFrostUse(source as? KitFrostState, active = asking)
     // Joined glass (KitLiquidJoin.kt): a pane that is part of a body or a drop says whether it holds a granted liquid
     // face; it is drawn joined while its partner holds one too and the platform runs the join shader.
     val platform = LocalKitPlatform.current
@@ -909,6 +911,7 @@ public const val LIQUID_BAR_RADIUS: Int = 26
 /** The words of [role]'s liquid pane over a feature's [source], for words that lie beside their pane (a bar). */
 @Composable
 internal fun kitLiquidWordsHost(role: LiquidRole, source: KitFrostState?): Modifier {
+    KitFrostUse(source, active = source != null)
     val ground = LocalKitColors.current.ground.copy(alpha = 1f)
     val picture = LocalKitGlassBackdrop.current
     val backdrop = remember(source, ground, picture) { source?.let { frostStateBackdrop(it, ground, picture) } }

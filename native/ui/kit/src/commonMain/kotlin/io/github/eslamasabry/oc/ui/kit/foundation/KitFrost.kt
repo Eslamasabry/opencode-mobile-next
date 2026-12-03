@@ -4,7 +4,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
@@ -28,10 +36,6 @@ import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.ui.design.effects.FrostSpec
 import io.github.eslamasabry.oc.ui.design.effects.FrostStrength
 import kotlin.random.Random
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -71,17 +75,50 @@ internal fun Modifier.kitSourceLayer(): Modifier = this.graphicsLayer {}
  * [kitFrostSource].
  */
 @Stable
-public class KitFrostState internal constructor(internal val layer: GraphicsLayer) {
+public class KitFrostState internal constructor(
+    internal val layer: GraphicsLayer,
+    private val parent: KitFrostState? = null,
+) {
     internal var sourceOrigin: Offset = Offset.Zero
 
     /**
      * Counts the recordings. Snapshot state (glass-live 2026-11-09): a liquid pane's draw reads it, so the pane draws
      * again after the content behind it moved (a scroll under the bar); the source bumps it without observing it.
      */
-    internal var version: Int by androidx.compose.runtime.mutableIntStateOf(0)
+    internal var version: Int by mutableIntStateOf(0)
+
+    /**
+     * Active consumers reading [layer] (frost, liquid glass, backdrop veil, or a faded copy). Snapshot state:
+     * [kitFrostSource] reads it in the draw phase so a `0 -> 1` or `1 -> 0` transition redraws the source once.
+     */
+    internal var users: Int by mutableIntStateOf(0)
+        private set
+
+    internal fun acquire() {
+        val next = users + 1
+        users = next
+        if (next == 1) parent?.acquire()
+    }
+
+    internal fun release() {
+        val next = (users - 1).coerceAtLeast(0)
+        if (next == users) return
+        users = next
+        if (next == 0) parent?.release()
+    }
 
     /** Each liquid role's ink flip over this content, shared by the pane's face and the words beside it (a bar). */
     internal val liquidFlips: MutableMap<Any, io.github.eslamasabry.oc.ui.kit.effects.LiquidFlip> = HashMap()
+}
+
+/** Registers an active consumer of [state] while [active] is true and releases it when inactive or disposed. */
+@Composable
+internal fun KitFrostUse(state: KitFrostState?, active: Boolean) {
+    if (state == null || !active) return
+    DisposableEffect(state) {
+        state.acquire()
+        onDispose { state.release() }
+    }
 }
 
 @Composable
@@ -94,15 +131,21 @@ public fun rememberKitFrostState(): KitFrostState {
  * Records the content into [state] and draws it as usual. A kit modifier on the feature allowlist.
  *
  * The recording lies in a layer of its own ([kitSourceLayer]): it records again only when its own content changed,
- * never because a pane beside it that reads [KitFrostState.version] drew again.
+ * never because a pane beside it that reads [KitFrostState.version] drew again. When no active consumers are attached,
+ * content draws directly without recording the offscreen layer or advancing the version.
  */
 public fun Modifier.kitFrostSource(state: KitFrostState): Modifier =
     this.onGloballyPositioned { state.sourceOrigin = it.positionInRoot() }
         .kitSourceLayer()
         .drawWithContent {
-            kitRecord(state.layer) { this@drawWithContent.drawContent() }
-            androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { state.version++ }
-            kitDrawLayer(state.layer)
+            // Read in the draw phase: a consumer arriving or leaving redraws this once, to start or stop recording.
+            if (state.users > 0) {
+                kitRecord(state.layer) { this@drawWithContent.drawContent() }
+                Snapshot.withoutReadObservation { state.version++ }
+                kitDrawLayer(state.layer)
+            } else {
+                drawContent()
+            }
         }
 
 /**
@@ -136,6 +179,7 @@ public fun Modifier.kitFrost(
         if (shown) FrostPolicy.spec(role, appearance.frost, colors.dark, conditions) else null
     val effect =
         remember(spec, density, platform) { spec?.let { platform.frostEffect(it, density) } }
+    KitFrostUse(state, active = effect != null && spec != null)
     // N-52: the frameless composer lies on the page's ground like the header, never on a grey band of its own.
     val tint = colors.ground
     val edge: Color =
@@ -243,6 +287,8 @@ public fun KitFrost(
         remember(glass, density, platform) {
             glass?.let { platform.frostEffect(FrostSpec(it.sigmaDp, it.saturation, 0f), density) }
         }
+    val needsBackdrop by remember(amount) { derivedStateOf { amount.value > 0f } }
+    KitFrostUse(state, active = effect != null && glass != null && (on || needsBackdrop))
     val saturate = remember(glass) { glass?.let { ColorFilter.colorMatrix(ColorMatrix(KitFrostSaturation.matrix(it.saturation))) } }
     val noise = remember { kitFrostNoise() }
     val blur = rememberGraphicsLayer()

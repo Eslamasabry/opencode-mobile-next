@@ -55,6 +55,7 @@ import io.github.eslamasabry.oc.ui.kit.effects.RIM_ALPHA_LIGHT
 import io.github.eslamasabry.oc.ui.kit.effects.RIM_LIGHT_DP
 import io.github.eslamasabry.oc.ui.kit.foundation.KitFrostRules
 import io.github.eslamasabry.oc.ui.kit.foundation.KitFrostState
+import io.github.eslamasabry.oc.ui.kit.foundation.KitFrostUse
 import io.github.eslamasabry.oc.ui.kit.motion.KitMotion
 import io.github.eslamasabry.oc.ui.kit.foundation.LocalKitGlassBackdrop
 import io.github.eslamasabry.oc.ui.kit.platform.LocalKitPlatform
@@ -316,6 +317,7 @@ private fun frostConditionsHold(): Boolean {
 @Composable
 internal fun BoxScope.KitStatusEdge(source: KitFrostState, statusPx: Int, under: () -> Float, blur: RenderEffect?) {
     if (statusPx <= 0) return
+    KitFrostUse(source, active = blur != null)
     val density = LocalDensity.current
     val edge = rememberStatusEdgeLayers()
     val origin = remember { arrayOf(Offset.Zero) }
@@ -418,6 +420,7 @@ internal fun kitFrostedBarFace(frost: KitFrostState?): Modifier? {
     val effect = remember(spec.sigmaDp, spec.saturation, density, platform) {
         platform.frostEffect(FrostSpec(spec.sigmaDp, spec.saturation, 0f), density)
     } ?: return null
+    KitFrostUse(frost, active = true)
     val tint = remember(roles) { LiquidEdge.face(roles, LiquidRole.Bar).fill?.let { Color(it.v) } ?: Color(roles.ground.v) }
     val rim = Color.White.copy(alpha = if (roles.dark) RIM_ALPHA_DARK else RIM_ALPHA_LIGHT)
     val ground = colors.ground.copy(alpha = 1f)

@@ -78,6 +78,16 @@ internal class KitWordsFade private constructor(
 
     /** What the copy was last recorded from (see [record]). */
     private var recorded: Any? = null
+    private var lastOrigin: Offset = Offset.Zero
+
+    private fun readyLayer(): GraphicsLayer? {
+        // Skip copying while no consumer reads this faded copy; reading users subscribes to 0 -> 1 transitions.
+        if (faded != null && faded.users <= 0) return null
+        val from = layerOf()
+        lastOrigin = originOf()
+        sync()
+        return from.takeIf { it.size.width > 0 && it.size.height > 0 }
+    }
 
     /**
      * Records the copy again (the source's version is read by the caller's draw, so this runs after each recording of
@@ -85,11 +95,9 @@ internal class KitWordsFade private constructor(
      * edge for [KitWordsClear.Above]) over its lens rim [rim]. Records nothing onto this scope's canvas.
      */
     fun DrawScope.record(edge: Float, rim: Float, clearAbove: Boolean = false, clear: Float = 1f) {
-        val from = layerOf()
-        val origin = originOf()
-        sync()
-        // Nothing recorded yet (the body's first frame): nothing to see.
-        if (from.size.width <= 0 || from.size.height <= 0) return
+        // Nothing recorded yet (the body's first frame) or no consumer attached: nothing to see.
+        val from = readyLayer() ?: return
+        val origin = lastOrigin
         // Device 2026-11-14 (Glass, an untouched page kept drawing every frame): the copy is recorded again, and its count
         // bumped, only when the body recorded again or the clearing moved. A pane that reads the copy's count and draws in
         // this node's layer would otherwise draw this again, bump the count again, and so on every frame.
@@ -133,7 +141,7 @@ internal class KitWordsFade private constructor(
 
     internal companion object {
         fun of(source: KitFrostState, layer: GraphicsLayer, side: KitWordsClear): KitWordsFade {
-            val copy = KitFrostState(layer)
+            val copy = KitFrostState(layer, parent = source)
             return KitWordsFade(
                 side, layer, { source.layer }, { source.version; source.sourceOrigin }, { source.version },
                 { copy.sourceOrigin = source.sourceOrigin }, { copy.version++ }, copy, null,
