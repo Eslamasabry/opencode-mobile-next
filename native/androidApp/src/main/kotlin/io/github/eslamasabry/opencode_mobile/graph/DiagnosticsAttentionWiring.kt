@@ -365,7 +365,6 @@ class AppKeptDiagnosticsHost(
     private val diagnostics: Diagnostics,
     private val trace: PerfTrace,
     private val dispatchers: AppDispatchers,
-    private val redactor: Redactor,
     appScope: AppCoroutineScope,
 ) : KeptDiagnosticsHost {
     private val format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
@@ -418,7 +417,7 @@ class AppKeptDiagnosticsHost(
     override fun errorLogText(): String =
         withPerfDebugJson(
             keptErrorLogText(report.sessions.value?.report, diagnostics),
-            PerfDebug.recorder.reportJson(redactor),
+            PerfDebug.reportJson(),
         )
 
     /** The ring's entries, newest first; the engine already redacted every field. */
@@ -441,7 +440,7 @@ class AppKeptDiagnosticsHost(
 
     /** The trace, then the developer recorder's report when it kept anything (the jank report). */
     override fun performanceReport(): String =
-        withPerfDebugText(trace.reportText(), PerfDebug.recorder.reportJson(redactor))
+        withPerfDebugText(trace.reportText(), PerfDebug.reportJson())
 
     override fun clearPerformance() {
         trace.clear()

@@ -8,6 +8,7 @@ import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlin.concurrent.Volatile
 import kotlin.time.TimeSource
 
 /**
@@ -135,7 +136,13 @@ public object PerfDebug {
 
     public val recorder: PerfDebugRecorder = PerfDebugRecorder()
 
+    /** The app's redactor (its registered secrets), set by the app when it starts the recorder. */
+    @Volatile public var redactor: Redactor = Redactor()
+
     public fun recomposed(surface: String) {
         if (recorder.switch.on) recorder.recomposed(surface)
     }
+
+    /** [PerfDebugRecorder.reportJson] through the app's [redactor]; null when nothing is kept. */
+    public fun reportJson(): JsonObject? = recorder.reportJson(redactor)
 }

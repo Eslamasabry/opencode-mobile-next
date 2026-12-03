@@ -118,6 +118,10 @@ class OcApplication : Application(), GraphOwner {
                     step("telemetryContinuity") {
                         (appGraph as ContinuityAccessors).telemetryContinuity.start() // s23-continuity: Flutter 2.1.5 answers, crash offer
                     }
+                    // The developer recorder (oc.dev.perfDebug, off by default) follows its switch once prefs are warm.
+                    step("perfDebug") {
+                        (appGraph as io.github.eslamasabry.opencode_mobile.graph.PerfDebugAccessors).perfDebug.start()
+                    }
                     step("monitorRuntime") { (appGraph as MonitorRuntimeAccessors).monitorRuntime.start() }
                     // B-146: send prompts queued for another saved server once it answers.
                     step("queuedServerWatch") {

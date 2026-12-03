@@ -6,43 +6,52 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.FrameMetrics
 import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.eslamasabry.oc.android.platform.MainThreadHiccupSampler
 import io.github.eslamasabry.oc.core.common.AppCoroutineScope
+import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.data.kv.GateNotOpen
 import io.github.eslamasabry.oc.core.data.kv.PrefValue
+import io.github.eslamasabry.oc.core.security.Redactor
 import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.FrameInteraction
 import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.FrameStages
 import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.PerfDebug
 import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.PerfDebugRecorder
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
+@ContributesTo(AppScope::class)
+interface PerfDebugAccessors {
+    val perfDebug: PerfDebugWiring
+}
+
 /**
- * The developer performance recorder's Android half. The persisted switch `oc.dev.perfDebug` (app-wide, default off)
- * is read once the stored answers are adopted and followed through the preferences' changes; it sets
- * [PerfDebug.recorder]'s switch and starts or stops the main-thread hiccup sampler. Off, no thread exists and the
- * frame listener is attached only for the usage meter, as before.
+ * The developer performance recorder's Android half, started once from OcApplication. The persisted switch
+ * `oc.dev.perfDebug` (app-wide, default off) is read once the preference file is warm and followed through the
+ * preferences' changes; it sets [PerfDebug.recorder]'s switch (the frame listener follows it, AppTelemetryHealth) and
+ * starts or stops the main-thread hiccup sampler. Off, no thread exists and the frame listener is attached only for
+ * the usage meter, as before. The surface style tag and the app's redactor are handed to the recorder here too.
  */
 @SingleIn(AppScope::class)
 @Inject
-class PerfDebugWiring(private val stores: PreviewStores, appScope: AppCoroutineScope) {
+class PerfDebugWiring(
+    private val stores: PreviewStores,
+    private val preferences: AppPreferences,
+    private val redactor: Redactor,
+    appScope: AppCoroutineScope,
+) {
     private val scope = CoroutineScope(appScope.coroutineContext)
     private val recorder = PerfDebug.recorder
-    private val mutableOn = MutableStateFlow(false)
     private var started = false
-
-    /** The switch as last read. */
-    val on: StateFlow<Boolean> = mutableOn.asStateFlow()
+    private var samplerBuilt = false
 
     private val sampler by lazy {
+        samplerBuilt = true
         val main = Handler(Looper.getMainLooper())
         MainThreadHiccupSampler(
             isOn = { recorder.switch.on },
@@ -56,8 +65,14 @@ class PerfDebugWiring(private val stores: PreviewStores, appScope: AppCoroutineS
     fun start() {
         if (started) return
         started = true
-        follow(read())
-        scope.launch { stores.prefs.changes.collect { keys -> if (PerfDebug.PREF_KEY in keys) follow(read()) } }
+        PerfDebug.redactor = redactor
+        scope.launch {
+            if (stores.warm() is Outcome.Failed) return@launch
+            follow(read())
+            stores.prefs.changes.collect { keys -> if (PerfDebug.PREF_KEY in keys) follow(read()) }
+        }
+        // The surface style stamped on entries: a fixed word, a field write, nothing allocated.
+        scope.launch { preferences.value.collect { recorder.tags.surfaceStyle = it.effects.surfaceStyle.wire } }
     }
 
     private fun read(): Boolean =
@@ -69,9 +84,8 @@ class PerfDebugWiring(private val stores: PreviewStores, appScope: AppCoroutineS
 
     private fun follow(on: Boolean) {
         recorder.switch.set(on)
-        // Never built while the switch has stayed off.
-        if (on || mutableOn.value) sampler.sync()
-        mutableOn.value = on
+        // The sampler is never built while the switch has stayed off.
+        if (on || samplerBuilt) sampler.sync()
     }
 }
 
@@ -110,21 +124,22 @@ private val PERF_DEBUG_JSON = Json { prettyPrint = true }
 
 /** Copy error log: the recorder's report under `perfDebug` beside the errors; unchanged when it has none. */
 internal fun withPerfDebugJson(errorLog: String, perf: JsonObject?): String {
-    perf ?: return errorLog
-    val log =
-        try {
-            Json.parseToJsonElement(errorLog) as? JsonObject
-        } catch (_: SerializationException) {
-            null
-        }
-    val merged = log?.let { JsonObject(it + ("perfDebug" to perf)) }
-        ?: return "$errorLog\n\n${PERF_DEBUG_JSON.encodeToString(JsonObject.serializer(), perf)}"
-    return PERF_DEBUG_JSON.encodeToString(JsonObject.serializer(), merged)
+    if (perf == null) return errorLog
+    val log = jsonObjectOrNull(errorLog)
+    return if (log == null) "$errorLog\n\n${pretty(perf)}" else pretty(JsonObject(log + ("perfDebug" to perf)))
 }
+
+private fun jsonObjectOrNull(text: String): JsonObject? =
+    try {
+        Json.parseToJsonElement(text) as? JsonObject
+    } catch (_: SerializationException) {
+        null
+    }
+
+private fun pretty(json: JsonObject): String = PERF_DEBUG_JSON.encodeToString(JsonObject.serializer(), json)
 
 /** The timing report: the recorder's report after the trace; unchanged when it has none. */
 internal fun withPerfDebugText(report: String, perf: JsonObject?): String {
     perf ?: return report
-    return "$report\n\nPerformance recorder (${PerfDebug.PREF_KEY})\n" +
-        PERF_DEBUG_JSON.encodeToString(JsonObject.serializer(), perf)
+    return "$report\n\nPerformance recorder (${PerfDebug.PREF_KEY})\n${pretty(perf)}"
 }

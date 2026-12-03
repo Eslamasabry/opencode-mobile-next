@@ -23,32 +23,15 @@ class PerfDebugRecorderTest {
     private fun recorder(on: Boolean = true): PerfDebugRecorder =
         PerfDebugRecorder(nowMs = { now }).also { it.switch.set(on) }
 
-    private fun lateFrame(
-        layout: Long = 0,
-        draw: Long = 0,
-        sync: Long = 0,
-        swap: Long = 0,
-        gpu: Long? = null,
-        input: Long = 0,
-        animation: Long = 0,
-    ) = FrameStages(
-        totalNs = 40_000_000,
-        deadlineNs = 16_600_000,
-        inputNs = input,
-        animationNs = animation,
-        layoutMeasureNs = layout,
-        drawNs = draw,
-        syncNs = sync,
-        swapBuffersNs = swap,
-        gpuNs = gpu,
-    )
+    /** A frame 40 ms long against a 16.6 ms deadline; each test sets the stages it needs with `copy`. */
+    private val late = FrameStages(totalNs = 40_000_000, deadlineNs = 16_600_000)
 
     @Test
     fun `B-PERFDBG-001 the slow-frame ring keeps the newest 128 late frames and skips frames on time`() {
         val ring = FrameStageRing()
         val tag = FrameTagSnapshot.Unknown
         assertFalse(ring.offer(FrameStages(totalNs = 10_000_000, deadlineNs = 16_600_000), tag, atMs = 0))
-        repeat(200) { i -> assertTrue(ring.offer(lateFrame(layout = 30_000_000), tag, atMs = i.toLong())) }
+        repeat(200) { i -> assertTrue(ring.offer(late.copy(layoutMeasureNs = 30_000_000), tag, atMs = i.toLong())) }
         assertEquals(128, FrameStageRing.CAPACITY)
         assertEquals(128, ring.entries().size)
         assertEquals(72L, ring.entries().first().atMs, "the oldest frames leave first")
@@ -57,11 +40,13 @@ class PerfDebugRecorderTest {
 
     @Test
     fun `B-PERFDBG-002 a slow frame is classed by its dominant stage`() {
-        assertEquals(FrameStageKind.CpuLayoutDraw, FrameStageKind.of(lateFrame(layout = 12_000_000, draw = 14_000_000)))
-        val gpuBound = lateFrame(draw = 2_000_000, sync = 9_000_000, gpu = 20_000_000)
+        val cpuBound = late.copy(layoutMeasureNs = 12_000_000, drawNs = 14_000_000)
+        assertEquals(FrameStageKind.CpuLayoutDraw, FrameStageKind.of(cpuBound))
+        val gpuBound = late.copy(drawNs = 2_000_000, syncNs = 9_000_000, gpuNs = 20_000_000)
         assertEquals(FrameStageKind.GpuSync, FrameStageKind.of(gpuBound))
-        assertEquals(FrameStageKind.GpuSync, FrameStageKind.of(lateFrame(draw = 3_000_000, swap = 8_000_000)))
-        val inputBound = lateFrame(draw = 1_000_000, input = 6_000_000, animation = 9_000_000)
+        val swapBound = late.copy(drawNs = 3_000_000, swapBuffersNs = 8_000_000)
+        assertEquals(FrameStageKind.GpuSync, FrameStageKind.of(swapBound))
+        val inputBound = late.copy(drawNs = 1_000_000, inputNs = 6_000_000, animationNs = 9_000_000)
         assertEquals(FrameStageKind.InputAnim, FrameStageKind.of(inputBound))
         assertEquals("CPU_LAYOUT_DRAW", FrameStageKind.CpuLayoutDraw.wire)
         assertEquals("GPU_SYNC", FrameStageKind.GpuSync.wire)
@@ -74,7 +59,7 @@ class PerfDebugRecorderTest {
         recorder.tags.route = "chat"
         recorder.tags.interaction = FrameInteraction.ofWord("scrolling")
         recorder.tags.surfaceStyle = "glass"
-        assertTrue(recorder.frame(lateFrame(draw = 30_000_000)))
+        assertTrue(recorder.frame(late.copy(drawNs = 30_000_000)))
         recorder.hiccup(stallMs = 120, frames = listOf("a.B.c:1"))
         val tag = FrameTagSnapshot("chat", FrameInteraction.Scrolling, "glass")
         assertEquals(tag, recorder.frames.entries().single().tag)
@@ -129,7 +114,7 @@ class PerfDebugRecorderTest {
     @Test
     fun `B-PERFDBG-007 while the switch is off nothing is counted, sampled or kept`() {
         val recorder = recorder(on = false)
-        assertFalse(recorder.frame(lateFrame(draw = 30_000_000)))
+        assertFalse(recorder.frame(late.copy(drawNs = 30_000_000)))
         recorder.hiccup(stallMs = 500, frames = listOf("a.B.c:1"))
         repeat(100) { recorder.recomposed("chat.transcript") }
         now += 2_000
@@ -149,7 +134,7 @@ class PerfDebugRecorderTest {
         val recorder = recorder()
         recorder.tags.route = "chat hunter2-fake-secret"
         recorder.tags.surfaceStyle = "solid"
-        recorder.frame(lateFrame(sync = 5_000_000, gpu = 25_000_000))
+        recorder.frame(late.copy(syncNs = 5_000_000, gpuNs = 25_000_000))
         recorder.hiccup(stallMs = 95, frames = listOf(HiccupFrames.frame("hunter2-fake-secret.Owner", "draw", 12)))
         repeat(40) { recorder.recomposed("chats.rightNow") }
         val json: JsonObject = recorder.reportJson(redactor)!!

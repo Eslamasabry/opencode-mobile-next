@@ -1,5 +1,8 @@
 package io.github.eslamasabry.oc.engine.diagnostics.perf.debug
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.concurrent.Volatile
 
 /**
@@ -8,12 +11,17 @@ import kotlin.concurrent.Volatile
  */
 public class PerfDebugSwitch {
     @Volatile private var value: Boolean = false
+    private val mutableState = MutableStateFlow(false)
 
     public val on: Boolean
         get() = value
 
+    /** The switch for observers (the frame listener's attach rule); hot paths read [on]. */
+    public val state: StateFlow<Boolean> = mutableState.asStateFlow()
+
     public fun set(on: Boolean) {
         value = on
+        mutableState.value = on
     }
 }
 

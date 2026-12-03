@@ -92,9 +92,6 @@ class AppTelemetryHealth(
     private val registry: Lazy<ConnectionRegistry>,
     private val navigator: Lazy<AppNavigator>,
     private val updates: Lazy<AppUpdates>,
-    // The developer recorder (`oc.dev.perfDebug`) and the surface style it stamps on its entries.
-    private val perfDebug: Lazy<PerfDebugWiring>,
-    private val preferences: Lazy<AppPreferences>,
     appScope: AppCoroutineScope,
 ) {
     private val scope = CoroutineScope(appScope.coroutineContext)
@@ -165,12 +162,9 @@ class AppTelemetryHealth(
             HealthFlow().agentStart(provider, ok = failure == null, failKind = agentFailKind(failure), elapsedMs = elapsedMs)
         }
         // The jank meter runs only while `usage` is on, the developer recorder only while `oc.dev.perfDebug` is: frame
-        // metrics are attached to the resumed window while either is, and detached after.
-        val debug = perfDebug.value
-        debug.start()
-        followSurfaceStyle()
+        // metrics are attached to the resumed window while either is, and detached after (PerfDebugWiring sets it).
         scope.launch {
-            combine(telemetry.usage, debug.on, resumed.asFlow()) { usage, perf, activity ->
+            combine(telemetry.usage, PerfDebug.recorder.switch.state, resumed.asFlow()) { usage, perf, activity ->
                     FramesWanted(activity.takeIf { usage || perf }, usage)
                 }
                 .distinctUntilChanged()
@@ -189,13 +183,6 @@ class AppTelemetryHealth(
 
     /** The jank meter counts frames (`usage` on); the frame listener may be attached for the recorder alone. */
     @Volatile private var jankOn = false
-
-    /** The surface style the recorder stamps on its entries (a fixed word; a field write, nothing allocated). */
-    private fun followSurfaceStyle() {
-        scope.launch {
-            preferences.value.value.collect { PerfDebug.recorder.tags.surfaceStyle = it.effects.surfaceStyle.wire }
-        }
-    }
 
     // ---- journeys: setup funnel, chat journey, approvals ----
 
@@ -435,7 +422,7 @@ class AppTelemetryHealth(
                 val deadlineNs =
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) metrics.getMetric(FrameMetrics.DEADLINE)
                     else null
-                val periodNs = (1_000_000_000.0 / hz).toLong()
+                val periodNs = (NANOS_PER_SECOND / hz).toLong()
                 if (jankOn) {
                     val frame =
                         FrameJudge.of(
@@ -505,6 +492,9 @@ class AppTelemetryHealth(
     companion object {
         /** How often quiet turns and dropped streams are looked at. */
         private const val JOURNEY_TICK_MS = 30_000L
+
+        /** A refresh rate's frame period comes from this many nanoseconds per second. */
+        private const val NANOS_PER_SECOND = 1_000_000_000.0
 
         /** The contract's `agent_start.fail_kind` for an agent host failure. */
         fun agentFailKind(failure: PaseoFailureKind?): String =

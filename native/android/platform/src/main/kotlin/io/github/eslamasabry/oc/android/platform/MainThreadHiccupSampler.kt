@@ -5,7 +5,7 @@ import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.HiccupFrames
 /**
  * The main-thread hiccup sampler behind the developer switch `oc.dev.perfDebug`. While [isOn] says no there is no
  * thread and nothing is posted or read. Switched on, one low-priority daemon thread posts a ping to the main thread
- * ([postToMain]) and looks every [tickMs]; a ping unanswered for more than [thresholdMs] has the main thread's top
+ * ([postToMain]) and looks every 10 ms; a ping unanswered for more than [HiccupFrames.THRESHOLD_MS] has its top
  * frames taken once ([mainStack], written as `class.method:line` only), and when the ping is answered the stall and
  * those frames go to [onHiccup]. [sync] follows the switch: it starts the thread, or tells it to stop.
  */
@@ -16,8 +16,6 @@ public class MainThreadHiccupSampler(
     private val mainStack: () -> Array<StackTraceElement>,
     private val nowMs: () -> Long,
     private val startThread: (Runnable) -> Thread = ::daemonThread,
-    private val thresholdMs: Long = HiccupFrames.THRESHOLD_MS,
-    private val tickMs: Long = TICK_MS,
 ) {
     @Volatile private var thread: Thread? = null
 
@@ -39,14 +37,14 @@ public class MainThreadHiccupSampler(
 
     private fun sample() {
         val me = Thread.currentThread()
-        val watch = HiccupWatch(thresholdMs, nowMs) { MainThreadStack.frames(mainStack()) }
+        val watch = HiccupWatch(HiccupFrames.THRESHOLD_MS, nowMs) { MainThreadStack.frames(mainStack()) }
         try {
             while (thread === me) {
                 watch.ping()
                 postToMain(watch.pong)
-                while (thread === me && !watch.look()) Thread.sleep(tickMs)
+                while (thread === me && !watch.look()) Thread.sleep(TICK_MS)
                 watch.hiccup()?.let { onHiccup(it.stallMs, it.frames) }
-                Thread.sleep(tickMs)
+                Thread.sleep(TICK_MS)
             }
         } catch (_: InterruptedException) {
             // Switched off while asleep: the thread ends here.
