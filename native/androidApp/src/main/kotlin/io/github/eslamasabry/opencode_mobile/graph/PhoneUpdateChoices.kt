@@ -46,9 +46,14 @@ class PhoneUpdateChoices(
         // not run (they share the one installer slot with the install); the last picture stays, with only the room
         // re-read, a plain file-system figure that needs no slot.
         override suspend fun inventory(): AgentUpdateInventory {
-            val last = lastInventory
-            if (last != null && phones.choiceInstallBusy()) return last.copy(freeBytes = app.filesDir.usableSpace)
-            return disk.read().also { lastInventory = it }
+            val fresh = if (phones.choiceInstallBusy()) null else disk.read()
+            if (fresh != null) {
+                lastInventory = fresh
+                return fresh
+            }
+            val free = app.filesDir.usableSpace
+            return lastInventory?.copy(freeBytes = free)
+                ?: AgentUpdateInventory(emptyList(), AgentUpdateNetwork.Unknown, free)
         }
         override suspend fun hasRoom(id: AgentId): Boolean = if (id == AgentId.OPENCODE) {
             val size = HomeDownloadSizes.OPEN_CODE_MB * BYTES_PER_MB
@@ -78,12 +83,12 @@ class PhoneUpdateChoices(
     override fun removalFacts(id: AgentId) = engine.removalFacts(id)
 
     /** True once one inventory has been read: before it, nothing is known to be unasked. */
-    @Volatile private var inventoried = false
+    private val inventoried get() = lastInventory != null
 
     internal suspend fun refresh() = withContext(dispatchers.io) {
         // The inventory runs scripts in the phone's Linux, which share ONE installer slot with every install: never
         // while an install job runs (the picture it holds stays), or a read at a component's start fails the job.
-        if (!phones.choiceInstallBusy()) engine.refresh().also { inventoried = true }
+        if (!phones.choiceInstallBusy()) engine.refresh()
     }
     private val holds = UnaskedHolds { offer.value }
 
@@ -105,12 +110,12 @@ class PhoneUpdateChoices(
     /** OpenCode's update waits for the shared parts (Node.js, the helper) the offer still lists. */
     internal val openCodeNeedsShared: Boolean get() = engine.openCodeNeedsShared
 
-    internal suspend fun updateShared(meteredAllowed: Boolean, alongsideAgents: Boolean = false): Boolean =
+    internal suspend fun updateShared(meteredAllowed: Boolean): Boolean =
         withContext(dispatchers.io) {
-        engine.startShared(meteredAllowed, alongsideAgents) {
-            disk.sharedAnchor?.let { phones.startSharedUpdate(it) } == true
+            engine.startShared(meteredAllowed) {
+                disk.sharedAnchor?.let { phones.startSharedUpdate(it) } == true
+            }
         }
-    }
 
     private suspend fun <T> command(run: suspend () -> Outcome<T>): Outcome<T> = withContext(dispatchers.io) {
         when (val result = attempt({ Failure.StorageRefused() }) { run() }) {

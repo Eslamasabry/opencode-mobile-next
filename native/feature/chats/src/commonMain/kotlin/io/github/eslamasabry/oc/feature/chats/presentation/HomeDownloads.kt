@@ -72,7 +72,10 @@ public data class HomeDownloadFact(
     val moreAgents: HomeHeldAgents? = null,
     /** The shared parts (the Agent helper) ride with this OpenCode update: one line, one size, one yes. */
     val withHelper: Boolean = false,
-)
+) {
+    /** Total shown before approving an update and the other agents waiting with it. */
+    public val consentMegabytes: Int get() = megabytes + (moreAgents?.megabytes ?: 0)
+}
 
 /** The room a stopped download needs and the room the phone has, in megabytes, with the agent's own name. */
 public data class HomeShortSpace(val name: String, val neededMb: Int, val freeMb: Int)

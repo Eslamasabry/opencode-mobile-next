@@ -1588,7 +1588,9 @@ private fun HomeDownloadAsk(kind: HomeDownloadKind?, shown: HomeDownloadFact?, a
             kind?.let {
                 KitConfirmSpec(
                     title =
-                        stringResource(Res.string.phoneDownloadAskTitle, fact?.megabytes ?: HomeDownloadSizes.of(it)),
+                        stringResource(
+                            Res.string.phoneDownloadAskTitle, fact?.consentMegabytes ?: HomeDownloadSizes.of(it),
+                        ),
                     body =
                         stringResource(
                             when {
@@ -1597,7 +1599,7 @@ private fun HomeDownloadAsk(kind: HomeDownloadKind?, shown: HomeDownloadFact?, a
                                 it == HomeDownloadKind.OpenCode -> Res.string.phoneDownloadAskBodyOpenCode
                                 else -> Res.string.phoneDownloadAskBodyHelper
                             }
-                        ),
+                        ) + (fact?.moreAgents?.let { "\n\n" + homeAgentsMoreWords(it) } ?: ""),
                     confirmLabel = stringResource(Res.string.phoneDownloadAskNow),
                     kind = KitConfirmKind.Neutral,
                     cancelLabel = stringResource(Res.string.phoneDownloadAskWait),

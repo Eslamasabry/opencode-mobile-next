@@ -84,6 +84,7 @@ import io.github.eslamasabry.opencode_mobile.BuiltinLinux
 import io.github.eslamasabry.opencode_mobile.PhoneAgentPayloads
 import io.github.eslamasabry.opencode_mobile.ProbeStop
 import io.github.eslamasabry.opencode_mobile.SetupRunner
+import java.io.File
 import java.security.SecureRandom
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
@@ -464,24 +465,34 @@ class AppPhoneAgents(
         )
     }
 
-    /** Only the payload and version probes from this process, never the persisted recall rows. */
-    internal suspend fun choiceVersions(): Map<AgentId, String> = lane.read { stop ->
+    /** The full catalog reading, or null when an interrupted or unanswered probe leaves a gap. */
+    internal suspend fun choiceVersions(): Map<AgentId, String>? = lane.read { stop ->
         val owner = agentOwner(ownerId())
         if (owner == null || needsRestart || !linux.installed) return@read emptyMap()
         val installing = setupJobs.anySetupRunning() != false
         // The updater's own facts (the versions its last read kept) stand in for a live read that gave nothing: the
         // offer must name every agent the updater sees behind, or the updater waits for a decision nobody is asked.
         val kept = keptFacts(owner)
-        buildMap {
+        val versions = buildMap {
             for (agent in phoneCatalog()) {
-                if (stop.isStopped) break
-                val present = PhoneAgentPayloads.present(linux, requireNotNull(agent.recipe).executable)
+                if (stop.isStopped) return@read null
+                val present = choicePayloadPresent(agent)
                 val answer = versionOf(owner, agent, present, installing, stop)
                 val version = (answer?.get("foundVersion") as? String) ?: kept[agent.id.raw]?.found
+                if (version == null && present != false) return@read null
                 if (version != null) put(agent.id, version)
             }
         }
-    }.orEmpty()
+        versions.takeUnless { stop.isStopped }
+    }
+
+    private fun choicePayloadPresent(agent: AgentDescriptor): Boolean? {
+        val executable = requireNotNull(agent.recipe).executable
+        if (agent.id != AgentId.CLAUDE) return PhoneAgentPayloads.present(linux, executable)
+        // Claude has no catalog payload folder. Its version probe checks these two launch paths.
+        return File(linux.rootfs, "home/oc/.local/bin/$executable").exists() ||
+            File(linux.rootfs, "usr/local/bin/$executable").exists()
+    }
 
     internal suspend fun choiceInstallBusy() = payloads.installGate.isLocked || setupJobs.anySetupRunning() != false
 

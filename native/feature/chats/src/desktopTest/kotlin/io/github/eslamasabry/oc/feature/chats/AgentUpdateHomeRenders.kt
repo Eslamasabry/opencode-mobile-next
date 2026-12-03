@@ -28,6 +28,7 @@ import io.github.eslamasabry.oc.feature.chats.presentation.ChatsUi
 import io.github.eslamasabry.oc.feature.chats.presentation.HomeDownloadFact
 import io.github.eslamasabry.oc.feature.chats.presentation.HomeDownloadKind
 import io.github.eslamasabry.oc.feature.chats.presentation.HomeDownloadPhase
+import io.github.eslamasabry.oc.feature.chats.presentation.HomeHeldAgents
 import io.github.eslamasabry.oc.feature.chats.ui.ChatsScreen
 import io.github.eslamasabry.oc.ui.design.effects.AppearanceMode
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
@@ -170,6 +171,16 @@ class AgentUpdateHomeRenders {
             )
         for ((name, state) in scenes)
             for (dark in listOf(false, true)) shoot("$name-${if (dark) "dark" else "light"}", state, dark)
+    }
+
+    @Test
+    fun `B-DL-434 renders the grouped mobile data confirmation on Home`() {
+        val waiting = HomeDownloadFact(
+            HomeDownloadKind.OpenCode, HomeDownloadPhase.Waiting, megabytes = 460,
+            moreAgents = HomeHeldAgents(2, 540), withHelper = true,
+        )
+        val state = mixed().copy(download = waiting, downloadAsk = HomeDownloadKind.OpenCode)
+        shoot("home-grouped-update-ask", state, dark = false)
     }
 
     private companion object {

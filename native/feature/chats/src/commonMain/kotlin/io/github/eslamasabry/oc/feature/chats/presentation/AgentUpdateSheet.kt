@@ -285,11 +285,10 @@ public class AgentUpdateSheetModel(private val choices: AgentUpdateChoices?, pri
         val now = local.value
         val engine = choices
         if (now.working || engine == null) return
-        val choiceVisible = wifiChoiceVisible(offer, now)
-        val allowMobile = choiceVisible && !now.wifiOnly
         when (submit) {
             AgentUpdateSubmit.UpdateAll -> {
                 val all = allOptional(offer, AgentUpdateChoice.Update)
+                val choiceVisible = wifiChoiceVisible(offer, now.copy(picked = all))
                 local.update {
                     it.copy(
                         picked = all,
@@ -298,7 +297,7 @@ public class AgentUpdateSheetModel(private val choices: AgentUpdateChoices?, pri
                         failure = null,
                     )
                 }
-                start(allowMobileData = allowMobile)
+                start(allowMobileData = choiceVisible && !now.wifiOnly)
             }
             AgentUpdateSubmit.SkipAll -> {
                 val keep = skipAllPicks(offer)
@@ -309,7 +308,7 @@ public class AgentUpdateSheetModel(private val choices: AgentUpdateChoices?, pri
             }
             AgentUpdateSubmit.Chosen -> {
                 val asks = removalAsks(offer, now.picked, engine)
-                if (asks.isEmpty()) start(allowMobileData = allowMobile)
+                if (asks.isEmpty()) start(allowMobileData = wifiChoiceVisible(offer, now) && !now.wifiOnly)
                 else local.update { it.copy(toConfirm = asks, failure = null) }
             }
         }

@@ -58,8 +58,13 @@ public class AgentUpdateChoiceEngine(
         inventory = fresh.copy(items = fresh.items.filter(AgentPinRule::offerable))
         state.value = decisions.offer(inventory, reviewing)
         val offered = state.value
+        mobile.retainSpentRows(offered?.items.orEmpty())
         sharedConsent =
-            if (allowed(AgentId.OPENCODE)) sharedConsent.intersect(offered?.sharedPins.orEmpty()) else emptySet()
+            if (allowed(AgentId.OPENCODE) || offered?.neededGoesAhead == true) {
+                sharedConsent.intersect(offered?.sharedPins.orEmpty())
+            } else {
+                emptySet()
+            }
         return offered
     }
 
@@ -167,9 +172,11 @@ public class AgentUpdateChoiceEngine(
         val targets = current.items.filter { it.neededWhen != null }.map { it.id to it.fromVersion }
         if (targets.isEmpty() || targets == sharedAttempt) return@withLock false
         val pins = current.sharedPins
-        if (alongsideAgents && meteredAllowed && allowed(AgentId.OPENCODE)) sharedConsent = pins
-        val approved = sharedConsent.containsAll(pins)
-        val eligible = current.sharedEligible(approved, meteredAllowed && !alongsideAgents)
+        val updates = current.items.filter { it.choice == AgentUpdateChoice.Update }
+        val standalone = current.neededGoesAhead && updates.isEmpty()
+        if (meteredAllowed && (standalone || alongsideAgents && allowed(AgentId.OPENCODE))) sharedConsent = pins
+        val approved = sharedConsent.containsAll(pins) || updates.any { mobile.covers(it.id) }
+        val eligible = current.sharedEligible(updates, approved, meteredAllowed && !alongsideAgents)
         (eligible && !host.busy() && start()).also { started ->
             if (started) {
                 sharedAttempt = targets
@@ -179,10 +186,13 @@ public class AgentUpdateChoiceEngine(
     }
 }
 
-private fun AgentUpdateOffer.sharedEligible(approved: Boolean, helperConsent: Boolean): Boolean {
+private fun AgentUpdateOffer.sharedEligible(
+    updates: List<AgentUpdateItem>,
+    approved: Boolean,
+    helperConsent: Boolean,
+): Boolean {
     if (network != AgentUpdateNetwork.Unmetered && !approved && !helperConsent) return false
-    val updates = items.filter { it.choice == AgentUpdateChoice.Update }
-    val needed = neededGoesAhead || (updates.any { it.id == AgentId.OPENCODE } &&
+    val needed = neededGoesAhead || (updates.any { approved || it.id == AgentId.OPENCODE } &&
         items.any { it.neededWhen == AgentNeedRule.WithAnyUpdate })
     return needed && (approved || updates.none { it.id != AgentId.OPENCODE })
 }

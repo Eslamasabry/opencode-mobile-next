@@ -61,9 +61,13 @@ class PhoneDownloadsTest {
         offers.value = batch
         runCurrent()
 
+        val pending = downloads.facts.value.single { it.phase == HomeDownloadPhase.Waiting }
+        assertEquals(1_000, pending.consentMegabytes)
+
         downloads.downloadNow(HomeDownloadKind.OpenCode)
         runCurrent()
         assertTrue((listOf(openCode) + agents).all { engine.mobile.covers(it.id) })
+        assertTrue(downloads.facts.value.none { it.phase == HomeDownloadPhase.Waiting })
 
         // Feed the real Home projection the rows left after each serial setup job reports completion.
         val finished = mutableSetOf<AgentId>()
