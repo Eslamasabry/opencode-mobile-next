@@ -11,6 +11,7 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
+import io.github.eslamasabry.oc.core.common.AppLog
 import io.github.eslamasabry.opencode_mobile.LinuxBuildConfig as BuildConfig
 import java.io.BufferedInputStream
 import java.io.File
@@ -124,10 +125,13 @@ class BuiltinLinux(private val context: Context) {
         }
     }
 
-    private fun hasUnconfinedChildren(): Boolean {
-        if (processes.any { it.isAlive && processConfinement[it] != true }) return true
+    private fun hasUnconfinedChildren(): Boolean = unconfinedChild() != null
+
+    /** Which kind of untrusted child keeps the protected engine away, by name only (no pid or path), or null. */
+    private fun unconfinedChild(): String? {
+        if (processes.any { it.isAlive && processConfinement[it] != true }) return "unconfined_process"
         val terminal = LocalTerminal.get(context)
-        if (terminal.hasUnconfinedSessions()) return true
+        if (terminal.hasUnconfinedSessions()) return "unconfined_terminal"
         val known = mutableSetOf(AndroidProcess.myPid())
         // Trust only zygote processes registered by ActivityManager. A worker
         // can forge /proc cmdline or exec -a, but cannot invent an AMS record.
@@ -141,7 +145,7 @@ class BuiltinLinux(private val context: Context) {
             registeredAppProcessIds(registered, context.packageName, AndroidProcess.myUid())
         )
         for (process in processes.filter { it.isAlive }) {
-            val pid = pidOf(process) ?: return true
+            val pid = pidOf(process) ?: return "untracked_process"
             known.add(pid)
             known.addAll(descendants(pid))
         }
@@ -149,7 +153,7 @@ class BuiltinLinux(private val context: Context) {
             ?.process
             ?.takeIf { it.isAlive }
             ?.let {
-                known.add(pidOf(it) ?: return true)
+                known.add(pidOf(it) ?: return "untracked_engine")
             }
         for (session in terminal.list().filter { it.running }) {
             known.add(session.pid)
@@ -157,39 +161,67 @@ class BuiltinLinux(private val context: Context) {
         }
         // A surviving, untracked app-UID child is not silently trusted after
         // app restart. Inventory failure is also an unavailable prerequisite.
-        val entries = File("/proc").listFiles() ?: return true
-        for (entry in entries) {
-            val pid = entry.name.toIntOrNull() ?: continue
-            if (pid in known) continue
-            val uid =
-                try {
-                    Os.stat(entry.absolutePath).st_uid
-                } catch (e: ErrnoException) {
-                    if (e.errno == OsConstants.ENOENT) continue else return true
-                }
-            if (uid == AndroidProcess.myUid()) return true
-            // PR_SET_DUMPABLE=0 can make an app-UID /proc directory appear
-            // root-owned. Directory ownership alone cannot prove its UID.
-            if (uid == 0) {
-                val realUid =
-                    try {
-                        File(entry, "status")
-                            .readLines()
-                            .firstOrNull { it.startsWith("Uid:") }
-                            ?.substringAfter(':')
-                            ?.trim()
-                            ?.split(Regex("\\s+"))
-                            ?.firstOrNull()
-                            ?.toIntOrNull() ?: return true
-                    } catch (e: java.io.FileNotFoundException) {
-                        if (!entry.exists()) continue else return true
-                    } catch (_: Exception) {
-                        return true
-                    }
-                if (realUid == AndroidProcess.myUid()) return true
+        val entries = File("/proc").listFiles() ?: return "proc_unreadable"
+        return "stray_app_process".takeIf { entries.any { strayAppProcess(it, known) } }
+    }
+
+    /** True for a live process of this app's uid that nothing here tracks; one that cannot be read counts too. */
+    private fun strayAppProcess(entry: File, known: Set<Int>): Boolean {
+        val pid = entry.name.toIntOrNull() ?: return false
+        if (pid in known) return false
+        val myUid = AndroidProcess.myUid()
+        val uid =
+            try {
+                Os.stat(entry.absolutePath).st_uid
+            } catch (e: ErrnoException) {
+                return e.errno != OsConstants.ENOENT
             }
+        val ours =
+            when (uid) {
+                myUid -> true
+                // PR_SET_DUMPABLE=0 can make an app-UID /proc directory appear
+                // root-owned. Directory ownership alone cannot prove its UID.
+                0 -> statusUid(entry)?.let { it == myUid } ?: return entry.exists()
+                else -> false
+            }
+        // Issue #176: a child that has ended but is not reaped yet (zombie) runs nothing.
+        return ours && !endedProcess(entry, pid)
+    }
+
+    private fun statusUid(entry: File): Int? =
+        try {
+            PhoneEngineGate.statusRealUid(File(entry, "status").readText())
+        } catch (_: Exception) {
+            null
         }
-        return false
+
+    /**
+     * True when /proc shows [pid] as ended (zombie or dead) with no thread of its group left: a leader that ended
+     * while other threads run also reads as a zombie, and those threads still run code.
+     */
+    private fun endedProcess(entry: File, pid: Int): Boolean {
+        val state =
+            try {
+                PhoneEngineGate.procState(File(entry, "stat").readText())
+            } catch (_: Exception) {
+                null
+            }
+        if (!PhoneEngineGate.procGone(state)) return false
+        val tasks = File(entry, "task").list() ?: return false
+        return tasks.all { it == pid.toString() }
+    }
+
+    /**
+     * What keeps the protected engine from starting right now, by name only (never a pid, path or argument), or
+     * null. Ended processes are pruned first, so one that just exited no longer counts.
+     */
+    private fun phoneEngineBlocker(): String? {
+        pruneExitedProcesses()
+        return unconfinedChild()
+            ?: "server".takeIf { serverRunning }
+            ?: "process".takeIf { processes.any { it.isAlive } }
+            ?: "service".takeIf { services.any { it.key != PHONE_ENGINE && it.value.process.isAlive } }
+            ?: "terminal".takeIf { LocalTerminal.get(context).hasLiveSessions() }
     }
 
     val installed: Boolean
@@ -2597,13 +2629,21 @@ class BuiltinLinux(private val context: Context) {
         serviceSetChanged()
         // PRoot proc bindings are fixed at launch. Even a prior protected
         // generation must stop before its replacement daemon changes PID.
-        val blocked =
-            hasUnconfinedChildren() ||
-                serverRunning ||
-                processes.any { it.isAlive } ||
-                services.any { it.key != PHONE_ENGINE && it.value.process.isAlive } ||
-                LocalTerminal.get(context).hasLiveSessions()
-        if (blocked) throw PhoneEngineNative.Failure("restart_required")
+        // Issue #176: what the setup just stopped may still be exiting, so
+        // wait a short, bounded while before calling it a blocker.
+        val blocker =
+            PhoneEngineGate.awaitNoBlocker(
+                PHONE_ENGINE_SETTLE_MS,
+                PHONE_ENGINE_SETTLE_STEP_MS,
+                SystemClock::elapsedRealtime,
+                Thread::sleep,
+                ::phoneEngineBlocker,
+            )
+        val blocked = blocker != null
+        if (blocked) {
+            appLog.w { "phone engine start blocked: $blocker" }
+            throw PhoneEngineNative.Failure("restart_required")
+        }
         val tier =
             try {
                 requirePhoneBoundaryKernel()
@@ -7114,6 +7154,10 @@ exec gc supervisor run
         private const val SERVER_START_WAIT_MS = 3_000L
         private const val SERVER_START_POLL_MS = 25L
         private const val PROCESS_POLL_MS = 50L
+        /** How long a just-stopped server or terminal may take to exit before it blocks the phone engine. */
+        private const val PHONE_ENGINE_SETTLE_MS = 1_500L
+        private const val PHONE_ENGINE_SETTLE_STEP_MS = 100L
+        private val appLog = AppLog.tagged(TAG)
         private const val OWNED_DRAIN_TIMEOUT_MS = 5_000L
         private const val OWNED_DRAIN_KILL_WINDOW_MS = 2_000L
         private const val OWNERSHIP_POLL_MS = 100L
@@ -7480,5 +7524,51 @@ object SharedStorageBinds {
                 out += "--bind=$root:/sdcard${root.substring(PRIMARY.length)}"
         }
         return out
+    }
+}
+
+/**
+ * Whether the protected phone engine may start (issue #176): what /proc says of a process, and a bounded wait for
+ * a server or terminal that was just stopped to finish exiting. Pure, so JVM tests can hold it.
+ */
+internal object PhoneEngineGate {
+    /** The state letter of a /proc/<pid>/stat line; comm may hold spaces and parens, so it follows the last one. */
+    fun procState(stat: String): Char? {
+        val close = stat.lastIndexOf(')')
+        if (close < 0) return null
+        return stat.substring(close + 1).trim().firstOrNull()
+    }
+
+    /** True only for a process that has ended: a zombie (Z) waiting for its parent, or dead (X). */
+    fun procGone(state: Char?): Boolean = state == 'Z' || state == 'X'
+
+    /** The real uid on the `Uid:` line of /proc/<pid>/status, or null when it cannot be read. */
+    fun statusRealUid(status: String): Int? =
+        status
+            .lineSequence()
+            .firstOrNull { it.startsWith("Uid:") }
+            ?.substringAfter(':')
+            ?.trim()
+            ?.split(Regex("\\s+"))
+            ?.firstOrNull()
+            ?.toIntOrNull()
+
+    /**
+     * Asks [blocker] until it names nothing, pausing [stepMs] between asks, for at most [timeoutMs]. Returns null
+     * once nothing blocks, or the blocker still named when the wait is over.
+     */
+    fun awaitNoBlocker(
+        timeoutMs: Long,
+        stepMs: Long,
+        now: () -> Long,
+        pause: (Long) -> Unit,
+        blocker: () -> String?,
+    ): String? {
+        val deadline = now() + timeoutMs
+        while (true) {
+            val found = blocker() ?: return null
+            if (now() >= deadline) return found
+            pause(stepMs)
+        }
     }
 }
