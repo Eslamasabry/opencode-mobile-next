@@ -34,7 +34,7 @@ import kotlin.test.assertTrue
  * frost, liquid-glass, or backdrop-veil consumer is attached, and immediately record once an active
  * consumer attaches.
  */
-class KitFrostConsumerGateTest {
+class KitFrostConsumerRefCountTest {
     @Test
     fun `B-KIT-175 kitFrostSource skips recording when zero consumers are active`() {
         var state: KitFrostState? = null
