@@ -23,7 +23,8 @@
 #     quality/security and Android tests, read from the verdict file its summary job writes (native/tool/ci/release_verdict.py,
 #     `gh` as the person running this), and
 #   * a passing device smoke result for HEAD's commit and the current versionCode (native/tool/qa/release_smoke.sh,
-#     run on one phone or emulator against the APK this script builds; file in native/build/release-smoke/).
+#     run on one phone or emulator against the APK this script builds; file in native/build/release-smoke/): checks
+#     a-d, every check the file lists in required_checks (a-h), and logcat_clean when the file has it.
 # The gates are checked before the bump commit, so they describe the commit that is being released. --go also needs the lineage key (OC_KEY_PROPERTIES, native/key.properties or the old
 # android/key.properties: the file the build reads) and release notes docs/releases/v<X.Y.Z+N>.md. Key values are never read or printed here.
 # Version names (release rule 2026-11-17): version.properties holds the plain name of the NEXT public release, and every
@@ -180,11 +181,17 @@ try:
     r = json.load(open(path))
 except (OSError, ValueError):
     print('the result file cannot be read'); sys.exit(0)
-bad = [k for k in ('a', 'b', 'c', 'd') if not (r.get('checks', {}).get(k) or {}).get('pass') is True]
+# a-d always; a Level 2 file (release_smoke.py today) also lists required_checks (a-h) and logcat_clean, and must pass
+# every one of them. An older a-d file without those keys is still read as before.
+listed = r.get('required_checks') if isinstance(r.get('required_checks'), list) else []
+required = sorted(set('abcd') | {k for k in listed if isinstance(k, str)})
+bad = [k for k in required if not (r.get('checks', {}).get(k) or {}).get('pass') is True]
 if r.get('commit') != sha: print('the result file is for another commit')
 elif str(r.get('version_code')) != code: print(f"the result file tested versionCode {r.get('version_code')}, this tree has {code}")
 elif not r.get('device_model'): print('the result file names no device')
 elif bad: print('failed or missing checks: ' + ', '.join(bad))
+elif 'logcat_clean' in r and r.get('logcat_clean') is not True:
+    print('the app crashed or froze during the smoke (logcat)')
 elif r.get('pass') is not True: print('the result file does not say pass')
 PY
 )"

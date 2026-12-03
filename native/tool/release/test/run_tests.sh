@@ -285,6 +285,33 @@ check "E01-S05 the dry run shows the +10 version" has "the release takes 3.0.0+1
 check "E01-S05 the GO checklist is printed" has "GO checklist for v3.0.0+10020"
 check "E01-S05 the dry run commits, tags and writes nothing" REL_TRAILER_CHECK
 check "E01-S05 the dry run leaves origin without a tag" bash -c "[[ -z \"\$(git -C '$R' ls-remote --tags origin)\" ]]"
+# Level 2 smoke (a-h + logcat gate): a file that lists its required checks must pass every one of them, and a run that
+# logged a crash of the app is refused even when every check passed. A plain a-d file (above) still counts.
+l2_smoke() { # l2_smoke <repo> <failed check or ""> <logcat_clean true|false>
+  python3 -I -c 'import json, sys
+sha, out, failed, clean = sys.argv[1:5]
+checks = {k: {"name": k, "pass": k != failed, "note": ""} for k in "abcdefgh"}
+json.dump({"commit": sha, "version_code": 10010, "device_model": "Test Phone", "time_utc": "2026-01-01T00:00:00Z",
+           "checks": checks, "required_checks": list("abcdefgh"), "logcat_clean": clean == "true",
+           "pass": clean == "true" and not failed}, open(out, "w"))' \
+    "$(git -C "$1" rev-parse HEAD)" "$OC_SMOKE_RESULT_DIR/smoke-$(git -C "$1" rev-parse HEAD).json" "$2" "$3"
+}
+REL="$R/scripts/native-release.sh"
+l2_smoke "$R" "" true
+expect "L2-SMOKE-030 a passing a-h smoke with a clean logcat is accepted" 0 bash "$REL" --no-build
+l2_smoke "$R" h true
+expect "L2-SMOKE-031 a smoke whose check h failed is refused" 1 bash "$R/scripts/native-release.sh" --no-build
+check "L2-SMOKE-031 the refusal names check h" has "failed or missing checks: h"
+python3 -I -c 'import json, sys; p = sys.argv[1]; r = json.load(open(p)); del r["checks"]["e"]; r["pass"] = True
+json.dump(r, open(p, "w"))' "$OC_SMOKE_RESULT_DIR/smoke-$(git -C "$R" rev-parse HEAD).json"
+expect "L2-SMOKE-032 a smoke that lists e as required but has no e is refused" 1 bash "$REL" --no-build
+check "L2-SMOKE-032 the refusal names check e" has "failed or missing checks: e"
+l2_smoke "$R" "" false
+expect "L2-SMOKE-033 a smoke whose logcat showed a crash is refused" 1 bash "$R/scripts/native-release.sh" --no-build
+check "L2-SMOKE-033 the refusal names the crash" has "the app crashed or froze during the smoke"
+pass_smoke "$R"
+expect "L2-SMOKE-034 the smoke's own self-tests pass" 0 python3 -I -m unittest discover -s "$NATIVE/tool/qa" \
+  -p test_release_smoke.py
 OC_FAKE_GUARDS_SKIPPED=2 expect "B-CI-310 a candidate with skipped guards is refused" 1 bash "$R/scripts/native-release.sh" --no-build
 check "B-CI-310 the refusal names the skipped guards" has "2 guard test(s) skipped because their references were not fetched"
 OC_FAKE_LANE=fast expect "B-CI-301 a non-candidate PASS is refused as a release candidate" 1 bash "$R/scripts/native-release.sh" --no-build

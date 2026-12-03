@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Release smoke: four checks on ONE connected Android device or emulator, and a small result file.
+"""Release smoke: eight walkthroughs on ONE connected Android device or emulator, a logcat crash gate, a result file.
 
     native/tool/qa/release_smoke.sh --new-apk <build.apk> [--previous-apk <old.apk>] [--out DIR] [--commit SHA]
     optional env: OC_SMOKE_SERVER (shown name of a saved connection for checks c and d), OC_SMOKE_PROJECT
@@ -14,17 +14,34 @@ this repository's own words files (ui/words), so a renamed button changes the sc
 Checks, in order (a later check still runs after an earlier one fails, so one run reports everything):
   a  install: the new APK goes over the installed build (adb install -r, never uninstall) and the app opens with its
      conversations still there. What the person owns is whatever the Conversations screen shows before the install
-     that is not one of the app's own words; every such text must still be there after it.
+     that is not one of the app's own words; every such text must still be there after it. No update prompt or
+     What's new shows twice at once, offers the version just installed, or comes back after it was closed.
   b  server: Settings > Server > This phone says the phone's own server is running (it is started with the Start button when off).
-  c  reply: New conversation, a prompt that asks for one exact word, Start, and that word comes back as a reply.
+  c  reply: New conversation, a prompt that asks for one exact word, Start, and that word comes back as a reply; then
+     Back to Conversations, and the conversation opened again still shows the word.
   d  permission: a fresh New conversation and a prompt that makes the agent write one file; every permission question
      that follows is answered with "Allow once" (at most six: an agent may also ask to read or list), the questions
      go away and the run goes on.
+  e  conversations: Conversations scrolls down and back, the Running filter goes on and off, Needs you opens when it
+     is shown, Search finds a conversation by a word of its title, All conversations opens, and each Back lands on
+     Conversations with its title, Search, Settings and New conversation.
+  f  agents: Settings > Agent > Agents on this phone lists the agents (names from the agent pins), one agent's sheet
+     opens and Back closes it, and Back leads to Conversations.
+  g  settings: Settings > This app > Appearance, Settings > Server > Servers and Settings > Help > About each open and
+     Back leads to Conversations with nothing of its top bar missing.
+  h  relaunch: am force-stop, a cold start, and the conversations are all still there on two looks in a row.
+  logcat: cleared before check a and read after check h; a FATAL EXCEPTION of the app, an ANR of the app or Compose's
+     IllegalArgumentException (a lazy list key "was already used", LookaheadPassDelegate) fails the run even when the
+     screen recovered. Only the exception's class is written, never its message.
+
+On a failed check its screen is kept: <out>/failure-<check>.xml (uiautomator) and, on an emulator only, the screenshot
+<out>/failure-<check>.png. A physical phone is never photographed, and its XML is kept only while the app is on top.
 
 Result file: <out>/smoke-<commit>.json with the commit, the installed version code, the device model, the time, the
-APK's sha256 and each check's pass or fail ("pass": true only when all four passed). scripts/native-release.sh refuses
-to go on without such a file for its HEAD commit.
-Exit: 0 all four passed, 1 a check failed, 2 could not run (no device, no APK, no adb).
+APK's sha256, each check's pass or fail, "required_checks" (a-h) and "logcat_clean" ("pass": true only when every
+required check passed and logcat_clean is true). scripts/native-release.sh refuses to go on without such a file for
+its HEAD commit.
+Exit: 0 all passed, 1 a check or the logcat gate failed, 2 could not run (no device, no APK, no adb).
 """
 import argparse, datetime, glob, hashlib, json, os, re, secrets, shutil, subprocess, sys, time
 import xml.etree.ElementTree as ET
@@ -103,6 +120,7 @@ class Node:
     def __init__(self, el):
         a = el.attrib
         self.text, self.desc, self.cls = a.get('text', ''), a.get('content-desc', ''), a.get('class', '')
+        self.pkg = a.get('package', '')
         m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', a.get('bounds', ''))
         self.box = tuple(int(x) for x in m.groups()) if m else (0, 0, 0, 0)
 
@@ -167,6 +185,26 @@ def swipe_up():
     adb('shell', 'input', 'swipe', str(w // 2), str(int(h * 0.75)), str(w // 2), str(int(h * 0.3)), '350')
 
 
+def swipe_down():
+    w, h = screen_size()
+    adb('shell', 'input', 'swipe', str(w // 2), str(int(h * 0.3)), str(w // 2), str(int(h * 0.75)), '350')
+
+
+def back():
+    shell('input', 'keyevent', 'KEYCODE_BACK')
+    time.sleep(1.5)
+
+
+def labels(nodes):
+    return {n.label().strip() for n in nodes if n.label().strip()}
+
+
+def word_pattern(key):
+    """A regex for a word with placeholders: "Version %1$s is ready" matches "Version 3.0.6 is ready"."""
+    parts = re.split(r'%(?:\d+\$)?[sd]', word(key).strip())
+    return re.compile('^' + '.+'.join(re.escape(p) for p in parts) + '$')
+
+
 def screen_size():
     m = re.search(r'(\d+)x(\d+)', shell('wm', 'size'))
     return (int(m.group(1)), int(m.group(2))) if m else (1080, 2400)
@@ -188,25 +226,66 @@ def launch():
     shell('monkey', '-p', PKG, '-c', 'android.intent.category.LAUNCHER', '1')
 
 
-def conversations_screen(timeout=90):
-    # The title can be drawn before the page's own buttons on a loaded device: wait for the title AND the + button.
+def home_ready(nodes):
+    """The Conversations screen: its title AND its + button (the title can be drawn first on a loaded device)."""
     new = (word('chatsHomeNewChat'), word('chatsHomeNewShort'))
-    v, nodes = wait_for('Conversations', timeout,
-                        lambda ns: find(ns, word('chatsHomeTitle')) and (find(ns, new[0]) or find(ns, new[1])))
+    return bool(find(nodes, word('chatsHomeTitle')) and (find(nodes, new[0]) or find(nodes, new[1])))
+
+
+def conversations_screen(timeout=90):
+    v, nodes = wait_for('Conversations', timeout, home_ready)
     if not v:
         raise Fail(f'the app did not show "{word("chatsHomeTitle")}" within {timeout} s (is the phone unlocked and the app past its setup?)')
     return nodes
 
 
-def user_texts(nodes):
-    """Texts on the Conversations screen that are the person's own: a row's title (a row can be one label "title,
-    status, 2 min ago", whose time changes between two looks), never one of the app's words, a time or the box."""
-    out = set()
+def missing_chrome(nodes):
+    """The Conversations top bar's parts that are not on screen: its title, Search and Settings, and the + button."""
+    want = [word('chatsHomeTitle'), word('kitTopBarSearch'), word('librarySettingsTitle')]
+    gone = [w for w in want if not find(nodes, w)]
+    if not (find(nodes, word('chatsHomeNewChat')) or find(nodes, word('chatsHomeNewShort'))):
+        gone.append(word('chatsHomeNewChat'))
+    return gone
+
+
+def back_to_home(steps=6):
+    """Back, one press at a time, until Conversations shows (never Back on Conversations itself: it would exit)."""
+    for _ in range(steps):
+        nodes = screen()
+        if home_ready(nodes):
+            return nodes
+        back()
+    v, nodes = wait_for('Conversations', 20, home_ready)
+    if not v:
+        raise Fail(f'{steps} presses of Back did not lead to "{word("chatsHomeTitle")}"')
+    return nodes
+
+
+def home_settled(what):
+    """Conversations, with nothing of its top bar missing after [what]."""
+    nodes = back_to_home()
+    gone = missing_chrome(nodes)
+    if gone:
+        v, nodes = wait_for('chrome', 15, lambda ns: not missing_chrome(ns))
+        if not v:
+            raise Fail(f'after {what} Conversations has no "{missing_chrome(nodes)[0]}"')
+    return nodes
+
+
+def user_rows(nodes):
+    """(text, node) for the person's own texts on the Conversations screen: a row's title (a row can be one label
+    "title, status, 2 min ago", whose time changes between two looks), never one of the app's words, a time or the
+    box."""
+    out = []
     for n in nodes:
         t = n.label().strip().split(', ')[0].strip()
         if len(t) >= 3 and not apps_words(t) and not re.search(r'\d', t) and not n.cls.endswith('EditText'):
-            out.add(t)
+            out.append((t, n))
     return out
+
+
+def user_texts(nodes):
+    return {t for t, _ in user_rows(nodes)}
 
 
 def installed_code():
@@ -253,10 +332,67 @@ def check_a(new_apk, previous_apk, ctx):
     lost = sorted(before - after)
     if lost:
         raise Fail(f'{len(lost)} of {len(before)} conversation texts were gone after the update, for instance "{lost[0][:60]}"')
-    return f'updated {have} -> {ctx["version_code"]}; {len(before)} of the person\'s own texts still there'
+    prompts = no_prompt_loop()
+    return f'updated {have} -> {ctx["version_code"]}; {len(before)} of the person\'s own texts still there; {prompts}'
 
 
-def open_this_phone():
+PROMPTS = {'appUpdateReadyTitle': 'appUpdateNotNow', 'appUpdateInstallReadyTitle': 'appUpdateNotNow',
+           'whatsNewTitle': 'whatsNewClose'}
+
+
+def prompts_on(nodes):
+    """-> {word key: count} of the update prompts and What's new titles on screen."""
+    pats = {k: word_pattern(k) for k in PROMPTS}
+    seen = {}
+    for n in nodes:
+        for k, p in pats.items():
+            if p.match(n.label().strip()):
+                seen[k] = seen.get(k, 0) + 1
+    return seen
+
+
+def installed_name():
+    m = re.search(r'versionName=(\S+)', shell('dumpsys', 'package', PKG))
+    return m.group(1) if m else ''
+
+
+def look_for_prompts(looks, name):
+    """Looks [looks] times, 3 s apart; fails on a prompt shown twice at once or one offering the installed version."""
+    seen = {}
+    for _ in range(looks):
+        nodes = screen()
+        for k, count in prompts_on(nodes).items():
+            if count > 1:
+                raise Fail(f'"{word(k).split("%")[0].strip()}" showed {count} times at once after the update')
+            offers = [n for n in nodes if word_pattern(k).match(n.label().strip()) and name and name in n.label()]
+            if k != 'whatsNewTitle' and offers:
+                raise Fail(f'an update prompt offers version {name}, the version just installed (an update loop)')
+            seen[k] = nodes
+        time.sleep(3)
+    return seen
+
+
+def no_prompt_loop():
+    """After the update: no prompt twice at once, none offering the installed version, none back after Close."""
+    name = installed_name()
+    seen = look_for_prompts(3, name)
+    if not seen:
+        return 'no update prompt'
+    for k, nodes in seen.items():
+        close = find(screen(), word(PROMPTS[k]))
+        if close:
+            tap(close[0])
+        else:
+            back()
+    launch()
+    conversations_screen()
+    again = look_for_prompts(2, name)
+    for k in again:
+        raise Fail(f'"{word(k).split("%")[0].strip()}" came back after it was closed and the app opened again')
+    return f'{len(seen)} prompt(s) shown once and closed'
+
+
+def open_settings():
     nodes = conversations_screen(30)
     s = find(nodes, word('librarySettingsTitle'))
     if not s:
@@ -265,26 +401,37 @@ def open_this_phone():
     v, nodes = wait_for('Settings', 60, lambda ns: find(ns, word('settingsHubSearch'), exact=False))
     if not v:
         raise Fail('Settings did not open')
-    # Settings lists the "Server" group (its second line names the server, e.g. "This phone · Connected"); the
-    # "This phone" row is inside that group.
-    server_row = word('settingsHubServer')
+    return nodes
+
+
+def open_in_settings(group_key, row_key):
+    """Settings > group > row. Settings lists groups (the "Server" group's second line names the server, e.g. "This
+    phone · Connected"); the row is inside its group. -> the labels on screen just before the row was tapped."""
+    nodes = open_settings()
+    group, row = word(group_key), word(row_key)
     for _ in range(8):
-        hit = find(nodes, server_row)
+        hit = find(nodes, group)
         if hit:
             tap(hit[0])
             break
         swipe_up()
         nodes = screen()
     else:
-        raise Fail(f'no "{server_row}" row in Settings')
-    v, nodes = wait_for('This phone row', 20, lambda ns: row_titles(ns, word('settingsV3ThisPhone')))
+        raise Fail(f'no "{group}" row in Settings')
+    v, nodes = wait_for(f'{row} row', 20, lambda ns: row_titles(ns, row))
     for _ in range(6):
         if v:
+            before = labels(nodes)
             tap(v[0])
-            return
+            return before
         swipe_up()
-        v = row_titles(screen(), word('settingsV3ThisPhone'))
-    raise Fail(f'no "{word("settingsV3ThisPhone")}" row under Settings > {server_row}')
+        nodes = screen()
+        v = row_titles(nodes, row)
+    raise Fail(f'no "{row}" row under Settings > {group}')
+
+
+def open_this_phone():
+    open_in_settings('settingsHubServer', 'settingsV3ThisPhone')
 
 
 def check_b(ctx):
@@ -308,9 +455,11 @@ def check_b(ctx):
     return 'already running'
 
 
-def new_conversation():
+def new_conversation(ctx=None):
     launch()
     nodes = conversations_screen()
+    if ctx is not None:
+        ctx['home_before'] = user_texts(nodes)
     nc = find(nodes, word('chatsHomeNewChat')) or find(nodes, word('chatsHomeNewShort'))
     if not nc:
         raise Fail(f'no "{word("chatsHomeNewChat")}" button')
@@ -412,14 +561,33 @@ def send(composer, text):
 
 
 def check_c(ctx):
-    composer = new_conversation()
+    composer = new_conversation(ctx)
     ctx['composer'] = composer
     tok = 'OK-' + secrets.token_hex(3)
     send(composer, f'Reply with exactly this word and nothing else: {tok}')
     v, _ = wait_for('reply', 150, lambda ns: [n for n in ns if n.label().strip() == tok])
     if not v:
         raise Fail(f'no reply that is exactly "{tok}" within 150 s (was it sent, and does the server have a working model?)')
-    return 'the reply came back'
+    reopen(tok, ctx.get('home_before', set()))
+    return 'the reply came back, and it was still there when the conversation was opened again from Conversations'
+
+
+def reopen(tok, before):
+    """Back to Conversations, then open the new conversation again (the row that was not there before, else the top
+    rows) until one shows [tok]."""
+    nodes = back_to_home()
+    v, nodes = wait_for('new row', 30, lambda ns: [n for t, n in user_rows(ns) if t not in before])
+    rows = sorted(v or [n for _, n in user_rows(nodes)], key=lambda n: n.box[1])[:3]
+    if not rows:
+        raise Fail('Conversations shows no conversation to open again after the reply')
+    for row in rows:
+        tap(row)
+        hit, _ = wait_for('reply again', 30, lambda ns: [n for n in ns if n.label().strip() == tok])
+        if hit:
+            back_to_home()
+            return
+        back_to_home()
+    raise Fail(f'opened again from Conversations, no conversation showed the reply "{tok}"')
 
 
 MAX_QUESTIONS = 6
@@ -449,6 +617,327 @@ def check_d(ctx):
     return f'{answered} permission question(s) answered with Allow once, the run went on'
 
 
+# ---- e  conversations: scroll, filters, Search, All conversations ---------------------------------------------
+def check_e(ctx):
+    launch()
+    nodes = conversations_screen()
+    mine = user_texts(nodes)
+    for _ in range(3):
+        swipe_up()
+    for _ in range(4):
+        swipe_down()
+    home_settled('scrolling down and back up')
+    done = [running_filter(mine)]
+    done.append(needs_you())
+    done.append(search(mine))
+    done.append(all_conversations())
+    return '; '.join(done)
+
+
+def running_chip(nodes):
+    count = word_pattern('chatsHomeRunningCount')
+    return [n for n in nodes if n.label().strip() == word('chatsHomeRunning') or count.match(n.label().strip())]
+
+
+def running_filter(mine):
+    v, nodes = wait_for('Running filter', 20, running_chip)
+    if not v:
+        raise Fail(f'no "{word("chatsHomeRunning")}" filter on Conversations')
+    before = labels(nodes)
+    tap(v[0])
+    v, nodes = wait_for('filtered', 15, lambda ns: labels(ns) != before)
+    if not v:
+        raise Fail(f'"{word("chatsHomeRunning")}" changed nothing on Conversations')
+    # Off again: the chip itself, or "Show all conversations" on the empty page it can leave.
+    off = find(nodes, word('chatsHomeShowAll')) or running_chip(nodes)
+    if not off:
+        raise Fail(f'with "{word("chatsHomeRunning")}" on there is no way back to every conversation')
+    tap(off[0])
+    v, nodes = wait_for('all again', 30, lambda ns: home_ready(ns) and mine <= user_texts(ns))
+    if not v:
+        lost = sorted(mine - user_texts(nodes))
+        raise Fail(f'after "{word("chatsHomeRunning")}" off, "{(lost or ["?"])[0][:60]}" did not come back')
+    return 'Running on and off'
+
+
+def needs_you():
+    nodes = screen()
+    hit = [n for n in nodes if n.label().strip().startswith(word('chatsHomeNeedsYou'))]
+    if not hit:
+        return f'no "{word("chatsHomeNeedsYou")}" (nothing waits for the person)'
+    before = labels(nodes)
+    tap(hit[0])
+    v, _ = wait_for('needs you', 15, lambda ns: labels(ns) != before)
+    if not v:
+        raise Fail(f'"{word("chatsHomeNeedsYou")}" opened nothing')
+    home_settled(f'"{word("chatsHomeNeedsYou")}"')
+    return f'"{word("chatsHomeNeedsYou")}" opened and closed'
+
+
+def search(mine):
+    nodes = screen()
+    s = find(nodes, word('kitTopBarSearch'))
+    if not s:
+        raise Fail(f'no "{word("kitTopBarSearch")}" on Conversations')
+    tap(s[0])
+    v, nodes = wait_for('search box', 20, lambda ns: [n for n in ns if n.cls.endswith('EditText')])
+    if not v:
+        raise Fail(f'"{word("kitTopBarSearch")}" opened no search box')
+    words = sorted({w for t in mine for w in re.findall(r'[A-Za-z]{4,}', t)})
+    if words:
+        q = words[0]
+        tap(v[0])
+        type_text(q)
+        hit, _ = wait_for('search hit', 30, lambda ns: [n for n in ns if q.lower() in n.label().lower()
+                                                        and not n.cls.endswith('EditText')])
+        if not hit:
+            raise Fail(f'Search for "{q}", a word of a conversation title, found nothing')
+    home_settled(f'"{word("kitTopBarSearch")}"')
+    return f'Search found "{words[0]}"' if words else 'Search opened (no title word to look for)'
+
+
+def all_conversations():
+    title = word('chats_all_title')
+    nodes = screen()
+    link = [n for n in nodes if n.label().strip().startswith(title)]
+    if not link:
+        raise Fail(f'no "{title}" on Conversations')
+    tap(max(link, key=lambda n: n.box[3]))
+    v, _ = wait_for(title, 30, lambda ns: find(ns, title) and not home_ready(ns))
+    if not v:
+        raise Fail(f'"{title}" did not open')
+    home_settled(f'"{title}"')
+    return f'"{title}" opened and Back came home'
+
+
+# ---- f  agents hub ----------------------------------------------------------------------------------------------
+def agent_names():
+    with open(os.path.join(NATIVE, 'engine', 'agents', 'pins', 'agent-pins.json')) as fh:
+        return {a['name'] for a in json.load(fh)['agents'] if a.get('name')}
+
+
+def agent_tiles(nodes, names):
+    return [n for n in nodes if n.label().strip().split(',')[0].split('\n')[0].strip() in names]
+
+
+def check_f(ctx):
+    launch()
+    conversations_screen()
+    open_in_settings('settingsHubGroupAgent', 'settingsV3AgentsOnPhone')
+    names = agent_names()
+    looking, failed = word('agentsChecking'), word('agentsHubAgentsFailed')
+    v, nodes = wait_for('agents', 90, lambda ns: find(ns, failed) or (not find(ns, looking) and agent_tiles(ns, names)))
+    if find(nodes, failed):
+        raise Fail(f'the agents hub says "{failed[:60]}"')
+    if not v:
+        raise Fail(f'"{word("agentsSectionTitle")}" listed no agent within 90 s')
+    v = agent_tiles(nodes, names)
+    listed = {n.label().strip().split(',')[0].split('\n')[0].strip() for n in v}
+    tile = min(v, key=lambda n: n.box[1])
+    name = tile.label().strip().split(',')[0].split('\n')[0].strip()
+    before = labels(nodes)
+    tap(tile)
+    opened, _ = wait_for('agent sheet', 20, lambda ns: labels(ns) != before)
+    if not opened:
+        raise Fail(f'tapping {name} opened nothing')
+    back()
+    v, nodes = wait_for('hub again', 20, lambda ns: listed <= {n.label().strip().split(',')[0].split('\n')[0].strip()
+                                                               for n in agent_tiles(ns, names)})
+    if not v:
+        raise Fail(f'Back from {name}\'s sheet did not come back to the agents list')
+    home_settled('the agents hub')
+    return f'{len(listed)} agent(s) listed; {name}\'s sheet opened and closed'
+
+
+# ---- g  settings pages ------------------------------------------------------------------------------------------
+SETTINGS_WALK = (('settingsHubGroupThisApp', 'e7AppearanceTitle'), ('settingsHubServer', 'settingsV3Servers'),
+                 ('settingsHubGroupHelp', 'aboutTitle'))
+
+
+def check_g(ctx):
+    launch()
+    conversations_screen()
+    for group, row in SETTINGS_WALK:
+        before = open_in_settings(group, row)
+        page = word(row)
+        v, _ = wait_for(page, 30, lambda ns: labels(ns) != before and find(ns, page))
+        if not v:
+            raise Fail(f'Settings > {word(group)} > {page} did not open')
+        home_settled(f'Settings > {page}')
+    return 'Appearance, Servers and About opened; Back came home each time with the whole top bar'
+
+
+# ---- h  force-stop and a cold start -----------------------------------------------------------------------------
+def check_h(ctx):
+    launch()
+    before = user_texts(conversations_screen())
+    if not before:
+        raise Fail('Conversations shows no conversation to keep across a force-stop')
+    shell('am', 'force-stop', PKG)
+    time.sleep(2)
+    if shell('pidof', PKG).strip():
+        raise Fail('the app was still running after am force-stop')
+    launch()
+    conversations_screen()
+    for look in (1, 2):  # two looks in a row: settled, not a first frame that later loses rows
+        v, nodes = wait_for('settled', 30, lambda ns: home_ready(ns) and before <= user_texts(ns))
+        if not v:
+            lost = sorted(before - user_texts(nodes))
+            raise Fail(f'after a cold start "{(lost or ["?"])[0][:60]}" was gone (look {look})')
+        time.sleep(3)
+    gone = missing_chrome(nodes)
+    if gone:
+        raise Fail(f'after a cold start Conversations has no "{gone[0]}"')
+    return f'{len(before)} of the person\'s own texts still there after a force-stop and a cold start'
+
+
+CHECK_NAMES = {
+    'a': 'update over the previous build keeps the conversations',
+    'b': "the phone's own server starts",
+    'c': 'a prompt gets a reply that stays after reopening',
+    'd': 'a permission question is answered and the run goes on',
+    'e': 'Conversations scrolls, filters, searches and opens All conversations',
+    'f': 'the agents hub lists the agents and an agent sheet opens and closes',
+    'g': 'Appearance, Servers and About open and Back comes home',
+    'h': 'the conversations survive a force-stop and a cold start',
+}
+REQUIRED_CHECKS = tuple(sorted(CHECK_NAMES))
+
+
+# ---- the logcat gate --------------------------------------------------------------------------------------------
+_STACK = re.compile(r'(\tat |:\s+at |Caused by:|\.\.\. \d+ more)')
+_EXC = re.compile(r'\b((?:[a-z_][\w$]*\.)+[A-Z][\w$]*(?:Exception|Error))\b')
+
+
+def _own(process):
+    return process.startswith(PKG)
+
+
+def logcat_findings(text):
+    """-> [{'kind': 'fatal'|'anr'|'compose', 'what': <exception class, package or marker>}] for the app in [text]. A
+    FATAL EXCEPTION counts when its Process line is the app (or it has none); another app's crash is not the app's.
+    Only class names and markers are kept, never an exception's message."""
+    lines = text.splitlines()
+    found = []
+
+    def add(kind, what):
+        if {'kind': kind, 'what': what} not in found:
+            found.append({'kind': kind, 'what': what})
+    for i, ln in enumerate(lines):
+        if 'FATAL EXCEPTION' in ln:
+            after = lines[i + 1:i + 8]
+            proc = next((m.group(1) for m in (re.search(r'Process: ([^\s,]+)', x) for x in after) if m), None)
+            exc = next((m.group(1) for m in (_EXC.search(x) for x in after if 'Process:' not in x) if m), 'unknown')
+            if proc is None or _own(proc):
+                add('fatal', exc)
+        m = re.search(r'ANR in (\S+)', ln)
+        if m and _own(m.group(1)):
+            add('anr', m.group(1))
+        if 'IllegalArgumentException' in ln:
+            trace = [ln]
+            for x in lines[i + 1:i + 60]:
+                if not _STACK.search(x):
+                    break
+                trace.append(x)
+            if any('was already used' in x for x in trace):
+                add('compose', 'IllegalArgumentException: a lazy list key was already used')
+            elif any('LookaheadPassDelegate' in x for x in trace):
+                add('compose', 'IllegalArgumentException in LookaheadPassDelegate')
+    return found
+
+
+def _exec(args, timeout=120):
+    return subprocess.run([ADB, '-s', SERIAL, *args], capture_output=True, timeout=timeout)
+
+
+def logcat_clear():
+    try:
+        return _exec(['logcat', '-c'], 60).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def logcat_gate(cleared):
+    """-> {'clean', 'found', 'note'}. A log that could not be cleared or read is never clean."""
+    if not cleared:
+        return {'clean': False, 'found': [], 'note': 'adb logcat -c failed, so the log cannot prove a clean run'}
+    try:
+        p = _exec(['logcat', '-d'], 180)
+    except (OSError, subprocess.SubprocessError) as e:
+        return {'clean': False, 'found': [], 'note': f'adb logcat -d failed: {type(e).__name__}'}
+    if p.returncode != 0:
+        return {'clean': False, 'found': [], 'note': 'adb logcat -d failed'}
+    found = logcat_findings(p.stdout.decode('utf-8', 'replace'))
+    if not found:
+        return {'clean': True, 'found': [], 'note': 'no crash, ANR or Compose key error of the app'}
+    return {'clean': False, 'found': found, 'note': '; '.join(f'{f["kind"]}: {f["what"]}' for f in found)}
+
+
+# ---- failure dumps ----------------------------------------------------------------------------------------------
+def is_emulator():
+    props = {p: shell('getprop', p).strip() for p in ('ro.boot.qemu', 'ro.kernel.qemu', 'ro.hardware')}
+    return '1' in (props['ro.boot.qemu'], props['ro.kernel.qemu']) or props['ro.hardware'] in ('ranchu', 'goldfish')
+
+
+def dump_failure(out_dir, key):
+    """failure-<key>.xml and, on an emulator, failure-<key>.png. A physical phone is never photographed and its XML
+    is kept only when every node on it is the app's (AGENTS.md: only this app's screens, text only)."""
+    written = []
+    try:
+        emulator = is_emulator()
+        adb('shell', 'uiautomator', 'dump', DUMP)
+        xml = _exec(['exec-out', 'cat', DUMP], 60).stdout
+        try:
+            pkgs = {e.get('package', '') for e in ET.fromstring(xml.decode('utf-8', 'replace')).iter('node')}
+        except ET.ParseError:
+            pkgs = set()
+        if xml and (emulator or (pkgs and pkgs <= {PKG})):
+            path = os.path.join(out_dir, f'failure-{key}.xml')
+            with open(path, 'wb') as fh:
+                fh.write(xml)
+            written.append(path)
+        if emulator:
+            png = _exec(['exec-out', 'screencap', '-p'], 60).stdout
+            if png:
+                path = os.path.join(out_dir, f'failure-{key}.png')
+                with open(path, 'wb') as fh:
+                    fh.write(png)
+                written.append(path)
+    except Exception as e:  # a dump that fails never changes a check's verdict
+        print(f'       could not keep the screen of {key}: {type(e).__name__}')
+    return written
+
+
+def run_checks(plan, out_dir, dump=None):
+    """Runs every (key, name, fn) in order (a later check still runs after an earlier one fails); a failed check
+    leaves its screen in out_dir. -> {key: {'name', 'pass', 'note'}}."""
+    dump = dump or dump_failure
+    results = {}
+    for key, name, fn in plan:
+        try:
+            note = fn()
+            results[key] = {'name': name, 'pass': True, 'note': note}
+            print(f'  PASS {key}  {name}: {note}')
+            continue
+        except Fail as e:
+            results[key] = {'name': name, 'pass': False, 'note': str(e)}
+        except Exception as e:  # a tool error is a failed check, never a pass
+            results[key] = {'name': name, 'pass': False, 'note': f'{type(e).__name__}: {str(e)[:160]}'}
+        print(f'  FAIL {key}  {name}: {results[key]["note"]}')
+        for path in dump(out_dir, key):
+            print(f'       kept {os.path.basename(path)}')
+    return results
+
+
+def build_result(commit, version_code, model, apk_sha256, time_utc, checks, logcat):
+    """The result file: "pass" only when every check a-h is there and passed AND logcat_clean is true."""
+    clean = logcat.get('clean') is True
+    ok = clean and all((checks.get(k) or {}).get('pass') is True for k in REQUIRED_CHECKS)
+    return {'commit': commit, 'version_code': version_code, 'device_model': model, 'apk_sha256': apk_sha256,
+            'time_utc': time_utc, 'checks': checks, 'required_checks': list(REQUIRED_CHECKS),
+            'logcat_clean': clean, 'logcat': logcat, 'pass': ok}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--new-apk', required=True)
@@ -470,32 +959,24 @@ def main():
         die('the device in OC_SMOKE_SERIAL is not online (adb get-state)')
     model = shell('getprop', 'ro.product.model').strip() or 'unknown'
     print(f'release smoke: commit {commit[:10]}, device model {model}')
-    ctx = {}
-    results = {}
-    for key, name, fn in (('a', 'update over the previous build keeps the conversations', lambda: check_a(a.new_apk, a.previous_apk, ctx)),
-                          ('b', "the phone's own server starts", lambda: check_b(ctx)),
-                          ('c', 'a prompt gets a reply', lambda: check_c(ctx)),
-                          ('d', 'a permission question is answered and the run goes on', lambda: check_d(ctx))):
-        try:
-            note = fn()
-            results[key] = {'name': name, 'pass': True, 'note': note}
-            print(f'  PASS {key}  {name}: {note}')
-        except Fail as e:
-            results[key] = {'name': name, 'pass': False, 'note': str(e)}
-            print(f'  FAIL {key}  {name}: {e}')
-        except Exception as e:  # a tool error is a failed check, never a pass
-            results[key] = {'name': name, 'pass': False, 'note': f'{type(e).__name__}: {str(e)[:160]}'}
-            print(f'  FAIL {key}  {name}: {results[key]["note"]}')
-    sha = hashlib.sha256(open(a.new_apk, 'rb').read()).hexdigest()
-    ok = all(r['pass'] for r in results.values())
-    out = {'commit': commit, 'version_code': ctx.get('version_code') or installed_code(), 'device_model': model,
-           'apk_sha256': sha, 'time_utc': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
-           'checks': results, 'pass': ok}
     os.makedirs(a.out, exist_ok=True)
+    ctx = {}
+    cleared = logcat_clear()
+    plan = [(k, CHECK_NAMES[k], fn) for k, fn in (
+        ('a', lambda: check_a(a.new_apk, a.previous_apk, ctx)), ('b', lambda: check_b(ctx)),
+        ('c', lambda: check_c(ctx)), ('d', lambda: check_d(ctx)), ('e', lambda: check_e(ctx)),
+        ('f', lambda: check_f(ctx)), ('g', lambda: check_g(ctx)), ('h', lambda: check_h(ctx)))]
+    results = run_checks(plan, a.out)
+    gate = logcat_gate(cleared)
+    print(f'  {"PASS" if gate["clean"] else "FAIL"} logcat  {gate["note"]}')
+    sha = hashlib.sha256(open(a.new_apk, 'rb').read()).hexdigest()
+    out = build_result(commit, ctx.get('version_code') or installed_code(), model, sha,
+                       datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), results, gate)
     path = os.path.join(a.out, f'smoke-{commit}.json')
-    json.dump(out, open(path, 'w'), indent=2)
-    print(f'release smoke: {"PASS" if ok else "FAIL"}; result file {path}')
-    sys.exit(0 if ok else 1)
+    with open(path, 'w') as fh:
+        json.dump(out, fh, indent=2)
+    print(f'release smoke: {"PASS" if out["pass"] else "FAIL"}; result file {path}')
+    sys.exit(0 if out['pass'] else 1)
 
 
 if __name__ == '__main__':
