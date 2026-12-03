@@ -36,6 +36,7 @@ import io.github.eslamasabry.oc.ui.design.effects.LiquidEdge
 import io.github.eslamasabry.oc.ui.design.effects.LiquidJoin
 import io.github.eslamasabry.oc.ui.design.effects.LiquidRole
 import io.github.eslamasabry.oc.ui.kit.foundation.KitFrostState
+import io.github.eslamasabry.oc.ui.kit.foundation.KitFrostUse
 import io.github.eslamasabry.oc.ui.kit.foundation.LocalKitGlassBackdrop
 import io.github.eslamasabry.oc.ui.kit.platform.LocalKitPlatform
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitAppearance
@@ -124,6 +125,7 @@ internal fun kitLiquidFace(
     val programs = remember(platform) { KitLiquidJoin() }.programs(platform)
     val asking = kitLiquidOn() && source != null && programs != null
     val granted = kitLiquidClaim(role, source, asking, rank)
+    KitFrostUse(source, active = asking)
     if (!asking || source == null) return null
     val roles = LocalKitRoles.current
     val appearance = LocalKitAppearance.current

@@ -44,6 +44,11 @@ class KitSourceRestTest {
             mainClock.autoAdvance = false
             setContent {
                 val s = rememberKitFrostState().also { state = it }
+                // A frost source records only while an active consumer uses it.
+                androidx.compose.runtime.DisposableEffect(s) {
+                    s.acquire()
+                    onDispose { s.release() }
+                }
                 Box(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxSize().kitFrostSource(s)) { Box(Modifier.size(40.dp).background(content)) }
                     // A pane over the recording: it reads the count, as every liquid pane's backdrop does.

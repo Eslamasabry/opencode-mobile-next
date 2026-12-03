@@ -126,6 +126,7 @@ public fun Modifier.kitBackdropVeil(
             if (veil.look != VeilLook.Blur) null
             else platform.frostEffect(FrostSpec(veil.sigmaDp, 1f, 0f), density * ChromeVeilPolicy.SAMPLE_SCALE)
         }
+    KitFrostUse(source, active = effect != null)
     val blur = rememberGraphicsLayer()
     val origin = remember { arrayOf(Offset.Zero) }
     return this.onGloballyPositioned { origin[0] = it.positionInRoot() }

@@ -85,6 +85,8 @@ internal class KitWordsFade private constructor(
      * edge for [KitWordsClear.Above]) over its lens rim [rim]. Records nothing onto this scope's canvas.
      */
     fun DrawScope.record(edge: Float, rim: Float, clearAbove: Boolean = false, clear: Float = 1f) {
+        // Skip copying while no consumer reads this faded copy; reading users subscribes to 0 -> 1 transitions.
+        if (faded != null && faded.users <= 0) return
         val from = layerOf()
         val origin = originOf()
         sync()
@@ -133,7 +135,7 @@ internal class KitWordsFade private constructor(
 
     internal companion object {
         fun of(source: KitFrostState, layer: GraphicsLayer, side: KitWordsClear): KitWordsFade {
-            val copy = KitFrostState(layer)
+            val copy = KitFrostState(layer, parent = source)
             return KitWordsFade(
                 side, layer, { source.layer }, { source.version; source.sourceOrigin }, { source.version },
                 { copy.sourceOrigin = source.sourceOrigin }, { copy.version++ }, copy, null,
