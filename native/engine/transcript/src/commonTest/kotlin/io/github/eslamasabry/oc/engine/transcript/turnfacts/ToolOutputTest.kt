@@ -165,6 +165,33 @@ class ToolOutputTest {
     }
 
     @Test
+    fun `B-CHAT-114 oversized JSON string skips artifact decoding while keeping text and explicit files`() {
+        val padding = "a".repeat(64 * 1024)
+        val oversized = """  {"filePath":"shots/huge.png","padding":"$padding"}  """
+        val attached =
+            ToolOutputFile(
+                path = "attachments/kept.png",
+                filename = "kept.png",
+                mime = "image/png",
+                url = null,
+            )
+        val view =
+            toolOutputView(
+                ToolState(
+                    ToolStatus.Completed,
+                    output = oversized,
+                    outputFiles = persistentListOf(attached),
+                ),
+                "browser screenshot",
+            )
+        assertEquals(oversized, view.text)
+        assertEquals(
+            listOf(ToolArtifact("attachments/kept.png", null, "image/png", "kept.png")),
+            view.artifacts,
+        )
+    }
+
+    @Test
     fun `B-CHAT-115 a running command's output so far is kept as a bounded live tail`() {
         val metadata = obj("""{"output":"a\nb\nc\n"}""")
         val view = toolOutputView(ToolState(ToolStatus.Running, metadata = metadata), "bash")
