@@ -45,6 +45,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -253,7 +254,12 @@ public fun KitAlert(
                 val line = with(LocalDensity.current) { LocalKitTypography.current.style(TypeRole.Title).lineHeight.toDp() }
                 Box(Modifier.height(line), contentAlignment = Alignment.Center) { HeaderMarkSmall(it) }
             }
-            KitText(title, Modifier.weight(1f), role = TypeRole.Title, kind = KitTextKind.Frame)
+            KitText(
+                title,
+                Modifier.weight(1f).semantics { heading() },
+                role = TypeRole.Title,
+                kind = KitTextKind.Frame,
+            )
         }
         body?.let { KitText(it, role = TypeRole.Body, tone = TextTone.Secondary) }
         KitActionBlock(
@@ -267,7 +273,7 @@ public fun KitAlert(
 public object InputDialogRules {
     public fun result(initial: String, typed: String, submitted: Boolean): String? = if (!submitted || typed == initial) null else typed
 
-    /** The one validation line the dialog shows: none until the person typed or tried to submit. */
+    /** The one validation line the dialog shows: none until the person tries to submit. */
     public fun shownError(touched: Boolean, error: String?): String? = error?.takeIf { touched }
 }
 
@@ -278,8 +284,8 @@ public object InputDialogRules {
  * Secret input starts empty and is never saved or restored; a nonempty secret [initial] is refused.
  * [onResult] is called once: with the new text, or with null
  * when the person cancels or submits it unchanged (B-KIT-016). [validate] returns the error line, or null; it shows
- * once, under the field, after the person typed or tried to submit, and the confirm stays tappable (never a second
- * copy of the line under a disabled button).
+ * once, under the field, after the person tries to submit, and clears live once valid; the confirm stays tappable
+ * (never a second copy of the line under a disabled button).
  *
  * States: closed, open, invalid
  * Text: frame (title), reading (value)
@@ -320,8 +326,8 @@ private fun InputDialogContent(
         if (kind == KitFieldKind.Secret) remember { TextFieldState() } else rememberTextFieldState(initial)
     val focus = remember { FocusRequester() }
     val cancel = stringResource(Res.string.kitConfirmCancel)
-    // The validation line is said once, under the field, and only after the person typed or tried to submit (audit
-    // 2026-11-09 C06; as KitInputOperationDialog and KitInputFormDialog). A disabled confirm would print the same words
+    // The validation line is said once, under the field, and only after the person tries to submit (audit 2026-11-09
+    // C06; CX-075). It then clears live as the person fixes the value. A disabled confirm would print the same words
     // again under the button, so it stays tappable: submit checks again and answers nothing while the text is invalid.
     var touched by remember { mutableStateOf(false) }
     val error = InputDialogRules.shownError(touched, validate(state.text.toString()))
@@ -331,7 +337,7 @@ private fun InputDialogContent(
         if (validate(current) == null) onResult(InputDialogRules.result(initial, current, submitted = true))
     }
     KitDialogFrame(true, title, onDismissRequest = { onResult(null) }) {
-        KitText(title, role = TypeRole.Title, kind = KitTextKind.Frame)
+        KitText(title, Modifier.semantics { heading() }, role = TypeRole.Title, kind = KitTextKind.Frame)
         KitField(
             state = state,
             label = fieldLabel,
@@ -340,7 +346,6 @@ private fun InputDialogContent(
             imeAction = ImeAction.Done,
             focusRequester = focus,
             onSubmit = submit,
-            onTextChanged = { touched = true },
         )
         KitActionBlock(
             primary = KitAction(confirmLabel, onClick = submit),

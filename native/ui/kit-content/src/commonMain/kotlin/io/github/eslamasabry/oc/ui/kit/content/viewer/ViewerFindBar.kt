@@ -13,6 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.ui.design.tokens.Space
 import io.github.eslamasabry.oc.ui.design.type.TypeRole
@@ -81,7 +84,9 @@ internal fun ViewerFindBar(
         if (query.isNotEmpty()) {
             KitText(
                 count,
-                Modifier.padding(top = Space.S2.dp).testTag(KitViewerKeys.FIND_COUNT),
+                Modifier.padding(top = Space.S2.dp)
+                    .testTag(KitViewerKeys.FIND_COUNT)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
                 role = TypeRole.Secondary,
                 tabular = true,
             )
