@@ -2,8 +2,7 @@ pluginManagement {
     includeBuild("build-logic")
     repositories {
         google()
-        // Google's GCS copy of Maven Central first: CI runners hit repo.maven.apache.org HTTP 429 limits.
-        // Maven Central itself stays as the fallback.
+        // GCS mirror: avoids repo.maven.apache.org HTTP 429 on sharded CI runners; Maven Central stays the fallback.
         maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         mavenCentral()
         gradlePluginPortal()
@@ -32,7 +31,7 @@ dependencyResolutionManagement {
     repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
     repositories {
         google()
-        // Same GCS mirror as pluginManagement, with Maven Central itself as the fallback.
+        // GCS mirror: avoids repo.maven.apache.org HTTP 429 on sharded CI runners; Maven Central stays the fallback.
         maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         mavenCentral()
         // P12-FIX-LINUX-VOICE (plan 03 §0 settings, plan 10 §2.2): vendored, hash-pinned artifacts.
