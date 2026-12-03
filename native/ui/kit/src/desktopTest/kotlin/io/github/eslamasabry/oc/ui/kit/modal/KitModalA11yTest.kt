@@ -42,8 +42,8 @@ class KitModalA11yTest {
 
     private fun ComposeUiTest.assertHeading(title: String) {
         waitForIdle()
-        onAllNodes(hasText(title) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading), useUnmergedTree = true)
-            .assertCountEquals(1)
+        val heading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+        onAllNodes(hasText(title) and heading, useUnmergedTree = true).assertCountEquals(1)
     }
 
     @Test
@@ -58,7 +58,9 @@ class KitModalA11yTest {
 
     @Test
     fun `CX-038 an alert's title is a heading`() = runComposeUiTest {
-        setContent { Hosted { KitAlert(visible = true, title = "Server stopped", onDismissRequest = {}, body = "Retry.") } }
+        setContent {
+            Hosted { KitAlert(visible = true, title = "Server stopped", onDismissRequest = {}, body = "Retry.") }
+        }
         assertHeading("Server stopped")
     }
 
