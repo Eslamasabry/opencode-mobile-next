@@ -1,20 +1,23 @@
 package io.github.eslamasabry.oc.android.platform
 
+import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.FrameTagSnapshot
 import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.HiccupFrames
 
 /**
  * The main-thread hiccup sampler behind the developer switch `oc.dev.perfDebug`. While [isOn] says no there is no
  * thread and nothing is posted or read. Switched on, one low-priority daemon thread posts a ping to the main thread
  * ([postToMain]) and looks every 10 ms; a ping unanswered for more than [HiccupFrames.THRESHOLD_MS] has its top
- * frames taken once ([mainStack], written as `class.method:line` only), and when the ping is answered the stall and
- * those frames go to [onHiccup]. [sync] follows the switch: it starts the thread, or tells it to stop.
+ * frames taken once ([mainStack], written as `class.method:line` only) together with the tags of that moment
+ * ([tagNow]), and when the ping is answered the stall, those frames and those tags go to [onHiccup]. [sync] follows the
+ * switch: it starts the thread, or tells it to stop.
  */
 public class MainThreadHiccupSampler(
     private val isOn: () -> Boolean,
-    private val onHiccup: (stallMs: Long, frames: List<String>) -> Unit,
+    private val onHiccup: (stallMs: Long, frames: List<String>, tag: FrameTagSnapshot) -> Unit,
     private val postToMain: (Runnable) -> Unit,
     private val mainStack: () -> Array<StackTraceElement>,
     private val nowMs: () -> Long,
+    private val tagNow: () -> FrameTagSnapshot = { FrameTagSnapshot.Unknown },
     private val startThread: (Runnable) -> Thread = ::daemonThread,
 ) {
     /**
@@ -51,13 +54,14 @@ public class MainThreadHiccupSampler(
     }
 
     private fun sample(run: Run) {
-        val watch = HiccupWatch(HiccupFrames.THRESHOLD_MS, nowMs) { MainThreadStack.frames(mainStack()) }
+        val watch =
+            HiccupWatch(HiccupFrames.THRESHOLD_MS, nowMs, stack = { MainThreadStack.frames(mainStack()) }, tag = tagNow)
         try {
             while (run.live) {
                 watch.ping()
                 postToMain(watch.pong)
                 while (run.live && !watch.look()) Thread.sleep(TICK_MS)
-                watch.hiccup()?.let { onHiccup(it.stallMs, it.frames) }
+                watch.hiccup()?.let { onHiccup(it.stallMs, it.frames, it.tag) }
                 Thread.sleep(TICK_MS)
             }
         } catch (_: InterruptedException) {
@@ -81,19 +85,23 @@ public class MainThreadHiccupSampler(
 
 /**
  * One ping's bookkeeping, apart from any thread so it can be stepped by hand: [ping] starts a wait, [pong] (run on the
- * main thread) answers it, [look] takes the stack once the wait passes [thresholdMs], and [hiccup] says what the stall
- * was once [look] has seen the answer.
+ * main thread) answers it with the time it ran, [look] takes the stack and the [tag]s together once the wait passes
+ * [thresholdMs], and [hiccup] says what the stall was once [look] has seen the answer. Whether a stall is kept depends
+ * only on the measured answer time; a stall answered before any look saw it running has no stack (an empty list).
  */
 public class HiccupWatch(
     private val thresholdMs: Long,
     private val nowMs: () -> Long,
     private val stack: () -> List<String>,
+    private val tag: () -> FrameTagSnapshot = { FrameTagSnapshot.Unknown },
 ) {
-    public data class Hiccup(val stallMs: Long, val frames: List<String>)
+    /** A kept stall: its length, its top frames (empty when the stack was missed) and the tags taken with them. */
+    public data class Hiccup(val stallMs: Long, val frames: List<String>, val tag: FrameTagSnapshot)
 
     @Volatile private var answeredAt = NONE
     private var pingAt = NONE
     private var frames: List<String>? = null
+    private var stallTag: FrameTagSnapshot? = null
 
     /** Run by the main thread: the ping is answered. */
     public val pong: Runnable = Runnable { answeredAt = nowMs() }
@@ -101,18 +109,32 @@ public class HiccupWatch(
     public fun ping() {
         answeredAt = NONE
         frames = null
+        stallTag = null
         pingAt = nowMs()
     }
 
-    /** True once the main thread answered; before that, takes the main stack once the wait is past the threshold. */
+    /**
+     * True once the main thread answered; before that, takes the main stack and the tags once the wait is past the
+     * threshold. A missed stack's stall takes its tags when the answer is first seen, the nearest moment left.
+     */
     public fun look(): Boolean {
-        if (answeredAt != NONE) return true
-        if (frames == null && nowMs() - pingAt > thresholdMs) frames = stack()
+        if (answeredAt != NONE) {
+            if (stallTag == null && answeredAt - pingAt > thresholdMs) stallTag = tag()
+            return true
+        }
+        if (frames == null && nowMs() - pingAt > thresholdMs) {
+            stallTag = tag()
+            frames = stack()
+        }
         return false
     }
 
-    /** The answered ping as a hiccup, or null when the main thread answered in time. */
-    public fun hiccup(): Hiccup? = frames?.let { Hiccup(answeredAt - pingAt, it) }
+    /** The answered ping as a hiccup when it took longer than the threshold, or null when it answered in time. */
+    public fun hiccup(): Hiccup? {
+        val stallMs = answeredAt - pingAt
+        if (answeredAt == NONE || stallMs <= thresholdMs) return null
+        return Hiccup(stallMs, frames.orEmpty(), stallTag ?: tag())
+    }
 
     private companion object {
         const val NONE = -1L

@@ -19,6 +19,8 @@ import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.FrameStages
 import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.PerfDebug
 import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.PerfDebugRecorder
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -56,10 +58,11 @@ class PerfDebugWiring(
         val main = Handler(Looper.getMainLooper())
         MainThreadHiccupSampler(
             isOn = { recorder.switch.on },
-            onHiccup = recorder::hiccup,
+            onHiccup = { stallMs, frames, tag -> recorder.hiccup(stallMs, frames, tag) },
             postToMain = { main.post(it) },
             mainStack = { Looper.getMainLooper().thread.stackTrace },
             nowMs = SystemClock::uptimeMillis,
+            tagNow = recorder::tagNow,
         )
     }
 
@@ -69,8 +72,7 @@ class PerfDebugWiring(
         PerfDebug.redactor = redactor
         scope.launch {
             if (stores.warm() is Outcome.Failed) return@launch
-            follow(read())
-            stores.prefs.changes.collect { keys -> if (PerfDebug.PREF_KEY in keys) follow(read()) }
+            followPerfSwitch(stores.prefs.changes, ::read, ::follow)
         }
         // The surface style stamped on entries: a fixed word, a field write, nothing allocated.
         scope.launch { preferences.value.collect { recorder.tags.surfaceStyle = it.effects.surfaceStyle.wire } }
@@ -89,6 +91,21 @@ class PerfDebugWiring(
         if (on || samplerBuilt) sampler.sync()
     }
 }
+
+/**
+ * Follows the switch from its first read on: the preference changes are subscribed to before the stored value is
+ * read, so a write landing between the two (an OFF during startup) is still seen. Never returns.
+ */
+internal suspend fun followPerfSwitch(
+    changes: SharedFlow<Set<String>>,
+    read: () -> Boolean,
+    follow: (Boolean) -> Unit,
+) {
+    changes.onSubscription { follow(read()) }.collect { keys -> if (PerfDebug.PREF_KEY in keys) follow(read()) }
+}
+
+/** The deadline a frame is judged against: Android's own when it gave a positive one, else the refresh period. */
+internal fun frameDeadlineNs(deadlineNs: Long?, periodNs: Long): Long = deadlineNs?.takeIf { it > 0 } ?: periodNs
 
 /**
  * Keeps a late frame's stages when the recorder is on: read only past the deadline, so a frame on time costs the

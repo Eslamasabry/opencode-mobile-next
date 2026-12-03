@@ -167,11 +167,12 @@ class AppTelemetryHealth(
         PerfDebug.recorder.interactionWord = interactionWord
         scope.launch {
             combine(telemetry.usage, PerfDebug.recorder.switch.state, resumed.asFlow()) { usage, perf, activity ->
-                    FramesWanted(activity.takeIf { usage || perf }, usage)
+                    FramesWanted(activity.takeIf { usage || perf }, usage, usage || perf)
                 }
                 .distinctUntilChanged()
                 .collect { wanted ->
                     jankOn = wanted.jank
+                    touchesWatched = wanted.touches
                     withContext(Dispatchers.Main) {
                         attachFrames(wanted.activity)
                         // Frames counted before `usage` went off belong to the meter's last session.
@@ -181,10 +182,13 @@ class AppTelemetryHealth(
         }
     }
 
-    private data class FramesWanted(val activity: Activity?, val jank: Boolean)
+    private data class FramesWanted(val activity: Activity?, val jank: Boolean, val touches: Boolean)
 
     /** The jank meter counts frames (`usage` on); the frame listener may be attached for the recorder alone. */
     @Volatile private var jankOn = false
+
+    /** The scroll watch looks at touches only while `usage` or the recorder is on (read on the main thread). */
+    @Volatile private var touchesWatched = false
 
     // ---- journeys: setup funnel, chat journey, approvals ----
 
@@ -409,9 +413,11 @@ class AppTelemetryHealth(
             return
         }
         // A finger scrolling the page (moved past the touch slop, and a moment after it lifts) is the chat's `scrolling`.
+        // Once usage and the recorder are both off the watch stays on the window but no longer looks at touches.
         if (window.callback !is ScrollWatch) {
             val slop = android.view.ViewConfiguration.get(activity).scaledTouchSlop
-            window.callback = ScrollWatch(window.callback, slop) { chatInteraction.scrolled() }
+            val feed = ScrollFeed(slop, { touchesWatched }, SystemClock::uptimeMillis) { chatInteraction.scrolled() }
+            window.callback = ScrollWatch(window.callback, feed)
         }
         // c2-performance (2026-11-15): the period is read per frame (a phone moves between 60, 90 and 120 Hz), each frame
         // is also judged against its own deadline on Android 12+ (FrameJudge), and a window's first frame is not judged.
@@ -435,7 +441,7 @@ class AppTelemetryHealth(
                         )
                     if (frameTally.add(frame)) main.post(flushFrames)
                 }
-                recordFrameStages(PerfDebug.recorder, metrics, totalNs, deadlineNs ?: periodNs)
+                recordFrameStages(PerfDebug.recorder, metrics, totalNs, frameDeadlineNs(deadlineNs, periodNs))
             }
         runCatching { window.addOnFrameMetricsAvailableListener(listener, Handler(frameLane.take().looper)) }
             .onSuccess { framesOn = window to listener }
@@ -523,29 +529,45 @@ class AppTelemetryHealth(
 }
 
 /**
- * Tells [onScroll] while a finger drags past the touch slop, and when it lifts off a drag. Only the movement is read:
- * no position, no target and nothing else about the touch is kept or sent. Every call goes on to the window's own callback.
+ * Passes every touch on to the window's own callback, and feeds it to [feed] for the chat's `scrolling` mark. Once
+ * installed it stays on the window; [feed] does nothing while neither the usage meter nor the recorder is on.
  */
 private class ScrollWatch(
     private val delegate: Window.Callback,
-    slop: Int,
-    private val onScroll: () -> Unit,
+    private val feed: ScrollFeed,
 ) : Window.Callback by delegate {
-    private val tracker = ScrollTracker(slop, SCROLL_WRITE_GAP_MS) { SystemClock.uptimeMillis() }
-
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        feed.touch(event.actionMasked, event.x, event.y)
+        return delegate.dispatchTouchEvent(event)
+    }
+}
+
+/**
+ * Tells [onScroll] while a finger drags past the touch slop, and when it lifts off a drag, but only while [watching]
+ * (the usage meter or the developer recorder is on); otherwise a touch is not even looked at. Only the movement is
+ * read: no position, no target and nothing else about the touch is kept or sent.
+ */
+internal class ScrollFeed(
+    slop: Int,
+    private val watching: () -> Boolean,
+    now: () -> Long,
+    private val onScroll: () -> Unit,
+) {
+    private val tracker = ScrollTracker(slop, SCROLL_WRITE_GAP_MS, now)
+
+    fun touch(action: Int, x: Float, y: Float) {
+        if (!watching()) return
         val mark =
-            when (event.actionMasked) {
+            when (action) {
                 android.view.MotionEvent.ACTION_DOWN -> {
-                    tracker.down(event.x, event.y)
+                    tracker.down(x, y)
                     false
                 }
-                android.view.MotionEvent.ACTION_MOVE -> tracker.move(event.x, event.y)
+                android.view.MotionEvent.ACTION_MOVE -> tracker.move(x, y)
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> tracker.up()
                 else -> false
             }
         if (mark) onScroll()
-        return delegate.dispatchTouchEvent(event)
     }
 }
 

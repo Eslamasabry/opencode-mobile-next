@@ -37,11 +37,17 @@ public class PerfDebugRecorder(
         return frames.offer(stages, stamp(), nowMs())
     }
 
-    /** Keeps a main-thread stall of [stallMs] with its top frames (already written by [HiccupFrames.frame]). */
-    public fun hiccup(stallMs: Long, frames: List<String>) {
+    /**
+     * Keeps a main-thread stall of [stallMs] with its top frames (already written by [HiccupFrames.frame]) and the
+     * [tag] taken during the stall ([tagNow], with the stack); without one, the tags of this moment.
+     */
+    public fun hiccup(stallMs: Long, frames: List<String>, tag: FrameTagSnapshot? = null) {
         if (!switch.on) return
-        hiccups.add(HiccupEntry(nowMs(), stallMs, frames.take(HiccupFrames.MAX_FRAMES), stamp()))
+        hiccups.add(HiccupEntry(nowMs(), stallMs, frames.take(HiccupFrames.MAX_FRAMES), tag ?: stamp()))
     }
+
+    /** The tags at this moment, the interaction read afresh: for the hiccup sampler, taken with a stalled stack. */
+    public fun tagNow(): FrameTagSnapshot = stamp()
 
     /** One composition of a hot surface. */
     public fun recomposed(surface: String) {
@@ -52,7 +58,6 @@ public class PerfDebugRecorder(
     public fun isEmpty(): Boolean =
         frames.entries().isEmpty() && hiccups.size == 0 && recomps.burstsWithOpen().isEmpty()
 
-    /** The tags at this moment, with the interaction read afresh. */
     private fun stamp(): FrameTagSnapshot {
         interactionWord?.let { tags.interaction = FrameInteraction.ofWord(it()) }
         return tags.snapshot()
