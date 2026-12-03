@@ -9,6 +9,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import io.github.eslamasabry.oc.android.platform.HiccupSink
 import io.github.eslamasabry.oc.android.platform.MainThreadHiccupSampler
 import io.github.eslamasabry.oc.core.common.AppCoroutineScope
 import io.github.eslamasabry.oc.core.common.Outcome
@@ -16,6 +17,7 @@ import io.github.eslamasabry.oc.core.data.kv.GateNotOpen
 import io.github.eslamasabry.oc.core.data.kv.PrefValue
 import io.github.eslamasabry.oc.core.security.Redactor
 import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.FrameStages
+import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.FrameTagSnapshot
 import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.PerfDebug
 import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.PerfDebugRecorder
 import kotlinx.coroutines.CoroutineScope
@@ -58,11 +60,16 @@ class PerfDebugWiring(
         val main = Handler(Looper.getMainLooper())
         MainThreadHiccupSampler(
             isOn = { recorder.switch.on },
-            onHiccup = { stallMs, frames, tag -> recorder.hiccup(stallMs, frames, tag) },
+            onHiccup =
+                object : HiccupSink {
+                    override fun hiccup(stallMs: Long, frames: List<String>, tag: FrameTagSnapshot) =
+                        recorder.hiccup(stallMs, frames, tag)
+
+                    override fun tagNow(): FrameTagSnapshot = recorder.tagNow()
+                },
             postToMain = { main.post(it) },
             mainStack = { Looper.getMainLooper().thread.stackTrace },
             nowMs = SystemClock::uptimeMillis,
-            tagNow = recorder::tagNow,
         )
     }
 

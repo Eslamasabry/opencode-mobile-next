@@ -157,19 +157,23 @@ class MainThreadHiccupSamplerTest {
         var on = true
         val reported = CountDownLatch(1)
         var stall = 0L
-        var frames: List<String> = emptyList()
-        var tag = FrameTagSnapshot.Unknown
+        var top: List<String> = emptyList()
+        var seenTag = FrameTagSnapshot.Unknown
         var started: Thread? = null
         val sampler =
             MainThreadHiccupSampler(
                 isOn = { on },
-                onHiccup = { ms, top, at ->
-                    stall = ms
-                    frames = top
-                    tag = at
-                    reported.countDown()
-                },
-                tagNow = { FrameTagSnapshot("chat", FrameInteraction.Streaming, "solid") },
+                onHiccup =
+                    object : HiccupSink {
+                        override fun hiccup(stallMs: Long, frames: List<String>, tag: FrameTagSnapshot) {
+                            stall = stallMs
+                            top = frames
+                            seenTag = tag
+                            reported.countDown()
+                        }
+
+                        override fun tagNow() = FrameTagSnapshot("chat", FrameInteraction.Streaming, "solid")
+                    },
                 // The "main thread" answers 200 ms late.
                 postToMain = { pong ->
                     Thread {
@@ -186,8 +190,8 @@ class MainThreadHiccupSamplerTest {
         sampler.sync()
         assertTrue(reported.await(10, TimeUnit.SECONDS), "a 200 ms stall is reported")
         assertTrue(stall >= 60, "stall $stall ms")
-        assertEquals(listOf("io.example.Slow.work:9"), frames)
-        assertEquals(FrameInteraction.Streaming, tag.interaction, "the tags taken during the stall")
+        assertEquals(listOf("io.example.Slow.work:9"), top)
+        assertEquals(FrameInteraction.Streaming, seenTag.interaction, "the tags taken during the stall")
         on = false
         sampler.sync()
         started!!.join(5_000)

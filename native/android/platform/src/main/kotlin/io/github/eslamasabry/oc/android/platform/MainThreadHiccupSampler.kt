@@ -8,16 +8,15 @@ import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.HiccupFrames
  * thread and nothing is posted or read. Switched on, one low-priority daemon thread posts a ping to the main thread
  * ([postToMain]) and looks every 10 ms; a ping unanswered for more than [HiccupFrames.THRESHOLD_MS] has its top
  * frames taken once ([mainStack], written as `class.method:line` only) together with the tags of that moment
- * ([tagNow]), and when the ping is answered the stall, those frames and those tags go to [onHiccup]. [sync] follows the
- * switch: it starts the thread, or tells it to stop.
+ * ([HiccupSink.tagNow]), and when the ping is answered the stall, those frames and those tags go to [onHiccup]. [sync]
+ * follows the switch: it starts the thread, or tells it to stop.
  */
 public class MainThreadHiccupSampler(
     private val isOn: () -> Boolean,
-    private val onHiccup: (stallMs: Long, frames: List<String>, tag: FrameTagSnapshot) -> Unit,
+    private val onHiccup: HiccupSink,
     private val postToMain: (Runnable) -> Unit,
     private val mainStack: () -> Array<StackTraceElement>,
     private val nowMs: () -> Long,
-    private val tagNow: () -> FrameTagSnapshot = { FrameTagSnapshot.Unknown },
     private val startThread: (Runnable) -> Thread = ::daemonThread,
 ) {
     /**
@@ -55,13 +54,18 @@ public class MainThreadHiccupSampler(
 
     private fun sample(run: Run) {
         val watch =
-            HiccupWatch(HiccupFrames.THRESHOLD_MS, nowMs, stack = { MainThreadStack.frames(mainStack()) }, tag = tagNow)
+            HiccupWatch(
+                HiccupFrames.THRESHOLD_MS,
+                nowMs,
+                stack = { MainThreadStack.frames(mainStack()) },
+                tag = onHiccup::tagNow,
+            )
         try {
             while (run.live) {
                 watch.ping()
                 postToMain(watch.pong)
                 while (run.live && !watch.look()) Thread.sleep(TICK_MS)
-                watch.hiccup()?.let { onHiccup(it.stallMs, it.frames, it.tag) }
+                watch.hiccup()?.let { onHiccup.hiccup(it.stallMs, it.frames, it.tag) }
                 Thread.sleep(TICK_MS)
             }
         } catch (_: InterruptedException) {
@@ -81,6 +85,13 @@ public class MainThreadHiccupSampler(
                 start()
             }
     }
+}
+
+/** Where the sampler's stalls go, and the tags it takes with a stalled stack (none known by default). */
+public fun interface HiccupSink {
+    public fun hiccup(stallMs: Long, frames: List<String>, tag: FrameTagSnapshot)
+
+    public fun tagNow(): FrameTagSnapshot = FrameTagSnapshot.Unknown
 }
 
 /**
