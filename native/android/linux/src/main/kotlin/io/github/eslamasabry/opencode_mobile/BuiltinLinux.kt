@@ -183,22 +183,15 @@ class BuiltinLinux(private val context: Context) {
         return pid != null && pid !in known && runsAsApp(entry) && !endedProcess(entry, pid)
     }
 
-    /** Whether the process of [entry] runs as this app's uid; when that cannot be told, it counts as the app's. */
+    /** Whether the process of [entry] runs as this app's uid; an unexplained stat failure counts as the app's. */
     private fun runsAsApp(entry: File): Boolean {
-        val myUid = AndroidProcess.myUid()
         val uid =
             try {
                 Os.stat(entry.absolutePath).st_uid
             } catch (e: ErrnoException) {
                 return e.errno != OsConstants.ENOENT
             }
-        return when (uid) {
-            myUid -> true
-            // PR_SET_DUMPABLE=0 can make an app-UID /proc directory appear
-            // root-owned. Directory ownership alone cannot prove its UID.
-            0 -> statusUid(entry)?.let { it == myUid } ?: entry.exists()
-            else -> false
-        }
+        return PhoneEngineGate.runsAsApp(uid, AndroidProcess.myUid()) { statusUid(entry) }
     }
 
     private fun statusUid(entry: File): Int? =
@@ -7553,6 +7546,19 @@ internal object PhoneEngineGate {
 
     /** True only for a process that has ended: a zombie (Z) waiting for its parent, or dead (X). */
     fun procGone(state: Char?): Boolean = state == 'Z' || state == 'X'
+
+    /**
+     * Whether a /proc entry whose folder belongs to [dirUid] is a process of the app [appUid]. PR_SET_DUMPABLE=0 can
+     * make an app process's folder look root-owned, so a root-owned one is the app's only when its status names the
+     * app. A status that cannot be read is not the app's: SELinux refuses it for init and other system processes,
+     * which would otherwise block the phone engine for good.
+     */
+    fun runsAsApp(dirUid: Int, appUid: Int, statusUid: () -> Int?): Boolean =
+        when (dirUid) {
+            appUid -> true
+            0 -> statusUid() == appUid
+            else -> false
+        }
 
     /** The real uid on the `Uid:` line of /proc/<pid>/status, or null when it cannot be read. */
     fun statusRealUid(status: String): Int? =
