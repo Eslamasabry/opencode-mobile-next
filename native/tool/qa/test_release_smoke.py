@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Self-tests for native/tool/qa/release_smoke.py (Level 2: walkthroughs a-h, the logcat crash gate, failure dumps).
+
+    python3 -I -m unittest discover -s native/tool/qa -p test_release_smoke.py
+    (tool/release/test/run_tests.sh runs it, and so :quality:releaseToolsSelfTest and the fast lane)
+
+No device, no adb, no network: the logcat reader and the result file are plain functions, and the failure dump runs
+against a fake adb written into a temporary folder.
+"""
+import importlib.util, json, os, shutil, stat, tempfile, unittest, warnings
+
+warnings.simplefilter("ignore", ResourceWarning)
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PKG = 'io.github.eslamasabry.opencode_mobile'
+
+
+def load():
+    spec = importlib.util.spec_from_file_location('release_smoke', os.path.join(HERE, 'release_smoke.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def line(tag, text, level='E'):
+    return f'12-03 10:00:00.000  4321  4321 {level} {tag}: {text}'
+
+
+OWN_FATAL = '\n'.join([
+    line('AndroidRuntime', 'FATAL EXCEPTION: main'),
+    line('AndroidRuntime', f'Process: {PKG}, PID: 4321'),
+    line('AndroidRuntime', 'java.lang.IllegalStateException: boom'),
+    line('AndroidRuntime', '\tat io.github.eslamasabry.oc.Thing.run(Thing.kt:1)'),
+])
+OTHER_FATAL = '\n'.join([
+    line('AndroidRuntime', 'FATAL EXCEPTION: main'),
+    line('AndroidRuntime', 'Process: com.example.other, PID: 999'),
+    line('AndroidRuntime', 'java.lang.NullPointerException'),
+])
+OWN_ANR = line('ActivityManager', f'ANR in {PKG} ({PKG}/.MainActivity)')
+DUPLICATE_KEY = line('AndroidRuntime', 'java.lang.IllegalArgumentException: Key "ses_1" was already used. If you are '
+                     'using LazyColumn/Row please make sure you provide a unique key for each item.')
+LOOKAHEAD = '\n'.join([
+    line('System.err', 'java.lang.IllegalArgumentException: Failed requirement.', level='W'),
+    line('System.err', '\tat androidx.compose.ui.node.LookaheadPassDelegate.measure-BRTryo0(Unknown Source:12)',
+         level='W'),
+])
+CLEAN = '\n'.join([
+    line('ActivityTaskManager', f'Displayed {PKG}/.MainActivity: +812ms', level='I'),
+    line('OkHttp', 'java.lang.IllegalArgumentException: unexpected url', level='W'),
+    line('ActivityManager', 'ANR in com.example.other (com.example.other/.Main)'),
+    line('AndroidRuntime', 'Shutting down VM', level='D'),
+])
+
+
+class LogcatGate(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = load()
+
+    def kinds(self, text):
+        return sorted({f['kind'] for f in self.mod.logcat_findings(text)})
+
+    def test_L2_SMOKE_001_a_fatal_exception_of_the_app_is_found(self):
+        self.assertEqual(self.kinds(CLEAN + '\n' + OWN_FATAL), ['fatal'])
+
+    def test_L2_SMOKE_002_an_anr_of_the_app_is_found(self):
+        self.assertEqual(self.kinds(CLEAN + '\n' + OWN_ANR), ['anr'])
+
+    def test_L2_SMOKE_003_a_lazy_list_duplicate_key_is_found(self):
+        self.assertEqual(self.kinds(DUPLICATE_KEY), ['compose'])
+
+    def test_L2_SMOKE_004_a_lookahead_illegal_argument_is_found(self):
+        self.assertEqual(self.kinds(CLEAN + '\n' + LOOKAHEAD), ['compose'])
+
+    def test_L2_SMOKE_005_a_clean_log_passes(self):
+        self.assertEqual(self.mod.logcat_findings(CLEAN), [])
+        self.assertEqual(self.mod.logcat_findings(''), [])
+
+    def test_L2_SMOKE_006_another_apps_crash_is_not_the_apps(self):
+        self.assertEqual(self.mod.logcat_findings(OTHER_FATAL), [])
+
+    def test_L2_SMOKE_007_a_finding_names_the_exception_class_never_its_message(self):
+        found = self.mod.logcat_findings(OWN_FATAL + '\n' + DUPLICATE_KEY)
+        text = json.dumps(found)
+        self.assertIn('java.lang.IllegalStateException', text)
+        self.assertNotIn('boom', text)
+        self.assertNotIn('ses_1', text)
+
+
+def all_checks(failed=''):
+    return {k: {'name': k, 'pass': k not in failed, 'note': ''} for k in 'abcdefgh'}
+
+
+class ResultFile(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = load()
+
+    def result(self, checks, found=()):
+        logcat = {'clean': not found, 'found': list(found)}
+        return self.mod.build_result('f' * 40, 10190, 'Test Phone', 'a' * 64, '2026-12-03T00:00:00Z', checks, logcat)
+
+    def test_L2_SMOKE_010_the_smoke_runs_checks_a_to_h(self):
+        self.assertEqual(tuple(self.mod.REQUIRED_CHECKS), tuple('abcdefgh'))
+        self.assertEqual(sorted(self.mod.CHECK_NAMES), list('abcdefgh'))
+        for k in 'efgh':
+            self.assertTrue(callable(getattr(self.mod, f'check_{k}', None)), f'no check_{k}')
+
+    def test_L2_SMOKE_011_the_result_names_every_check_and_the_logcat_verdict(self):
+        r = self.result(all_checks())
+        self.assertEqual(sorted(r['checks']), list('abcdefgh'))
+        self.assertEqual(r['required_checks'], list('abcdefgh'))
+        self.assertIs(r['logcat_clean'], True)
+        self.assertIs(r['pass'], True)
+        json.dumps(r)
+
+    def test_L2_SMOKE_012_a_crash_in_logcat_fails_the_run_even_when_every_check_passed(self):
+        r = self.result(all_checks(), found=[{'kind': 'fatal', 'what': 'java.lang.IllegalStateException'}])
+        self.assertIs(r['logcat_clean'], False)
+        self.assertIs(r['pass'], False)
+
+    def test_L2_SMOKE_013_one_failed_check_fails_the_run(self):
+        for k in 'aeh':
+            self.assertIs(self.result(all_checks(failed=k))['pass'], False, k)
+
+    def test_L2_SMOKE_014_a_missing_check_fails_the_run(self):
+        checks = all_checks()
+        del checks['g']
+        self.assertIs(self.result(checks)['pass'], False)
+
+
+FAKE_ADB = r'''#!/usr/bin/env bash
+[[ "$1" == "-s" ]] && shift 2
+echo "$*" >>"$FAKE_DIR/calls.log"
+case "$*" in
+  "shell getprop "*) f="$FAKE_DIR/prop.${*: -1}"; [[ -f "$f" ]] && cat "$f"; echo ;;
+  "shell uiautomator dump "*) echo "UI hierchary dumped" ;;
+  "exec-out cat "*) cat "$FAKE_DIR/screen.xml" ;;
+  "exec-out screencap -p") printf '\x89PNG fake' ;;
+  *) ;;
+esac
+'''
+
+
+class FailureDumps(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = load()
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='oc-smoke-test-')
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.fake = os.path.join(self.tmp, 'fake')
+        os.makedirs(self.fake)
+        adb = os.path.join(self.fake, 'adb')
+        with open(adb, 'w') as fh:
+            fh.write(FAKE_ADB)
+        os.chmod(adb, os.stat(adb).st_mode | stat.S_IEXEC)
+        os.environ['FAKE_DIR'] = self.fake
+        self.saved = (self.mod.ADB, self.mod.SERIAL)
+        self.mod.ADB, self.mod.SERIAL = adb, 'fake-serial'
+        self.addCleanup(self.restore)
+        self.out = os.path.join(self.tmp, 'out')
+        os.makedirs(self.out)
+
+    def restore(self):
+        self.mod.ADB, self.mod.SERIAL = self.saved
+
+    def phone(self, emulator, package=PKG):
+        if emulator:
+            with open(os.path.join(self.fake, 'prop.ro.boot.qemu'), 'w') as fh:
+                fh.write('1')
+        with open(os.path.join(self.fake, 'screen.xml'), 'w') as fh:
+            fh.write(f'<hierarchy><node package="{package}" text="Conversations" class="x" bounds="[0,0][9,9]"/>'
+                     '</hierarchy>')
+
+    def plan(self, fail_key):
+        def ok():
+            return 'fine'
+
+        def bad():
+            raise self.mod.Fail('it broke')
+        return [(k, f'check {k}', bad if k == fail_key else ok) for k in 'abcdefgh']
+
+    def test_L2_SMOKE_020_a_failed_check_on_an_emulator_leaves_its_screen_as_xml_and_png(self):
+        self.phone(emulator=True)
+        results = self.mod.run_checks(self.plan('f'), self.out)
+        self.assertIs(results['f']['pass'], False)
+        self.assertTrue(all(results[k]['pass'] for k in 'abcdegh'))
+        files = sorted(os.listdir(self.out))
+        self.assertEqual(files, ['failure-f.png', 'failure-f.xml'])
+        with open(os.path.join(self.out, 'failure-f.xml')) as fh:
+            self.assertIn('Conversations', fh.read())
+        with open(os.path.join(self.out, 'failure-f.png'), 'rb') as fh:
+            self.assertTrue(fh.read().startswith(b'\x89PNG'))
+
+    def test_L2_SMOKE_021_a_passing_run_leaves_no_failure_files(self):
+        self.phone(emulator=True)
+        results = self.mod.run_checks(self.plan(''), self.out)
+        self.assertTrue(all(r['pass'] for r in results.values()))
+        self.assertEqual(os.listdir(self.out), [])
+
+    def test_L2_SMOKE_022_a_physical_phone_is_never_photographed(self):
+        self.phone(emulator=False)
+        self.mod.run_checks(self.plan('c'), self.out)
+        self.assertEqual(sorted(os.listdir(self.out)), ['failure-c.xml'])
+        with open(os.path.join(self.fake, 'calls.log')) as fh:
+            self.assertNotIn('screencap', fh.read())
+
+    def test_L2_SMOKE_023_another_apps_screen_on_a_phone_is_not_written(self):
+        self.phone(emulator=False, package='com.example.other')
+        self.mod.run_checks(self.plan('c'), self.out)
+        self.assertEqual(os.listdir(self.out), [])
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)
