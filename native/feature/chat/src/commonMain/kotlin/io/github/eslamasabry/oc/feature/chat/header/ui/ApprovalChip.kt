@@ -119,6 +119,8 @@ public fun ApprovalChip(slot: ApprovalChipSlot, modifier: Modifier = Modifier) {
                     confirmLabel = stringResource(Res.string.approvalModeConfirmEverythingAction),
                     // CX-100: approving every request unseen is a risky act, confirmed as one.
                     kind = KitConfirmKind.Destructive,
+                    // The approval's own shield, not the destructive default (a trash can): nothing is deleted.
+                    icon = KitIcons.shieldFilled,
                     body = stringResource(Res.string.approvalModeConfirmEverythingBody),
                 ),
         onConfirm = actions::confirmEverything,
