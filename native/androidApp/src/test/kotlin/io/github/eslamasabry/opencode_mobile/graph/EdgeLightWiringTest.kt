@@ -298,6 +298,11 @@ class EdgeLightWiringTest {
         assertTrue(EdgeLightRules.bottomFromPageDp(EdgeLightHeight.Middle, page, 500f, gap) >= 500f + gap)
     }
 
+    @Test
+    fun `B-LAMP-004 Low on a conversation keeps 64 dp above the message block`() {
+        assertEquals(64f, EdgeLightRules.LOW_ABOVE_CHROME_DP)
+    }
+
     // ---- Edge light as the one switcher (B-LAMP-002..004) -----------------------------------------------------------
 
     @Test
