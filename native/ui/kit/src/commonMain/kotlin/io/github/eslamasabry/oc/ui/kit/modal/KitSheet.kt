@@ -80,6 +80,7 @@ import io.github.eslamasabry.oc.ui.kit.frame.kitScrollEdges
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -1014,7 +1015,7 @@ private fun SheetHeader(entry: SheetEntry, handle: Boolean) {
                         end = Space.S2.dp,
                     )
             ) {
-                KitText(entry.title, role = TypeRole.Title)
+                KitText(entry.title, Modifier.semantics { heading() }, role = TypeRole.Title)
                 entry.subtitle
                     ?.takeIf { lead == null }
                     ?.let {
@@ -1116,7 +1117,7 @@ private fun SheetQuestion(entry: SheetEntry) {
     ) {
         HeaderMark(KitIcons.editOff)
         Spacer(Modifier.height(Space.S3.dp))
-        KitText(stringResource(Res.string.kitDiscardTitle), role = TypeRole.Title)
+        KitText(stringResource(Res.string.kitDiscardTitle), Modifier.semantics { heading() }, role = TypeRole.Title)
         Spacer(Modifier.height(Space.S2.dp))
         KitText(
             stringResource(Res.string.kitDiscardBody),
