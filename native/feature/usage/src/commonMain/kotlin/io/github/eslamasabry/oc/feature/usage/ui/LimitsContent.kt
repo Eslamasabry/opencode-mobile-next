@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.core.common.text.Numbers
@@ -349,6 +350,8 @@ private fun Cell(window: LimitWindowUi, modifier: Modifier) {
             compact = true,
         )
         KitText(reset, role = TypeRole.Caption, tone = TextTone.Secondary, tabular = true)
+        // CX-100: the pace shows in words too, not only to a screen reader (the bar already says it aloud).
+        pace?.let { KitText(it.shown, Modifier.clearAndSetSemantics {}, role = TypeRole.Caption, tone = it.tone) }
     }
 }
 

@@ -1,10 +1,16 @@
 package io.github.eslamasabry.oc.feature.chat.forms
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.engine.requests.forms.*
+import io.github.eslamasabry.oc.feature.chat.ui.rememberProductFailureWords
+import io.github.eslamasabry.oc.ui.design.tokens.Space
 import io.github.eslamasabry.oc.ui.kit.KitButton
 import io.github.eslamasabry.oc.ui.kit.foundation.KitEnabled
 import io.github.eslamasabry.oc.ui.kit.foundation.KitLineAction
@@ -13,6 +19,9 @@ import io.github.eslamasabry.oc.ui.kit.icon.KitIcons
 import io.github.eslamasabry.oc.ui.kit.modal.*
 import io.github.eslamasabry.oc.ui.kit.state.KitErrorNotice
 import io.github.eslamasabry.oc.ui.kit.state.KitNotice
+import io.github.eslamasabry.oc.ui.kit.state.KitSkeletonRows
+import io.github.eslamasabry.oc.ui.kit.state.KitStateKind
+import io.github.eslamasabry.oc.ui.kit.state.KitStateView
 import io.github.eslamasabry.oc.ui.kitchat.form.*
 import io.github.eslamasabry.oc.ui.words.res.*
 import kotlinx.collections.immutable.toImmutableList
@@ -39,23 +48,20 @@ public fun ConnectionFormScreen(state: ConnectionFormUi, actions: ConnectionForm
     ) {
         Column(Modifier.fillMaxSize()) {
             when (state.phase) {
-                ConnectionFormPhase.Loading -> Unit
+                // CX-100: the shape of the form to come while it loads, not a blank page.
+                ConnectionFormPhase.Loading -> KitSkeletonRows()
+                // CX-100: a request that is gone offers the way out, like the other ends.
                 ConnectionFormPhase.Changed,
-                ConnectionFormPhase.Unavailable ->
-                    KitNotice(stringResource(Res.string.monitor40FormGone))
-                ConnectionFormPhase.Settled -> {
-                    KitNotice(stringResource(Res.string.monitor40FormSent))
-                    KitButton(stringResource(Res.string.kitSheetClose), actions::close)
-                }
-                ConnectionFormPhase.AnsweredElsewhere -> {
-                    KitNotice(stringResource(Res.string.monitor40FormElsewhere))
-                    KitButton(stringResource(Res.string.kitSheetClose), actions::close)
-                }
+                ConnectionFormPhase.Unavailable -> Ended(stringResource(Res.string.monitor40FormGone), actions)
+                ConnectionFormPhase.Settled -> Ended(stringResource(Res.string.monitor40FormSent), actions)
+                ConnectionFormPhase.AnsweredElsewhere ->
+                    Ended(stringResource(Res.string.monitor40FormElsewhere), actions)
                 else ->
                     state.form?.let { form ->
                         if (state.phase == ConnectionFormPhase.Held)
                             KitNotice(
                                 stringResource(Res.string.monitor40FormHeld),
+                                modifier = Modifier.padding(horizontal = kitPageGutter()),
                                 actions =
                                     listOf(
                                         KitLineAction(
@@ -67,6 +73,7 @@ public fun ConnectionFormScreen(state: ConnectionFormUi, actions: ConnectionForm
                         state.failure?.let { failure ->
                             KitErrorNotice(
                                 message = stringResource(Res.string.monitor40FormFailed),
+                                modifier = Modifier.padding(horizontal = kitPageGutter()),
                                 failure = failure,
                                 detailsLabel = stringResource(Res.string.kitDetails),
                                 copyLabel = stringResource(Res.string.kitCopyDetails),
@@ -167,7 +174,7 @@ public fun ConnectionFormScreen(state: ConnectionFormUi, actions: ConnectionForm
                                         ),
                             )
                         }
-                    } ?: KitButton(stringResource(Res.string.kitTryAgain), actions::retry)
+                    } ?: NotLoaded(state, actions)
             }
         }
         KitConfirm(
@@ -194,6 +201,32 @@ public fun ConnectionFormScreen(state: ConnectionFormUi, actions: ConnectionForm
             onCancel = actions::dismiss,
         )
     }
+}
+
+/** A request that has ended or is gone: what happened, then Close, both inside the page's gutter. */
+@Composable
+private fun Ended(message: String, actions: ConnectionFormActions) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = kitPageGutter(), vertical = Space.S3.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.S3.dp),
+    ) {
+        KitNotice(message)
+        KitButton(stringResource(Res.string.kitSheetClose), actions::close)
+    }
+}
+
+/** CX-100: the form could not be read: say why in plain words (the technical text under Details), then Try again. */
+@Composable
+private fun NotLoaded(state: ConnectionFormUi, actions: ConnectionFormActions) {
+    val words = rememberProductFailureWords()
+    val failure = state.failure
+    KitStateView(
+        KitStateKind.Error,
+        if (failure != null) words(failure) else stringResource(Res.string.productErrorUnknown),
+        failure = failure,
+        onRetry = actions::retry,
+        retryLabel = stringResource(Res.string.kitTryAgain),
+    )
 }
 
 @Composable

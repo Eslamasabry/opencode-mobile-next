@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import io.github.eslamasabry.oc.feature.chat.header.approval.ApprovalSetBy
 import io.github.eslamasabry.oc.feature.chat.nudges.permissionWords
+import io.github.eslamasabry.oc.ui.design.color.StatusTone
 import io.github.eslamasabry.oc.ui.design.tokens.Space
 import io.github.eslamasabry.oc.ui.design.type.TextTone
 import io.github.eslamasabry.oc.ui.design.type.TypeRole
@@ -67,8 +68,8 @@ import org.jetbrains.compose.resources.stringResource
 public class ApprovalChipSlot(public val state: ApprovalChipUi, public val actions: ApprovalChipActions)
 
 /**
- * The approval chip at the start of the message box's own row: "Ask first" or "Auto-approve on" (the shield alone on a
- * phone); a tap opens the three modes, the current one checked. Only "Approve
+ * The approval chip at the start of the message box's own row: "Ask first" (the shield alone on a phone) or
+ * "Auto-approve on"; a tap opens the three modes, the current one checked. Only "Approve
  * everything" asks first. Hidden where the server never asks.
  */
 @Composable
@@ -85,9 +86,10 @@ public fun ApprovalChip(slot: ApprovalChipSlot, modifier: Modifier = Modifier) {
                 ApprovalChoice.Everything -> stringResource(Res.string.chatChipAutoApproveOn)
             }
         // The chip is a quiet part of the message box's own row in every style (the box holds its own controls). On a
-        // phone it is the shield alone, tinted while approvals are automatic, so the model's name keeps the room:
-        // with its words it cut "DeepSeek V4.1 Flash Free" down to "Dee…" beside "Auto-approve on". The menu and the
-        // screen reader still say the words.
+        // phone "Ask first" is the shield alone, so the model's name keeps the room: with its words it cut "DeepSeek
+        // V4.1 Flash Free" down to "Dee…". CX-100: automatic approvals keep their words on a phone too (a filled
+        // shield alone did not say approvals run by themselves); `collapsible` still folds them to the shield only
+        // while the row cannot hold both chips whole (B-438). The menu and the screen reader still say the words.
         io.github.eslamasabry.oc.ui.kitchat.composer.KitComposerChip(
             label = words,
             onClick = actions::openApprovalMenu,
@@ -97,11 +99,14 @@ public fun ApprovalChip(slot: ApprovalChipSlot, modifier: Modifier = Modifier) {
             semanticsLabel = words,
             active = state.choice != ApprovalChoice.Ask,
             collapsible = true,
-            // B-438: the words only where both chips show whole: never on a phone, never at larger text.
+            // B-438: "Ask first" in words only where both chips show whole: never on a phone, never at larger text.
             wordless =
-                io.github.eslamasabry.oc.ui.kit.theme.LocalKitWindow.current.cls ==
-                    io.github.eslamasabry.oc.ui.design.layout.WindowClass.Compact ||
-                    androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.0f,
+                state.choice == ApprovalChoice.Ask &&
+                    (
+                        io.github.eslamasabry.oc.ui.kit.theme.LocalKitWindow.current.cls ==
+                            io.github.eslamasabry.oc.ui.design.layout.WindowClass.Compact ||
+                            androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.0f
+                    ),
         )
     }
     ApprovalSheet(state, actions)
@@ -112,7 +117,10 @@ public fun ApprovalChip(slot: ApprovalChipSlot, modifier: Modifier = Modifier) {
                 KitConfirmSpec(
                     title = stringResource(Res.string.approvalModeConfirmEverythingTitle),
                     confirmLabel = stringResource(Res.string.approvalModeConfirmEverythingAction),
-                    kind = KitConfirmKind.Neutral,
+                    // CX-100: approving every request unseen is a risky act, confirmed as one.
+                    kind = KitConfirmKind.Destructive,
+                    // The approval's own shield, not the destructive default (a trash can): nothing is deleted.
+                    icon = KitIcons.shieldFilled,
                     body = stringResource(Res.string.approvalModeConfirmEverythingBody),
                 ),
         onConfirm = actions::confirmEverything,
@@ -124,6 +132,8 @@ public fun ApprovalChip(slot: ApprovalChipSlot, modifier: Modifier = Modifier) {
                 KitStatusKind.Info,
                 stringResource(Res.string.chatHeaderApprovalSaveFailed),
                 id = "chat-approval-save-failed",
+                // CX-100: a save that failed is a problem, not information.
+                tone = StatusTone.Failure,
                 onDismiss = actions::dismissApprovalFailure,
                 dismissLabel = stringResource(Res.string.kitSheetDismiss),
             )
