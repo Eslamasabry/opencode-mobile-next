@@ -165,3 +165,4 @@ wiped (see Floor); they never come back and do not raise the floor.
 | 10164 | build | 2026-12-02 | 3.0.4 candidate build 4 (script hash + deterministic decode test) |
 | 10170 | release | 2026-12-02 | native release 3.0.4+10170 (public lineage) |
 | 10171 | build | 2026-12-03 | 3.0.5 release candidate |
+| 10180 | release | 2026-12-03 | native release 3.0.5+10180 (public lineage) |
