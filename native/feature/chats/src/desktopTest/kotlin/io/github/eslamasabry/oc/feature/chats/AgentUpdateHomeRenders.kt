@@ -39,6 +39,7 @@ import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.modal.KitConfirm
 import io.github.eslamasabry.oc.ui.kit.modal.KitConfirmKind
 import io.github.eslamasabry.oc.ui.kit.modal.KitConfirmSpec
+import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHost
 import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
 import io.github.eslamasabry.oc.ui.words.res.Res
@@ -197,7 +198,8 @@ class AgentUpdateHomeRenders {
         for (dark in listOf(false, true)) {
             val suffix = if (dark) "-dark" else ""
             shootContent("home-grouped-update-ask$suffix-before", dark) {
-                Box(Modifier.fillMaxSize()) {
+                // The old ask, drawn by the kit outside the screen: it needs the host the screen's frame then reuses.
+                KitSheetHost(Modifier.fillMaxSize()) {
                     ChatsScreen(base, RecordingChatsActions())
                     KitConfirm(
                         spec = KitConfirmSpec(
