@@ -62,6 +62,17 @@ class NativeProcessTreeTest {
         assertNull(PhoneEngineGate.statusRealUid("Uid:\tx\n"))
     }
 
+    @Test fun `B-LINUX-620 a root-owned process whose status cannot be read is not the app's`() {
+        val app = 10234
+        // SELinux refuses /proc/1/status (init) and other system processes: never a stray of the app.
+        assertEquals(false, PhoneEngineGate.runsAsApp(0, app) { null })
+        // A non-dumpable app process looks root-owned; its status still names the app.
+        assertEquals(true, PhoneEngineGate.runsAsApp(0, app) { app })
+        assertEquals(false, PhoneEngineGate.runsAsApp(0, app) { 1000 })
+        assertEquals(true, PhoneEngineGate.runsAsApp(app, app) { null })
+        assertEquals(false, PhoneEngineGate.runsAsApp(1000, app) { app })
+    }
+
     @Test fun `B-LINUX-620 a server or terminal still exiting clears within the bounded wait`() {
         var clock = 0L
         val pauses = mutableListOf<Long>()
