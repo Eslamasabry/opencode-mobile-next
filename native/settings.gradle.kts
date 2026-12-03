@@ -2,6 +2,8 @@ pluginManagement {
     includeBuild("build-logic")
     repositories {
         google()
+        // GCS mirror: avoids repo.maven.apache.org HTTP 429 on sharded CI runners; Maven Central stays the fallback.
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -29,6 +31,8 @@ dependencyResolutionManagement {
     repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
     repositories {
         google()
+        // GCS mirror: avoids repo.maven.apache.org HTTP 429 on sharded CI runners; Maven Central stays the fallback.
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         mavenCentral()
         // P12-FIX-LINUX-VOICE (plan 03 §0 settings, plan 10 §2.2): vendored, hash-pinned artifacts.
         // Only the sherpa-onnx
