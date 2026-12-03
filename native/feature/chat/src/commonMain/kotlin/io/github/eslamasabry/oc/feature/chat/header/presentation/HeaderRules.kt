@@ -176,6 +176,7 @@ public object TranscriptCopy {
         var lastSpeaker: String? = null
         var lastTurn: String? = null
         val block = StringBuilder()
+        var blockLast: BlockRow? = null
         for (row in rows.asReversed()) {
             when (row) {
                 is PromptRow -> {
@@ -196,11 +197,12 @@ public object TranscriptCopy {
                         lastTurn = row.turnId
                     }
                     // Codex chat-header #7: a chunk's text drops its boundary newline, so chunks
-                    // join with one.
+                    // join with one; a chunk cut before a word (Issue #175) joins with nothing.
                     // Codex chat-header #3: one block is masked as a whole (a key split across
                     // chunks is still a key).
-                    if (block.isNotEmpty()) block.append('\n')
+                    if (block.isNotEmpty()) block.append(blockLast?.joinTo(row) ?: "\n")
                     block.append(row.text)
+                    blockLast = row
                     if (!row.continues) {
                         val text = block.toString()
                         block.clear()

@@ -30,6 +30,62 @@ internal object StreamingChunk {
      * a phone screen (16 × 20 sp), whatever the length of the fence or paragraph it belongs to.
      */
     const val LINES: Int = 16
+
+    /**
+     * Issue #175: 1,200 characters, about 16 lines of a phone's prose. A paragraph without line breaks never reaches
+     * [LINES], so its chunk is also bounded by characters, cut before a word.
+     */
+    const val CHARS: Int = 1_200
+}
+
+/**
+ * Issue #175: where a forward walk over prose stands: inside an inline code span, a link's [text] or its (destination),
+ * or outside all three. [step] reads the characters before [limit] only.
+ */
+private class InlineSpans(private val text: CharSequence, private val limit: Int) {
+    /** The length of the backtick run that opened the code span the walk is in; 0 outside one. */
+    private var tickRun = 0
+    private var brackets = 0
+
+    /** The parenthesis depth inside a link's destination. */
+    private var dest = 0
+
+    val outside: Boolean
+        get() = tickRun == 0 && brackets == 0 && dest == 0
+
+    /** Takes in the character at [i] (a whole backtick run, or `](`) and returns how many characters it took. */
+    fun step(i: Int): Int =
+        when {
+            text[i] == '`' -> backticks(i)
+            tickRun > 0 -> 1
+            else -> link(i)
+        }
+
+    /** A backtick run opens a code span, or closes the one opened by a run of the same length. */
+    private fun backticks(i: Int): Int {
+        var taken = 1
+        while (i + taken < limit && text[i + taken] == '`') taken++
+        tickRun = if (tickRun == 0) taken else if (tickRun == taken) 0 else tickRun
+        return taken
+    }
+
+    /** Outside a code span: a link's [text] and its (destination), parentheses nested in it counted. */
+    private fun link(i: Int): Int {
+        val c = text[i]
+        when {
+            dest > 0 && c == '(' -> dest++
+            dest > 0 && c == ')' -> dest--
+            c == '[' -> brackets++
+            c == ']' && brackets > 0 -> {
+                brackets--
+                if (i + 1 < limit && text[i + 1] == '(') {
+                    dest = 1
+                    return 2
+                }
+            }
+        }
+        return 1
+    }
 }
 
 /**
@@ -45,6 +101,10 @@ internal object StreamingChunk {
  *   growing with the 400-line open fence: one live block meant each word re-laid out, and each
  *   publish copied, the whole fence. Now both are bounded by a chunk. A text that is not `old +
  *   more` resets the splitter (a full parse, [fullParses]).
+ * - **Issue #175:** a prose chunk longer than [StreamingChunk.CHARS] characters is cut at the last word start
+ *   (after a space, before a letter) within its first [StreamingChunk.CHARS] characters, never inside an inline code
+ *   span or a link and only on plain prose lines. The cut reads only those characters, so a text streamed in any
+ *   pieces and the same text loaded at once are cut alike, and the chunks join back into the text exactly.
  */
 internal class StreamingBlocks {
     val text: StringBuilder = StringBuilder()
@@ -67,6 +127,9 @@ internal class StreamingBlocks {
 
     /** N-49: the list nesting of the current block, found at its first line. */
     private var blockDepth = 0
+
+    /** Issue #175: the chunk start whose first [StreamingChunk.CHARS] characters hold no cut; not scanned again. */
+    private var noCutAt = -1
 
     var tailReparses: Int = 0
         private set
@@ -110,6 +173,7 @@ internal class StreamingBlocks {
         continued = false
         openItems.clear()
         blockDepth = 0
+        noCutAt = -1
         tail = null
         fullParses++
         generation++
@@ -148,10 +212,89 @@ internal class StreamingBlocks {
     private fun scanLines() {
         while (true) {
             val nl = text.indexOf('\n', lineStart)
-            if (nl < 0) return
+            if (nl < 0) {
+                cutLongProse(text.length)
+                return
+            }
+            cutLongProse(nl)
             onLine(lineStart, nl)
             lineStart = nl + 1
         }
+    }
+
+    /**
+     * Issue #175: while the chunk holds more than [StreamingChunk.CHARS] of the characters before [limit], cut it at
+     * the last cut within its first [StreamingChunk.CHARS]. [limit] is the end of the line not yet handed to [onLine]
+     * (or of the text), so a text streamed in pieces and the same text at once meet the same chunks here.
+     */
+    private fun cutLongProse(limit: Int) {
+        while (limit - blockStart > StreamingChunk.CHARS && !inFence && blockStart != noCutAt) {
+            val kind = if (continued) blockKind else kindOfLine(blockStart)
+            val cut = if (kind == RowKind.Prose) lastCut(limit) else -1
+            if (cut < 0) {
+                noCutAt = blockStart
+                return
+            }
+            if (lines == 0 && !continued) blockDepth = contentDepth(lineStart, limit)
+            val atLineStart = text[cut - 1] == '\n'
+            settled +=
+                Block(
+                    blockStart,
+                    cut,
+                    kind,
+                    text.substring(blockStart, if (atLineStart) cut - 1 else cut),
+                    open = false,
+                    continued = continued,
+                    continues = true,
+                    depth = blockDepth,
+                )
+            var newLines = 0
+            for (i in cut until lineStart) if (text[i] == '\n') newLines++
+            lines = newLines
+            blockStart = cut
+            blockKind = kind
+            continued = true
+        }
+    }
+
+    /**
+     * The last cut in (blockStart, blockStart + CHARS]: a line start, or a word start (a letter after a space) on a
+     * plain prose line outside an inline code span and a link; -1 when there is none.
+     */
+    private fun lastCut(limit: Int): Int {
+        val end = blockStart + StreamingChunk.CHARS
+        val spans = InlineSpans(text, limit)
+        var best = -1
+        var plain = plainLine(if (blockStart > lineStart) lineStart else lastLineStart(blockStart), limit)
+        var i = blockStart
+        while (i <= end) {
+            val prev = if (i > blockStart) text[i - 1] else ' '
+            if (prev == '\n') plain = plainLine(i, limit)
+            val lineCut = prev == '\n' && i > blockStart && i < lineStart
+            val wordCut = prev == ' ' && i > blockStart && plain && text[i].isLetter()
+            // A line start of the line still open is no cut: it may yet turn out a heading, list item or fence.
+            if ((lineCut || wordCut) && spans.outside) best = i
+            i += spans.step(i)
+        }
+        return best
+    }
+
+    /** The start of the line holding [at]. */
+    private fun lastLineStart(at: Int): Int {
+        var i = at
+        while (i > 0 && text[i - 1] != '\n') i--
+        return i
+    }
+
+    /**
+     * A line [onLine] keeps inside a prose block whatever follows: not a heading, fence, list item, quote or table row.
+     * Only its first characters are read, so the answer is the same before and after the line ends.
+     */
+    private fun plainLine(ls: Int, limit: Int): Boolean {
+        val nl = text.indexOf('\n', ls).let { if (it < 0 || it > limit) limit else it }
+        if (isBlank(ls, nl)) return false
+        val c = text[firstNonSpace(ls, nl)]
+        return c != '#' && c != '>' && c != '|' && !startsWithFence(ls, nl) && !isListItem(ls, nl)
     }
 
     private fun onLine(ls: Int, nl: Int) {
@@ -193,7 +336,8 @@ internal class StreamingBlocks {
                 lines = 1
             }
             else -> {
-                if (lines > 0) cutIfFull(ls, if (continued) blockKind else kindOfLine(blockStart))
+                // A chunk cut mid-line ([cutLongProse]) continues its block: its first line keeps the block's depth.
+                if (lines > 0 || continued) cutIfFull(ls, if (continued) blockKind else kindOfLine(blockStart))
                 else blockDepth = contentDepth(ls, nl)
                 lines++
             }

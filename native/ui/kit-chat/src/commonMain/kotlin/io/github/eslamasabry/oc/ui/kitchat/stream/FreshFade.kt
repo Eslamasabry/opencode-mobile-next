@@ -34,15 +34,22 @@ private val EaseOutCubic = CurveId.Enter.let { CubicBezierEasing(it.x1, it.y1, i
  * the glyph path of its range is drawn with `DstOut` at alpha `1 − EaseOutCubic(age / 250 ms)`, which lowers the
  * text's own alpha on any background. Spans never change, so a fade frame never re-lays out the paragraph. The
  * offscreen layer exists only while runs are fading; the strategy is read in the layer lambda (no recomposition).
+ *
+ * Issue #175: a block over [FADE_MAX_LINES] lines and [FADE_MAX_CHARS] characters draws its words as they are. The
+ * layer is as large as the block, and its cost on every fading frame is what made long replies stutter; chunked
+ * replies stay under both, so the fade is kept wherever it is cheap.
  */
 public fun Modifier.kitFreshFade(layout: () -> TextLayoutResult?, state: RevealState): Modifier =
     graphicsLayer {
-        compositingStrategy = if (state.runs.isEmpty()) CompositingStrategy.Auto else CompositingStrategy.Offscreen
+        val fading = state.runs.isNotEmpty() && layout()?.let { tooTallToFade(it) } != true
+        compositingStrategy = if (fading) CompositingStrategy.Offscreen else CompositingStrategy.Auto
     }.drawWithCache {
         val path = Path()
         onDrawWithContent {
             drawContent()
             val tl = layout() ?: return@onDrawWithContent
+            // Without the layer, DstOut would cut through what is behind the text too.
+            if (tooTallToFade(tl)) return@onDrawWithContent
             val now = state.frameNanos // read here = draw-only invalidation
             for (r in state.runs) {
                 val age = ((now - r.bornNanos).toFloat() / RevealPace.FADE_NS).coerceIn(0f, 1f)
@@ -56,6 +63,13 @@ public fun Modifier.kitFreshFade(layout: () -> TextLayoutResult?, state: RevealS
             }
         }
     }
+
+/** Issue #175: about the 16-line chunk of a reply at phone width. */
+internal const val FADE_MAX_LINES: Int = 16
+internal const val FADE_MAX_CHARS: Int = 1_600
+
+private fun tooTallToFade(tl: TextLayoutResult): Boolean =
+    tl.lineCount > FADE_MAX_LINES && tl.layoutInput.text.length > FADE_MAX_CHARS
 
 /**
  * How far the newest fresh word has faded in, 0..1 (1 when no word is fading). The stream caret follows this so it
@@ -90,19 +104,29 @@ private class GrowOnlyNode(var enabled: Boolean) : Modifier.Node(), LayoutModifi
         val placeable = measurable.measure(constraints)
         val target = placeable.height.toFloat()
         val anim = height ?: Animatable(target).also { height = it }
+        // Issue #175: a growth of many lines at once (a long block loaded or landing in one piece) is taken at once.
+        // Gliding over hundreds of dp changes the row's height on every frame, and the transcript list measures its
+        // rows again on each of them.
+        val snap = !enabled || target < anim.targetValue || target - anim.value > MAX_GLIDE.toPx()
         when {
-            !enabled || target < anim.targetValue -> if (anim.targetValue != target) coroutineScope.launch { anim.snapTo(target) }
+            snap ->
+                if (anim.targetValue != target || anim.value != target) {
+                    coroutineScope.launch { anim.snapTo(target) }
+                }
             target > anim.targetValue ->
                 // replyGrow: ζ = 1, stiffness 700 (≈ 210 ms a line; 06 §4.8 token, Flutter KitMotion.replyGrow).
                 coroutineScope.launch { anim.animateTo(target, spring(dampingRatio = 1f, stiffness = 700f)) }
         }
         val shown =
-            if (!enabled) placeable.height
+            if (snap) placeable.height
             else (anim.value + DESCENDER.toPx()).roundToInt().coerceAtMost(placeable.height)
         return layout(placeable.width, shown) { placeable.place(0, 0) }
     }
 
     private companion object {
         val DESCENDER = 4.dp
+
+        /** About five lines of reply text: a growth over it is not glided (owner decision #25 covers a line or two). */
+        val MAX_GLIDE = 120.dp
     }
 }

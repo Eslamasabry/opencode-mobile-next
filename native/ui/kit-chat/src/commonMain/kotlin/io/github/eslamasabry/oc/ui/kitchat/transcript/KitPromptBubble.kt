@@ -284,12 +284,18 @@ private fun PromptWords(text: String) {
     )
 }
 
+/**
+ * Issue #175: a prompt over this many lines fills its share. Its longest line is all but as wide, and finding it
+ * walked every line on each measure of a long pasted prompt.
+ */
+private const val HUG_MAX_LINES = 24
+
 /** Narrows a wrapped text to its longest line, keeping each line where the paragraph's own direction puts it. */
 private fun Modifier.hugLongestLine(holder: LayoutHolder): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints)
     val text = holder.layout
     val width =
-        if (text == null || text.lineCount < 2) placeable.width
+        if (text == null || text.lineCount < 2 || text.lineCount > HUG_MAX_LINES) placeable.width
         else
             ceil((0 until text.lineCount).maxOf { text.getLineRight(it) - text.getLineLeft(it) })
                 .toInt()

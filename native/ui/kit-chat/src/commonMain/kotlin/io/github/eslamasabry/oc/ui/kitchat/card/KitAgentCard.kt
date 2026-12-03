@@ -1,6 +1,5 @@
 package io.github.eslamasabry.oc.ui.kitchat.card
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -51,7 +50,6 @@ import io.github.eslamasabry.oc.ui.kit.choice.KitChoiceMark
 import io.github.eslamasabry.oc.ui.kit.choice.KitChoiceRow
 import io.github.eslamasabry.oc.ui.kit.foundation.KitEnabled
 import io.github.eslamasabry.oc.ui.kit.foundation.shape
-import io.github.eslamasabry.oc.ui.kit.motion.KitMotion
 import io.github.eslamasabry.oc.ui.kit.state.KitNotice
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
 import io.github.eslamasabry.oc.ui.kitchat.code.CodeLanguage
@@ -222,7 +220,9 @@ public fun KitAgentCard(
                     horizontal = (LocalKitTokens.current.gutter - FlutterKitTokens.NEEDS_YOU_RING_WIDTH).dp,
                     vertical = Space.S1.dp,
                 )
-    Box(placed.animateContentSize(KitMotion.specs.quick()).testTag("kit-agent-card")) {
+    // Issue #175: no animateContentSize. The card sits in the transcript list; a height that glides makes the list
+    // measure its rows again on every frame of the glide. A new mode or an opened detail takes its height at once.
+    Box(placed.testTag("kit-agent-card")) {
         when (mode) {
             KitAgentCardMode.Ask, KitAgentCardMode.Report -> {
                 val attention = mode == KitAgentCardMode.Ask
