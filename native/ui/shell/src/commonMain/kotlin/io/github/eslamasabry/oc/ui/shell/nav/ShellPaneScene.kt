@@ -52,7 +52,6 @@ import io.github.eslamasabry.oc.ui.routes.PairingRoute
 import io.github.eslamasabry.oc.ui.routes.PreviewRoute
 import io.github.eslamasabry.oc.ui.routes.SettingsRoute
 import io.github.eslamasabry.oc.ui.routes.TerminalRoute
-import io.github.eslamasabry.oc.ui.routes.WidgetPanel
 import io.github.eslamasabry.oc.ui.routes.LocalOpenBeside
 import io.github.eslamasabry.oc.ui.routes.LocalRestingBeside
 
@@ -166,12 +165,12 @@ internal object ShellPanes {
 
     /**
      * A page the Settings list keeps beside it. Not these: a conversation (Home's pair), the terminal, and the
-     * full-window flows (onboarding, pairing, previews, widget panels, the demo), which own the whole window.
+     * full-window flows (onboarding, pairing, previews, the demo), which own the whole window.
      */
     private fun NavKey.opensBesideSettings(): Boolean =
         this is AppRoute && this != SettingsRoute.Home && this !is ChatRoute && this !is ChatsRoute &&
             this !is TerminalRoute && this !is OnboardingRoute && this !is PairingRoute && this !is PreviewRoute &&
-            this !is WidgetPanel && this !is DemoRoute
+            this !is DemoRoute
 
     /** Lists stand beside their pages on an Expanded or Large window that is not short (`Layout.EXPANDED_FROM`). */
     fun beside(window: KitWindowInfo): Boolean = window.cls.isWide && !window.short
