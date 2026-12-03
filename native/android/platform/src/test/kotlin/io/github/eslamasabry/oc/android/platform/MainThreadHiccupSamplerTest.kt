@@ -111,6 +111,29 @@ class MainThreadHiccupSamplerTest {
     }
 
     @Test
+    fun `B-PERFDBG-023 a stall answered while its stack is being taken keeps its length and drops that stack`() {
+        var now = 0L
+        lateinit var watch: HiccupWatch
+        watch =
+            HiccupWatch(thresholdMs = 60, nowMs = { now }, stack = {
+                // look() has read "not answered"; the main thread answers before the stack is in hand, so what
+                // comes back is the main thread after the stall, not the stall.
+                now = 66
+                watch.pong.run()
+                now = 68
+                listOf("after.Stall.next:9")
+            })
+        watch.ping()
+        now = 61
+        assertFalse(watch.look(), "61 ms unanswered: look reads no answer and starts taking the stack")
+        now = 72
+        assertTrue(watch.look())
+        val hiccup = assertNotNull(watch.hiccup(), "answered 66 ms after the ping: a hiccup")
+        assertEquals(66L, hiccup.stallMs, "the measured answer time is kept")
+        assertEquals(emptyList(), hiccup.frames, "a stack taken after the answer is not the stall's: it is dropped")
+    }
+
+    @Test
     fun `B-PERFDBG-018 a stall sampled while streaming keeps its streaming tags after the person goes idle`() {
         var now = 0L
         var interaction = FrameInteraction.Streaming
