@@ -202,6 +202,10 @@ public class AgentsViewModel(
 
     override fun cancelPhoneInstall(): Unit = presenter.cancelPhoneInstall()
 
+    override fun updatePhoneHelper(): Unit = presenter.updatePhoneHelper()
+
+    override fun dismissInstallResult(): Unit = presenter.dismissInstallResult()
+
     override fun refreshPhone(): Unit = presenter.refreshPhone()
 
     override fun requestPreviousVersion(id: String): Unit = presenter.requestPreviousVersion(id)
