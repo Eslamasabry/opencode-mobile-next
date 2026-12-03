@@ -12,7 +12,6 @@
     <ID>MatchingDeclarationName:DiagnosticsRoutes.kt$DiagnosticsRoute : AppRoute</ID>
     <ID>MatchingDeclarationName:FilesRoutes.kt$FilesRoute : AppRoute</ID>
     <ID>MatchingDeclarationName:LinuxRoutes.kt$LinuxRoute : AppRoute</ID>
-    <ID>MatchingDeclarationName:ManageSpaceRoutes.kt$ManageSpaceRoute : AppRoute</ID>
     <ID>MatchingDeclarationName:PhoneRoutes.kt$PhoneRoute : AppRoute</ID>
     <ID>MatchingDeclarationName:PhoneSetupRoutes.kt$PhoneSetupRoute : AppRoute</ID>
     <ID>MatchingDeclarationName:ProjectsRoutes.kt$ProjectsRoute : AppRoute</ID>

@@ -79,7 +79,6 @@ feature/linux/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/linux/prese
 feature/linux/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/linux/ui/LinuxHomeScreen.kt
 feature/linux/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/linux/ui/LinuxPortsScreen.kt
 feature/linux/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/linux/ui/LinuxStorageScreen.kt
-feature/manage-space/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/managespace/ui/ManageSpaceScreen.kt
 feature/monitor/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/monitor/presentation/MonitorViewModel.kt
 feature/onboarding/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/onboarding/presentation/ManagedMove.kt
 feature/onboarding/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/onboarding/ui/ManagedMoveScreen.kt
@@ -178,7 +177,5 @@ feature/terminal/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/terminal
 feature/usage/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/usage/ui/UsageScreen.kt
 feature/voice/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/voice/presentation/ComposerVoicePresenter.kt
 feature/voice/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/voice/ui/TeachingScreen.kt
-feature/widget-panels/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/widgetpanels/presentation/WidgetPanels.kt
-feature/widget-panels/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/widgetpanels/ui/WidgetPanelScreen.kt
 feature/widgetactions/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/widgetactions/ui/WidgetActionScreen.kt
 feature/widgetactions/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/widgetactions/ui/WidgetPanelScreen.kt
