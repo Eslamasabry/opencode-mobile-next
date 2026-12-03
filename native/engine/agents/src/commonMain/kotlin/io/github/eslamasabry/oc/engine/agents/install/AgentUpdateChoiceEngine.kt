@@ -169,13 +169,11 @@ public class AgentUpdateChoiceEngine(
         start: suspend () -> Boolean,
     ): Boolean = lane.withLock {
         val current = state.value ?: return@withLock false
-        val targets = current.items.filter { it.neededWhen != null }.map { it.id to it.fromVersion }
+        val targets = current.sharedTargets
         if (targets.isEmpty() || targets == sharedAttempt) return@withLock false
-        val pins = current.sharedPins
         val updates = current.items.filter { it.choice == AgentUpdateChoice.Update }
-        val standalone = current.neededGoesAhead && updates.isEmpty()
-        if (meteredAllowed && (standalone || alongsideAgents && allowed(AgentId.OPENCODE))) sharedConsent = pins
-        val approved = sharedConsent.containsAll(pins) || updates.any { mobile.covers(it.id) }
+        recordSharedConsent(current, updates, meteredAllowed, alongsideAgents)
+        val approved = sharedConsent.containsAll(current.sharedPins) || updates.any { mobile.covers(it.id) }
         val eligible = current.sharedEligible(updates, approved, meteredAllowed && !alongsideAgents)
         (eligible && !host.busy() && start()).also { started ->
             if (started) {
@@ -183,6 +181,18 @@ public class AgentUpdateChoiceEngine(
                 sharedConsent = emptySet()
             }
         }
+    }
+
+    private fun recordSharedConsent(
+        current: AgentUpdateOffer,
+        updates: List<AgentUpdateItem>,
+        meteredAllowed: Boolean,
+        alongsideAgents: Boolean,
+    ) {
+        if (!meteredAllowed) return
+        val standalone = current.neededGoesAhead && updates.isEmpty()
+        val withOpenCode = alongsideAgents && allowed(AgentId.OPENCODE)
+        if (standalone || withOpenCode) sharedConsent = current.sharedPins
     }
 }
 
@@ -196,6 +206,9 @@ private fun AgentUpdateOffer.sharedEligible(
         items.any { it.neededWhen == AgentNeedRule.WithAnyUpdate })
     return needed && (approved || updates.none { it.id != AgentId.OPENCODE })
 }
+
+private val AgentUpdateOffer.sharedTargets: List<Pair<AgentId, String?>>
+    get() = items.filter { it.neededWhen != null }.map { it.id to it.fromVersion }
 
 private val AgentUpdateOffer.sharedPins: Set<Pair<AgentId, String>>
     get() = items.filter { it.neededWhen != null }.map { it.id to it.toVersion }.toSet()

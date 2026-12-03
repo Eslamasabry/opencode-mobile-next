@@ -301,10 +301,14 @@ private fun withWaitingHelper(
     offer: AgentUpdateOffer?,
     approved: Boolean,
 ): List<HomeDownloadFact> {
-    if (offer == null || approved || offer.network == AgentUpdateNetwork.Unmetered) return rows
-    val shared = offer.items.filter { it.neededWhen != null }
-    val needed = offer.neededGoesAhead || (offer.answered && offer.items.any { it.choice == AgentUpdateChoice.Update })
-    if (shared.isEmpty() || !needed) return rows
+    val waiting = offer?.takeIf { !approved && it.network != AgentUpdateNetwork.Unmetered }
+    val hasUpdate = waiting?.answered == true && waiting.items.any { it.choice == AgentUpdateChoice.Update }
+    val shared = if (waiting != null && (waiting.neededGoesAhead || hasUpdate)) {
+        waiting.items.filter { it.neededWhen != null }
+    } else {
+        emptyList()
+    }
+    if (shared.isEmpty()) return rows
     val size = HomeDownloadSizes.roundedMb(shared.sumOf { it.downloadBytes ?: 0L })
     val existing = rows.firstOrNull { it.kind == HomeDownloadKind.Helper }
     return when {
