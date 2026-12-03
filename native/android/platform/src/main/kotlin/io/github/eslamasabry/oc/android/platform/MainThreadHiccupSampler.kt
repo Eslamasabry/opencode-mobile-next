@@ -98,7 +98,8 @@ public fun interface HiccupSink {
  * One ping's bookkeeping, apart from any thread so it can be stepped by hand: [ping] starts a wait, [pong] (run on the
  * main thread) answers it with the time it ran, [look] takes the stack and the [tag]s together once the wait passes
  * [thresholdMs], and [hiccup] says what the stall was once [look] has seen the answer. Whether a stall is kept depends
- * only on the measured answer time; a stall answered before any look saw it running has no stack (an empty list).
+ * only on the measured answer time; a stall answered before any look saw it running, or while its stack was being
+ * taken, has no stack (an empty list).
  */
 public class HiccupWatch(
     private val thresholdMs: Long,
@@ -135,7 +136,12 @@ public class HiccupWatch(
         }
         if (frames == null && nowMs() - pingAt > thresholdMs) {
             stallTag = tag()
-            frames = stack()
+            val taken = stack()
+            val takenBy = nowMs()
+            // The main thread may answer after the read above and before the stack is in hand: that stack shows the
+            // main thread after the stall, so it is dropped (the stall's measured length is kept).
+            val answered = answeredAt
+            frames = if (answered != NONE && answered <= takenBy) emptyList() else taken
         }
         return false
     }

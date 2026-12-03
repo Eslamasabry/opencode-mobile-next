@@ -27,7 +27,7 @@ public class PerfDebugRecorder(
 
     /**
      * The app's interaction word (the chat's `ChatInteraction.word`), read each time an entry is stamped, so a hiccup
-     * or a burst carries what the person was doing at that moment. Null leaves [FrameTags.interaction] as set.
+     * or a burst carries what the person was doing at that moment. Null uses [FrameTags.interaction] as set.
      */
     @Volatile public var interactionWord: (() -> String)? = null
 
@@ -58,9 +58,13 @@ public class PerfDebugRecorder(
     public fun isEmpty(): Boolean =
         frames.entries().isEmpty() && hiccups.size == 0 && recomps.burstsWithOpen().isEmpty()
 
+    /**
+     * The tags for one entry, built from the interaction observed for that entry. Nothing shared is written: the
+     * sampler and the frame lane stamp at once, and a shared field written by one could be read back by the other.
+     */
     private fun stamp(): FrameTagSnapshot {
-        interactionWord?.let { tags.interaction = FrameInteraction.ofWord(it()) }
-        return tags.snapshot()
+        val observed = interactionWord?.let { FrameInteraction.ofWord(it()) } ?: tags.interaction
+        return FrameTagSnapshot(tags.route, observed, tags.surfaceStyle)
     }
 
     public fun clear() {

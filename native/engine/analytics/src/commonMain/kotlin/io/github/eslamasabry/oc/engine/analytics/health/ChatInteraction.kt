@@ -1,5 +1,7 @@
 package io.github.eslamasabry.oc.engine.analytics.health
 
+import kotlin.concurrent.Volatile
+
 /**
  * What the person is doing in the chat while frames are drawn, as one word of [HealthWords.interactions] for the `jank`
  * event (`interaction`, the chat only). The four signals come from the platform and are read per frame batch; nothing
@@ -12,7 +14,8 @@ public class ChatInteraction(
     private val menuOpen: () -> Boolean,
     private val keyboardUp: () -> Boolean,
 ) {
-    private var scrollUntilMs = Long.MIN_VALUE
+    // Written on the main thread, read by the frame lane and the developer recorder's sampler: published safely.
+    @Volatile private var scrollUntilMs = Long.MIN_VALUE
 
     /** The finger is scrolling (moved past the touch slop), or has just lifted off a scroll. */
     public fun scrolled() {

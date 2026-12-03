@@ -532,13 +532,35 @@ class AppTelemetryHealth(
  * Passes every touch on to the window's own callback, and feeds it to [feed] for the chat's `scrolling` mark. Once
  * installed it stays on the window; [feed] does nothing while neither the usage meter nor the recorder is on.
  */
-private class ScrollWatch(
+internal class ScrollWatch(
     private val delegate: Window.Callback,
     private val feed: ScrollFeed,
+    private val reader: TouchReader = TouchReader.Motion,
 ) : Window.Callback by delegate {
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-        feed.touch(event.actionMasked, event.x, event.y)
+        // Disabled (usage and the recorder both off): the touch goes on untouched, not even its action is read.
+        if (feed.active) feed.touch(reader.action(event), reader.x(event), reader.y(event))
         return delegate.dispatchTouchEvent(event)
+    }
+}
+
+/** How the scroll watch reads a touch: the action and the position, nothing else. */
+internal interface TouchReader {
+    fun action(event: android.view.MotionEvent): Int
+
+    fun x(event: android.view.MotionEvent): Float
+
+    fun y(event: android.view.MotionEvent): Float
+
+    companion object {
+        val Motion: TouchReader =
+            object : TouchReader {
+                override fun action(event: android.view.MotionEvent): Int = event.actionMasked
+
+                override fun x(event: android.view.MotionEvent): Float = event.x
+
+                override fun y(event: android.view.MotionEvent): Float = event.y
+            }
     }
 }
 
@@ -554,6 +576,10 @@ internal class ScrollFeed(
     private val onScroll: () -> Unit,
 ) {
     private val tracker = ScrollTracker(slop, SCROLL_WRITE_GAP_MS, now)
+
+    /** Touches are looked at (the usage meter or the developer recorder is on); read before any touch is read. */
+    val active: Boolean
+        get() = watching()
 
     fun touch(action: Int, x: Float, y: Float) {
         if (!watching()) return
