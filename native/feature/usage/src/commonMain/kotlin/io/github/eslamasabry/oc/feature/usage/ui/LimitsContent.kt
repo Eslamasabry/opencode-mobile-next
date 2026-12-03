@@ -13,13 +13,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.core.common.disambiguateKeys
 import io.github.eslamasabry.oc.core.common.text.Numbers
 import io.github.eslamasabry.oc.engine.integrations.usage.SubscriptionState
 import io.github.eslamasabry.oc.engine.integrations.usage.UsageWindowKind
@@ -175,7 +176,10 @@ public fun LimitsContent(state: LimitsUi, actions: LimitsActions, modifier: Modi
                         )
                     }
                 LimitsPhase.List -> {
-                    items(state.accounts, key = { "account-${it.key}" }) { account -> Account(account, state.nowMs, actions) }
+                    val accountKeys = disambiguateKeys(state.accounts.map { "account-${it.key}" })
+                    itemsIndexed(state.accounts, key = { index, _ -> accountKeys[index] }) { _, account ->
+                        Account(account, state.nowMs, actions)
+                    }
                     if (state.keys.isNotEmpty())
                         item(key = "keys") {
                             Spacer(Modifier.height(LocalKitTokens.current.sectionGap.dp))

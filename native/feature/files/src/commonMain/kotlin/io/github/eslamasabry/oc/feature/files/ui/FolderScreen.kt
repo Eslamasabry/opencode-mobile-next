@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.core.common.disambiguateKeys
 import io.github.eslamasabry.oc.core.model.FileNode
 import io.github.eslamasabry.oc.feature.files.presentation.FileNotice
 import io.github.eslamasabry.oc.feature.files.presentation.FileSearchSurface
@@ -481,10 +482,16 @@ public fun FolderScreen(state: FolderUi, actions: FolderActions) {
                                     ),
                             )
                         }
-                    else ->
-                        items(state.entries, key = { it.path }, contentType = { "entry" }) { node ->
+                    else -> {
+                        val entryKeys = disambiguateKeys(state.entries.map { "entry:${it.path}" })
+                        itemsIndexed(
+                            state.entries,
+                            key = { index, _ -> entryKeys[index] },
+                            contentType = { _, _ -> "entry" },
+                        ) { _, node ->
                             EntryRow(node, state, actions)
                         }
+                    }
                 }
             }
         }
@@ -618,8 +625,12 @@ private fun LazyListScope.searchItems(
                         body = stringResource(Res.string.filesNoTextBody),
                     )
                 }
-            items(state.textMatches, key = { "${it.path}:${it.lineNumber}:${it.snippet}" }, contentType = { "text-match" }) { match
-                ->
+            val matchKeys = disambiguateKeys(state.textMatches.map { "text:${it.path}:${it.lineNumber}:${it.snippet}" })
+            itemsIndexed(
+                state.textMatches,
+                key = { index, _ -> matchKeys[index] },
+                contentType = { _, _ -> "text-match" },
+            ) { _, match ->
                 KitRow(
                     match.snippet.trim().ifEmpty { match.path.substringAfterLast('/') },
                     supporting =
@@ -640,8 +651,13 @@ private fun LazyListScope.searchItems(
                 item("empty-symbols", contentType = "empty-symbols") {
                     KitStateView(KitStateKind.Empty, stringResource(Res.string.readerUiNoSymbols))
                 }
-            items(state.symbols, key = { "${it.path}:${it.line}:${it.column}:${it.name}" }, contentType = { "symbol" }) { symbol
-                ->
+            val symbolKeys =
+                disambiguateKeys(state.symbols.map { "symbol:${it.path}:${it.line}:${it.column}:${it.name}" })
+            itemsIndexed(
+                state.symbols,
+                key = { index, _ -> symbolKeys[index] },
+                contentType = { _, _ -> "symbol" },
+            ) { _, symbol ->
                 KitRow(
                     symbol.name,
                     supporting =
@@ -661,10 +677,16 @@ private fun LazyListScope.searchItems(
                     size = KitStateSize.Inline,
                 )
             }
-        else ->
-            items(state.results, key = { "found:" + it.path }, contentType = { "found" }) { node ->
+        else -> {
+            val resultKeys = disambiguateKeys(state.results.map { "found:" + it.path })
+            itemsIndexed(
+                state.results,
+                key = { index, _ -> resultKeys[index] },
+                contentType = { _, _ -> "found" },
+            ) { _, node ->
                 EntryRow(node, state, actions)
             }
+        }
     }
 }
 

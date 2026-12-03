@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.core.common.disambiguateKeys
 import io.github.eslamasabry.oc.engine.team.TeamPhase
 import io.github.eslamasabry.oc.feature.team.presentation.PlanUi
 import io.github.eslamasabry.oc.feature.team.presentation.TaskAskAction
@@ -281,7 +282,8 @@ private fun Conversation(
             }
         }
         if (t.lines.isEmpty() && t.queued) item(key = "empty") { KitNotice(stringResource(Res.string.teamProjectTaskEmpty)) }
-        items(t.lines, key = { "line:${it.id}" }) { line ->
+        val lineKeys = disambiguateKeys(t.lines.map { "line:${it.id}" })
+        itemsIndexed(t.lines, key = { index, _ -> lineKeys[index] }) { _, line ->
             when (line.speaker) {
                 TaskSpeaker.Person -> KitPromptBubble(line.text, pad)
                 TaskSpeaker.Instructions ->
@@ -322,7 +324,8 @@ private fun Conversation(
                 )
             }
         }
-        items(t.asks, key = { "ask:${it.id}" }) { ask ->
+        val askKeys = disambiguateKeys(t.asks.map { "ask:${it.id}" })
+        itemsIndexed(t.asks, key = { index, _ -> askKeys[index] }) { _, ask ->
             KitPhaseCard(
                 title = ask.title,
                 status = ageWords(ask.createdAtMs, state.nowMs).orEmpty(),

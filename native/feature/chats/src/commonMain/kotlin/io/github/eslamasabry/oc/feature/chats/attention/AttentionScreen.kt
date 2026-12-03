@@ -4,9 +4,10 @@ import io.github.eslamasabry.oc.ui.kit.frame.kitPageListState
 import io.github.eslamasabry.oc.ui.kit.frame.KitScreenEdges
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.core.common.disambiguateKeys
 import io.github.eslamasabry.oc.engine.attention.activity.AutomaticActKind
 import io.github.eslamasabry.oc.engine.attention.activity.AutomaticUndoResult
 import io.github.eslamasabry.oc.engine.attention.feed.AttentionKind
@@ -72,7 +73,8 @@ public fun AttentionScreen(state: AttentionUi, actions: AttentionActions) {
                         )
                     )
                 }
-            items(state.requests, key = { it.key }) { row ->
+            val requestKeys = disambiguateKeys(state.requests.map { "request-${it.key}" })
+            itemsIndexed(state.requests, key = { index, _ -> requestKeys[index] }) { _, row ->
                 val kind =
                     stringResource(
                         when (row.kind) {
@@ -103,7 +105,8 @@ public fun AttentionScreen(state: AttentionUi, actions: AttentionActions) {
                 item("monitor-explanation") {
                     KitNotice(stringResource(Res.string.stateAttentionMonitorCopy))
                 }
-                items(state.monitors, key = { "monitor-" + it.profile }) { row ->
+                val monitorKeys = disambiguateKeys(state.monitors.map { "monitor-row-${it.profile}" })
+                itemsIndexed(state.monitors, key = { index, _ -> monitorKeys[index] }) { _, row ->
                     KitChoiceRow(
                         title = row.name,
                         supporting = stringResource(Res.string.stateAttentionMonitorChoice),
@@ -116,7 +119,8 @@ public fun AttentionScreen(state: AttentionUi, actions: AttentionActions) {
             item("history") { KitSectionLabel(stringResource(Res.string.stateAttentionHistory)) }
             if (!state.loading && state.history.isEmpty())
                 item("no-history") { KitNotice(stringResource(Res.string.stateAttentionNoHistory)) }
-            items(state.history, key = { it.identity.profile + "/" + it.identity.id }) { row ->
+            val historyKeys = disambiguateKeys(state.history.map { "history-${it.identity.profile}/${it.identity.id}" })
+            itemsIndexed(state.history, key = { index, _ -> historyKeys[index] }) { _, row ->
                 val kind =
                     stringResource(
                         when (row.kind) {

@@ -1,7 +1,9 @@
 package io.github.eslamasabry.oc.feature.search.ui
 
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import io.github.eslamasabry.oc.core.common.disambiguateKeys
 import io.github.eslamasabry.oc.core.model.VersionControlSetupState
 import io.github.eslamasabry.oc.feature.search.presentation.ProjectHealthActions
 import io.github.eslamasabry.oc.feature.search.presentation.ProjectHealthUi
@@ -64,7 +66,8 @@ public fun ProjectHealthScreen(state: ProjectHealthUi, actions: ProjectHealthAct
                     item { KitSectionLabel(stringResource(Res.string.nativeSearchHealthLanguages)) }
                     if (snapshot.languages.isEmpty())
                         item { KitNotice(stringResource(Res.string.nativeSearchHealthNoLanguages)) }
-                    for (language in snapshot.languages) item(key = "language-" + language.id) {
+                    val languageKeys = disambiguateKeys(snapshot.languages.map { "language-" + it.id })
+                    itemsIndexed(snapshot.languages, key = { index, _ -> languageKeys[index] }) { _, language ->
                         KitRow(
                             title = language.name,
                             supporting = language.root,

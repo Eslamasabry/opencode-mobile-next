@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.core.common.disambiguateKeys
 import io.github.eslamasabry.oc.engine.team.TeamPhase
 import io.github.eslamasabry.oc.feature.team.presentation.AskAnswer
 import io.github.eslamasabry.oc.feature.team.presentation.EditorKind
@@ -257,7 +258,8 @@ private fun Projects(state: TeamHomeUi, actions: TeamHomeActions, text: (HomeRow
         if (state.rows.isEmpty() && !state.stale) {
             item(key = "empty") { KitStateView(KitStateKind.Empty, stringResource(Res.string.teamProjectEmpty), size = KitStateSize.Inline) }
         }
-        items(state.rows, key = { it.key }) { row ->
+        val rowKeys = disambiguateKeys(state.rows.map { it.key })
+        itemsIndexed(state.rows, key = { index, _ -> rowKeys[index] }) { _, row ->
             when (row) {
                 is HomeRow.Interrupted ->
                     KitRow(

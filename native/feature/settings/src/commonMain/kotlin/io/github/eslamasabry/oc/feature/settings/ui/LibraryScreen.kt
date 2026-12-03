@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.core.common.disambiguateKeys
 import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.core.model.*
 import io.github.eslamasabry.oc.engine.integrations.catalog.*
@@ -402,6 +403,7 @@ public fun LibraryScreen(state: LibraryUi, actions: LibraryActions) {
                             IntegrationInfo(entry.id, entry.name ?: entry.id, persistentListOf(), persistentListOf(), 0)
                         }
                 val shownRows = rows + stranded
+                val providerKeys = disambiguateKeys(shownRows.map { "provider-" + it.id })
                 val empty = shownRows.isEmpty() && inventory.attempts.isEmpty()
                 // Pull request 142: an endpoint the list does not have. Offered wherever the list is; a server whose
                 // settings the app does not own answers on the sheet with why, instead of a form that cannot save.
@@ -456,7 +458,7 @@ public fun LibraryScreen(state: LibraryUi, actions: LibraryActions) {
                                 }
                             },
                     itemCount = shownRows.size,
-                    itemKey = { "provider-" + shownRows[it].id },
+                    itemKey = { providerKeys[it] },
                     itemContent = { index ->
                         val provider = shownRows[index]
                         // An app-written provider says so, and its row always opens its provider sheet: the

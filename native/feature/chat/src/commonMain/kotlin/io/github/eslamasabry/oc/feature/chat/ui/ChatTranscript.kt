@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -34,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.RefusalReason
+import io.github.eslamasabry.oc.core.common.disambiguateKeys
 import io.github.eslamasabry.oc.core.common.label
 import io.github.eslamasabry.oc.core.common.text.Numbers
 import io.github.eslamasabry.oc.core.model.transcript.MessageErrorKind
@@ -568,10 +568,11 @@ internal fun ChatTranscriptList(
     // F28: the live line is the pending bubble's own status line while that bubble still says it is sending.
     val liveHost = LiveSlot.host(live, pending, LocalKitAppearance.current.style == KitSurfaceStyle.Signal)
     val liveRow = live != null && liveHost == null
+    val pendingKeys = remember(pending) { disambiguateKeys(pending.map { ListKeys.pending(it.localId) }) }
     val newestKey =
         when {
             liveRow -> ListKeys.LIVE
-            pending.isNotEmpty() -> ListKeys.pending(pending.first().localId)
+            pendingKeys.isNotEmpty() -> pendingKeys.first()
             else -> unique.firstOrNull()?.key
         }
     // Rows fade in where they belong; nothing glides or fades out in place, so no row ever lies over another
@@ -828,11 +829,11 @@ internal fun ChatTranscriptList(
             }
         }
         if (listWords != null) {
-            items(
+            itemsIndexed(
                 pending,
-                key = { ListKeys.pending(it.localId) },
-                contentType = { RowKind.Prompt },
-            ) { p ->
+                key = { index, _ -> pendingKeys[index] },
+                contentType = { _, _ -> RowKind.Prompt },
+            ) { _, p ->
               // The bubble rose from the field on its own; when the server's copy replaces it, neither fades (no
               // flash, no double bubble).
               Box(kitTranscriptItemMotion(fadeIn = false)) {
