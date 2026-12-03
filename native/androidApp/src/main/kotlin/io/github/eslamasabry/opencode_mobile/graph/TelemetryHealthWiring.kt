@@ -10,6 +10,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
 import android.os.StatFs
@@ -328,6 +329,8 @@ class AppTelemetryHealth(
             override fun onActivityStopped(activity: Activity) {
                 startedActivities = (startedActivities - 1).coerceAtLeast(0)
                 if (startedActivities == 0) {
+                    // The frames still waiting on the frame lane belong to the session that ends here.
+                    flushFrames.run()
                     lifecycle.onBackground(health?.jank)
                     AppJourneys.setupOrNull?.onBackground()
                 }
@@ -360,13 +363,33 @@ class AppTelemetryHealth(
 
     private var framesOn: Pair<Window, Window.OnFrameMetricsAvailableListener>? = null
 
+    // Issue #175: frame metrics arrive on their own thread, not the main looper the frames are drawn on.
+    private val frameLane =
+        FrameLane(
+            open = { HandlerThread("oc-frame-metrics", Process.THREAD_PRIORITY_BACKGROUND).apply { start() } },
+            close = { it.quitSafely() },
+        )
+
+    /** Frames judged on [frameLane]; the main thread adds them to the meter a few at a time. */
+    private val frameTally = FrameTally()
+
+    private val flushFrames = Runnable {
+        frameTally.drain()?.let { health?.jank?.onFrames(it.total, it.slow, it.frozen, it.judged, it.late, it.hz) }
+    }
+
     private fun attachFrames(activity: Activity?) {
         framesOn?.let { (window, listener) -> runCatching { window.removeOnFrameMetricsAvailableListener(listener) } }
         framesOn = null
-        val window = activity?.window ?: return
+        val window = activity?.window
+        if (window == null) {
+            frameLane.release()
+            flushFrames.run()
+            return
+        }
         // A finger scrolling the page (moved past the touch slop, and a moment after it lifts) is the chat's `scrolling`.
         if (window.callback !is ScrollWatch) {
-            window.callback = ScrollWatch(window.callback, android.view.ViewConfiguration.get(activity).scaledTouchSlop) { chatInteraction.scrolled() }
+            val slop = android.view.ViewConfiguration.get(activity).scaledTouchSlop
+            window.callback = ScrollWatch(window.callback, slop) { chatInteraction.scrolled() }
         }
         // c2-performance (2026-11-15): the period is read per frame (a phone moves between 60, 90 and 120 Hz), each frame
         // is also judged against its own deadline on Android 12+ (FrameJudge), and a window's first frame is not judged.
@@ -382,11 +405,10 @@ class AppTelemetryHealth(
                         periodNs = (1_000_000_000.0 / hz).toLong(),
                         firstDraw = metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L,
                     )
-                health?.jank?.onFrames(1, frame.slow, frame.frozen, frame.judged, frame.late, frame.hz)
+                if (frameTally.add(frame)) main.post(flushFrames)
             }
-        runCatching { window.addOnFrameMetricsAvailableListener(listener, main) }.onSuccess {
-            framesOn = window to listener
-        }
+        runCatching { window.addOnFrameMetricsAvailableListener(listener, Handler(frameLane.take().looper)) }
+            .onSuccess { framesOn = window to listener }
     }
 
     /** Whether the on-screen keyboard is up in [activity] (Android 11 and later; false before). */
@@ -473,31 +495,110 @@ class AppTelemetryHealth(
  */
 private class ScrollWatch(
     private val delegate: Window.Callback,
-    private val slop: Int,
+    slop: Int,
     private val onScroll: () -> Unit,
 ) : Window.Callback by delegate {
+    private val tracker = ScrollTracker(slop, SCROLL_WRITE_GAP_MS) { SystemClock.uptimeMillis() }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        val mark =
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    tracker.down(event.x, event.y)
+                    false
+                }
+                android.view.MotionEvent.ACTION_MOVE -> tracker.move(event.x, event.y)
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> tracker.up()
+                else -> false
+            }
+        if (mark) onScroll()
+        return delegate.dispatchTouchEvent(event)
+    }
+}
+
+/**
+ * Issue #175: the longest a drag goes unmarked. A 120 Hz screen sends a move every 8 ms; the chat's `scrolling` lasts
+ * [io.github.eslamasabry.oc.engine.analytics.health.ChatInteraction.SCROLL_TAIL_MS] after a mark, so this is plenty.
+ */
+internal const val SCROLL_WRITE_GAP_MS = 100L
+
+/**
+ * Whether a touch is a scroll worth marking: a move past [slop] starts a drag, a drag is marked at once and then at
+ * most once per [gapMs] of [now], and the lift of a drag is always marked. Only distances are read.
+ */
+internal class ScrollTracker(private val slop: Int, private val gapMs: Long, private val now: () -> Long) {
     private var downX = 0f
     private var downY = 0f
     private var dragging = false
+    private var markedAt: Long? = null
 
-    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-        when (event.actionMasked) {
-            android.view.MotionEvent.ACTION_DOWN -> {
-                downX = event.x
-                downY = event.y
-                dragging = false
-            }
-            android.view.MotionEvent.ACTION_MOVE -> {
-                if (!dragging && (kotlin.math.abs(event.x - downX) > slop || kotlin.math.abs(event.y - downY) > slop)) dragging = true
-                if (dragging) onScroll()
-            }
-            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                if (dragging) onScroll()
-                dragging = false
-            }
-        }
-        return delegate.dispatchTouchEvent(event)
+    fun down(x: Float, y: Float) {
+        downX = x
+        downY = y
+        dragging = false
+        markedAt = null
     }
+
+    /** True when this move should be marked. */
+    fun move(x: Float, y: Float): Boolean {
+        if (!dragging) dragging = kotlin.math.abs(x - downX) > slop || kotlin.math.abs(y - downY) > slop
+        val at = now()
+        val due = dragging && markedAt.let { it == null || at - it >= gapMs }
+        if (due) markedAt = at
+        return due
+    }
+
+    /** True when the finger lifts off a drag. */
+    fun up(): Boolean {
+        val was = dragging
+        dragging = false
+        markedAt = null
+        return was
+    }
+}
+
+/**
+ * One background thread kept while a window is watched: [take] opens it the first time and hands back the same one
+ * after that; [release] closes it once, and the next [take] opens a new one.
+ */
+internal class FrameLane<T : Any>(private val open: () -> T, private val close: (T) -> Unit) {
+    private var current: T? = null
+
+    fun take(): T = current ?: open().also { current = it }
+
+    fun release() {
+        current?.let(close)
+        current = null
+    }
+}
+
+/** How many judged frames the frame thread collects before the main thread adds them to the meter. */
+private const val FRAME_BATCH = 8
+
+/** Frames counted on the frame thread and taken by the main thread, so the meter is only ever touched on main. */
+internal class FrameTally(private val batch: Int = FRAME_BATCH) {
+    data class Sum(val total: Int, val slow: Int, val frozen: Int, val judged: Int, val late: Int, val hz: Double)
+
+    private var sum = Sum(0, 0, 0, 0, 0, 0.0)
+
+    /** Adds one frame; true exactly when the batch fills, so one hand-over is asked for per batch. */
+    @Synchronized
+    fun add(frame: FrameJudge.Frame): Boolean {
+        sum =
+            Sum(
+                total = sum.total + 1,
+                slow = sum.slow + frame.slow,
+                frozen = sum.frozen + frame.frozen,
+                judged = sum.judged + frame.judged,
+                late = sum.late + frame.late,
+                hz = frame.hz,
+            )
+        return sum.total == batch
+    }
+
+    /** The frames counted since the last call, or null when there are none. */
+    @Synchronized
+    fun drain(): Sum? = sum.takeIf { it.total > 0 }?.also { sum = Sum(0, 0, 0, 0, 0, 0.0) }
 }
 
 /** The resumed activity, as a flow. */
