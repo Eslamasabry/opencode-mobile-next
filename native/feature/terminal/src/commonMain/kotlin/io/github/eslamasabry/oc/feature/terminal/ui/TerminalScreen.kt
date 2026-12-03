@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,6 +28,7 @@ import io.github.eslamasabry.oc.ui.kit.status.KitStatusKind
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.RefusalReason
+import io.github.eslamasabry.oc.core.common.disambiguateKeys
 import io.github.eslamasabry.oc.core.model.TerminalName
 import io.github.eslamasabry.oc.core.model.TerminalProcess
 import io.github.eslamasabry.oc.core.model.givenName
@@ -299,7 +300,8 @@ public fun TerminalScreen(state: RemoteTerminalState, actions: TerminalActions, 
                                         onClick = createNamed,
                                     )
                                 }
-                            items(state.terminals, key = { it.id }) { entry ->
+                            val terminalKeys = disambiguateKeys(state.terminals.map { "terminal-${it.id}" })
+                            itemsIndexed(state.terminals, key = { index, _ -> terminalKeys[index] }) { _, entry ->
                                 KitRow(
                                     title = names[entry.id] ?: plainTitle,
                                     supporting = terminalRowState(entry),

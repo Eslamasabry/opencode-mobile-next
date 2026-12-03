@@ -1,5 +1,6 @@
 package io.github.eslamasabry.oc.feature.files
 
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -18,10 +19,12 @@ import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.MediaProblem
 import io.github.eslamasabry.oc.core.model.FileNode
+import io.github.eslamasabry.oc.core.model.FindMatch
 import io.github.eslamasabry.oc.engine.files.FileBody
 import io.github.eslamasabry.oc.feature.files.presentation.FileActions
 import io.github.eslamasabry.oc.feature.files.presentation.FileNotice
 import io.github.eslamasabry.oc.feature.files.presentation.FilePhase
+import io.github.eslamasabry.oc.feature.files.presentation.FileSearchSurface
 import io.github.eslamasabry.oc.feature.files.presentation.FileUi
 import io.github.eslamasabry.oc.feature.files.presentation.FolderActions
 import io.github.eslamasabry.oc.feature.files.presentation.FolderPhase
@@ -178,6 +181,20 @@ class FilesScreensTest {
         onNodeWithContentDescription("README.md").performClick()
         onNodeWithText("lib", substring = true).performClick()
         assertEquals(listOf("README.md", "lib"), calls.opened.map { it.name })
+    }
+
+    @Test
+    fun `B-NAV-026 text search shows both matches on the same line`() = runComposeUiTest {
+        val match = FindMatch("src/main.kt", 12, "echo echo")
+        val state =
+            root.copy(
+                query = "echo",
+                surface = FileSearchSurface.Text,
+                canSearchText = true,
+                textMatches = persistentListOf(match, match.copy()),
+            )
+        setContent { Themed { SharedTransitionLayout { FolderScreen(state, FolderCalls()) } } }
+        assertEquals(2, onAllNodesWithText("echo echo").fetchSemanticsNodes().size)
     }
 
     @Test

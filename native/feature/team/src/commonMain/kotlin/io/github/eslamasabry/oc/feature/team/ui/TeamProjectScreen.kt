@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.core.common.disambiguateKeys
 import io.github.eslamasabry.oc.engine.team.TeamPhase
 import io.github.eslamasabry.oc.feature.team.presentation.AskAnswer
 import io.github.eslamasabry.oc.feature.team.presentation.AskLabel
@@ -292,7 +293,8 @@ private fun Overview(p: ProjectView, state: TeamProjectUi, actions: TeamProjectA
                 )
             }
         }
-        items(p.needsYou, key = { "ask:${it.id}" }) { NeedsYou(it, asks) }
+        val askKeys = disambiguateKeys(p.needsYou.map { "ask:${it.id}" })
+        itemsIndexed(p.needsYou, key = { index, _ -> askKeys[index] }) { _, ask -> NeedsYou(ask, asks) }
         p.planFailed?.let { f -> item(key = "planFailed") { PlanFailed(f, actions) } }
         p.digest?.let { d ->
             item(key = "digest") {
@@ -313,7 +315,8 @@ private fun Overview(p: ProjectView, state: TeamProjectUi, actions: TeamProjectA
         item(key = "goal") { Goal(p, state.nowMs, actions) }
         if (p.milestones.isNotEmpty()) {
             item(key = "milestones") { KitSectionLabel(stringResource(Res.string.teamProjectMilestones)) }
-            items(p.milestones, key = { "m:${it.id}" }) { m ->
+            val milestoneKeys = disambiguateKeys(p.milestones.map { "m:${it.id}" })
+            itemsIndexed(p.milestones, key = { index, _ -> milestoneKeys[index] }) { _, m ->
                 Column {
                     KitMilestoneRow(
                         title = "${m.number} ${m.title}",
@@ -347,7 +350,10 @@ private fun Overview(p: ProjectView, state: TeamProjectUi, actions: TeamProjectA
                     },
                 )
             }
-            items(p.lanes, key = { "lane:${it.taskId}" }) { Lane(it, state.stale, state.nowMs) { actions.openTask(it.taskId) } }
+            val laneKeys = disambiguateKeys(p.lanes.map { "lane:${it.taskId}" })
+            itemsIndexed(p.lanes, key = { index, _ -> laneKeys[index] }) { _, lane ->
+                Lane(lane, state.stale, state.nowMs) { actions.openTask(lane.taskId) }
+            }
             item(key = "laneNote") {
                 val note =
                     if (p.singleLane) stringResource(Res.string.teamProjectLaneNoteSingle)
@@ -355,7 +361,8 @@ private fun Overview(p: ProjectView, state: TeamProjectUi, actions: TeamProjectA
                 KitText(if (p.demo) stringResource(Res.string.teamProjectLaneNoteDemo, note) else note, KitTextRole.Supporting)
             }
         }
-        items(p.merges, key = { "merge:${it.repoId}" }) { q ->
+        val mergeKeys = disambiguateKeys(p.merges.map { "merge:${it.repoId}" })
+        itemsIndexed(p.merges, key = { index, _ -> mergeKeys[index] }) { _, q ->
             KitMergeQueue(
                 title = "${stringResource(Res.string.teamProjectMerge)} · ${q.repoName}",
                 status = "dev",
@@ -377,7 +384,8 @@ private fun Overview(p: ProjectView, state: TeamProjectUi, actions: TeamProjectA
                 trailing = KitRowTrailing.Value(ageWords(r.atMs, state.nowMs).orEmpty(), chevron = false),
             )
         }
-        items(p.promotions, key = { "promote:${it.repoId}" }) { pr ->
+        val promotionKeys = disambiguateKeys(p.promotions.map { "promote:${it.repoId}" })
+        itemsIndexed(p.promotions, key = { index, _ -> promotionKeys[index] }) { _, pr ->
             KitPromoteCard(
                 title = stringResource(Res.string.teamProjectPromoteTitle),
                 status = stringResource(Res.string.teamProjectPromoteStatus, pr.repoName),

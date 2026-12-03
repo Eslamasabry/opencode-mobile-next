@@ -8,11 +8,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.core.common.disambiguateKeys
 import io.github.eslamasabry.oc.engine.team.TeamPhase
 import io.github.eslamasabry.oc.feature.team.presentation.PhoneServerProblem
 import io.github.eslamasabry.oc.feature.team.presentation.TeamRules
@@ -115,7 +116,8 @@ public fun TeamServersScreen(state: TeamServersUi, actions: TeamServersActions) 
                     }
                 }
                 if (state.demo) item(key = "demo") { KitText(stringResource(Res.string.teamProjectCostDemo), KitTextRole.Supporting) }
-                items(state.servers, key = { "s:${it.id}" }) { s ->
+                val serverKeys = disambiguateKeys(state.servers.map { "s:${it.id}" })
+                itemsIndexed(state.servers, key = { index, _ -> serverKeys[index] }) { _, s ->
                     Column(verticalArrangement = Arrangement.spacedBy(Space.S1.dp)) {
                         KitPhaseCard(
                             title = s.name,
@@ -243,7 +245,8 @@ public fun TeamTimelineScreen(state: TeamTimelineUi, actions: TeamTimelineAction
             verticalArrangement = Arrangement.spacedBy(Space.S3.dp),
             state = kitPageListState(),
         ) {
-            items(state.days, key = { "d:${it.day}" }) { day ->
+            val dayKeys = disambiguateKeys(state.days.map { "d:${it.day}" })
+            itemsIndexed(state.days, key = { index, _ -> dayKeys[index] }) { _, day ->
                 KitPhaseCard(
                     title = day.day ?: unknown,
                     status = demo,

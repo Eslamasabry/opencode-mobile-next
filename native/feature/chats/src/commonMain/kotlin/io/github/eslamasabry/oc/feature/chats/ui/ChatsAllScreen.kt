@@ -19,6 +19,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import io.github.eslamasabry.oc.ui.kit.text.kitRelativeAge
 import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.core.common.disambiguateKeys
 import io.github.eslamasabry.oc.feature.chats.presentation.AllConversationsUi
 import io.github.eslamasabry.oc.feature.chats.presentation.AllPhase
 import io.github.eslamasabry.oc.feature.chats.presentation.AllProblemKind
@@ -331,8 +332,13 @@ public fun ChatsAllScreen(state: AllConversationsUi, actions: ChatsAllActions) {
                             size = KitStateSize.Inline,
                         )
                     }
-                AllPhase.List ->
-                    itemsIndexed(state.rows, key = { _, row -> row.key }, contentType = { _, _ -> "conversation" }) { index, row ->
+                AllPhase.List -> {
+                    val rowKeys = disambiguateKeys(state.rows.map { "conversation:${it.key}" })
+                    itemsIndexed(
+                        state.rows,
+                        key = { index, _ -> rowKeys[index] },
+                        contentType = { _, _ -> "conversation" },
+                    ) { index, row ->
                         // Saved-only rows (their server is not connected) are one group at the end, named as such.
                         Column {
                             // Rows of a server the app is starting keep their place and are not "not connected".
@@ -342,6 +348,7 @@ public fun ChatsAllScreen(state: AllConversationsUi, actions: ChatsAllActions) {
                             AllRow(row, state.selecting, rowWords, state.nowMs, actions)
                         }
                     }
+                }
             }
             // Under a filter with no loaded match, older pages may still hold one: Load more and
             // its Try again stay.

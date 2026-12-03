@@ -2,11 +2,12 @@ package io.github.eslamasabry.oc.feature.search.ui
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.core.common.disambiguateKeys
 import io.github.eslamasabry.oc.feature.search.presentation.GoToPlace
 import io.github.eslamasabry.oc.feature.search.presentation.GoToRow
 import io.github.eslamasabry.oc.feature.search.presentation.GoToSection
@@ -109,7 +110,8 @@ internal fun LazyListScope.idle(state: SearchUi, actions: SearchActions, field: 
         item(key = "recent-conversations-label") {
             KitSectionLabel(stringResource(Res.string.searchB1RecentConversations))
         }
-        items(recent, key = { "r/" + it.ref.profileId.raw + "/" + it.ref.sessionId.raw }) { row ->
+        val recentKeys = disambiguateKeys(recent.map { "r/${it.ref.profileId.raw}/${it.ref.sessionId.raw}" })
+        itemsIndexed(recent, key = { index, _ -> recentKeys[index] }) { _, row ->
             RecentRow(row, state.nowMs, actions)
         }
     }
