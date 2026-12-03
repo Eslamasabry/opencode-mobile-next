@@ -117,7 +117,7 @@ class AppTelemetryHealth(
             keyboardUp = { imeVisible(resumed.value) },
         )
 
-    /** The interaction word the recorder stamps on a late frame, built once (never per frame). */
+    /** The interaction word the developer recorder stamps on its entries, built once (never per frame). */
     private val interactionWord: () -> String = { chatInteraction.word() }
 
     /** Device context and process ends, also read by the problem report the person asks for. */
@@ -163,6 +163,8 @@ class AppTelemetryHealth(
         }
         // The jank meter runs only while `usage` is on, the developer recorder only while `oc.dev.perfDebug` is: frame
         // metrics are attached to the resumed window while either is, and detached after (PerfDebugWiring sets it).
+        // The recorder reads the chat's interaction word whenever it keeps a frame, a hiccup or a burst.
+        PerfDebug.recorder.interactionWord = interactionWord
         scope.launch {
             combine(telemetry.usage, PerfDebug.recorder.switch.state, resumed.asFlow()) { usage, perf, activity ->
                     FramesWanted(activity.takeIf { usage || perf }, usage)
@@ -433,7 +435,7 @@ class AppTelemetryHealth(
                         )
                     if (frameTally.add(frame)) main.post(flushFrames)
                 }
-                recordFrameStages(PerfDebug.recorder, metrics, totalNs, deadlineNs ?: periodNs, interactionWord)
+                recordFrameStages(PerfDebug.recorder, metrics, totalNs, deadlineNs ?: periodNs)
             }
         runCatching { window.addOnFrameMetricsAvailableListener(listener, Handler(frameLane.take().looper)) }
             .onSuccess { framesOn = window to listener }

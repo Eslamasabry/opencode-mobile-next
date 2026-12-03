@@ -51,14 +51,19 @@ public class RecompBurstCounter(
         }
     }
 
-    /** Closes every open window, so a burst still running is kept too (the report calls it). */
-    public fun flush() {
-        val open = windows.exchange(persistentMapOf())
-        for ((surface, window) in open) close(surface, window)
-    }
-
-    /** Oldest first. */
+    /** The closed bursts, oldest first. */
     public fun bursts(): List<RecompBurst> = bursts.entries()
+
+    /**
+     * The closed bursts, then every open window already over the threshold, read without closing it: a report taken
+     * mid-second neither loses a burst still running nor splits its second in two.
+     */
+    public fun burstsWithOpen(): List<RecompBurst> {
+        val open =
+            windows.load().filter { (_, window) -> window.count > thresholdPerSecond }
+                .map { (surface, window) -> RecompBurst(window.startMs, surface, window.count, window.tag) }
+        return bursts.entries() + open
+    }
 
     public fun clear() {
         windows.store(persistentMapOf())

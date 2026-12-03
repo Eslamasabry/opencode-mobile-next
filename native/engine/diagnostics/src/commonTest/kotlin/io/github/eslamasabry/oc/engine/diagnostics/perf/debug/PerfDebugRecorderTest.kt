@@ -112,6 +112,32 @@ class PerfDebugRecorderTest {
     }
 
     @Test
+    fun `B-PERFDBG-015 a hiccup while a reply streams is stamped streaming, read when it is kept`() {
+        val recorder = recorder()
+        var word = "idle"
+        recorder.interactionWord = { word }
+        assertTrue(recorder.frame(late.copy(drawNs = 30_000_000)))
+        word = "streaming"
+        recorder.hiccup(stallMs = 90, frames = listOf("a.B.c:1"))
+        assertEquals(FrameInteraction.Idle, recorder.frames.entries().single().tag.interaction)
+        assertEquals(FrameInteraction.Streaming, recorder.hiccups.entries().single().tag.interaction)
+    }
+
+    @Test
+    fun `B-PERFDBG-016 reading the report mid-second neither closes nor splits a burst`() {
+        val recorder = recorder()
+        repeat(20) { recorder.recomposed("chat.transcript") }
+        assertTrue(recorder.isEmpty(), "20 so far is no burst")
+        assertNull(recorder.reportJson(Redactor()))
+        repeat(20) { recorder.recomposed("chat.transcript") }
+        assertFalse(recorder.isEmpty(), "40 in the same second is a burst")
+        now += 1_000
+        recorder.recomposed("chat.transcript")
+        val burst = recorder.recomps.bursts().single()
+        assertEquals(40, burst.perSecond, "one window of 40, not two of 20")
+    }
+
+    @Test
     fun `B-PERFDBG-007 while the switch is off nothing is counted, sampled or kept`() {
         val recorder = recorder(on = false)
         assertFalse(recorder.frame(late.copy(drawNs = 30_000_000)))

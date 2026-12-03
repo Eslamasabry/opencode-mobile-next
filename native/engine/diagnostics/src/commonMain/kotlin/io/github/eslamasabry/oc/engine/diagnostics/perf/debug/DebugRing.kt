@@ -5,8 +5,9 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlin.concurrent.atomics.AtomicReference
 
 /**
- * A bounded, thread-safe ring that keeps the newest [capacity] items. It holds the shared empty list until the first
- * [add], so a recorder that is never switched on allocates no ring at all.
+ * A bounded, thread-safe ring that keeps the newest [capacity] items. Building one allocates only this holder and its
+ * atomic reference; it points at the shared empty list until the first [add], so its storage grows only once the
+ * recorder is switched on and something is kept.
  */
 public class DebugRing<T : Any>(public val capacity: Int) {
     private val items = AtomicReference<PersistentList<T>>(persistentListOf())

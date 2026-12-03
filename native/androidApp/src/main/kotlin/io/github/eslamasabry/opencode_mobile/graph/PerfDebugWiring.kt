@@ -15,7 +15,6 @@ import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.data.kv.GateNotOpen
 import io.github.eslamasabry.oc.core.data.kv.PrefValue
 import io.github.eslamasabry.oc.core.security.Redactor
-import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.FrameInteraction
 import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.FrameStages
 import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.PerfDebug
 import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.PerfDebugRecorder
@@ -34,8 +33,10 @@ interface PerfDebugAccessors {
  * The developer performance recorder's Android half, started once from OcApplication. The persisted switch
  * `oc.dev.perfDebug` (app-wide, default off) is read once the preference file is warm and followed through the
  * preferences' changes; it sets [PerfDebug.recorder]'s switch (the frame listener follows it, AppTelemetryHealth) and
- * starts or stops the main-thread hiccup sampler. Off, no thread exists and the frame listener is attached only for
- * the usage meter, as before. The surface style tag and the app's redactor are handed to the recorder here too.
+ * starts or stops the main-thread hiccup sampler. The surface style tag and the app's redactor are handed to the
+ * recorder here too. What off costs: the recorder object (empty rings, a StateFlow, a clock mark) is built at start,
+ * and two coroutines follow the switch and the style for the app's life; no thread is started, nothing is sampled,
+ * and the frame listener is attached only for the usage meter, as before.
  */
 @SingleIn(AppScope::class)
 @Inject
@@ -91,17 +92,10 @@ class PerfDebugWiring(
 
 /**
  * Keeps a late frame's stages when the recorder is on: read only past the deadline, so a frame on time costs the
- * deadline comparison alone. [interaction] is the chat's interaction word at that moment.
+ * deadline comparison alone. The recorder stamps the interaction word itself ([PerfDebugRecorder.interactionWord]).
  */
-internal fun recordFrameStages(
-    recorder: PerfDebugRecorder,
-    metrics: FrameMetrics,
-    totalNs: Long,
-    deadlineNs: Long,
-    interaction: () -> String,
-) {
+internal fun recordFrameStages(recorder: PerfDebugRecorder, metrics: FrameMetrics, totalNs: Long, deadlineNs: Long) {
     if (!recorder.switch.on || deadlineNs <= 0 || totalNs <= deadlineNs) return
-    recorder.tags.interaction = FrameInteraction.ofWord(interaction())
     recorder.frame(
         FrameStages(
             totalNs = totalNs,

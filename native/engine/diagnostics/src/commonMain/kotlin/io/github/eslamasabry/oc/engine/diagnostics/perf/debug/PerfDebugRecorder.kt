@@ -23,18 +23,24 @@ public class PerfDebugRecorder(
     public val tags: FrameTags = FrameTags()
     public val frames: FrameStageRing = FrameStageRing()
     public val hiccups: DebugRing<HiccupEntry> = DebugRing(HiccupFrames.CAPACITY)
-    public val recomps: RecompBurstCounter = RecompBurstCounter(switch, nowMs, tags::snapshot)
+    public val recomps: RecompBurstCounter = RecompBurstCounter(switch, nowMs, ::stamp)
+
+    /**
+     * The app's interaction word (the chat's `ChatInteraction.word`), read each time an entry is stamped, so a hiccup
+     * or a burst carries what the person was doing at that moment. Null leaves [FrameTags.interaction] as set.
+     */
+    @Volatile public var interactionWord: (() -> String)? = null
 
     /** Keeps a late frame; true when kept. A frame on time, or the switch off, costs nothing. */
     public fun frame(stages: FrameStages): Boolean {
         if (!switch.on || !stages.late) return false
-        return frames.offer(stages, tags.snapshot(), nowMs())
+        return frames.offer(stages, stamp(), nowMs())
     }
 
     /** Keeps a main-thread stall of [stallMs] with its top frames (already written by [HiccupFrames.frame]). */
     public fun hiccup(stallMs: Long, frames: List<String>) {
         if (!switch.on) return
-        hiccups.add(HiccupEntry(nowMs(), stallMs, frames.take(HiccupFrames.MAX_FRAMES), tags.snapshot()))
+        hiccups.add(HiccupEntry(nowMs(), stallMs, frames.take(HiccupFrames.MAX_FRAMES), stamp()))
     }
 
     /** One composition of a hot surface. */
@@ -42,10 +48,14 @@ public class PerfDebugRecorder(
         recomps.recomposed(surface)
     }
 
-    /** Nothing kept (a burst still running counts as kept). */
-    public fun isEmpty(): Boolean {
-        recomps.flush()
-        return frames.entries().isEmpty() && hiccups.size == 0 && recomps.bursts().isEmpty()
+    /** Nothing kept (a burst still running counts as kept). Reading closes no window. */
+    public fun isEmpty(): Boolean =
+        frames.entries().isEmpty() && hiccups.size == 0 && recomps.burstsWithOpen().isEmpty()
+
+    /** The tags at this moment, with the interaction read afresh. */
+    private fun stamp(): FrameTagSnapshot {
+        interactionWord?.let { tags.interaction = FrameInteraction.ofWord(it()) }
+        return tags.snapshot()
     }
 
     public fun clear() {
@@ -70,7 +80,7 @@ public class PerfDebugRecorder(
                 for (entry in hiccups.entries()) addJsonObject { hiccupFields(entry, redactor) }
             }
             putJsonArray("recompBursts") {
-                for (burst in recomps.bursts()) addJsonObject { burstFields(burst, redactor) }
+                for (burst in recomps.burstsWithOpen()) addJsonObject { burstFields(burst, redactor) }
             }
         }
     }
