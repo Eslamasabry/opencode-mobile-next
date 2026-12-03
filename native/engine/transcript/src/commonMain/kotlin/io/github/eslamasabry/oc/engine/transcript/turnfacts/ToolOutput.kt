@@ -302,22 +302,42 @@ private fun toolArtifacts(state: ToolState, toolName: String?): List<ToolArtifac
     return files.toList()
 }
 
+/**
+ * Maximum trimmed length of a string tool output decoded as JSON for artifact scanning; larger payloads skip JSON
+ * parsing so deriving [ToolOutputView] does not allocate a full JSON tree.
+ */
+internal const val MAX_DECODED_OUTPUT_CHARS: Int = 64 * 1024
+
 /** Dart: a String output that looks like a JSON object or list is decoded before the file scan. */
 private fun decodedOutput(state: ToolState): JsonElement? {
-    state.outputValue?.let { if (it !is JsonPrimitive || !it.isString) return it }
-    val output = (state.outputValue as? JsonPrimitive)?.content ?: state.output ?: return null
-    val trimmed = output.trim()
-    if (
-        (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
-            (trimmed.startsWith('[') && trimmed.endsWith(']'))
-    ) {
-        return try {
-            Json.parseToJsonElement(trimmed)
+    val value = state.outputValue
+    if (value != null && (value !is JsonPrimitive || !value.isString)) return value
+    val output = (value as? JsonPrimitive)?.content ?: state.output
+    val candidate = output?.let(::trimmedJsonCandidate)
+    return candidate?.let {
+        try {
+            Json.parseToJsonElement(it)
         } catch (_: IllegalArgumentException) {
             null
         }
     }
-    return null
+}
+
+private fun trimmedJsonCandidate(output: String): String? {
+    var start = 0
+    var end = output.length - 1
+    while (start <= end && output[start].isWhitespace()) start++
+    while (end >= start && output[end].isWhitespace()) end--
+    val trimmedLength = end - start + 1
+    if (trimmedLength <= 0 || trimmedLength > MAX_DECODED_OUTPUT_CHARS) return null
+    val first = output[start]
+    val last = output[end]
+    val isContainer = (first == '{' && last == '}') || (first == '[' && last == ']')
+    return when {
+        !isContainer -> null
+        start == 0 && end == output.length - 1 -> output
+        else -> output.substring(start, end + 1)
+    }
 }
 
 private fun nonNull(value: JsonElement?): JsonElement? = value?.takeIf { it != JsonNull }

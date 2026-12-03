@@ -165,6 +165,50 @@ class ToolOutputTest {
     }
 
     @Test
+    fun `B-CHAT-114 oversized JSON string skips artifact decoding while keeping text and explicit files`() {
+        val padding = "a".repeat(64 * 1024)
+        val oversized = """  {"filePath":"shots/huge.png","padding":"$padding"}  """
+        val attached =
+            ToolOutputFile(
+                path = "attachments/kept.png",
+                filename = "kept.png",
+                mime = "image/png",
+                url = null,
+            )
+        val view =
+            toolOutputView(
+                ToolState(
+                    ToolStatus.Completed,
+                    output = oversized,
+                    outputFiles = persistentListOf(attached),
+                ),
+                "browser screenshot",
+            )
+        assertEquals(oversized, view.text)
+        assertEquals(
+            listOf(ToolArtifact("attachments/kept.png", null, "image/png", "kept.png")),
+            view.artifacts,
+        )
+    }
+
+    @Test
+    fun `B-CHAT-114 JSON string at the decode cap still yields artifacts while one char over skips`() {
+        val prefix = "{\"filePath\":\"shots/edge.png\",\"padding\":\""
+        val suffix = "\"}"
+        val exactPadding = "a".repeat(MAX_DECODED_OUTPUT_CHARS - prefix.length - suffix.length)
+        val atCap = "  $prefix$exactPadding$suffix  "
+        val atCapView = toolOutputView(ToolState(ToolStatus.Completed, output = atCap), "browser screenshot")
+        assertEquals(listOf(ToolArtifact("shots/edge.png", null, null, null)), atCapView.artifacts)
+        assertEquals(atCap, atCapView.text)
+
+        val overCap = "  $prefix${exactPadding}a$suffix  "
+        val overCapView =
+            toolOutputView(ToolState(ToolStatus.Completed, outputValue = JsonPrimitive(overCap)), "browser screenshot")
+        assertTrue(overCapView.artifacts.isEmpty())
+        assertEquals(overCap, overCapView.text)
+    }
+
+    @Test
     fun `B-CHAT-115 a running command's output so far is kept as a bounded live tail`() {
         val metadata = obj("""{"output":"a\nb\nc\n"}""")
         val view = toolOutputView(ToolState(ToolStatus.Running, metadata = metadata), "bash")
