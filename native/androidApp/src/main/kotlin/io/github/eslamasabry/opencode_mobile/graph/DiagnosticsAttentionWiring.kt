@@ -58,7 +58,19 @@ import io.github.eslamasabry.oc.engine.diagnostics.problem.ProblemReportEvent
 import io.github.eslamasabry.oc.engine.diagnostics.problem.ProblemReports
 import io.github.eslamasabry.oc.engine.diagnostics.report.AppErrorCapture
 import io.github.eslamasabry.oc.engine.diagnostics.report.ProblemThermalReadings
+import io.github.eslamasabry.oc.engine.diagnostics.report.ProblemEventKind as SavedEventKind
+import io.github.eslamasabry.oc.engine.diagnostics.report.ReportProblem
 import io.github.eslamasabry.oc.engine.diagnostics.report.ReportProblemStartup
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import io.github.eslamasabry.oc.feature.diagnostics.presentation.ReportHeadlines
 import io.github.eslamasabry.oc.feature.diagnostics.ui.text
 import io.github.eslamasabry.oc.engine.diagnostics.perf.formatMs
@@ -307,6 +319,39 @@ interface DiagnosticsAttentionAccessors {
     val diagnosticsAttention: DiagnosticsAttentionStartup
 }
 
+/** The kinds of saved event the "recent errors" counter counts ([AppKeptDiagnosticsHost.errorsKept]). */
+private val KEPT_ERROR_KINDS = setOf(SavedEventKind.Error.wire, SavedEventKind.AndroidExit.wire)
+
+private val ERROR_LOG_JSON = Json { prettyPrint = true }
+
+/**
+ * Copy error log (issue #176): the saved report's errors, the same ones the counter counts, each redacted by the
+ * report's own export, with the in-memory list's errors beside them under `processMemory`. With no saved error it is
+ * the in-memory export, as before.
+ */
+internal fun keptErrorLogText(saved: ReportProblem?, diagnostics: Diagnostics): String {
+    val savedErrors =
+        saved?.reportJson()?.get("entries")?.jsonArray.orEmpty().filter {
+            it.jsonObject["kind"]?.jsonPrimitive?.contentOrNull in KEPT_ERROR_KINDS
+        }
+    if (savedErrors.isEmpty()) return diagnostics.reportText()
+    val memory = diagnostics.reportJson()
+    val recent = memory["entries"]?.jsonArray.orEmpty()
+    val log =
+        buildJsonObject {
+            for ((key, value) in memory) if (key != "entryCount" && key != "entries") put(key, value)
+            put("privacy", "redacted-app-local")
+            put("entryCount", savedErrors.size)
+            put("entries", JsonArray(savedErrors))
+            if (recent.isNotEmpty())
+                putJsonObject("processMemory") {
+                    put("entryCount", recent.size)
+                    put("entries", JsonArray(recent))
+                }
+        }
+    return ERROR_LOG_JSON.encodeToString(JsonObject.serializer(), log)
+}
+
 /** Everything this phone kept over the real engines. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @ContributesBinding(AppScope::class)
@@ -364,8 +409,8 @@ class AppKeptDiagnosticsHost(
 
     override fun timeLabel(at: Instant): String = format.format(Date(at.toEpochMilliseconds()))
 
-    /** The sanitized error entries (the same redaction every report uses). */
-    override fun errorLogText(): String = diagnostics.reportText()
+    /** The kept errors the counter counts, with the in-memory ones beside them (the same redaction as every report). */
+    override fun errorLogText(): String = keptErrorLogText(report.sessions.value?.report, diagnostics)
 
     /** The ring's entries, newest first; the engine already redacted every field. */
     override fun errorEntries(): List<KeptErrorRow> =
