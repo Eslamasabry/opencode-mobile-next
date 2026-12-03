@@ -52,6 +52,7 @@ import io.github.eslamasabry.oc.engine.connection.ConnectionRegistry
 import io.github.eslamasabry.oc.engine.connection.ServerConnections
 import io.github.eslamasabry.oc.engine.diagnostics.Diagnostics
 import io.github.eslamasabry.oc.engine.diagnostics.ReportBuild
+import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.PerfDebug
 import io.github.eslamasabry.oc.engine.settings.prefs.DevicePreferences
 import io.github.eslamasabry.oc.engine.settings.prefs.Preferences
 import io.github.eslamasabry.oc.engine.settings.walkthrough.AppearanceGuideMemory
@@ -553,12 +554,15 @@ class AndroidSettingsHost(
 
             override fun errorsKept(): Int = kept.errorsKept.value
 
-            override fun errorLogText(): String = if (kept.errorsKept.value > 0) kept.errorLogText() else ""
+            // The developer recorder's report (oc.dev.perfDebug) rides along, so a kept one alone is worth copying.
+            override fun errorLogText(): String =
+                if (kept.errorsKept.value > 0 || !PerfDebug.recorder.isEmpty()) kept.errorLogText() else ""
 
             override suspend fun clearErrors(): Boolean =
                 kept.clearErrors() is io.github.eslamasabry.oc.core.common.Outcome.Ok
 
-            override fun timingReport(): String = if (kept.performanceSteps().isEmpty()) "" else kept.performanceReport()
+            override fun timingReport(): String =
+                if (kept.performanceSteps().isEmpty() && PerfDebug.recorder.isEmpty()) "" else kept.performanceReport()
 
             override fun clearTimings() = kept.clearPerformance()
         }

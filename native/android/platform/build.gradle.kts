@@ -18,6 +18,8 @@ dependencies {
     api(project(":core:domain"))
     api(project(":engine:entry"))
     implementation(project(":engine:lifecycle"))
+    // The developer recorder's frame rules (HiccupFrames) for MainThreadHiccupSampler.
+    implementation(project(":engine:diagnostics"))
     implementation(libs.androidx.core.ktx)
     // ActivityResultRegistry and the contracts (plan 12 N-51: activity-compose for
     // :android:platform's ActivityResults).

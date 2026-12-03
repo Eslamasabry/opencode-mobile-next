@@ -47,6 +47,7 @@ import io.github.eslamasabry.oc.engine.diagnostics.exit.LifecycleSource
 import io.github.eslamasabry.oc.engine.diagnostics.exit.PolicyExitHistory
 import io.github.eslamasabry.oc.engine.diagnostics.exit.RawLaunchReport
 import io.github.eslamasabry.oc.engine.diagnostics.perf.PerfTrace
+import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.PerfDebug
 import io.github.eslamasabry.oc.android.migration.android.AndroidMigration
 import io.github.eslamasabry.oc.android.platform.CrashSanitizer
 import io.github.eslamasabry.oc.engine.diagnostics.problem.AttachedError
@@ -364,6 +365,7 @@ class AppKeptDiagnosticsHost(
     private val diagnostics: Diagnostics,
     private val trace: PerfTrace,
     private val dispatchers: AppDispatchers,
+    private val redactor: Redactor,
     appScope: AppCoroutineScope,
 ) : KeptDiagnosticsHost {
     private val format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
@@ -409,8 +411,15 @@ class AppKeptDiagnosticsHost(
 
     override fun timeLabel(at: Instant): String = format.format(Date(at.toEpochMilliseconds()))
 
-    /** The kept errors the counter counts, with the in-memory ones beside them (the same redaction as every report). */
-    override fun errorLogText(): String = keptErrorLogText(report.sessions.value?.report, diagnostics)
+    /**
+     * The kept errors the counter counts, with the in-memory ones beside them (the same redaction as every report),
+     * and the developer recorder's slow frames, hiccups and bursts under `perfDebug` when it kept any.
+     */
+    override fun errorLogText(): String =
+        withPerfDebugJson(
+            keptErrorLogText(report.sessions.value?.report, diagnostics),
+            PerfDebug.recorder.reportJson(redactor),
+        )
 
     /** The ring's entries, newest first; the engine already redacted every field. */
     override fun errorEntries(): List<KeptErrorRow> =
@@ -430,9 +439,14 @@ class AppKeptDiagnosticsHost(
             )
         }
 
-    override fun performanceReport(): String = trace.reportText()
+    /** The trace, then the developer recorder's report when it kept anything (the jank report). */
+    override fun performanceReport(): String =
+        withPerfDebugText(trace.reportText(), PerfDebug.recorder.reportJson(redactor))
 
-    override fun clearPerformance() = trace.clear()
+    override fun clearPerformance() {
+        trace.clear()
+        PerfDebug.recorder.clear()
+    }
 }
 
 /**

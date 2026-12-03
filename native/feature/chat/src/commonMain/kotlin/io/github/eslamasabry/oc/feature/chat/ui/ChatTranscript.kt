@@ -38,6 +38,7 @@ import io.github.eslamasabry.oc.core.common.label
 import io.github.eslamasabry.oc.core.common.text.Numbers
 import io.github.eslamasabry.oc.core.model.transcript.MessageErrorKind
 import io.github.eslamasabry.oc.engine.agents.errors.AgentErrorText
+import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.PerfDebug
 import io.github.eslamasabry.oc.feature.chat.presentation.FindUi
 import io.github.eslamasabry.oc.feature.chat.presentation.RunTailRules
 import io.github.eslamasabry.oc.feature.chat.presentation.ErrorFix
@@ -538,6 +539,8 @@ internal fun ChatTranscriptList(
     /** Names the conversation so its place is kept for this run (null keeps it only for the entry). */
     placeKey: String? = null,
 ) {
+    // The developer recorder (oc.dev.perfDebug) counts this hot surface's compositions; off, one volatile read.
+    PerfDebug.recomposed("chat.transcript")
     val currentRows by rememberUpdatedState(rows)
     FindOpensFolds(find, rows, facts, folds)
     // B-SEC-094 / R18: a code block's Copy hands over what the block shows (redacted), never the

@@ -52,6 +52,7 @@ import io.github.eslamasabry.oc.feature.chat.world.ChatGraphAccessors
 import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.engine.connection.ServerConnections
 import io.github.eslamasabry.oc.engine.diagnostics.exit.ExitHistory
+import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.PerfDebug
 import io.github.eslamasabry.oc.engine.updates.AppUpdates
 import io.github.eslamasabry.oc.protocol.paseo.PaseoFailureKind
 import io.github.eslamasabry.oc.protocol.paseo.gateway.PaseoGateway
@@ -91,6 +92,9 @@ class AppTelemetryHealth(
     private val registry: Lazy<ConnectionRegistry>,
     private val navigator: Lazy<AppNavigator>,
     private val updates: Lazy<AppUpdates>,
+    // The developer recorder (`oc.dev.perfDebug`) and the surface style it stamps on its entries.
+    private val perfDebug: Lazy<PerfDebugWiring>,
+    private val preferences: Lazy<AppPreferences>,
     appScope: AppCoroutineScope,
 ) {
     private val scope = CoroutineScope(appScope.coroutineContext)
@@ -115,6 +119,9 @@ class AppTelemetryHealth(
             menuOpen = { resumed.value?.hasWindowFocus() == false },
             keyboardUp = { imeVisible(resumed.value) },
         )
+
+    /** The interaction word the recorder stamps on a late frame, built once (never per frame). */
+    private val interactionWord: () -> String = { chatInteraction.word() }
 
     /** Device context and process ends, also read by the problem report the person asks for. */
     val platform: HealthPlatform = AndroidHealthPlatform(application, buildInfo, exits) { coldStartMs }
@@ -157,11 +164,36 @@ class AppTelemetryHealth(
         PaseoGateway.agentStartObserver = { provider, failure, elapsedMs ->
             HealthFlow().agentStart(provider, ok = failure == null, failKind = agentFailKind(failure), elapsedMs = elapsedMs)
         }
-        // The jank meter runs only while `usage` is on: attach frame metrics to the resumed window then, detach after.
+        // The jank meter runs only while `usage` is on, the developer recorder only while `oc.dev.perfDebug` is: frame
+        // metrics are attached to the resumed window while either is, and detached after.
+        val debug = perfDebug.value
+        debug.start()
+        followSurfaceStyle()
         scope.launch {
-            combine(telemetry.usage, resumed.asFlow()) { usage, activity -> if (usage) activity else null }
+            combine(telemetry.usage, debug.on, resumed.asFlow()) { usage, perf, activity ->
+                    FramesWanted(activity.takeIf { usage || perf }, usage)
+                }
                 .distinctUntilChanged()
-                .collect { activity -> withContext(Dispatchers.Main) { attachFrames(activity) } }
+                .collect { wanted ->
+                    jankOn = wanted.jank
+                    withContext(Dispatchers.Main) {
+                        attachFrames(wanted.activity)
+                        // Frames counted before `usage` went off belong to the meter's last session.
+                        if (!wanted.jank) flushFrames.run()
+                    }
+                }
+        }
+    }
+
+    private data class FramesWanted(val activity: Activity?, val jank: Boolean)
+
+    /** The jank meter counts frames (`usage` on); the frame listener may be attached for the recorder alone. */
+    @Volatile private var jankOn = false
+
+    /** The surface style the recorder stamps on its entries (a fixed word; a field write, nothing allocated). */
+    private fun followSurfaceStyle() {
+        scope.launch {
+            preferences.value.value.collect { PerfDebug.recorder.tags.surfaceStyle = it.effects.surfaceStyle.wire }
         }
     }
 
@@ -236,6 +268,7 @@ class AppTelemetryHealth(
             if (choseToConnectComputer(route)) HealthFlow().connectComputerChosen()
             telemetry.breadcrumb("nav.open:${screen.wire}")
             health.jank.screen(screen)
+            PerfDebug.recorder.tags.route = screen.wire
             // Opening the review page is the review_open feature (a page change, not a recomposition).
             ProductFeature.openedBy(screen)?.let(telemetry::feature)
         }
@@ -398,14 +431,22 @@ class AppTelemetryHealth(
         val listener =
             Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
                 val hz = display?.refreshRate?.toDouble()?.takeIf { it > 0 } ?: 60.0
-                val frame =
-                    FrameJudge.of(
-                        totalNs = metrics.getMetric(FrameMetrics.TOTAL_DURATION),
-                        deadlineNs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) metrics.getMetric(FrameMetrics.DEADLINE) else null,
-                        periodNs = (1_000_000_000.0 / hz).toLong(),
-                        firstDraw = metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L,
-                    )
-                if (frameTally.add(frame)) main.post(flushFrames)
+                val totalNs = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+                val deadlineNs =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) metrics.getMetric(FrameMetrics.DEADLINE)
+                    else null
+                val periodNs = (1_000_000_000.0 / hz).toLong()
+                if (jankOn) {
+                    val frame =
+                        FrameJudge.of(
+                            totalNs = totalNs,
+                            deadlineNs = deadlineNs,
+                            periodNs = periodNs,
+                            firstDraw = metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L,
+                        )
+                    if (frameTally.add(frame)) main.post(flushFrames)
+                }
+                recordFrameStages(PerfDebug.recorder, metrics, totalNs, deadlineNs ?: periodNs, interactionWord)
             }
         runCatching { window.addOnFrameMetricsAvailableListener(listener, Handler(frameLane.take().looper)) }
             .onSuccess { framesOn = window to listener }
