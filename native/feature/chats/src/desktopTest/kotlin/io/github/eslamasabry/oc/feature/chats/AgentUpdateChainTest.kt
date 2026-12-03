@@ -39,6 +39,7 @@ import io.github.eslamasabry.oc.engine.agents.removal.RemovalResult
 import io.github.eslamasabry.oc.engine.agents.store.AgentPrefs
 import io.github.eslamasabry.oc.engine.agents.store.AgentPrefsEdit
 import io.github.eslamasabry.oc.feature.chats.presentation.AgentUpdateSheetModel
+import io.github.eslamasabry.oc.feature.chats.presentation.AgentUpdateSubmit
 import io.github.eslamasabry.oc.feature.chats.presentation.AgentUpdatesViewModel
 import io.github.eslamasabry.oc.feature.chats.presentation.ChatsPhase
 import io.github.eslamasabry.oc.feature.chats.presentation.ChatsUi
@@ -234,6 +235,21 @@ class AgentUpdateChainTest {
         explicitSheet.applyChoices()
         runCurrent()
         assertTrue(explicitEngine.mobile.covers(codex), "explicit mobile-data opt-in must grant consent")
+    }
+
+    @Test
+    fun `B-UPD-029 Update all keeps the mobile choice after the last agent was switched off`() = runTest {
+        val offer = FakeAgentUpdateChoices.dueOffer().copy(network = AgentUpdateNetwork.Metered)
+        val port = FakeAgentUpdateChoices(offer)
+        val sheet = AgentUpdateSheetModel(port, backgroundScope)
+        val agent = offer.items.single().id
+        sheet.chooseWifiOnly(false)
+        sheet.choose(agent, AgentUpdateChoice.Keep)
+        sheet.applyChoices(AgentUpdateSubmit.UpdateAll)
+        runCurrent()
+
+        assertEquals(AgentUpdateChoice.Update, port.current.items.single().choice)
+        assertEquals(listOf(false), port.waitForWifiCalls)
     }
 
     private fun chainHost(network: () -> AgentUpdateNetwork): AgentChoiceHost =
