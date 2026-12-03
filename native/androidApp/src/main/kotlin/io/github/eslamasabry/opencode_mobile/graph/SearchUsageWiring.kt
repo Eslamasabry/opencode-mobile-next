@@ -112,6 +112,18 @@ class SearchUsageServers(
 
 private fun stale(): Outcome<Nothing> = Failure.Refused(RefusalReason.StaleScope).failed()
 
+private fun savedServers(
+    stores: PreviewStores,
+    profiles: List<io.github.eslamasabry.oc.engine.profiles.LoadedProfile>,
+): List<Pair<ProfileId, String>> =
+    profiles.filterNot { stores.isPhoneHelper(it) }.map { it.id to it.profile.name }
+
+private fun helperOf(profile: ProfileId): ProfileId =
+    ProfileId("${profile.raw}${AppLocalAgentHostStarter.SUFFIX}")
+
+private fun savedRows(home: AppChatsHome, profile: ProfileId): List<ChatFeedItem> =
+    home.cachedRows(profile) + home.cachedRows(helperOf(profile))
+
 private const val PAGE = 50
 
 @SingleIn(AppScope::class)
@@ -131,30 +143,21 @@ class AndroidConversationSearch(
         io.github.eslamasabry.oc.core.domain.capabilities.PlatformCapabilities
         get() = platform
 
-    private fun savedServers(profiles: List<io.github.eslamasabry.oc.engine.profiles.LoadedProfile>) =
-        profiles.filterNot { stores.isPhoneHelper(it) }.map { it.id to it.profile.name }
-
     override val servers: StateFlow<ImmutableList<SearchServer>> =
         combine(stores.profiles.profiles, shared.live) { profiles, live ->
-                searchServers(saved = savedServers(profiles), live = live).toImmutableList()
+                searchServers(saved = savedServers(stores, profiles), live = live).toImmutableList()
             }
             .stateIn(
                 scope,
                 SharingStarted.Eagerly,
                 searchServers(
-                        saved = savedServers(stores.profiles.profiles.value),
+                        saved = savedServers(stores, stores.profiles.profiles.value),
                         live = shared.live.value,
                     )
                     .toImmutableList(),
             )
 
     override val active: StateFlow<ProfileId?> = shared.active
-
-    private fun helperOf(profile: ProfileId): ProfileId =
-        ProfileId("${profile.raw}${AppLocalAgentHostStarter.SUFFIX}")
-
-    private fun savedRows(profile: ProfileId): List<ChatFeedItem> =
-        home.cachedRows(profile) + home.cachedRows(helperOf(profile))
 
     override suspend fun conversations(
         profile: ProfileId,
@@ -166,7 +169,7 @@ class AndroidConversationSearch(
         return if (gateway == null && cursor == null && stores.profiles.profile(profile) != null) {
             savedSearchPage(
                     feed = feed.snapshot.value.items,
-                    saved = savedRows(profile),
+                    saved = savedRows(home, profile),
                     profile = profile,
                     query = query,
                     helper = helper,
@@ -370,7 +373,7 @@ class AndroidConversationSearch(
                 val offline = profile !in graphs
                 val helper = helperOf(profile)
                 val rows =
-                    if (offline) savedActivityRows(snapshot.items, savedRows(profile))
+                    if (offline) savedActivityRows(snapshot.items, savedRows(home, profile))
                     else snapshot.items
                 val owners = if (offline) setOf(profile, helper) else setOf(profile)
                 val top = rows.filter { it.profileId in owners && !it.isSubagent }

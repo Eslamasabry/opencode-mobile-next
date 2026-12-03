@@ -287,14 +287,8 @@ public class SearchViewModel(
         val s = local.value
         val inside = s.content != ContentPhase.Off
         val runInside = inside && s.serverConnected
-        val keep = keepShown && (s.titleHits.isNotEmpty() || s.contentHits.isNotEmpty())
-        val contentPhase =
-            when {
-                !inside -> ContentPhase.Off
-                runInside -> ContentPhase.Searching
-                else -> ContentPhase.Done
-            }
-        val cleared = clearedSearch(s, now(), keep, contentPhase)
+        val keep = keepShown && s.hasHits()
+        val cleared = clearedSearch(s, now(), keep, initialContentPhase(inside, runInside))
         val server = s.server
         when {
             server == null -> local.value = cleared.copy(phase = SearchPhase.NoServer)
@@ -326,11 +320,12 @@ public class SearchViewModel(
         clearContent: Boolean = false,
     ) {
         var scanned = 0
-        var page = source.conversations(server, query, null)
+        var page: Outcome<SearchConversationPage>? = source.conversations(server, query, null)
         val found = mutableListOf<SearchHitUi>()
-        while (mine == generation) {
-            val ok =
-                when (val current = page) {
+        while (mine == generation && page != null) {
+            val current = page
+            page =
+                when (current) {
                     is Outcome.Failed -> {
                         titlesDone = true
                         if (!keepOnFailure) {
@@ -339,30 +334,24 @@ public class SearchViewModel(
                         }
                         null
                     }
-                    is Outcome.Ok -> current.value
-                } ?: break
-            found += hits(server, ok, query)
-            scanned += ok.items.size
-            cursor = ok.next
-            // A server that cannot search titles itself: read further pages here, bounded, then
-            // stop.
-            val next = ok.next
-            if (ok.titlesMatched || next == null || scanned >= CLIENT_SCAN_LIMIT) {
-                titlesDone = true
-                val hits = found.distinctBy { hit -> hit.key }.toImmutableList()
-                local.update {
-                    settle(
-                        it.copy(
-                            titleHits = hits,
-                            contentHits = if (clearContent) persistentListOf() else it.contentHits,
-                            allProjects = ok.allProjects,
-                            canLoadMore = ok.titlesMatched && next != null,
-                        )
-                    )
+                    is Outcome.Ok -> {
+                        val ok = current.value
+                        found += hits(server, ok, query)
+                        scanned += ok.items.size
+                        cursor = ok.next
+                        // A server that cannot search titles itself: read further pages here, bounded, then
+                        // stop.
+                        val next = ok.next
+                        if (ok.titlesMatched || next == null || scanned >= CLIENT_SCAN_LIMIT) {
+                            titlesDone = true
+                            val hits = found.distinctBy { hit -> hit.key }.toImmutableList()
+                            local.update { settle(applyTitles(it, hits, ok, clearContent)) }
+                            null
+                        } else {
+                            source.conversations(server, query, next)
+                        }
+                    }
                 }
-                break
-            }
-            page = source.conversations(server, query, next)
         }
     }
 
@@ -466,6 +455,28 @@ public class SearchViewModel(
         public const val CLIENT_SCAN_LIMIT: Int = 400
     }
 }
+
+private fun SearchUi.hasHits(): Boolean = titleHits.isNotEmpty() || contentHits.isNotEmpty()
+
+private fun initialContentPhase(inside: Boolean, runInside: Boolean): ContentPhase =
+    when {
+        !inside -> ContentPhase.Off
+        runInside -> ContentPhase.Searching
+        else -> ContentPhase.Done
+    }
+
+private fun applyTitles(
+    state: SearchUi,
+    hits: kotlinx.collections.immutable.ImmutableList<SearchHitUi>,
+    page: SearchConversationPage,
+    clearContent: Boolean,
+): SearchUi =
+    state.copy(
+        titleHits = hits,
+        contentHits = if (clearContent) persistentListOf() else state.contentHits,
+        allProjects = page.allProjects,
+        canLoadMore = page.titlesMatched && page.next != null,
+    )
 
 private fun clearedSearch(
     s: SearchUi,
