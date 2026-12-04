@@ -22,9 +22,10 @@ Checks, in order (a later check still runs after an earlier one fails, so one ru
   d  permission: a fresh New conversation and a prompt that makes the agent write one file; every permission question
      that follows is answered with "Allow once" (at most six: an agent may also ask to read or list), the questions
      go away and the run goes on.
-  e  conversations: Conversations scrolls down and back, the Running filter goes on and off, Needs you opens when it
-     is shown, Search finds a conversation by a word of its title, All conversations opens, and each Back lands on
-     Conversations with its title, Search, Settings and New conversation.
+  e  conversations: Conversations scrolls down and back, the Running filter goes on and off (its filter row is swiped
+     sideways when Running is off screen), Needs you opens when it is shown, Search finds a conversation by a word of
+     its title, All conversations opens, and each Back lands on Conversations with its title, Search, Settings and New
+     conversation.
   f  agents: Settings > Agent > Agents on this phone lists the agents (names from the agent pins), one agent's sheet
      opens and Back closes it, and Back leads to Conversations.
   g  settings: Settings > This app > Appearance, Settings > Server > Servers and Settings > Help > About each open and
@@ -272,14 +273,33 @@ def home_settled(what):
     return nodes
 
 
+_AGE = r'\d+\s?(?:s|m|min|h|d|w|mo|y)'
+_MONTH = r'(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)'
+_NUMERIC = re.compile(
+    r'\+?\d+\+?%?(?:\s+more)?'
+    r'|\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AaPp][Mm])?'
+    rf'|{_AGE}(?:\s{_AGE})*(?:\s+ago)?'
+    r'|\d+\s+of\s+\d+(?:\s+(?:connecting|connections|done))?'
+    rf'|{_MONTH}\s\d{{1,2}}|\d{{1,2}}\s{_MONTH}')
+
+
+def numeric_only(text):
+    """True when [text] holds nothing but a number the app drew: a count, a clock, an age, a position, a date."""
+    t = text.strip()
+    if _NUMERIC.fullmatch(t):
+        return True
+    head, dot, tail = t.rpartition(' · ')
+    return bool(dot) and tail.isdigit() and head in CHROME
+
+
 def user_rows(nodes):
     """(text, node) for the person's own texts on the Conversations screen: a row's title (a row can be one label
     "title, status, 2 min ago", whose time changes between two looks), never one of the app's words, a time or the
-    box."""
+    box; numbers the app draws are left out while titles containing digits are kept."""
     out = []
     for n in nodes:
         t = n.label().strip().split(', ')[0].strip()
-        if len(t) >= 3 and not apps_words(t) and not re.search(r'\d', t) and not n.cls.endswith('EditText'):
+        if len(t) >= 3 and not apps_words(t) and not numeric_only(t) and not n.cls.endswith('EditText'):
             out.append((t, n))
     return out
 
@@ -639,20 +659,70 @@ def running_chip(nodes):
     return [n for n in nodes if n.label().strip() == word('chatsHomeRunning') or count.match(n.label().strip())]
 
 
+# Running is the last chip of a row that scrolls sideways: with several servers it sits past the right edge.
+CHIP_SWIPES = 4
+
+
+def chip_row_anchor(nodes):
+    """The first chip of the filter row on screen (the connections or the project chip), or None."""
+    exact = {word('chatsSourcesAll'), word('chatsHomeAllProjects'), word('chatsHomeOtherFolders')}
+    pats = (word_pattern('chatsSourcesSome'), word_pattern('chatsSourcesUpdating'))
+    for n in nodes:
+        t = n.label().strip()
+        if t in exact or any(p.match(t) for p in pats):
+            return n
+    return None
+
+
+def swipe_chips(y, left):
+    """One sideways swipe along the filter row at [y]; right starts inside the row (it does not reach the edge)."""
+    w, _ = screen_size()
+    x1, x2 = (int(w * 0.9), int(w * 0.4)) if left else (int(w * 0.75), int(w * 0.99))
+    adb('shell', 'input', 'swipe', str(x1), str(y), str(x2), str(y), '350')
+    time.sleep(1)
+
+
+def reveal_running(y):
+    """Swipes the filter row left at [y] until Running shows, at most CHIP_SWIPES times. -> (hits, nodes, swipes)."""
+    hits, nodes, swipes = [], [], 0
+    while not hits and swipes < CHIP_SWIPES:
+        swipe_chips(y, left=True)
+        swipes += 1
+        nodes = screen()
+        hits = running_chip(nodes)
+    return hits, nodes, swipes
+
+
 def running_filter(mine):
+    running = word('chatsHomeRunning')
     v, nodes = wait_for('Running filter', 20, running_chip)
-    if not v:
-        raise Fail(f'no "{word("chatsHomeRunning")}" filter on Conversations')
+    swipes = 0
+    if v:
+        y = v[0].center[1]
+    else:
+        anchor = chip_row_anchor(nodes)
+        if not anchor:
+            raise Fail(f'no "{running}" filter on Conversations')
+        y = anchor.center[1]  # kept: the anchor itself scrolls away
+        v, nodes, swipes = reveal_running(y)
+        if not v:
+            raise Fail(f'no "{running}" filter on Conversations after {swipes} swipes along its filter row')
     before = labels(nodes)
     tap(v[0])
     v, nodes = wait_for('filtered', 15, lambda ns: labels(ns) != before)
     if not v:
-        raise Fail(f'"{word("chatsHomeRunning")}" changed nothing on Conversations')
+        raise Fail(f'"{running}" changed nothing on Conversations')
     # Off again: the chip itself, or "Show all conversations" on the empty page it can leave.
     off = find(nodes, word('chatsHomeShowAll')) or running_chip(nodes)
     if not off:
-        raise Fail(f'with "{word("chatsHomeRunning")}" on there is no way back to every conversation')
+        off, nodes, more = reveal_running(y)
+        swipes += more
+    if not off:
+        raise Fail(f'with "{running}" on there is no way back to every conversation')
     tap(off[0])
+    # Back to the row's start: a project name on the project chip is one of the person's texts.
+    for _ in range(2 * swipes + 1 if swipes else 0):
+        swipe_chips(y, left=False)
     v, nodes = wait_for('all again', 30, lambda ns: home_ready(ns) and mine <= user_texts(ns))
     if not v:
         lost = sorted(mine - user_texts(nodes))
@@ -716,8 +786,14 @@ def agent_names():
         return {a['name'] for a in json.load(fh)['agents'] if a.get('name')}
 
 
+def agent_name(label):
+    """The agent's name in a card's label: the text before the first '.', ',' or newline.
+    Live label: 'Claude Code. Not installed · 414 MB'."""
+    return re.split(r'[.,\n]', label.strip(), maxsplit=1)[0].strip()
+
+
 def agent_tiles(nodes, names):
-    return [n for n in nodes if n.label().strip().split(',')[0].split('\n')[0].strip() in names]
+    return [n for n in nodes if agent_name(n.label()) in names]
 
 
 def check_f(ctx):
@@ -732,17 +808,17 @@ def check_f(ctx):
     if not v:
         raise Fail(f'"{word("agentsSectionTitle")}" listed no agent within 90 s')
     v = agent_tiles(nodes, names)
-    listed = {n.label().strip().split(',')[0].split('\n')[0].strip() for n in v}
+    listed = {agent_name(n.label()) for n in v}
     tile = min(v, key=lambda n: n.box[1])
-    name = tile.label().strip().split(',')[0].split('\n')[0].strip()
+    name = agent_name(tile.label())
     before = labels(nodes)
     tap(tile)
     opened, _ = wait_for('agent sheet', 20, lambda ns: labels(ns) != before)
     if not opened:
         raise Fail(f'tapping {name} opened nothing')
     back()
-    v, nodes = wait_for('hub again', 20, lambda ns: listed <= {n.label().strip().split(',')[0].split('\n')[0].strip()
-                                                               for n in agent_tiles(ns, names)})
+    v, nodes = wait_for('hub again', 20,
+                        lambda ns: listed <= {agent_name(n.label()) for n in agent_tiles(ns, names)})
     if not v:
         raise Fail(f'Back from {name}\'s sheet did not come back to the agents list')
     home_settled('the agents hub')
