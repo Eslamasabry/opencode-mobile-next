@@ -410,7 +410,31 @@ private fun Models(state: VoiceSettingsUi, actions: VoiceSettingsPresenter) {
         section = true,
     ) {
         KitChoiceList(
-            choices = state.packs.map { row -> packChoice(row, state.busy) },
+            choices =
+                state.packs.map { pack ->
+                    val where =
+                        when (val status = pack.status) {
+                            PackStatus.Installed -> stringResource(Res.string.e7VoiceUiInstalled)
+                            is PackStatus.Partial ->
+                                stringResource(
+                                    Res.string.voiceNativePartial,
+                                    sizeWords(status.bytes),
+                                    sizeWords(status.total),
+                                )
+                            else -> stringResource(Res.string.voiceSetupNotDownloaded, sizeWords(pack.bytes))
+                        }
+                    KitChoice(
+                        value = pack.id,
+                        title = packName(pack.id),
+                        supporting = "$where · ${packDetail(pack.id)}",
+                        enabled =
+                            when {
+                                pack.unsupported -> KitEnabled.Disabled(unsupportedReason(pack))
+                                state.busy -> KitEnabled.Disabled("") // the group's note says why
+                                else -> KitEnabled.Enabled
+                            },
+                    )
+                },
             selected = state.selected,
             semanticsLabel = stringResource(Res.string.voiceSetupModelLabel),
             loading = state.loading,
@@ -438,36 +462,6 @@ private fun Models(state: VoiceSettingsUi, actions: VoiceSettingsPresenter) {
                 destructive = true,
             )
         }
-}
-
-@Composable
-private fun packChoice(
-    row: PackRowUi,
-    busy: Boolean,
-): KitChoice<io.github.eslamasabry.oc.engine.voice.state.PackId> {
-    val where =
-        when (val status = row.status) {
-            PackStatus.Installed -> stringResource(Res.string.e7VoiceUiInstalled)
-            is PackStatus.Partial ->
-                stringResource(
-                    Res.string.voiceNativePartial,
-                    sizeWords(status.bytes),
-                    sizeWords(status.total),
-                )
-            else -> stringResource(Res.string.voiceSetupNotDownloaded, sizeWords(row.bytes))
-        }
-    val line = "$where · ${packDetail(row.id)}"
-    return KitChoice(
-        value = row.id,
-        title = packName(row.id),
-        supporting = line,
-        enabled =
-            when {
-                row.unsupported -> KitEnabled.Disabled(unsupportedReason(row))
-                busy -> KitEnabled.Disabled("") // the group's note says why
-                else -> KitEnabled.Enabled
-            },
-    )
 }
 
 @Composable
