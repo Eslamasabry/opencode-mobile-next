@@ -930,7 +930,7 @@ public class AgentsPresenter(
     override fun requestRemoval(id: String) {
         if (local.value.busy) return
         val agent = phone.state.value.agents.firstOrNull { it.id == id && it.removable } ?: return
-        local.update { it.copy(removingAgent = agent, removal = null, sheetAgent = null) }
+        local.update { it.copy(removingAgent = agent, removal = null, removedName = null, sheetAgent = null) }
     }
 
     override fun cancelRemoval() {
@@ -940,14 +940,16 @@ public class AgentsPresenter(
     override fun confirmRemoval() {
         val agent = local.value.removingAgent ?: return
         operation {
-            local.update { it.copy(removingAgent = null, removal = null) }
+            local.update {
+                it.copy(removingAgent = null, removal = null, removingNow = agent.name, removedName = null)
+            }
             val result =
                 when (val removed = phone.remove(agent.id)) {
                     is Outcome.Ok -> removed.value
                     is Outcome.Failed ->
                         PhoneAgentRemoval.Refused(PhoneAgentRemovalIssue.Unavailable)
                 }
-            local.update { it.copy(removal = result) }
+            local.update { it.copy(removal = result, removingNow = null, removedName = agent.name) }
         }
     }
 
