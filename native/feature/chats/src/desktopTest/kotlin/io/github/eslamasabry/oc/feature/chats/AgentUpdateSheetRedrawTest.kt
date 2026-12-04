@@ -290,7 +290,7 @@ class AgentUpdateSheetRedrawTest {
         runSheet(redrawOneOffer(), offered = offered) {
             onNodeWithText("Wi-Fi only").assertDoesNotExist()
             onNodeWithText("Will update on Wi-Fi").assertDoesNotExist()
-            onAllNodes(isToggleable()).assertCountEquals(1)
+            onAllNodes(isToggleable()).assertCountEquals(0)
             onNodeWithText("Update all · ${PhoneSizes.text(422_000_000L)}").performClick()
             waitUntil(timeoutMillis = 2_000) { offered.lastWaitForWifi != null }
             assertEquals(true, offered.lastWaitForWifi)

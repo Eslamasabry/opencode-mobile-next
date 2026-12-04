@@ -129,7 +129,19 @@ private fun QuestionBody(shown: AgentUpdateSheetUi, actions: AgentUpdateActions)
                 KitRowReveal(visible = metered) { WifiOnlyRow(shown.wifiOnly, actions) }
             }
             NeededRows(shown)
-            shown.optional.forEach { row -> OptionalRow(row, actions) }
+            // One agent and nothing to remove: the button already names the whole choice, so a switch would only
+            // repeat it. Its name, versions and size, as a plain row. A row that cannot be kept keeps its locked
+            // switch.
+            val lone = shown.optional.singleOrNull()?.takeIf { shown.removing == 0 && it.keepBlock == null }
+            if (lone != null) {
+                KitRow(
+                    title = KitBidi.auto(lone.name),
+                    supporting = versionAndSize(lone.from, lone.to, lone.downloadBytes),
+                    supportingMaxLines = 3,
+                )
+            } else {
+                shown.optional.forEach { row -> OptionalRow(row, actions) }
+            }
         }
     }
     KitGroupNote(
