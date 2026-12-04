@@ -95,7 +95,7 @@ class KitImageMarkupTopBarRenders {
 
     private companion object {
         /** Which side of the change these pictures show: "before" until the title keeps its line, then "after". */
-        const val PHASE = "before"
+        const val PHASE = "after"
         const val W = 360
         const val H = 640
         const val D = 2.75f
