@@ -8,6 +8,8 @@ No device, no adb, no network: the logcat reader and the result file are plain f
 against a fake adb written into a temporary folder.
 """
 import importlib.util, json, os, shutil, stat, tempfile, unittest, warnings
+import xml.etree.ElementTree as ET
+from unittest import mock
 
 warnings.simplefilter("ignore", ResourceWarning)
 
@@ -212,6 +214,63 @@ class FailureDumps(unittest.TestCase):
         self.phone(emulator=False, package='com.example.other')
         self.mod.run_checks(self.plan('c'), self.out)
         self.assertEqual(os.listdir(self.out), [])
+
+
+class Selectors(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = load()
+
+    def node(self, desc, cls='android.view.View'):
+        return self.mod.Node(ET.Element('node', {'content-desc': desc, 'class': cls,
+                                                'bounds': '[0,100][900,200]', 'package': PKG}))
+
+    def test_L2_SMOKE_040_a_title_with_hex_digits_is_the_persons_own_text(self):
+        for tok in ('OK-502a3a', 'OK-67de74'):
+            title = f'Reply with exactly this word and nothing else: {tok}'
+            node = self.node(f'{title}, projects · This phone, 12h ago')
+            self.assertEqual(self.mod.user_texts([node]), {title})
+        title = 'Create a file named smoke-34b0de.txt'
+        node = self.node(f'{title}, projects · This phone, 2m ago')
+        self.assertEqual(self.mod.user_texts([node]), {title})
+
+    def test_L2_SMOKE_041_numbers_the_app_draws_are_not_the_persons_text(self):
+        drawn = ('12h', '12h ago', '2m ago', '5 min ago', '3d ago', '1 h 5 min', '18', '+2', '+2 more', '42%',
+                 '1 of 3 connecting', '2 of 3 connections', '12:34', '9:05 PM', '2026', 'Nov 12', '12 Nov',
+                 'Nov 12, 2025', 'Running · 2')
+        for s in drawn:
+            self.assertEqual(self.mod.user_texts([self.node(s)]), set(), msg=s)
+
+    def test_L2_SMOKE_042_a_period_separated_agent_card_is_a_tile(self):
+        names = self.mod.agent_names()
+        for label in ('Claude Code. Not installed · 414 MB', 'Claude Code, Not installed',
+                      'Claude Code\nNot installed', 'Claude Code'):
+            node = self.node(label)
+            self.assertEqual(self.mod.agent_tiles([node], names), [node], msg=label)
+        self.assertEqual(self.mod.agent_tiles([self.node('Claude Codex. Not installed')], names), [])
+
+    def test_L2_SMOKE_043_the_agents_check_opens_and_names_a_period_separated_card(self):
+        sheet = {'open': False}
+
+        def screen():
+            return [self.node('Sheet')] if sheet['open'] else [self.node('Claude Code. Not installed · 414 MB')]
+
+        def tap(_node):
+            sheet['open'] = True
+
+        def back():
+            sheet['open'] = False
+
+        for name in ('launch', 'conversations_screen', 'open_in_settings', 'home_settled'):
+            patcher = mock.patch.object(self.mod, name)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for name, fn in (('screen', screen), ('tap', tap), ('back', back)):
+            patcher = mock.patch.object(self.mod, name, fn)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        with mock.patch.dict(os.environ, {'OC_SMOKE_WAIT_SCALE': '0.01'}):
+            self.assertEqual(self.mod.check_f({}), "1 agent(s) listed; Claude Code's sheet opened and closed")
 
 
 if __name__ == '__main__':

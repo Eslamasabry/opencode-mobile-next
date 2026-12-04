@@ -272,14 +272,33 @@ def home_settled(what):
     return nodes
 
 
+_AGE = r'\d+\s?(?:s|m|min|h|d|w|mo|y)'
+_MONTH = r'(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)'
+_NUMERIC = re.compile(
+    r'\+?\d+\+?%?(?:\s+more)?'
+    r'|\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AaPp][Mm])?'
+    rf'|{_AGE}(?:\s{_AGE})*(?:\s+ago)?'
+    r'|\d+\s+of\s+\d+(?:\s+(?:connecting|connections|done))?'
+    rf'|{_MONTH}\s\d{{1,2}}|\d{{1,2}}\s{_MONTH}')
+
+
+def numeric_only(text):
+    """True when [text] holds nothing but a number the app drew: a count, a clock, an age, a position, a date."""
+    t = text.strip()
+    if _NUMERIC.fullmatch(t):
+        return True
+    head, dot, tail = t.rpartition(' · ')
+    return bool(dot) and tail.isdigit() and head in CHROME
+
+
 def user_rows(nodes):
     """(text, node) for the person's own texts on the Conversations screen: a row's title (a row can be one label
     "title, status, 2 min ago", whose time changes between two looks), never one of the app's words, a time or the
-    box."""
+    box; numbers the app draws are left out while titles containing digits are kept."""
     out = []
     for n in nodes:
         t = n.label().strip().split(', ')[0].strip()
-        if len(t) >= 3 and not apps_words(t) and not re.search(r'\d', t) and not n.cls.endswith('EditText'):
+        if len(t) >= 3 and not apps_words(t) and not numeric_only(t) and not n.cls.endswith('EditText'):
             out.append((t, n))
     return out
 
@@ -716,8 +735,14 @@ def agent_names():
         return {a['name'] for a in json.load(fh)['agents'] if a.get('name')}
 
 
+def agent_name(label):
+    """The agent's name in a card's label: the text before the first '.', ',' or newline.
+    Live label: 'Claude Code. Not installed · 414 MB'."""
+    return re.split(r'[.,\n]', label.strip(), maxsplit=1)[0].strip()
+
+
 def agent_tiles(nodes, names):
-    return [n for n in nodes if n.label().strip().split(',')[0].split('\n')[0].strip() in names]
+    return [n for n in nodes if agent_name(n.label()) in names]
 
 
 def check_f(ctx):
@@ -732,17 +757,17 @@ def check_f(ctx):
     if not v:
         raise Fail(f'"{word("agentsSectionTitle")}" listed no agent within 90 s')
     v = agent_tiles(nodes, names)
-    listed = {n.label().strip().split(',')[0].split('\n')[0].strip() for n in v}
+    listed = {agent_name(n.label()) for n in v}
     tile = min(v, key=lambda n: n.box[1])
-    name = tile.label().strip().split(',')[0].split('\n')[0].strip()
+    name = agent_name(tile.label())
     before = labels(nodes)
     tap(tile)
     opened, _ = wait_for('agent sheet', 20, lambda ns: labels(ns) != before)
     if not opened:
         raise Fail(f'tapping {name} opened nothing')
     back()
-    v, nodes = wait_for('hub again', 20, lambda ns: listed <= {n.label().strip().split(',')[0].split('\n')[0].strip()
-                                                               for n in agent_tiles(ns, names)})
+    v, nodes = wait_for('hub again', 20,
+                        lambda ns: listed <= {agent_name(n.label()) for n in agent_tiles(ns, names)})
     if not v:
         raise Fail(f'Back from {name}\'s sheet did not come back to the agents list')
     home_settled('the agents hub')
