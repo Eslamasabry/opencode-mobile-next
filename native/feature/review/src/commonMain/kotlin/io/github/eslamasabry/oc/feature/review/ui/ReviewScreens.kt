@@ -917,11 +917,16 @@ private fun HunkListings(
         KitExpandRow(
             title = title,
             expanded = hunk.index !in folded,
+            modifier = Modifier,
             supporting = supporting,
             onExpandedChange = { open ->
                 folded = if (open) folded - hunk.index else folded + hunk.index
             },
-            inset = false,
+            leading = null,
+            inset = true,
+            titleMaxLines = 1,
+            supportingMaxLines = 1,
+            bare = true,
         ) {
             Listing(hunk.file, commentAction)
         }
