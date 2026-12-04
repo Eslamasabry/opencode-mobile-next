@@ -918,6 +918,10 @@
     <string name="devPreviewAskSentRestart">Sent. The agent started again with it</string>
     <string name="devPreviewAskNotSent">Didn't send. Your words are still here</string>
     <string name="devPreviewAskNotHeard">Didn't catch that. Try again, or type it</string>
+    <string name="devPreviewDraw">Draw on this page</string>
+    <string name="devPreviewDrawAttached">Your marked-up picture goes with your words</string>
+    <string name="devPreviewDrawRemove">Remove the picture</string>
+    <string name="devPreviewDrawFailed">Couldn't take a picture of the page. Try again.</string>
     <string name="projectsLoadFailedTitle">Projects didn't load</string>
     <string name="fileShareTitle">Share on Wi-Fi</string>
     <string name="fileShareQrLabel">QR code to download %1$s</string>

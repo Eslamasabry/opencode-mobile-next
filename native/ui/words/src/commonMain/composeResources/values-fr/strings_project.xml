@@ -975,4 +975,8 @@
     <string name="gitMoreTools">Plus d’outils</string>
     <string name="gitMoreToolsHint">Où les enregistrements sont envoyés, copier un projet, réparer un historique endommagé</string>
     <string name="devPreviewAskNeedsText">Écrivez d’abord ce qu’il faut changer.</string>
+    <string name="devPreviewDraw">Dessiner sur cette page</string>
+    <string name="devPreviewDrawAttached">Votre image annotée accompagne votre message</string>
+    <string name="devPreviewDrawRemove">Retirer l’image</string>
+    <string name="devPreviewDrawFailed">Impossible de capturer une image de la page. Réessayez.</string>
 </resources>

@@ -10,12 +10,16 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
+import io.github.eslamasabry.oc.core.model.PromptAttachment
 import io.github.eslamasabry.oc.engine.connection.SavedServer
 import io.github.eslamasabry.oc.engine.connection.ServerConnections
 import io.github.eslamasabry.oc.ui.routes.AppNavigator
 import io.github.eslamasabry.oc.ui.routes.PreviewLink
 import io.github.eslamasabry.oc.ui.routes.PreviewPort
 import io.github.eslamasabry.oc.ui.routes.PreviewRoute
+import kotlin.io.encoding.Base64
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -69,11 +73,13 @@ public class DevPreviewViewModel(
             is DevPreviewTarget.Remote -> WebOrigin.of(target.url)?.let(::PreviewEgress)
             is DevPreviewTarget.Blocked -> null
         }
+    private val initialCanAsk = route.ref?.let(tools::canAsk) == true
     private val mutable =
         MutableStateFlow(
             DevPreviewUi(
                     port = route.port,
-                    canAsk = route.ref?.let(tools::canAsk) == true,
+                    canAsk = initialCanAsk,
+                    canDraw = initialCanAsk && route.ref?.let(tools::canAttach) == true,
                     logsAvailable = tools.canReadLogs(route.ref),
                     target = target.takeUnless { it is DevPreviewTarget.Blocked },
                     blocked = (target as? DevPreviewTarget.Blocked)?.why,
@@ -102,6 +108,9 @@ public class DevPreviewViewModel(
                                 blocked = PreviewBlock.NoServer,
                                 shown = null,
                                 canAsk = false,
+                                canDraw = false,
+                                markup = null,
+                                attached = null,
                                 logsAvailable = false,
                                 logsOpen = false,
                                 leaveHost = null,
@@ -171,9 +180,10 @@ public class DevPreviewViewModel(
             return
         }
         val allowRestart = mutable.value.delivery == PreviewSent.RestartsTurn
+        val attachments = pictureAttachments(mutable.value.attached)
         mutable.update { it.copy(asking = true, notice = null, delivery = delivery) }
         viewModelScope.launch {
-            when (val result = tools.send(ref, text.trim(), allowRestart)) {
+            when (val result = tools.send(ref, text.trim(), allowRestart, attachments)) {
                 is io.github.eslamasabry.oc.core.common.Outcome.Failed ->
                     mutable.update { it.copy(asking = false, notice = PreviewNotice.AskFailed) }
                 is io.github.eslamasabry.oc.core.common.Outcome.Ok ->
@@ -181,6 +191,7 @@ public class DevPreviewViewModel(
                         it.copy(
                             asking = false,
                             askClear = it.askClear + 1,
+                            attached = null,
                             // A later restart needs its own visible "Stop and send".
                             delivery = PreviewSent.Now,
                             notice =
@@ -195,6 +206,40 @@ public class DevPreviewViewModel(
             }
         }
     }
+
+    override fun pictureTaken(png: ByteArray?) {
+        if (scopeRetired || !mutable.value.canDraw || mutable.value.asking) return
+        if (png == null || png.isEmpty()) {
+            mutable.update { it.copy(markup = null, notice = PreviewNotice.CaptureFailed) }
+        } else {
+            mutable.update { it.copy(markup = PreviewPicture(png), notice = null) }
+        }
+    }
+
+    override fun pictureDrawn(png: ByteArray?) {
+        if (scopeRetired || mutable.value.asking) return
+        mutable.update { current ->
+            val nextAttached =
+                if (png != null && png.isNotEmpty()) PreviewPicture(png) else current.attached
+            current.copy(markup = null, attached = nextAttached)
+        }
+    }
+
+    override fun removePicture() {
+        if (scopeRetired || mutable.value.asking) return
+        mutable.update { it.copy(attached = null) }
+    }
+
+    private fun pictureAttachments(picture: PreviewPicture?): ImmutableList<PromptAttachment> =
+        if (picture == null) persistentListOf()
+        else
+            persistentListOf(
+                PromptAttachment(
+                    mime = "image/png",
+                    filename = "preview-${route.port}.png",
+                    url = "data:image/png;base64,${Base64.encode(picture.bytes)}",
+                )
+            )
 
     private var copySerial = 0L
 

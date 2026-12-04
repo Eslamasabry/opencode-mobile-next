@@ -975,4 +975,8 @@
     <string name="gitMoreTools">Altri strumenti</string>
     <string name="gitMoreToolsHint">Dove vengono inviati i salvataggi, copia di un progetto, riparazione di una cronologia danneggiata</string>
     <string name="devPreviewAskNeedsText">Scrivi prima cosa cambiare.</string>
+    <string name="devPreviewDraw">Disegna su questa pagina</string>
+    <string name="devPreviewDrawAttached">L’immagine annotata viene inviata con le tue parole</string>
+    <string name="devPreviewDrawRemove">Rimuovi l’immagine</string>
+    <string name="devPreviewDrawFailed">Impossibile acquisire un’immagine della pagina. Riprova.</string>
 </resources>

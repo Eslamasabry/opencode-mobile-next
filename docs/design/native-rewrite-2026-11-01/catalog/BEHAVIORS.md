@@ -186,6 +186,14 @@ The conversation itself: how events become transcript rows, tool and step displa
 | B-CHAT-025 | Preview links are recognized for localhost, 127.0.0.1, 0.0.0.0 and ::1 with a port, keeping path, query and https; other links are left alone. | unit | - |
 | B-CHAT-026 | Scanning conversation text finds links in prose and drops trailing punctuation; recent previews are newest first, one per port, capped. | unit | - |
 | B-CHAT-027 | A preview opens against the right host: on the phone as loopback (0.0.0.0 written as 127.0.0.1), for a remote server on its host with the link's port and a 0.0.0.0 note, keeping the link scheme; an agent on the phone opens on the phone; with no server, a private lease or no host it is blocked with a reason. | unit | - |
+| B-CHAT-580 | Drawing on a preview page is offered only when the conversation accepts picture attachments and a conversation ref is present. | unit | - |
+| B-CHAT-581 | Finishing a preview drawing attaches it and sends one PNG data-URL attachment (`preview-<port>.png`) with required words, clearing both after success; blank words send nothing and plain sends carry no attachments. | unit | - |
+| B-CHAT-582 | A failed send or restart confirmation keeps the attached drawing, and picture changes are ignored while sending. | unit | - |
+| B-CHAT-583 | Closing the markup editor keeps any earlier attached drawing, finishing a new drawing replaces it, and Remove drops it. | unit | - |
+| B-CHAT-584 | A failed or empty page capture leaves the editor closed and shows a plain-language capture failure notice. | unit | - |
+| B-CHAT-585 | When the preview's server scope retires, any open editor, attached drawing and draw capability are dropped. | unit | - |
+| B-CHAT-586 | The preview menu shows "Draw on this page" only when the page is showing, Ready, drawing is allowed, a PNG encoder is available, and not sending; selecting it captures the page. | unit | - |
+| B-CHAT-587 | The markup editor opens over the preview with pen drawing, undo, clear, Done and Close, and an attached picture shows a plain-language notice with Remove. | unit | - |
 | B-CHAT-028 | A form request's schema is captured as a frozen copy; its revision covers every constraint and nested metadata, ignores key order but keeps value types; the identity key separates every scope part without delimiter collisions. | unit | - |
 | B-CHAT-029 | Card payload validation gives the same accept/reject and normalized output on every implementation (shared corpus), and rejects cycles, non-JSON, non-finite numbers and broken Unicode safely. | contract | - |
 | B-CHAT-030 | Only executed, identified, non-synthetic tool parts are admitted as cards; input previews are not. | unit | - |

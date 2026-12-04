@@ -3,6 +3,7 @@ package io.github.eslamasabry.oc.android.webview
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager
@@ -100,6 +101,18 @@ public class KitWebPreview(
         if (!view.canGoBack()) return false
         view.goBack()
         return true
+    }
+
+    /** Captures the visible page area into a bitmap on the main thread, or null if not ready. */
+    public fun snapshot(): Bitmap? {
+        val width = view.width
+        val height = view.height
+        if (failed || width <= 0 || height <= 0) return null
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
+        view.draw(canvas)
+        return bitmap
     }
 
     /** Stops the page, clears what it stored and frees the view. */
