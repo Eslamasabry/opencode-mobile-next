@@ -49,6 +49,7 @@ public class SearchViewModel(
     private var cancelMore: () -> Unit = {}
     private var cancelGoTo: () -> Unit = {}
     private var cancelActivity: () -> Unit = {}
+    private var activityServer: ProfileId? = null
     private var cursor: String? = null
     private var titlesDone = false
     private var generation = 0
@@ -57,14 +58,22 @@ public class SearchViewModel(
         viewModelScope.launch {
             source.servers.collect { servers ->
                 val before = local.value.server
+                val wasConnected = local.value.serverConnected
                 val chosen =
                     before?.takeIf { id -> servers.any { it.id == id } }
                         ?: source.active.value?.takeIf { id -> servers.any { it.id == id } }
                         ?: servers.firstOrNull()?.id
                 local.update { it.copy(servers = servers, server = chosen) }
+                val connected = local.value.serverConnected
                 val noServerShown = local.value.phase == SearchPhase.NoServer
-                if (chosen != before || (chosen == null) != noServerShown) restart()
-                if (chosen != before || local.value.goTo.isEmpty()) loadGoTo(chosen)
+                val flipped = chosen != null && chosen == before && connected != wasConnected
+                if (chosen != before || (chosen == null) != noServerShown) {
+                    restart()
+                } else if (flipped && local.value.query.isNotEmpty()) {
+                    restart(keepShown = true)
+                }
+                val refreshGoTo = chosen != before || local.value.goTo.isEmpty()
+                if (refreshGoTo || (flipped && connected)) loadGoTo(chosen)
             }
         }
         viewModelScope.launch {
@@ -187,7 +196,9 @@ public class SearchViewModel(
     }
 
     private fun loadActivity(server: ProfileId?) {
+        if (server != null && server == activityServer) return
         cancelActivity()
+        activityServer = server
         local.update { it.copy(activity = SearchActivity(), nowMs = now()) }
         if (server == null) return
         viewModelScope
@@ -267,7 +278,7 @@ public class SearchViewModel(
         local.update { it.copy(recentFailed = result is Outcome.Failed) }
     }
 
-    private fun restart() {
+    private fun restart(keepShown: Boolean = false) {
         cancelSearch()
         cancelMore()
         generation++
@@ -275,78 +286,72 @@ public class SearchViewModel(
         titlesDone = false
         val s = local.value
         val inside = s.content != ContentPhase.Off
-        val cleared =
-            s.copy(
-                nowMs = now(),
-                titleHits = persistentListOf(),
-                contentHits = persistentListOf(),
-                contentRead = 0,
-                content = if (inside) ContentPhase.Searching else ContentPhase.Off,
-                canLoadMore = false,
-                loadingMore = false,
-                loadMoreFailed = false,
-                failure = null,
-            )
+        val runInside = inside && s.serverConnected
+        val keep = keepShown && s.hasHits()
+        val cleared = clearedSearch(s, now(), keep, initialContentPhase(inside, runInside))
         val server = s.server
-        if (server == null) {
-            local.value = cleared.copy(phase = SearchPhase.NoServer)
-            return
-        }
-        if (s.query.isEmpty()) {
-            local.value =
-                cleared.copy(
-                    phase = SearchPhase.Idle,
-                    content = if (inside) ContentPhase.Done else ContentPhase.Off,
-                )
-            return
-        }
-        local.value = cleared.copy(phase = SearchPhase.Searching)
-        val mine = generation
-        val query = s.query
-        viewModelScope
-            .launch {
-                titles(server, query, mine)
-                if (inside && mine == generation) inside(server, query, mine)
+        when {
+            server == null -> local.value = cleared.copy(phase = SearchPhase.NoServer)
+            s.query.isEmpty() ->
+                local.value =
+                    cleared.copy(
+                        phase = SearchPhase.Idle,
+                        content = if (inside) ContentPhase.Done else ContentPhase.Off,
+                    )
+            else -> {
+                local.value = cleared.copy(phase = if (keep) SearchPhase.Results else SearchPhase.Searching)
+                val mine = generation
+                val query = s.query
+                viewModelScope
+                    .launch {
+                        titles(server, query, mine, keepOnFailure = keep, clearContent = keep && !runInside)
+                        if (runInside && mine == generation) inside(server, query, mine)
+                    }
+                    .also { job -> cancelSearch = { job.cancel() } }
             }
-            .also { job -> cancelSearch = { job.cancel() } }
+        }
     }
 
-    private suspend fun titles(server: ProfileId, query: String, mine: Int) {
+    private suspend fun titles(
+        server: ProfileId,
+        query: String,
+        mine: Int,
+        keepOnFailure: Boolean = false,
+        clearContent: Boolean = false,
+    ) {
         var scanned = 0
-        var page = source.conversations(server, query, null)
+        var page: Outcome<SearchConversationPage>? = source.conversations(server, query, null)
         val found = mutableListOf<SearchHitUi>()
-        while (true) {
-            if (mine != generation) return
-            val ok =
-                when (val current = page) {
+        while (mine == generation && page != null) {
+            val current = page
+            page =
+                when (current) {
                     is Outcome.Failed -> {
-                        val failure = current.failure
                         titlesDone = true
-                        local.update { it.copy(phase = SearchPhase.Failed, failure = failure) }
-                        return
+                        if (!keepOnFailure) {
+                            val failure = current.failure
+                            local.update { it.copy(phase = SearchPhase.Failed, failure = failure) }
+                        }
+                        null
                     }
-                    is Outcome.Ok -> current.value
+                    is Outcome.Ok -> {
+                        val ok = current.value
+                        found += hits(server, ok, query)
+                        scanned += ok.items.size
+                        cursor = ok.next
+                        // A server that cannot search titles itself: read further pages here, bounded, then
+                        // stop.
+                        val next = ok.next
+                        if (ok.titlesMatched || next == null || scanned >= CLIENT_SCAN_LIMIT) {
+                            titlesDone = true
+                            val hits = found.distinctBy { hit -> hit.key }.toImmutableList()
+                            local.update { settle(applyTitles(it, hits, ok, clearContent)) }
+                            null
+                        } else {
+                            source.conversations(server, query, next)
+                        }
+                    }
                 }
-            found += hits(server, ok, query)
-            scanned += ok.items.size
-            cursor = ok.next
-            // A server that cannot search titles itself: read further pages here, bounded, then
-            // stop.
-            val next = ok.next
-            if (ok.titlesMatched || next == null || scanned >= CLIENT_SCAN_LIMIT) {
-                titlesDone = true
-                local.update {
-                    settle(
-                        it.copy(
-                            titleHits = found.distinctBy { hit -> hit.key }.toImmutableList(),
-                            allProjects = ok.allProjects,
-                            canLoadMore = ok.titlesMatched && next != null,
-                        )
-                    )
-                }
-                return
-            }
-            page = source.conversations(server, query, next)
         }
     }
 
@@ -362,6 +367,7 @@ public class SearchViewModel(
             }
         var read = 0
         var failed = 0
+        val found = mutableListOf<SearchHitUi>()
         for (conversation in recent) {
             if (mine != generation) return
             when (
@@ -373,8 +379,8 @@ public class SearchViewModel(
                     read++
                     val match = SearchMatch.newestMatch(messages.value, query)
                     if (mine != generation) return
-                    local.update { s ->
-                        val added = match?.let { (message, excerpt) ->
+                    match?.let { (message, excerpt) ->
+                        found +=
                             SearchHitUi(
                                 ConversationRef(conversation.owner ?: server, conversation.id),
                                 conversation.title,
@@ -384,13 +390,12 @@ public class SearchViewModel(
                                 messageId = message.id,
                                 updatedMs = conversation.updatedMs,
                             )
-                        }
+                    }
+                    local.update { s ->
                         settle(
                             s.copy(
                                 contentRead = read,
-                                contentHits =
-                                    if (added == null) s.contentHits
-                                    else (s.contentHits + added).toImmutableList(),
+                                contentHits = found.toImmutableList(),
                             )
                         )
                     }
@@ -399,7 +404,7 @@ public class SearchViewModel(
         }
         if (mine != generation) return
         val outcome = if (read == 0 && failed > 0) ContentPhase.Failed else ContentPhase.Done
-        local.update { settle(it.copy(content = outcome)) }
+        local.update { settle(it.copy(content = outcome, contentHits = found.toImmutableList())) }
     }
 
     private fun hits(
@@ -450,3 +455,43 @@ public class SearchViewModel(
         public const val CLIENT_SCAN_LIMIT: Int = 400
     }
 }
+
+private fun SearchUi.hasHits(): Boolean = titleHits.isNotEmpty() || contentHits.isNotEmpty()
+
+private fun initialContentPhase(inside: Boolean, runInside: Boolean): ContentPhase =
+    when {
+        !inside -> ContentPhase.Off
+        runInside -> ContentPhase.Searching
+        else -> ContentPhase.Done
+    }
+
+private fun applyTitles(
+    state: SearchUi,
+    hits: kotlinx.collections.immutable.ImmutableList<SearchHitUi>,
+    page: SearchConversationPage,
+    clearContent: Boolean,
+): SearchUi =
+    state.copy(
+        titleHits = hits,
+        contentHits = if (clearContent) persistentListOf() else state.contentHits,
+        allProjects = page.allProjects,
+        canLoadMore = page.titlesMatched && page.next != null,
+    )
+
+private fun clearedSearch(
+    s: SearchUi,
+    nowMs: Long,
+    keep: Boolean,
+    contentPhase: ContentPhase,
+): SearchUi =
+    s.copy(
+        nowMs = nowMs,
+        titleHits = if (keep) s.titleHits else persistentListOf(),
+        contentHits = if (keep) s.contentHits else persistentListOf(),
+        contentRead = 0,
+        content = contentPhase,
+        canLoadMore = if (keep) s.canLoadMore else false,
+        loadingMore = false,
+        loadMoreFailed = false,
+        failure = null,
+    )

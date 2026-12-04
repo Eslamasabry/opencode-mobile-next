@@ -5,6 +5,8 @@ import io.github.eslamasabry.oc.engine.agents.feed.ChatFeedItem
 import io.github.eslamasabry.oc.feature.search.presentation.SearchConversation
 import io.github.eslamasabry.oc.feature.search.presentation.SearchConversationPage
 import io.github.eslamasabry.oc.feature.search.presentation.SearchMatch
+import io.github.eslamasabry.oc.feature.search.presentation.SearchServer
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 
 /**
@@ -37,3 +39,56 @@ internal fun withFeedRows(
     val merged = (page.items + extra).sortedByDescending { it.updatedMs ?: 0L }
     return page.copy(items = merged.toImmutableList())
 }
+
+/**
+ * Servers Search offers: every saved profile in saved order with whether it is live now, followed by
+ * any live-only server not in [saved].
+ */
+internal fun searchServers(
+    saved: List<Pair<ProfileId, String>>,
+    live: List<Pair<ProfileId, String>>,
+): List<SearchServer> {
+    val liveIds = live.mapTo(HashSet()) { it.first }
+    val seen = HashSet<ProfileId>()
+    val result = mutableListOf<SearchServer>()
+    for ((id, name) in saved) {
+        if (seen.add(id)) result += SearchServer(id, name, connected = id in liveIds)
+    }
+    for ((id, name) in live) {
+        if (seen.add(id)) result += SearchServer(id, name, connected = true)
+    }
+    return result
+}
+
+/**
+ * Offline title search over the live feed and saved cache for [profile] (and its [helper] on This phone).
+ */
+internal fun savedSearchPage(
+    feed: List<ChatFeedItem>,
+    saved: List<ChatFeedItem>,
+    profile: ProfileId,
+    query: String,
+    helper: ProfileId? = null,
+): SearchConversationPage =
+    withFeedRows(
+        page =
+            SearchConversationPage(
+                items = persistentListOf(),
+                next = null,
+                titlesMatched = query.isNotBlank(),
+                allProjects = true,
+            ),
+        feed = savedActivityRows(feed, saved),
+        profile = profile,
+        query = query,
+        helper = helper,
+    )
+
+/**
+ * Merges live feed rows with cached rows, keeping the live feed copy first for each conversation and
+ * preserving saved rows (including helper rows) not yet in [feed].
+ */
+internal fun savedActivityRows(
+    feed: List<ChatFeedItem>,
+    saved: List<ChatFeedItem>,
+): List<ChatFeedItem> = (feed + saved).distinctBy { it.profileId to it.sessionId }

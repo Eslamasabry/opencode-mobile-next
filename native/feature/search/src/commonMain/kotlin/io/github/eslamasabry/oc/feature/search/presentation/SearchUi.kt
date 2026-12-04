@@ -73,6 +73,9 @@ public data class SearchUi(
 ) {
     val serverName: String?
         get() = servers.firstOrNull { it.id == server }?.name
+
+    val serverConnected: Boolean
+        get() = servers.firstOrNull { it.id == server }?.connected ?: true
 }
 
 public interface SearchActions {

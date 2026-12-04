@@ -10,8 +10,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 
-/** A connected server the person can search. */
-public data class SearchServer(val id: ProfileId, val name: String)
+/** A saved server the person can search. */
+public data class SearchServer(
+    val id: ProfileId,
+    val name: String,
+    val connected: Boolean = true,
+)
 
 /** One conversation row as a search source returns it. Never carries message text. */
 public data class SearchConversation(
@@ -104,7 +108,7 @@ public interface ConversationSearchSource {
     public val hasShell: Boolean
         get() = true
 
-    /** Servers with a live connection, in saved order. */
+    /** Saved servers (plus any live-only server), in saved order. */
     public val servers: StateFlow<ImmutableList<SearchServer>>
 
     /** The server the app is using now, if any. */

@@ -37,6 +37,7 @@ import io.github.eslamasabry.oc.feature.search.presentation.SearchProject
 import io.github.eslamasabry.oc.feature.search.presentation.SearchRecentConversation
 import io.github.eslamasabry.oc.feature.search.presentation.SearchResults
 import io.github.eslamasabry.oc.feature.search.presentation.SearchRowStatus
+import io.github.eslamasabry.oc.engine.agents.feed.ChatFeedItem
 import io.github.eslamasabry.oc.engine.agents.feed.ChatStatus
 import io.github.eslamasabry.oc.engine.agents.persona.AgentPersona
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -111,6 +112,18 @@ class SearchUsageServers(
 
 private fun stale(): Outcome<Nothing> = Failure.Refused(RefusalReason.StaleScope).failed()
 
+private fun savedServers(
+    stores: PreviewStores,
+    profiles: List<io.github.eslamasabry.oc.engine.profiles.LoadedProfile>,
+): List<Pair<ProfileId, String>> =
+    profiles.filterNot { stores.isPhoneHelper(it) }.map { it.id to it.profile.name }
+
+private fun helperOf(profile: ProfileId): ProfileId =
+    ProfileId("${profile.raw}${AppLocalAgentHostStarter.SUFFIX}")
+
+private fun savedRows(home: AppChatsHome, profile: ProfileId): List<ChatFeedItem> =
+    home.cachedRows(profile) + home.cachedRows(helperOf(profile))
+
 private const val PAGE = 50
 
 @SingleIn(AppScope::class)
@@ -121,6 +134,8 @@ class AndroidConversationSearch(
     appScope: AppCoroutineScope,
     private val platform: io.github.eslamasabry.oc.core.domain.capabilities.PlatformCapabilities,
     private val feed: io.github.eslamasabry.oc.feature.chats.presentation.ConversationsFeed,
+    private val stores: PreviewStores,
+    private val home: AppChatsHome,
 ) : ConversationSearchSource {
     private val scope = CoroutineScope(appScope.coroutineContext)
 
@@ -129,9 +144,18 @@ class AndroidConversationSearch(
         get() = platform
 
     override val servers: StateFlow<ImmutableList<SearchServer>> =
-        shared.live
-            .map { list -> list.map { (id, name) -> SearchServer(id, name) }.toImmutableList() }
-            .stateIn(scope, SharingStarted.Eagerly, persistentListOf())
+        combine(stores.profiles.profiles, shared.live) { profiles, live ->
+                searchServers(saved = savedServers(stores, profiles), live = live).toImmutableList()
+            }
+            .stateIn(
+                scope,
+                SharingStarted.Eagerly,
+                searchServers(
+                        saved = savedServers(stores, stores.profiles.profiles.value),
+                        live = shared.live.value,
+                    )
+                    .toImmutableList(),
+            )
 
     override val active: StateFlow<ProfileId?> = shared.active
 
@@ -140,13 +164,26 @@ class AndroidConversationSearch(
         query: String,
         cursor: String?,
     ): Outcome<SearchConversationPage> {
-        val read = gatewayConversations(profile, query, cursor)
-        // Search finds every conversation the home lists for this connection (the phone agents' ones included).
-        if (cursor != null || read !is Outcome.Ok) return read
-        return Outcome.Ok(withFeedRows(
-                read.value, feed.snapshot.value.items, profile, query,
-                helper = ProfileId("${profile.raw}${AppLocalAgentHostStarter.SUFFIX}"),
-            ))
+        val helper = helperOf(profile)
+        val gateway = shared.gateway(profile)
+        return if (gateway == null && cursor == null && stores.profiles.profile(profile) != null) {
+            savedSearchPage(
+                    feed = feed.snapshot.value.items,
+                    saved = savedRows(home, profile),
+                    profile = profile,
+                    query = query,
+                    helper = helper,
+                )
+                .ok()
+        } else {
+            val read = gatewayConversations(profile, query, cursor)
+            // Search finds every conversation the home lists for this connection (the phone agents' ones included).
+            if (cursor == null && read is Outcome.Ok) {
+                withFeedRows(read.value, feed.snapshot.value.items, profile, query, helper = helper).ok()
+            } else {
+                read
+            }
+        }
     }
 
     private suspend fun gatewayConversations(
@@ -332,9 +369,14 @@ class AndroidConversationSearch(
      * (agent mark, state, last change), the projects they live in (most recently active first) and how many wait.
      */
     override fun activity(profile: ProfileId): Flow<SearchActivity> =
-        feed.snapshot
-            .map { snapshot ->
-                val top = snapshot.items.filter { it.profileId == profile && !it.isSubagent }
+        combine(feed.snapshot, shared.graphs) { snapshot, graphs ->
+                val offline = profile !in graphs
+                val helper = helperOf(profile)
+                val rows =
+                    if (offline) savedActivityRows(snapshot.items, savedRows(home, profile))
+                    else snapshot.items
+                val owners = if (offline) setOf(profile, helper) else setOf(profile)
+                val top = rows.filter { it.profileId in owners && !it.isSubagent }
                 val recent =
                     top.sortedByDescending { it.lastActivityMs }.take(SearchResults.RECENT).map { item ->
                         SearchRecentConversation(

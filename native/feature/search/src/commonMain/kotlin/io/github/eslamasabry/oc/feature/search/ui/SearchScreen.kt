@@ -135,7 +135,13 @@ private fun SearchBar(state: SearchUi, actions: SearchActions, field: TextFieldS
         if (name == null) null
         else ({
             Box(Modifier.widthIn(max = 168.dp)) {
-                KitStatusPill(label = name, tone = KitConnectionTone.Ok, spoken = "$name, $choose", onClick = chooseServer, onClickLabel = choose)
+                KitStatusPill(
+                    label = name,
+                    tone = if (state.serverConnected) KitConnectionTone.Ok else KitConnectionTone.Off,
+                    spoken = "$name, $choose",
+                    onClick = chooseServer,
+                    onClickLabel = choose,
+                )
             }
         })
     KitSearchField(
@@ -206,7 +212,7 @@ private fun OptionsSheet(visible: Boolean, web: Boolean, close: () -> Unit) {
     }
 }
 
-/** The pill's sheet: the connected servers to search (the one searched now checked), then Servers. */
+/** The pill's sheet: the saved servers to search (the one searched now checked), then Servers. */
 @Composable
 private fun ServerSheet(visible: Boolean, state: SearchUi, actions: SearchActions, close: () -> Unit) {
     KitSheet(visible = visible, onDismissRequest = close, title = stringResource(Res.string.searchB1ChooseServer)) {

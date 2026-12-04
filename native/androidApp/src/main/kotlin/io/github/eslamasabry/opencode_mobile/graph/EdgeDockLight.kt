@@ -231,7 +231,7 @@ internal object EdgeLightRules {
     const val LOW_ABOVE_SAFE_DP: Float = 196f
 
     /** Low on a conversation page: the gap above the page's bottom chrome (the message box block). */
-    const val LOW_ABOVE_CHROME_DP: Float = 8f
+    const val LOW_ABOVE_CHROME_DP: Float = 64f
 
     /** Middle and High: how far up the free height the bottom of the touch box sits. */
     const val MIDDLE_SHARE: Float = 0.45f

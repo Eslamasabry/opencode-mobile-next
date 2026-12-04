@@ -11,6 +11,7 @@ import io.github.eslamasabry.oc.feature.search.presentation.ConversationSearchSo
 import io.github.eslamasabry.oc.feature.search.presentation.RecentSearchStore
 import io.github.eslamasabry.oc.feature.search.presentation.SearchConversation
 import io.github.eslamasabry.oc.feature.search.presentation.SearchConversationPage
+import io.github.eslamasabry.oc.feature.search.presentation.SearchGoToFacts
 import io.github.eslamasabry.oc.feature.search.presentation.SearchMatch
 import io.github.eslamasabry.oc.feature.search.presentation.SearchMessage
 import io.github.eslamasabry.oc.feature.search.presentation.SearchPhase
@@ -66,8 +67,14 @@ class SearchViewModelTest {
         var gate: CompletableDeferred<Unit>? = null
         var pageSize = 50
         val live = MutableStateFlow(SearchActivity())
+        var goToReads = 0
 
         override fun activity(profile: ProfileId) = live
+
+        override suspend fun goToFacts(profile: ProfileId): SearchGoToFacts? {
+            goToReads++
+            return null
+        }
 
         /** Exact server pages by cursor, for continuation tests (an archived-only page arrives empty with a cursor). */
         var scripted: Map<String?, Outcome<SearchConversationPage>>? = null
@@ -355,5 +362,48 @@ class SearchViewModelTest {
             assertEquals(1, nav.opened.size)
             vm.openRecent(s.activity.recent.single())
             assertEquals(listOf(ref), nav.chats)
+        }
+
+    @Test
+    fun `B-NAV-SEARCH-147 offline server searches titles, skips inside reads, and refreshes on connect`() =
+        runTest {
+            val source = Source()
+            source.servers.value = persistentListOf(SearchServer(home, "Home", connected = false))
+            val vm = vm(source)
+            vm.search("login")
+            assertEquals(SearchPhase.Results, vm.state.value.phase)
+            assertEquals(listOf("s1"), vm.state.value.titleHits.map { it.ref.sessionId.raw })
+            assertEquals(false, vm.state.value.serverConnected)
+            vm.searchInside(true)
+            assertEquals(ContentPhase.Done, vm.state.value.content)
+            assertTrue(source.asked.none { it.second.isEmpty() }, "inside search skips reads while disconnected")
+            val goToBefore = source.goToReads
+            source.all += conversation("s9", "login two")
+            source.servers.value = persistentListOf(SearchServer(home, "Home", connected = true))
+            assertEquals(listOf("s1", "s9"), vm.state.value.titleHits.map { it.ref.sessionId.raw })
+            assertTrue(source.asked.any { it.second.isEmpty() }, "inside search reads once connected")
+            assertTrue(source.goToReads > goToBefore, "Go to reloads when server connects")
+        }
+
+    @Test
+    fun `B-NAV-SEARCH-147 connecting keeps shown hits until ready and disconnecting avoids NoServer`() =
+        runTest {
+            val source = Source()
+            source.servers.value = persistentListOf(SearchServer(home, "Home", connected = false))
+            val vm = vm(source)
+            vm.search("login")
+            assertEquals(listOf("s1"), vm.state.value.titleHits.map { it.ref.sessionId.raw })
+            val gate = CompletableDeferred<Unit>()
+            source.gate = gate
+            source.servers.value = persistentListOf(SearchServer(home, "Home", connected = true))
+            assertEquals(listOf("s1"), vm.state.value.titleHits.map { it.ref.sessionId.raw })
+            assertEquals(SearchPhase.Results, vm.state.value.phase)
+            source.all += conversation("s9", "login two")
+            source.gate = null
+            gate.complete(Unit)
+            assertEquals(listOf("s1", "s9"), vm.state.value.titleHits.map { it.ref.sessionId.raw })
+            source.servers.value = persistentListOf(SearchServer(home, "Home", connected = false))
+            assertEquals(SearchPhase.Results, vm.state.value.phase)
+            assertEquals(listOf("s1", "s9"), vm.state.value.titleHits.map { it.ref.sessionId.raw })
         }
 }
