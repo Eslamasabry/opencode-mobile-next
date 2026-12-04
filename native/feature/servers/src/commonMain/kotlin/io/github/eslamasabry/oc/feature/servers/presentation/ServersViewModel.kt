@@ -183,7 +183,9 @@ public class ServersViewModel(
         val server = connections.servers.value.firstOrNull { it.id == id } ?: return
         checkJob?.cancel()
         val revision = ++checkRevision
-        val initial = ConnectionCheckUi(id, server.name)
+        val checkedAddress = server.address
+        val initial =
+            ConnectionCheckUi(id, server.name, tailnet = isTailnetAddress(checkedAddress))
         local.update { it.copy(connectionCheck = initial) }
         checkJob = viewModelScope.launch {
             val facts =
@@ -192,14 +194,22 @@ public class ServersViewModel(
                     is Outcome.Failed ->
                         ConnectionCheckFacts(result, ConnectionCheckStream.NotConnected, 0)
                 }
+            val checkedAt = checker.now()
             if (revision == checkRevision) {
-                local.update {
-                    it.copy(
-                        connectionCheck =
-                            if (connections.servers.value.any { saved -> saved.id == id })
-                                initial.finish(facts)
-                            else null
-                    )
+                local.update { current ->
+                    val stillSaved = connections.servers.value.any { saved -> saved.id == id }
+                    if (!stillSaved) {
+                        current.copy(connectionCheck = null)
+                    } else {
+                        val finished = initial.finish(facts)
+                        val summary = summarizeLastCheck(checkedAddress, finished, facts, checkedAt)
+                        current.copy(
+                            connectionCheck = finished,
+                            lastChecks =
+                                if (summary != null) current.lastChecks + (id to summary)
+                                else current.lastChecks,
+                        )
+                    }
                 }
             }
         }

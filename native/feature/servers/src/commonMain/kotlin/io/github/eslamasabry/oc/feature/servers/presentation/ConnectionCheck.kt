@@ -5,14 +5,16 @@ import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Multibinds
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
-import io.github.eslamasabry.oc.core.common.RefusalReason
-import io.github.eslamasabry.oc.core.common.SignInWhy
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.core.domain.ProbeResult
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /** One explicit saved-server check; secrets and server error text never enter display facts. */
 public fun interface ServerConnectionCheck {
     public suspend fun inspect(id: ProfileId): Outcome<ConnectionCheckFacts>
+
+    public fun now(): TimeMark = TimeSource.Monotonic.markNow()
 }
 
 @ContributesTo(AppScope::class)
@@ -47,9 +49,19 @@ public enum class ConnectionCheckStream {
 public enum class ConnectionCheckReason {
     Ok,
     Unreachable,
+    Offline,
+    NameNotFound,
+    TailnetName,
+    Refused,
+    NoRoute,
+    TailnetUnreachable,
+    TimedOut,
+    Reset,
     NotServer,
     NeedsPassword,
     PasswordRejected,
+    HostNotAllowed,
+    Forbidden,
     VersionUnsupported,
     VersionNotReady,
     StreamNotChecked,
@@ -58,6 +70,9 @@ public enum class ConnectionCheckReason {
     Slow,
     EarlierFailed,
     Trust,
+    CertificateChanged,
+    CertificateExpired,
+    CertificateUntrusted,
     Changed,
 }
 
@@ -84,6 +99,7 @@ public data class ConnectionCheckUi(
                 else ConnectionCheckState.Waiting
             )
         },
+    val tailnet: Boolean = false,
 ) {
     public fun finish(facts: ConnectionCheckFacts): ConnectionCheckUi {
         val rows =
@@ -95,124 +111,78 @@ public data class ConnectionCheckUi(
                     )
                 }
                 .toMutableMap()
+        when (val probe = facts.probe) {
+            is Outcome.Failed -> applyFailure(rows, probe.failure)
+            is Outcome.Ok -> applySuccess(rows, probe.value, facts)
+        }
+        return copy(running = false, results = rows)
+    }
+
+    private fun applyFailure(
+        rows: MutableMap<ConnectionCheckStep, ConnectionCheckResult>,
+        failure: Failure,
+    ) {
         fun set(
             step: ConnectionCheckStep,
             state: ConnectionCheckState,
             reason: ConnectionCheckReason = ConnectionCheckReason.Ok,
-            value: String? = null,
         ) {
-            rows[step] = ConnectionCheckResult(state, reason, value)
+            rows[step] = ConnectionCheckResult(state, reason)
         }
-        when (val probe = facts.probe) {
-            is Outcome.Failed ->
-                when (val failure = probe.failure) {
-                    is Failure.SecretUnavailable -> {
-                        set(
-                            ConnectionCheckStep.Address,
-                            ConnectionCheckState.Skipped,
-                            ConnectionCheckReason.NeedsPassword,
-                        )
-                        set(
-                            ConnectionCheckStep.SignIn,
-                            ConnectionCheckState.Fail,
-                            ConnectionCheckReason.NeedsPassword,
-                        )
-                    }
-                    is Failure.SignIn -> {
-                        set(ConnectionCheckStep.Address, ConnectionCheckState.Pass)
-                        val missing =
-                            failure.why in setOf(SignInWhy.PasswordMissing, SignInWhy.TokenMissing)
-                        set(
-                            ConnectionCheckStep.SignIn,
-                            ConnectionCheckState.Fail,
-                            if (missing) ConnectionCheckReason.NeedsPassword
-                            else ConnectionCheckReason.PasswordRejected,
-                        )
-                    }
-                    is Failure.Incompatible -> {
-                        set(ConnectionCheckStep.Address, ConnectionCheckState.Pass)
-                        set(ConnectionCheckStep.SignIn, ConnectionCheckState.Pass)
-                        set(
-                            ConnectionCheckStep.Version,
-                            ConnectionCheckState.Fail,
-                            ConnectionCheckReason.VersionUnsupported,
-                        )
-                    }
-                    is Failure.Busy,
-                    is Failure.Server -> {
-                        set(ConnectionCheckStep.Address, ConnectionCheckState.Pass)
-                        set(ConnectionCheckStep.SignIn, ConnectionCheckState.Pass)
-                        set(
-                            ConnectionCheckStep.Version,
-                            ConnectionCheckState.Warn,
-                            ConnectionCheckReason.VersionNotReady,
-                        )
-                    }
-                    is Failure.Certificate ->
-                        set(
-                            ConnectionCheckStep.Address,
-                            ConnectionCheckState.Fail,
-                            ConnectionCheckReason.Trust,
-                        )
-                    is Failure.Refused ->
-                        set(
-                            ConnectionCheckStep.Address,
-                            ConnectionCheckState.Fail,
-                            if (
-                                failure.reason in
-                                    setOf(
-                                        RefusalReason.CleartextNotConfirmed,
-                                        RefusalReason.PinNeedsHttps,
-                                    )
-                            )
-                                ConnectionCheckReason.Trust
-                            else ConnectionCheckReason.Changed,
-                        )
-                    is Failure.Network,
-                    is Failure.TimedOut,
-                    is Failure.ComputerDidNotAnswer ->
-                        set(
-                            ConnectionCheckStep.Address,
-                            ConnectionCheckState.Fail,
-                            ConnectionCheckReason.Unreachable,
-                        )
-                    else ->
-                        set(
-                            ConnectionCheckStep.Address,
-                            ConnectionCheckState.Fail,
-                            ConnectionCheckReason.NotServer,
-                        )
-                }
-            is Outcome.Ok -> {
+        when (failure) {
+            is Failure.SecretUnavailable -> {
+                set(ConnectionCheckStep.Address, ConnectionCheckState.Skipped, ConnectionCheckReason.NeedsPassword)
+                set(ConnectionCheckStep.SignIn, ConnectionCheckState.Fail, ConnectionCheckReason.NeedsPassword)
+            }
+            is Failure.SignIn -> {
+                set(ConnectionCheckStep.Address, ConnectionCheckState.Pass)
+                set(ConnectionCheckStep.SignIn, ConnectionCheckState.Fail, signInCheckReason(failure.why))
+            }
+            is Failure.Incompatible -> {
                 set(ConnectionCheckStep.Address, ConnectionCheckState.Pass)
                 set(ConnectionCheckStep.SignIn, ConnectionCheckState.Pass)
-                set(
-                    ConnectionCheckStep.Version,
-                    ConnectionCheckState.Pass,
-                    value = probe.value.serverVersion,
-                )
-                val (state, reason) =
-                    when (facts.stream) {
-                        ConnectionCheckStream.Live ->
-                            ConnectionCheckState.Pass to ConnectionCheckReason.Ok
-                        ConnectionCheckStream.Connecting ->
-                            ConnectionCheckState.Warn to ConnectionCheckReason.StreamConnecting
-                        ConnectionCheckStream.Down ->
-                            ConnectionCheckState.Fail to ConnectionCheckReason.StreamDown
-                        ConnectionCheckStream.NotConnected ->
-                            ConnectionCheckState.Skipped to ConnectionCheckReason.StreamNotChecked
-                    }
-                set(ConnectionCheckStep.LiveUpdates, state, reason)
-                set(
-                    ConnectionCheckStep.Speed,
-                    if (facts.elapsedMs > 1500) ConnectionCheckState.Warn
-                    else ConnectionCheckState.Pass,
-                    if (facts.elapsedMs > 1500) ConnectionCheckReason.Slow
-                    else ConnectionCheckReason.Ok,
-                    facts.elapsedMs.toString(),
-                )
+                set(ConnectionCheckStep.Version, ConnectionCheckState.Fail, ConnectionCheckReason.VersionUnsupported)
             }
+            is Failure.Busy,
+            is Failure.Server -> {
+                set(ConnectionCheckStep.Address, ConnectionCheckState.Pass)
+                set(ConnectionCheckStep.SignIn, ConnectionCheckState.Pass)
+                set(ConnectionCheckStep.Version, ConnectionCheckState.Warn, ConnectionCheckReason.VersionNotReady)
+            }
+            else -> set(ConnectionCheckStep.Address, ConnectionCheckState.Fail, addressFailureReason(failure, tailnet))
         }
-        return copy(running = false, results = rows)
+    }
+
+    private fun applySuccess(
+        rows: MutableMap<ConnectionCheckStep, ConnectionCheckResult>,
+        probe: ProbeResult,
+        facts: ConnectionCheckFacts,
+    ) {
+        rows[ConnectionCheckStep.Address] = ConnectionCheckResult(ConnectionCheckState.Pass)
+        rows[ConnectionCheckStep.SignIn] = ConnectionCheckResult(ConnectionCheckState.Pass)
+        rows[ConnectionCheckStep.Version] =
+            ConnectionCheckResult(ConnectionCheckState.Pass, value = probe.serverVersion)
+        val (state, reason) =
+            when (facts.stream) {
+                ConnectionCheckStream.Live -> ConnectionCheckState.Pass to ConnectionCheckReason.Ok
+                ConnectionCheckStream.Connecting ->
+                    ConnectionCheckState.Warn to ConnectionCheckReason.StreamConnecting
+                ConnectionCheckStream.Down ->
+                    ConnectionCheckState.Fail to ConnectionCheckReason.StreamDown
+                ConnectionCheckStream.NotConnected ->
+                    ConnectionCheckState.Skipped to ConnectionCheckReason.StreamNotChecked
+            }
+        rows[ConnectionCheckStep.LiveUpdates] = ConnectionCheckResult(state, reason)
+        val slow = facts.elapsedMs > SLOW_THRESHOLD_MS
+        rows[ConnectionCheckStep.Speed] =
+            ConnectionCheckResult(
+                if (slow) ConnectionCheckState.Warn else ConnectionCheckState.Pass,
+                if (slow) ConnectionCheckReason.Slow else ConnectionCheckReason.Ok,
+                facts.elapsedMs.toString(),
+            )
+    }
+
+    private companion object {
+        const val SLOW_THRESHOLD_MS = 1500L
     }
 }
