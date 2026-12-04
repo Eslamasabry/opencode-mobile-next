@@ -1,5 +1,6 @@
 package io.github.eslamasabry.oc.quality.journeys
 
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -70,7 +71,7 @@ class AppJourneyGateTest {
             onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(words(chat(LAST)))
             awaitWords(chat(LAST))
             onAllNodes(hasSetTextAction())[0].performTextInput("chat 07")
-            waitUntil("search keeps only the match", WAIT) { shown(chat(7)) && !shown(chat(8)) }
+            awaitScreen("search keeps only the match", WAIT) { shown(chat(7)) && !shown(chat(8)) }
             tap("Back")
             awaitWords(chat(1))
             assertTrue(world.laptop.value.sessions.size > LAST, "the listing kept its repeated row")
@@ -86,7 +87,7 @@ class AppJourneyGateTest {
             val field = hasTestTag("chats-new-field")
             onAllNodes(hasSetTextAction() and (field or hasAnyAncestor(field)))[0].performTextInput(PROMPT)
             tap("Start")
-            waitUntil("Start sent the words", WAIT) { world.newConversation.sent == listOf(PROMPT) }
+            awaitScreen("Start sent the words", WAIT) { world.newConversation.sent == listOf(PROMPT) }
             awaitWords(JourneyNewConversation.NEW_TITLE)
             waitForIdle()
             world.server.streamTurn(JourneyNewConversation.NEW_SESSION, PROMPT, REPLY_HEAD, REPLY_TAIL, world.now)
@@ -108,7 +109,7 @@ class AppJourneyGateTest {
             world.server.askPermission(ASK, ASK_REQUEST)
             tap("Allow once")
             // The answer is held a moment (it can be taken back) before it reaches the server.
-            waitUntil("the answer reached the server", PERMISSION_WAIT) { world.server.permissionReplies() == 1 }
+            awaitScreen("the answer reached the server", PERMISSION_WAIT) { world.server.permissionReplies() == 1 }
             world.server.settle(ASK, ASK_REQUEST)
             world.laptopStatus(ASK, SessionStatus.Idle, needsYou = false)
             awaitGone("Allow once")
@@ -131,7 +132,7 @@ class AppJourneyGateTest {
             tap("Remove", "Codex")
             awaitWords("from this phone")
             tapLast("Remove", "Codex")
-            waitUntil("the removal reached the phone", WAIT) { world.phoneAgents.removed == listOf("codex") }
+            awaitScreen("the removal reached the phone", WAIT) { world.phoneAgents.removed == listOf("codex") }
             awaitWords("Program removed")
         }
 
@@ -139,7 +140,7 @@ class AppJourneyGateTest {
     private fun ComposeUiTest.assertOneBatch(world: JourneyWorld) {
         awaitGone(SHEET_TITLE)
         runBlocking { world.updates.drain() }
-        waitUntil("every update left the offer", WAIT) { world.updates.behind().isEmpty() }
+        awaitScreen("every update left the offer", WAIT) { world.updates.behind().isEmpty() }
         assertEquals(listOf("agent-paseo", "opencode", "claude", "codex"), world.updates.started)
         waitForIdle()
         listOf(SHEET_TITLE, "Agent updates ready", "Download on mobile data", "waiting for Wi-Fi").forEach {
@@ -230,11 +231,37 @@ private fun ComposeUiTest.shown(vararg parts: String): Boolean =
 
 @OptIn(ExperimentalTestApi::class)
 private fun ComposeUiTest.awaitWords(vararg parts: String) =
-    waitUntil("\"${parts.joinToString(" ")}\" shows", STEP_WAIT) { shown(*parts) }
+    awaitScreen("\"${parts.joinToString(" ")}\" shows") { shown(*parts) }
 
 @OptIn(ExperimentalTestApi::class)
 private fun ComposeUiTest.awaitGone(vararg parts: String) =
-    waitUntil("\"${parts.joinToString(" ")}\" is gone", STEP_WAIT) { !shown(*parts) }
+    awaitScreen("\"${parts.joinToString(" ")}\" is gone") { !shown(*parts) }
+
+/** Waits for [condition]; a timeout names what the screen said instead, so a failed walk reads like a bug report. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeUiTest.awaitScreen(what: String, timeout: Long = STEP_WAIT, condition: () -> Boolean) {
+    try {
+        waitUntil(what, timeout, condition)
+    } catch (timeout: ComposeTimeoutException) {
+        throw AssertionError("$what: not within the wait; the screen says: ${screenWords()}", timeout)
+    }
+}
+
+/** Every text and spoken label on screen, in tree order, on one line. */
+@OptIn(ExperimentalTestApi::class)
+private fun ComposeUiTest.screenWords(): String =
+    onAllNodes(SemanticsMatcher("any node") { true }).fetchSemanticsNodes()
+        .flatMap { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+                node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+        }
+        .map { it.filterNot { c -> c in BIDI_MARKS }.replace('\n', ' ') }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .joinToString(" | ")
+        .take(SCREEN_DUMP_CHARS)
+
+private const val SCREEN_DUMP_CHARS = 1_800
 
 @OptIn(ExperimentalTestApi::class)
 private fun ComposeUiTest.tap(vararg parts: String) {
