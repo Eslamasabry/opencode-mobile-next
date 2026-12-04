@@ -636,7 +636,7 @@ internal fun PhoneAgentSheet(
                 KitText(stringResource(Res.string.agentsCheckRunning, tile.agent.name))
             }
             tile.state == AgentTileState.PhoneCheck && state.checkFailedAgent == tile.agent.id ->
-                state.checkFailure?.let { KitText(stringResource(checkFailureWords(it))) }
+                state.checkFailure?.let { KitText(stringResource(it.checkFailureWords)) }
             tile.justInstalled -> KitText(stringResource(Res.string.linuxAgentInstallDone, tile.agent.name))
             tile.state == AgentTileState.PhoneCheck ->
                 KitText(stringResource(Res.string.agentsCheckTitle))
@@ -668,8 +668,8 @@ internal fun PhoneAgentSheet(
 }
 
 /** Why a phone check did not pass, in plain words (Flutter `AgentHostFailure` sentences). */
-internal fun checkFailureWords(failure: PhoneCheckFailure): org.jetbrains.compose.resources.StringResource =
-    when (failure) {
+internal val PhoneCheckFailure.checkFailureWords: org.jetbrains.compose.resources.StringResource
+    get() = when (this) {
         PhoneCheckFailure.Busy -> Res.string.agentsFailBusy
         PhoneCheckFailure.WrongArchitecture -> Res.string.agentsFailArchitecture
         PhoneCheckFailure.Install -> Res.string.agentsFailInstall
