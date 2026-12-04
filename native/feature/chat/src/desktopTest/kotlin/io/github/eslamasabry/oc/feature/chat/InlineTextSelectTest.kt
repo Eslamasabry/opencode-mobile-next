@@ -12,7 +12,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -43,6 +42,7 @@ import io.github.eslamasabry.oc.ui.kit.KitText
 import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
 import io.github.eslamasabry.oc.ui.kitchat.code.KitStandaloneRedaction
+import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectionRegion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -109,7 +109,7 @@ class InlineTextSelectTest {
     /** The selection regions that hold [words]. */
     private fun KitUiTest.regionsHolding(words: String): List<SemanticsNode> =
         onAllNodes(
-            hasTestTag(SELECTION_REGION) and hasAnyDescendant(hasText(words, substring = true)),
+            SemanticsMatcher.keyIsDefined(KitSelectionRegion) and hasAnyDescendant(hasText(words, substring = true)),
             useUnmergedTree = true,
         ).fetchSemanticsNodes()
 
@@ -126,18 +126,9 @@ class InlineTextSelectTest {
         ImageIO.write(image, "png", File(out, "$name.png"))
     }
 
-    /** [kitUiTest], with what failed written beside the pictures (the check's summary cuts a long message). */
-    private fun recorded(name: String, block: suspend KitUiTest.() -> Unit) =
-        try {
-            kitUiTest(block = block)
-        } catch (failure: AssertionError) {
-            File(out, "$name-failure.txt").writeText(failure.message.orEmpty())
-            throw failure
-        }
-
     @Test
     fun `B-CHAT-163-01 a long-press on a reply's words selects them and opens no menu`() =
-        recorded("01") {
+        kitUiTest {
             val p = show(*settled())
             picture("01-before-hold")
             onNodeWithText(REPLY, useUnmergedTree = true).performTouchInput { longClick() }
@@ -149,7 +140,7 @@ class InlineTextSelectTest {
 
     @Test
     fun `B-CHAT-163-02 a tap on a link in selectable words reaches the link check and selects nothing`() =
-        recorded("02") {
+        kitUiTest {
             val outside = Outside()
             val p = show(prompt("u1", PROMPT), block("u1", "a1", "p", 0, LINKED), footer("u1"), outside = outside)
             assertEquals(1, regionsHolding(LINKED_SHOWN).size, "the link's words sit in the reply's selection region")
@@ -167,7 +158,7 @@ class InlineTextSelectTest {
 
     @Test
     fun `B-CHAT-163-03 a settled reply and its prompt each have a selection region`() =
-        recorded("03") {
+        kitUiTest {
             show(*settled())
             assertEquals(1, regionsHolding(REPLY).size, "the reply's words can be selected where they stand")
             assertEquals(1, regionsHolding(PROMPT).size, "the prompt's words can be selected where they stand")
@@ -175,7 +166,7 @@ class InlineTextSelectTest {
 
     @Test
     fun `B-CHAT-163-04 a tap and More still open the menu, and a hold is no longer the menu's`() =
-        recorded("04") {
+        kitUiTest {
             val p = show(*settled())
             val rows = onAllNodes(opensMenu, useUnmergedTree = true).fetchSemanticsNodes()
             assertTrue(rows.isNotEmpty(), "a tap on a message still opens its menu")
@@ -196,7 +187,7 @@ class InlineTextSelectTest {
 
     @Test
     fun `B-CHAT-163-05 each chunk of a long reply keeps its own selection region`() =
-        recorded("05") {
+        kitUiTest {
             val chunks =
                 arrayOf(
                     block("u1", "a1", "p", 0, CHUNKS[0]).copy(continues = true),
@@ -224,7 +215,6 @@ class InlineTextSelectTest {
     private val out: File = File("build/renders/inline-text-select").also(File::mkdirs)
 
     private companion object {
-        const val SELECTION_REGION = "kit-selection-region"
         const val PROMPT = "Show me the docs"
         const val REPLY = "The guide lives in the docs folder."
         const val LINK = "https://example.com/docs"

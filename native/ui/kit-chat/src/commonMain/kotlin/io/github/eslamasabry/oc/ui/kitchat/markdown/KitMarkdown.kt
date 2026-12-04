@@ -81,6 +81,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -203,15 +204,18 @@ public fun KitMarkdownSelection(modifier: Modifier = Modifier, content: @Composa
 public fun KitMessageSelection(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     KitClipboardSelection(
         KitClipboardMode.Public,
-        modifier.testTag(KIT_SELECTION_REGION_TAG).filterTextContextMenuComponents {
+        modifier.semantics { this[KitSelectionRegion] = Unit }.filterTextContextMenuComponents {
             it.key == TextContextMenuKeys.CopyKey
         },
         content = content,
     )
 }
 
-/** The test tag of a message row's selection region ([KitMessageSelection]). */
-public const val KIT_SELECTION_REGION_TAG: String = "kit-selection-region"
+/**
+ * Marks a message row's selection region ([KitMessageSelection]) for tests. A key, not a test tag: the region moves
+ * with its row, and a tag would make the flicker recorder track it as a part of its own.
+ */
+public val KitSelectionRegion: SemanticsPropertyKey<Unit> = SemanticsPropertyKey("KitSelectionRegion")
 
 private object QuoteContextMenuKey
 
