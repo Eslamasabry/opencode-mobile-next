@@ -37,7 +37,9 @@ import io.github.eslamasabry.oc.feature.agents.hub.PhoneAgents
 import io.github.eslamasabry.oc.feature.chats.monitor.MonitorInboxFacts
 import io.github.eslamasabry.oc.feature.chats.monitor.MonitorInboxSource
 import io.github.eslamasabry.oc.feature.chats.monitor.MonitoredOpen
+import io.github.eslamasabry.oc.feature.chats.presentation.ConversationServers
 import io.github.eslamasabry.oc.feature.chats.presentation.ConversationsFeed
+import io.github.eslamasabry.oc.feature.chats.presentation.NoConversationServers
 import io.github.eslamasabry.oc.feature.chats.presentation.HomeDownloads
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationHost
 import io.github.eslamasabry.oc.feature.chats.presentation.NoHomeDownloads
@@ -63,6 +65,7 @@ import kotlin.time.Clock
         QuietConversationsFeed::class,
         NoNewConversationHost::class,
         NoHomeDownloads::class,
+        NoConversationServers::class,
     ],
 )
 internal interface JourneyTestGraph : ViewModelGraph, AgentsPageStandIns {
@@ -85,6 +88,8 @@ internal interface JourneyTestGraph : ViewModelGraph, AgentsPageStandIns {
     @Provides @IntoSet fun backend(world: JourneyWorld): GatewayFactory = world.gateways
 
     @Provides fun feed(world: JourneyWorld): ConversationsFeed = world.feed
+
+    @Provides fun conversationServers(world: JourneyWorld): ConversationServers = world.servers
 
     @Provides fun newConversation(world: JourneyWorld): NewConversationHost = world.newConversation
 

@@ -44,8 +44,15 @@ internal val CODEX: AgentId = AgentId("codex")
  * yes), [AgentAutoUpdater] (the agents and the helper) and [OpenCodeAutoUpdater] (the phone's server). Only the disk
  * and the install jobs are stood in: an install "finishes" by leaving the inventory, as the phone's next read would.
  */
-internal class JourneyUpdates(@Volatile var network: AgentUpdateNetwork, private val scope: AppCoroutineScope) {
-    private val rows = Collections.synchronizedList(mutableListOf(helperRow(), openCodeRow(), claudeRow(), codexRow()))
+internal class JourneyUpdates(
+    @Volatile var network: AgentUpdateNetwork,
+    private val scope: AppCoroutineScope,
+    behindPins: Boolean,
+) {
+    private val rows =
+        Collections.synchronizedList(
+            if (behindPins) mutableListOf(helperRow(), openCodeRow(), claudeRow(), codexRow()) else mutableListOf(),
+        )
 
     /** Every install job the engines started, in order, by agent id. */
     val started: MutableList<String> = Collections.synchronizedList(mutableListOf())

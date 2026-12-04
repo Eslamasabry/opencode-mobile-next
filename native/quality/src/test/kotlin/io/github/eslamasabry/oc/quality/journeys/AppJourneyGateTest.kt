@@ -40,7 +40,7 @@ import kotlin.test.assertTrue
 class AppJourneyGateTest {
     @Test
     fun `B-JRN-001 J1 Update all on mobile data drains OpenCode, the helper and two agents in one batch`() =
-        journey(JourneyWorld(network = AgentUpdateNetwork.Metered)) { world ->
+        journey(updatedWorld(AgentUpdateNetwork.Metered)) { world ->
             awaitWords(SHEET_TITLE)
             listOf("Agent helper", "Claude Code", "Codex").forEach { awaitWords(it) }
             // The sheet says mobile data; the person lets this one answer use it.
@@ -51,7 +51,7 @@ class AppJourneyGateTest {
 
     @Test
     fun `B-JRN-002 J1 Update all on Wi-Fi drains OpenCode, the helper and two agents in one batch`() =
-        journey(JourneyWorld(network = AgentUpdateNetwork.Unmetered)) { world ->
+        journey(updatedWorld(AgentUpdateNetwork.Unmetered)) { world ->
             awaitWords(SHEET_TITLE)
             tap("Update all")
             assertOneBatch(world)
@@ -120,7 +120,7 @@ class AppJourneyGateTest {
 
     @Test
     fun `B-JRN-006 J6 Agents page and Home's update sheet lead to each other and a removal is confirmed`() =
-        journey(JourneyWorld()) { world ->
+        journey(updatedWorld(AgentUpdateNetwork.Unmetered)) { world ->
             awaitWords(SHEET_TITLE)
             tap("Remove it in Agents")
             awaitWords("Review updates")
@@ -181,6 +181,14 @@ class AppJourneyGateTest {
             laptopStatus(SessionId(id(4)), SessionStatus.Busy, needsYou = true)
         }
     }
+
+    /** Just after an app update: one earlier conversation, and OpenCode, the helper and two agents behind the pins. */
+    private fun updatedWorld(network: AgentUpdateNetwork): JourneyWorld =
+        JourneyWorld(
+            laptopSessions = listOf(journeySession("j-old", "Earlier work", START - HOUR)),
+            network = network,
+            agentUpdates = true,
+        )
 
     private fun permissionWorld(): JourneyWorld =
         JourneyWorld(laptopSessions = listOf(journeySession(ASK.raw, ASK_TITLE, START - MINUTE))).apply {
@@ -261,7 +269,7 @@ private fun ComposeUiTest.screenWords(): String =
         .joinToString(" | ")
         .take(SCREEN_DUMP_CHARS)
 
-private const val SCREEN_DUMP_CHARS = 1_800
+private const val SCREEN_DUMP_CHARS = 3_000
 
 @OptIn(ExperimentalTestApi::class)
 private fun ComposeUiTest.tap(vararg parts: String) {

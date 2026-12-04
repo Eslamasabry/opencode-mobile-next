@@ -29,12 +29,15 @@ import io.github.eslamasabry.oc.feature.agents.hub.PhoneAgentRow
 import io.github.eslamasabry.oc.feature.agents.hub.PhoneAgentStatus
 import io.github.eslamasabry.oc.feature.agents.hub.PhoneAgents
 import io.github.eslamasabry.oc.feature.agents.hub.PhoneAgentsState
+import io.github.eslamasabry.oc.feature.chats.presentation.ConversationServer
+import io.github.eslamasabry.oc.feature.chats.presentation.ConversationServers
 import io.github.eslamasabry.oc.feature.chats.presentation.ConversationsFeed
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationAttempt
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationHost
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationProject
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationServer
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationSetup
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineDispatcher
@@ -54,6 +57,8 @@ internal class JourneyWorld(
     laptopSessions: List<Session> = emptyList(),
     deskSessions: List<Session> = emptyList(),
     network: AgentUpdateNetwork = AgentUpdateNetwork.Unmetered,
+    /** The app was just updated and OpenCode, the helper and two agents are behind its pins (J1, J6). */
+    agentUpdates: Boolean = false,
 ) {
     val clock: TestClock = TestClock()
     val now: Long get() = clock.now.toEpochMilliseconds()
@@ -64,7 +69,22 @@ internal class JourneyWorld(
     val desk: MutableStateFlow<OpenCodeListing> = MutableStateFlow(OpenCodeListing(sessions = deskSessions))
     val feed: ConversationsFeed = JourneyFeed(this)
     val newConversation: JourneyNewConversation = JourneyNewConversation(this)
-    val updates: JourneyUpdates = JourneyUpdates(network, appScope)
+    val updates: JourneyUpdates = JourneyUpdates(network, appScope, agentUpdates)
+
+    /** The Desk's own server: its conversations reuse the Laptop's ids. */
+    val deskServer: JourneyServer = JourneyServer(FakeServerGateway(deskSessions))
+
+    /** The live servers All conversations reads page by page, each through its own gateway. */
+    val servers: ConversationServers =
+        object : ConversationServers {
+            override val servers: StateFlow<ImmutableList<ConversationServer>> =
+                MutableStateFlow(
+                    persistentListOf(
+                        ConversationServer(LAPTOP, "Laptop", server, null),
+                        ConversationServer(DESK, "Desk", deskServer, null),
+                    ),
+                )
+        }
     val phoneAgents: JourneyPhoneAgents = JourneyPhoneAgents()
 
     init {
