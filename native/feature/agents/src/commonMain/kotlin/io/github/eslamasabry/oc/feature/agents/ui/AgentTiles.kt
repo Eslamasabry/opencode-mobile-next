@@ -209,7 +209,7 @@ private fun AgentTile(tile: AgentTileModel, actions: AgentsActions, chat: Boolea
                 AgentTileState.HelperDown -> KitAgentTileTone.NeedsYou
                 else -> KitAgentTileTone.Calm
             },
-        progress = if (tile.state == AgentTileState.Installing) tileProgress(tile) else null,
+        progress = if (tile.state == AgentTileState.Installing) tile.progress else null,
         ready = tile.state == AgentTileState.Ready,
         action =
             when (tile.act) {
@@ -321,8 +321,9 @@ private fun AgentTile(tile: AgentTileModel, actions: AgentsActions, chat: Boolea
     )
 }
 
-private fun tileProgress(tile: AgentTileModel): KitProgress =
-    tile.fraction?.let { KitProgress.Known(it.toFloat()) } ?: KitProgress.Waiting()
+/** A running install's bar: its share when the job counts it, else waiting. */
+private val AgentTileModel.progress: KitProgress
+    get() = fraction?.let { KitProgress.Known(it.toFloat()) } ?: KitProgress.Waiting()
 
 /** The tile's one line (Flutter `agentRowLine`). */
 @Composable
@@ -617,7 +618,7 @@ internal fun PhoneAgentSheet(
         if (tile != null) {
         when {
             tile.state == AgentTileState.Installing -> {
-                KitProgressView(tileProgress(tile))
+                KitProgressView(tile.progress)
                 KitText(stringResource(Res.string.linuxAgentInstallBackground))
             }
             tile.state == AgentTileState.Retired -> KitText(stringResource(Res.string.agentsRetiredBody, tile.agent.name))
