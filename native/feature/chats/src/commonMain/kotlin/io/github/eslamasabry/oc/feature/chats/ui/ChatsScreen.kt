@@ -308,6 +308,18 @@ public fun ChatsScreen(
     // skeleton or a filter that matched nothing had no way to start at all). A + tapped before the server is open is
     // answered by the home's "still opening" notice, so it never has to hide.
     val footBar = HomeFootBarRules.shown(state.phase)
+    // The light runs round the + only while a New conversation tap is kept for a server that is still opening (the
+    // status line names the wait, the same condition): the conversation is being prepared and opens by itself. It
+    // fades out the moment that ends: opened, cancelled, refused or the bounded wait spent. A failure never glows.
+    // The foot bar's + and the wide screen's lone + glow alike.
+    val newLight =
+        state.newWaiting && !state.newBlocked && state.home.opening?.phase != ChatsOpeningPhase.Failed
+    // A New conversation tap while the server still opens is answered in the one status line under the bar, never as
+    // a list item: there it scrolled away with the list. The failure card stays in the list.
+    val newStatus =
+        state.home.opening
+            ?.takeIf { (state.newBlocked || state.newWaiting) && it.phase != ChatsOpeningPhase.Failed }
+            ?.let { newConversationStatus(it, actions, waiting = state.newWaiting && !state.newBlocked) }
     // Big screens: the page open beside this list. With New conversation itself beside it, the + is not shown a second
     // time (one name, one place); beside any page the empty state is one quiet line, the page beside already invites.
     val openBeside = LocalOpenBeside.current
@@ -387,7 +399,12 @@ public fun ChatsScreen(
                 if (newBeside) null
                 else ({
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        KitFab(stringResource(Res.string.chatsHomeNewChat), KitIcons.add, actions::newConversation)
+                        KitFab(
+                            stringResource(Res.string.chatsHomeNewChat),
+                            KitIcons.add,
+                            actions::newConversation,
+                            light = newLight,
+                        )
                     }
                 })
             }
@@ -401,17 +418,12 @@ public fun ChatsScreen(
                     fabIcon = KitIcons.add,
                     onFab = actions::newConversation,
                     fabVisible = !newBeside,
-                    // The light runs round the + only while a New conversation tap is kept for a server that is still
-                    // opening (the notice above names the wait, the same condition): the conversation is being
-                    // prepared and opens by itself. It fades out the moment that ends: opened, cancelled, refused or
-                    // the bounded wait spent. A failure never glows.
-                    fabLight =
-                        state.newWaiting && !state.newBlocked &&
-                            state.home.opening?.phase != ChatsOpeningPhase.Failed,
+                    fabLight = newLight,
                 )
             }),
         status =
-            backExit
+            newStatus
+                ?: backExit
                 ?: appStatus.takeIf { shownNotice == HomeNoticeKind.AppCondition }
                 ?: downloadStatus.takeIf { !downloadInList },
         // F: lib/ui/screens/chats/chats_home_screen.dart:536: pull the list down to read it again; not while the server
@@ -443,11 +455,6 @@ public fun ChatsScreen(
             // The saved rows draw as the normal list (the view model puts them in the feed); only a failure adds its card.
             state.home.opening?.takeIf { it.phase == ChatsOpeningPhase.Failed }?.let { opening ->
                 item(key = "opening-status", contentType = "opening-status") { Box(kitItemMotion()) { OpeningStatus(opening, actions, blocked = state.newBlocked) } }
-            }
-            state.home.opening?.takeIf { (state.newBlocked || state.newWaiting) && it.phase != ChatsOpeningPhase.Failed }?.let { opening ->
-                item(key = "new-blocked", contentType = "new-blocked") {
-                    Box(kitItemMotion()) { NewConversationBlocked(opening, actions, waiting = state.newWaiting && !state.newBlocked) }
-                }
             }
             replyOffer?.takeIf { shownNotice == HomeNoticeKind.ReplyOffer }?.let { offer -> item(key = "reply-notification-offer", contentType = "reply-notification-offer") { Box(kitItemMotion()) { offer() } } }
             state.brief?.let { brief -> item(key = "brief", contentType = "brief") { Box(kitItemMotion()) { BriefBlock(brief, rowWords, mask, actions, state) } } }

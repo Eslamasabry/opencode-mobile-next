@@ -57,6 +57,8 @@ import io.github.eslamasabry.oc.ui.kit.foundation.KitLineAction
 import io.github.eslamasabry.oc.ui.kit.state.KitNotice
 import io.github.eslamasabry.oc.ui.kit.state.KitStateKind
 import io.github.eslamasabry.oc.ui.kit.state.KitStateView
+import io.github.eslamasabry.oc.ui.kit.status.KitStatus
+import io.github.eslamasabry.oc.ui.kit.status.KitStatusKind
 import io.github.eslamasabry.oc.ui.words.res.*
 import io.github.eslamasabry.oc.feature.chats.presentation.AppStart
 import io.github.eslamasabry.oc.feature.chats.presentation.SourceStartRules
@@ -664,6 +666,34 @@ internal fun NewConversationBlocked(opening: ChatsOpeningUi, actions: ChatsActio
             else KitLineAction(stringResource(Res.string.workspaceDismissNotice), actions::dismissNewBlocked),
     )
 }
+
+/**
+ * The same words as [NewConversationBlocked], as the home's one status line under the bar, so the answer to a tapped +
+ * stays on screen however far the list is scrolled. A kept tap is a wait (the working mark, Cancel drops it); a tap
+ * that was not kept is a notice the person dismisses.
+ */
+@Composable
+internal fun newConversationStatus(opening: ChatsOpeningUi, actions: ChatsActions, waiting: Boolean): KitStatus =
+    if (waiting)
+        KitStatus(
+            kind = KitStatusKind.Work,
+            message = stringResource(Res.string.homeNewWaitingOpening, openingNameShown(opening)),
+            id = NEW_CONVERSATION_STATUS_ID,
+            tone = StatusTone.Neutral,
+            action = KitLineAction(stringResource(Res.string.homeNewWaitingCancel), actions::dismissNewBlocked),
+            working = true,
+        )
+    else
+        KitStatus(
+            kind = KitStatusKind.Info,
+            message = stringResource(Res.string.homeNewBlockedOpening, openingErrorNameShown(opening)),
+            id = NEW_CONVERSATION_STATUS_ID,
+            tone = StatusTone.Neutral,
+            onDismiss = actions::dismissNewBlocked,
+            dismissLabel = stringResource(Res.string.workspaceDismissNotice),
+        )
+
+private const val NEW_CONVERSATION_STATUS_ID = "new-conversation:opening"
 
 /** The glyph of a project's kind (Dart `phoneProjectKindIcon`, lib/ui/widgets/phone_project_kind.dart): the plain open folder when unknown. */
 internal fun projectKindGlyph(kind: HomeProjectKind?): ImageVector =
