@@ -11,6 +11,8 @@ import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.RefusalReason
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.core.model.ModelSelection
+import io.github.eslamasabry.oc.core.model.PromptAttachment
+import io.github.eslamasabry.oc.core.model.Session
 import io.github.eslamasabry.oc.engine.connection.ConnectionGraph
 import io.github.eslamasabry.oc.engine.connection.ConnectionRegistry
 import io.github.eslamasabry.oc.engine.connection.ServerConnections
@@ -23,6 +25,7 @@ import io.github.eslamasabry.oc.feature.preview.presentation.NoPreviewTools
 import io.github.eslamasabry.oc.feature.preview.presentation.PreviewSent
 import io.github.eslamasabry.oc.feature.preview.presentation.PreviewTools
 import kotlin.time.Clock
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -58,78 +61,70 @@ class AndroidPreviewTools(
 
     override fun canAsk(ref: ConversationRef): Boolean = graph(ref) is ChatGraphAccessors
 
+    override fun canAttach(ref: ConversationRef): Boolean =
+        canAsk(ref) && graph(ref)?.session?.capabilities?.value?.promptAttachments == true
+
     override fun canReadLogs(ref: ConversationRef?): Boolean =
         graph(ref)?.let {
             it.profile.managedOnPhone || it.session.capabilities.value.developmentServices
         } == true
 
     override fun delivery(ref: ConversationRef): PreviewSent =
-        when ((graph(ref) as? ChatGraphAccessors)?.chatDelivery?.engine?.routeFor(ref)) {
-            SendRoute.Steer,
-            SendRoute.JoinTurn -> PreviewSent.JoinsTurn
-            SendRoute.RestartTurn -> PreviewSent.RestartsTurn
-            SendRoute.AfterReply -> PreviewSent.AfterReply
-            else -> PreviewSent.Now
-        }
+        previewSentOf((graph(ref) as? ChatGraphAccessors)?.chatDelivery?.engine?.routeFor(ref))
 
     override suspend fun send(
         ref: ConversationRef,
         text: String,
         allowRestart: Boolean,
-    ): Outcome<PreviewSent> =
-        withContext(serial) {
-            sends.withLock {
-                val graph = graph(ref) ?: return@withLock refused()
-                val gateway = graph.session.server
-                when (val ready = gateway.awaitActionTransport()) {
-                    is Outcome.Failed -> return@withLock ready
-                    is Outcome.Ok -> Unit
-                }
-                val session =
-                    when (val read = gateway.session(ref.sessionId)) {
-                        is Outcome.Failed -> return@withLock read
-                        is Outcome.Ok -> read.value
-                    }
-                if (graph(ref) !== graph) return@withLock refused()
-                val delivery =
-                    (graph as? ChatGraphAccessors)?.chatDelivery?.engine
-                        ?: return@withLock refused()
-                if (delivery.routeFor(ref) == SendRoute.RestartTurn && !allowRestart)
-                    return@withLock refused()
-                val selection = session.selection
-                val model =
-                    selection?.model?.let {
-                        ModelSelection(it, selection.variant.takeIf { value -> value.isNotEmpty() })
-                    }
-                when (
-                    val sent =
-                        delivery.send(
-                            SendRequest(
-                                ref = ref,
-                                text = text,
-                                model = model,
-                                agent = selection?.agent ?: session.agent,
-                            )
-                        )
-                ) {
-                    is Outcome.Failed -> sent
-                    is Outcome.Ok ->
-                        Outcome.Ok(
-                            when (
-                                delivery.pending.value
-                                    .firstOrNull { it.localId == sent.value }
-                                    ?.route
-                            ) {
-                                SendRoute.Steer,
-                                SendRoute.JoinTurn -> PreviewSent.JoinsTurn
-                                SendRoute.RestartTurn -> PreviewSent.RestartsTurn
-                                SendRoute.AfterReply -> PreviewSent.AfterReply
-                                else -> PreviewSent.Now
-                            }
-                        )
-                }
-            }
+        attachments: ImmutableList<PromptAttachment>,
+    ): Outcome<PreviewSent> {
+        val pending = PendingPreviewSend(ref, text, allowRestart, attachments)
+        return withContext(serial) { sends.withLock { sendWithGraph(pending) } }
+    }
+
+    private suspend fun sendWithGraph(pending: PendingPreviewSend): Outcome<PreviewSent> {
+        val graph = graph(pending.ref) ?: return refused()
+        if (
+            pending.attachments.isNotEmpty() &&
+                !graph.session.capabilities.value.promptAttachments
+        ) {
+            return Outcome.Failed(Failure.Unavailable(FeatureId("promptAttachments")))
         }
+        return when (val ready = graph.session.server.awaitActionTransport()) {
+            is Outcome.Failed -> ready
+            is Outcome.Ok ->
+                when (val read = graph.session.server.session(pending.ref.sessionId)) {
+                    is Outcome.Failed -> read
+                    is Outcome.Ok -> dispatchSend(graph, pending, read.value)
+                }
+        }
+    }
+
+    private suspend fun dispatchSend(
+        graph: ConnectionGraph,
+        pending: PendingPreviewSend,
+        session: Session,
+    ): Outcome<PreviewSent> {
+        val delivery =
+            if (graph(pending.ref) !== graph) null
+            else (graph as? ChatGraphAccessors)?.chatDelivery?.engine
+        if (
+            delivery == null ||
+                (delivery.routeFor(pending.ref) == SendRoute.RestartTurn && !pending.allowRestart)
+        ) {
+            return refused()
+        }
+        val request = buildSendRequest(pending, session)
+        return when (val sent = delivery.send(request)) {
+            is Outcome.Failed -> sent
+            is Outcome.Ok ->
+                Outcome.Ok(
+                    previewSentOf(
+                        delivery.pending.value.firstOrNull { it.localId == sent.value }?.route
+                    )
+                )
+        }
+    }
 
     override suspend fun readLogs(ref: ConversationRef?, port: Int): Outcome<String> =
         withContext(serial) {
@@ -166,3 +161,34 @@ class AndroidPreviewTools(
             }
         }
 }
+
+private class PendingPreviewSend(
+    val ref: ConversationRef,
+    val text: String,
+    val allowRestart: Boolean,
+    val attachments: ImmutableList<PromptAttachment>,
+)
+
+private fun buildSendRequest(pending: PendingPreviewSend, session: Session): SendRequest {
+    val selection = session.selection
+    val model =
+        selection?.model?.let {
+            ModelSelection(it, selection.variant.takeIf { value -> value.isNotEmpty() })
+        }
+    return SendRequest(
+        ref = pending.ref,
+        text = pending.text,
+        attachments = pending.attachments,
+        model = model,
+        agent = selection?.agent ?: session.agent,
+    )
+}
+
+private fun previewSentOf(route: SendRoute?): PreviewSent =
+    when (route) {
+        SendRoute.Steer,
+        SendRoute.JoinTurn -> PreviewSent.JoinsTurn
+        SendRoute.RestartTurn -> PreviewSent.RestartsTurn
+        SendRoute.AfterReply -> PreviewSent.AfterReply
+        else -> PreviewSent.Now
+    }

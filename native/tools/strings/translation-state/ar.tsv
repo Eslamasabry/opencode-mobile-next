@@ -2983,6 +2983,10 @@ devPreviewAskStopAndSend	ce34449b03
 devPreviewAskVoice	469e75a53a
 devPreviewCopyAddress	7bbb62bd96
 devPreviewDetails	cb0be5f55a
+devPreviewDraw	67592e633a
+devPreviewDrawAttached	036adf5809
+devPreviewDrawFailed	312b14be4e
+devPreviewDrawRemove	1f8a396451
 devPreviewFailedBody	a052195db7
 devPreviewFailedTitle	16afe9ba2f
 devPreviewLoading	89180ea6bb

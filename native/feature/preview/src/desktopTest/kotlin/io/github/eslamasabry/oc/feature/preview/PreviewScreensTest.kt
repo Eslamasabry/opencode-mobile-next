@@ -1,21 +1,30 @@
 package io.github.eslamasabry.oc.feature.preview
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.feature.preview.presentation.DevPreviewActions
 import io.github.eslamasabry.oc.feature.preview.presentation.DevPreviewTarget
@@ -34,14 +43,21 @@ import io.github.eslamasabry.oc.feature.preview.ui.PortsScreen
 import io.github.eslamasabry.oc.feature.preview.ui.WebPreviewEvents
 import io.github.eslamasabry.oc.feature.preview.ui.WebPreviewHandle
 import io.github.eslamasabry.oc.feature.preview.ui.WebPreviewSlot
+import io.github.eslamasabry.oc.ui.design.effects.AppearanceMode
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
+import io.github.eslamasabry.oc.ui.design.style.Style
 import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.content.image.KitPngEncoder
 import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
+import io.github.eslamasabry.oc.ui.kit.theme.KitWindowInfo
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitWindow
 import io.github.eslamasabry.oc.ui.routes.PreviewPort
+import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.Locale
 import javax.imageio.ImageIO
 import kotlin.test.AfterTest
@@ -360,6 +376,113 @@ class PreviewScreensTest {
             onNodeWithText("Send to the conversation").assertIsNotEnabled()
             onNodeWithContentDescription("Remove the picture").performClick()
             assertEquals(listOf("removePicture"), actions.calls)
+        }
+    }
+
+    @Test
+    fun `B-CHAT-587 renders 360 dp pictures for menu editor and attached states`() {
+        val outDir = File("build/renders").also(File::mkdirs)
+        val pagePng = samplePagePng()
+        val base =
+            DevPreviewUi(
+                port = 5173,
+                target = phone,
+                phase = PagePhase.Ready,
+                shown = phone.url,
+                canAsk = true,
+                canDraw = true,
+            )
+        val scales = listOf(1.0f to "t10", 1.3f to "t13")
+        for ((scale, tag) in scales) {
+            renderShot(
+                outDir,
+                "preview-draw-before-menu-360-$tag.png",
+                scale,
+                base.copy(menu = true, canDraw = false),
+            )
+            renderShot(
+                outDir,
+                "preview-draw-after-menu-360-$tag.png",
+                scale,
+                base.copy(menu = true, canDraw = true),
+            )
+            renderShot(
+                outDir,
+                "preview-draw-after-editor-360-$tag.png",
+                scale,
+                base.copy(markup = PreviewPicture(pagePng)),
+                drawStroke = true,
+            )
+            renderShot(
+                outDir,
+                "preview-draw-after-attached-360-$tag.png",
+                scale,
+                base.copy(attached = PreviewPicture(pagePng)),
+            )
+        }
+    }
+
+    private fun renderShot(
+        outDir: File,
+        fileName: String,
+        scale: Float,
+        state: DevPreviewUi,
+        drawStroke: Boolean = false,
+    ) =
+        runDesktopComposeUiTest(width = 720, height = 1520) {
+            setContent {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(2f, scale),
+                    LocalKitWindow provides KitWindowInfo(360f, 760f),
+                ) {
+                    KitTheme(
+                        appearance =
+                            KitAppearance(
+                                mode = AppearanceMode.Dark,
+                                style = Style.Solid,
+                                motion = MotionLevel.Off,
+                            ),
+                        platform = DesktopKitPlatform(),
+                        localeTag = "en",
+                        stillFrame = true,
+                    ) {
+                        Box(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
+                            DevPreviewScreen(state, Actions(), FakeWebView, egress)
+                        }
+                    }
+                }
+            }
+            waitForIdle()
+            if (drawStroke) {
+                onNodeWithTag("kit-markup-canvas").performTouchInput {
+                    down(Offset(center.x - 70f, center.y - 30f))
+                    moveBy(Offset(140f, 15f))
+                    moveBy(Offset(-30f, 50f))
+                    up()
+                }
+                waitForIdle()
+            }
+            val file = File(outDir, fileName)
+            ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", file)
+            assertTrue(file.length() > 0L, "expected non-empty render $fileName")
+        }
+
+    private fun samplePagePng(): ByteArray {
+        val image = BufferedImage(360, 600, BufferedImage.TYPE_INT_ARGB)
+        val g = image.createGraphics()
+        g.color = Color(0x1E, 0x24, 0x30)
+        g.fillRect(0, 0, 360, 600)
+        g.color = Color(0x2E, 0x37, 0x48)
+        g.fillRect(24, 32, 312, 64)
+        g.color = Color(0x3B, 0x82, 0xF6)
+        g.fillRect(24, 128, 160, 44)
+        g.color = Color(0xD1, 0xD5, 0xDB)
+        g.fillRect(24, 200, 280, 18)
+        g.fillRect(24, 232, 220, 18)
+        g.dispose()
+        return ByteArrayOutputStream().use { out ->
+            ImageIO.write(image, "png", out)
+            out.toByteArray()
         }
     }
 }

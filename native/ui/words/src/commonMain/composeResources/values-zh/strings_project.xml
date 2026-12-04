@@ -934,4 +934,8 @@
     <string name="gitMoreTools">更多工具</string>
     <string name="gitMoreToolsHint">保存发送到哪里、复制项目、修复损坏的历史记录</string>
     <string name="devPreviewAskNeedsText">请先写下要修改什么。</string>
+    <string name="devPreviewDraw">在此页面上涂鸦</string>
+    <string name="devPreviewDrawAttached">带标记的图片将随文字一起发送</string>
+    <string name="devPreviewDrawRemove">移除图片</string>
+    <string name="devPreviewDrawFailed">无法截取此页面的图片。请重试。</string>
 </resources>
