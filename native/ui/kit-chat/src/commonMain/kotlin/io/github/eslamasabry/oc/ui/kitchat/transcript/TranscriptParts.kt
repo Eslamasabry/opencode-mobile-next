@@ -123,28 +123,28 @@ public fun KitReplyBlock(
         registry.laidOut(it.layoutInput.text.length)
     }
     // Issue 163: a block still streaming is not selectable (the Compose selection-while-streaming issue, §7.8).
+    // P-002: a fence's rows draw on the settled code chunk's own surface (null style: the code look).
+    val code = kind == KitBlockKind.Code
+    val box = if (code) m.codeChunkFrame(codeFrameLook(), continued, continues) else m
     KitLiveSelectionScope(live) {
-        ReplyBlockText(visible, kind, style, m, textModifier, onLayout, continued, continues)
+        ReplyBlockText(visible, style.takeUnless { code }, box, textModifier, onLayout)
     }
 }
 
+/** A reply block's words in [box]: reading text in [style], or (null) a fence row in the code look. */
 @Composable
 private fun ReplyBlockText(
     visible: String,
-    kind: KitBlockKind,
-    style: TextStyle,
-    m: Modifier,
+    style: TextStyle?,
+    box: Modifier,
     textModifier: Modifier,
     onLayout: (TextLayoutResult) -> Unit,
-    continued: Boolean,
-    continues: Boolean,
 ) {
-    if (kind == KitBlockKind.Code) {
+    if (style == null) {
         // P-002: a fence's rows draw on the settled code chunk's own surface, in its text style and without
         // wrapping (lines scroll sideways), so a row still revealing and a settled one beside it read as one box.
-        val look = codeFrameLook()
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Box(m.codeChunkFrame(look, continued, continues)) {
+            Box(box) {
                 // Review 2026-11-13 #5: this row (a fence still arriving, still open or still fading in) scrolled
                 // with a bare scroller, so a listing wider than the block stopped inside a glyph with no fade. It
                 // shares the settled block's scroller: the same edge fade and sideways scroll.
@@ -162,7 +162,7 @@ private fun ReplyBlockText(
         }
         return
     }
-    Box(m) {
+    Box(box) {
         BasicText(text = visible, style = style, onTextLayout = onLayout, modifier = textModifier)
     }
 }
