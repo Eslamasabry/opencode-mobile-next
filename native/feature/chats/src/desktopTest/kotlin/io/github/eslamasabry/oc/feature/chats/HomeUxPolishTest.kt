@@ -1,7 +1,5 @@
 package io.github.eslamasabry.oc.feature.chats
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -163,51 +161,6 @@ class HomeUxPolishTest {
         savePicture("03-filter-chips-" + if (pills.isEmpty()) "after" else "before")
         assertEquals(emptyList(), pills, "texts: ${texts()}")
         assertTrue(texts().any { "Running" in it }, "texts: ${texts()}")
-    }
-
-    /** TEMPORARY diagnostic (removed before the report): the recorder's findings, short enough for the check's cut. */
-    private fun diag(block: suspend io.github.eslamasabry.oc.ui.gate.flicker.KitUiTest.() -> Unit) {
-        try {
-            kitUiTest(360, 800, block = block)
-        } catch (f: io.github.eslamasabry.oc.ui.gate.flicker.FlickerFailure) {
-            val seen = f.findings.joinToString("|") { "${it.rule} ${it.label.take(28)} ${it.detail.take(34)}" }
-            throw AssertionError("DX${f.findings.size} $seen")
-        }
-    }
-
-    private fun waitingHome(rows: Int): ChatsUi {
-        val items = (0 until rows).map { item("r$it", at = NOW - it * 60_000L, title = "Row $it", status = RUNNING) }
-        val base = home(items, phone)
-        val opening = ChatsOpeningUi(ChatsOpeningPhase.Connecting, "This phone", onThisPhone = true)
-        return base.copy(home = base.home.copy(opening = opening))
-    }
-
-    @Test
-    fun da() = diag {
-        val state = waitingHome(ROWS).copy(newWaiting = true)
-        setContent { Themed { ChatsScreen(state, RecordingChatsActions()) } }
-        waitForIdle()
-        onNode(hasText("Row 29", substring = true), useUnmergedTree = true).performScrollTo()
-        waitForIdle()
-    }
-
-    @Test
-    fun db() = diag {
-        val idle = waitingHome(3)
-        var state by androidx.compose.runtime.mutableStateOf(idle)
-        var left by androidx.compose.runtime.mutableStateOf(false)
-        setContent {
-            Themed {
-                if (left) androidx.compose.foundation.text.BasicText("New conversation page")
-                else ChatsScreen(state, RecordingChatsActions())
-            }
-        }
-        waitForIdle()
-        state = idle.copy(newWaiting = true)
-        waitForIdle()
-        state = idle.copy(home = idle.home.copy(opening = null))
-        left = true
-        waitForIdle()
     }
 
     private companion object {
