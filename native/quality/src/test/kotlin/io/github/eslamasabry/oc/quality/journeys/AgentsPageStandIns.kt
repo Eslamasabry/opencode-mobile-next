@@ -25,6 +25,7 @@ import io.github.eslamasabry.oc.feature.agents.signin.SignInClipboard
 import io.github.eslamasabry.oc.feature.agents.signin.SignInForeground
 import io.github.eslamasabry.oc.feature.agents.signin.SignInLinks
 import io.github.eslamasabry.oc.feature.agents.signin.TerminalHost
+import io.github.eslamasabry.oc.feature.agents.tools.presentation.ToolsSource
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.time.Clock
@@ -59,6 +60,9 @@ interface AgentsPageStandIns {
     @Provides
     fun agentComputers(): AgentComputers =
         journeyStub("getComputers" to MutableStateFlow(persistentListOf<AgentComputer>()))
+
+    /** The agent tools list reads the phone's own wiring; no journey opens it. */
+    @Provides fun agentTools(): ToolsSource = journeyStub()
 
     @Provides fun signInTerminal(): TerminalHost = journeyStub()
 
