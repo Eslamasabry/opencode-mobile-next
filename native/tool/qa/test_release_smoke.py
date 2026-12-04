@@ -273,5 +273,103 @@ class Selectors(unittest.TestCase):
             self.assertEqual(self.mod.check_f({}), "1 agent(s) listed; Claude Code's sheet opened and closed")
 
 
+class RunningFilter(unittest.TestCase):
+    """check e's Running filter on a fake Conversations screen: its filter row scrolls sideways (offset 0 or 1)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = load()
+
+    def node(self, label, bounds):
+        return self.mod.Node(ET.Element('node', {'content-desc': label, 'class': 'android.view.View',
+                                                'bounds': bounds, 'package': PKG}))
+
+    def phone(self, anchors=True, reveal=True, running_at_start=False, tap_on_scrolls_back=False):
+        """A fake phone; -> its state. Offset 0 shows the row's first chips, offset 1 its last (Running)."""
+        word, state = self.mod.word, {'offset': 0, 'on': False, 'swipes': []}
+
+        def screen():
+            ns = [self.node(word('chatsHomeTitle'), '[40,100][600,200]'),
+                  self.node(word('chatsHomeNewChat'), '[900,2200][1040,2340]')]
+            if state['offset'] == 0 and anchors:
+                ns += [self.node('demo-project', '[40,300][400,380]'),
+                       self.node(word('chatsSourcesAll'), '[420,300][800,380]')]
+            if (state['offset'] == 0 and running_at_start) or (state['offset'] == 1 and reveal):
+                ns.append(self.node(word('chatsHomeRunning'), '[820,300][1000,380]'))
+            if not state['on']:
+                ns.append(self.node('Fix the login page', '[40,600][1040,700]'))
+            return ns
+
+        def tap(node):
+            if node.label() == word('chatsHomeRunning'):
+                state['on'] = not state['on']
+                if state['on'] and tap_on_scrolls_back:
+                    state['offset'] = 0
+
+        def adb(*args, **_kw):
+            if args[:3] == ('shell', 'input', 'swipe'):
+                x1, y1, x2, y2 = args[3:7]
+                state['swipes'].append((x1, y1, x2, y2))
+                state['offset'] = 1 if int(x2) < int(x1) else 0
+            return mock.Mock(stdout='', stderr='', returncode=0)
+
+        for name, fn in (('screen', screen), ('tap', tap), ('adb', adb), ('screen_size', lambda: (1080, 2400))):
+            patcher = mock.patch.object(self.mod, name, fn)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.dict(os.environ, {'OC_SMOKE_WAIT_SCALE': '0.01'})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return state
+
+    def lefts(self, state):
+        return [s for s in state['swipes'] if int(s[2]) < int(s[0])]
+
+    def rights(self, state):
+        return [s for s in state['swipes'] if int(s[2]) > int(s[0])]
+
+    def run_filter(self):
+        return self.mod.running_filter({'demo-project', 'Fix the login page'})
+
+    def test_L2_SMOKE_050_a_running_chip_off_the_right_edge_is_swiped_into_view(self):
+        state = self.phone()
+        self.assertEqual(self.run_filter(), 'Running on and off')
+        x1, y1, x2, y2 = state['swipes'][0]
+        self.assertEqual((y1, y2), ('340', '340'))
+        self.assertEqual((int(x1), int(x2)), (972, 432))
+        self.assertEqual(len(self.lefts(state)), 1)
+        self.assertFalse(state['on'])
+        self.assertEqual(state['offset'], 0)
+        self.assertEqual(state['swipes'][1:], [('810', '340', '1069', '340')] * 3)
+
+    def test_L2_SMOKE_051_a_running_chip_that_never_appears_fails_after_four_swipes(self):
+        state = self.phone(reveal=False)
+        with self.assertRaises(self.mod.Fail) as caught:
+            self.run_filter()
+        self.assertIn('no "Running" filter', str(caught.exception))
+        self.assertEqual(len(self.lefts(state)), 4)
+        self.assertEqual(self.rights(state), [])
+
+    def test_L2_SMOKE_052_a_visible_running_chip_is_not_swiped(self):
+        state = self.phone(running_at_start=True)
+        self.assertEqual(self.run_filter(), 'Running on and off')
+        self.assertFalse(state['on'])
+        self.assertEqual(state['swipes'], [])
+
+    def test_L2_SMOKE_053_no_chip_row_on_screen_means_no_swipe(self):
+        state = self.phone(anchors=False, reveal=False)
+        with self.assertRaises(self.mod.Fail):
+            self.run_filter()
+        self.assertEqual(state['swipes'], [])
+
+    def test_L2_SMOKE_054_a_chip_pushed_off_again_after_the_tap_is_revealed_again(self):
+        state = self.phone(tap_on_scrolls_back=True)
+        self.assertEqual(self.run_filter(), 'Running on and off')
+        self.assertEqual(len(self.lefts(state)), 2)
+        self.assertEqual(state['swipes'][2:], [('810', '340', '1069', '340')] * 5)
+        self.assertFalse(state['on'])
+        self.assertEqual(state['offset'], 0)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
