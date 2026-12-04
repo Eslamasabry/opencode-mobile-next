@@ -167,3 +167,4 @@ wiped (see Floor); they never come back and do not raise the floor.
 | 10171 | build | 2026-12-03 | 3.0.5 release candidate |
 | 10180 | release | 2026-12-03 | native release 3.0.5+10180 (public lineage) |
 | 10181 | build | 2026-12-04 | 3.0.6 release candidate |
+| 10190 | release | 2026-12-04 | native release 3.0.6+10190 (public lineage) |
