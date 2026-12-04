@@ -9,6 +9,18 @@ import io.github.eslamasabry.oc.engine.runtime.server.PhoneServerStarter
 import io.github.eslamasabry.oc.engine.runtime.server.StartProblem
 import io.github.eslamasabry.oc.engine.runtime.server.StartTarget
 
+/** What the engine asks of the app once OpenCode is installed: start the server and connect to it. */
+public data class SetupFinishRequest(
+    /** OpenCode was installed or updated by this job, so a server already running is the old one. */
+    val openCodeChanged: Boolean,
+    val version: String? = null,
+)
+
+/** Starts and connects; Ok when OpenCode answers. */
+public fun interface SetupFinishStep {
+    public suspend fun finish(request: SetupFinishRequest): Outcome<Unit>
+}
+
 /** The phone's own server profile as setup's last step needs it. [password] never leaves the start path. */
 public data class PhoneProfile(
     val id: ProfileId,

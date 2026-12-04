@@ -57,8 +57,6 @@ public object DevicePreferenceKeys {
     /** Handling I: written by Flutter, never read; only removed when a new style resets the knobs. */
     public const val DEPTH: String = "oc.effectsDepth"
     public const val EDGES: String = "oc.effectsEdges"
-    public const val GLOW_COLOURS: String = "oc.effectsGlowColours"
-    public const val GLOW_SPEED: String = "oc.effectsGlowSpeed"
 
     /** Every key whose stored value shapes [DevicePreferences] (the I keys excluded: they shape nothing). */
     public val READ: Set<String> = linkedSetOf(
@@ -77,8 +75,7 @@ public object DevicePreferenceKeys {
         fun app(key: String, type: PrefType) = add(KeyShape(key, KeyScope.App, type, OWNER, "device preference"))
         listOf(
             APPEARANCE, THEME_PACK, LOCALE, TEXT_SIZE, ACCENT, FROST, MOTION, GLOW_STYLE, LIVE_STYLE, LIVE_INTENSITY,
-            SURFACE_STYLE, CORNERS, DENSITY, DEPTH, EDGES, GLOW_COLOURS, GLOW_SPEED, GLASS_EDGES, GLASS_LOOK, GLASS_TUNING,
-            WAIT_MARKS,
+            SURFACE_STYLE, CORNERS, DENSITY, DEPTH, EDGES, GLASS_EDGES, GLASS_LOOK, GLASS_TUNING, WAIT_MARKS,
         ).forEach { app(it, PrefType.Str) }
         listOf(REASONING, TIMESTAMPS, CELEBRATIONS, GLOW, LIVE_BACKGROUND, LIVE_HELD_BY_STYLE)
             .forEach { app(it, PrefType.Bool) }

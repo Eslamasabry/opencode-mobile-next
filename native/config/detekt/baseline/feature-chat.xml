@@ -154,7 +154,6 @@
     <ID>LongMethod:ChatCards.kt$ChatCardsModel$private suspend fun read(gateway: ServerGateway, explicit: Boolean = true): Boolean</ID>
     <ID>LongMethod:ChatCards.kt$ChatCardsModel$public suspend fun connector(card: AgentCard): McpChatConnect?</ID>
     <ID>LongMethod:ChatCommandEntries.kt$@Composable internal fun rememberChatCommandEntries( state: ChatUi, actions: ChatActions, work: ChatWorkModel?, serverCommands: List&lt;ComposerCommand&gt;, serverGroup: String, onFind: () -&gt; Unit, onTasks: () -&gt; Unit, onChooseModel: () -&gt; Unit, onRename: (() -&gt; Unit)?, onInsert: (String) -&gt; Unit, ): List&lt;ChatCommandEntry&gt;</ID>
-    <ID>LongMethod:ChatContextSheet.kt$@Composable internal fun SessionContextDetailsSheet(context: ContextUi?, visible: Boolean, onDismiss: () -&gt; Unit)</ID>
     <ID>LongMethod:ChatEntries.kt$ChatEntries$override fun EntryProviderScope&lt;NavKey&gt;.install()</ID>
     <ID>LongMethod:ChatFormSlot.kt$@Composable public fun ChatFormSlot( state: ChatFormUi, model: ChatFormsModel, onOpenLink: (String) -&gt; Unit, modifier: Modifier = Modifier, )</ID>
     <ID>LongMethod:ChatHeaderBar.kt$@Composable private fun ContinueBody( sheet: HeaderSheet.ContinueWith, working: Boolean, actions: ChatHeaderActions, )</ID>

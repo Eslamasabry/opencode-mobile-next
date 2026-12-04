@@ -11,7 +11,7 @@ The app's own update, as a person meets it. Port of `lib/ui/screens/settings/upd
 | `presentation/UpdatesActions.kt` | `UpdatesActions` and the `UpdateLinks` port (release page through the link policy) |
 | `presentation/UpdatesViewModel.kt` | Metro ViewModel: maps `AppUpdates.state`, marks the page open (the notice steps aside), runs commands in the app scope |
 | `ui/UpdatesScreen.kt` | `UpdatesScreen(state, actions)` |
-| `ui/UpdatePrompts.kt` | `UpdateNotice` / `updateStatus` (status line) and `UpdateOfferSheet` (Update now or Open Settings) |
+| `ui/UpdatePrompts.kt` | `UpdateNotice` / `updateStatus` (status line) |
 | `UpdatesEntries.kt` | `entry<UpdatesRoute.Home>` |
 
 ## What :androidApp must provide
@@ -36,5 +36,4 @@ fun updateLinks(policy: ExternalLinkPolicy, opener: ExternalLinkOpener): UpdateL
 `AppUpdates` must be one app-wide instance: the page, the notice and the gear read the same state. Someone app-wide
 calls `start()` once after launch and `onResumed()` on every resume (Flutter `AppUpdateNotice`); this module does not.
 The shell (or :androidApp) shows `UpdateNotice(noticeUi(state)!!, …)` or passes `updateStatus(…)` into
-`KitScreen(status = …)`, puts the badge on the gear from `hasUpdateBadge(state)`, and opens `UpdateOfferSheet` from
-`offerUi(state)`; "Open Settings" goes to `UpdatesRoute.Home`.
+`KitScreen(status = …)` and puts the badge on the gear from `hasUpdateBadge(state)`.

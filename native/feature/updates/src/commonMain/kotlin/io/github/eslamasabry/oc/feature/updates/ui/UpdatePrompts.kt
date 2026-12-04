@@ -25,14 +25,12 @@ import io.github.eslamasabry.oc.ui.words.res.appUpdateInstallReadyTitle
 import io.github.eslamasabry.oc.ui.words.res.appUpdateInstalling
 import io.github.eslamasabry.oc.ui.words.res.appUpdateNotNow
 import io.github.eslamasabry.oc.ui.words.res.appUpdateNow
-import io.github.eslamasabry.oc.ui.words.res.appUpdateOpenSettings
 import io.github.eslamasabry.oc.ui.words.res.appUpdatePercent
 import io.github.eslamasabry.oc.ui.words.res.appUpdatePermissionNeeded
 import io.github.eslamasabry.oc.ui.words.res.appUpdateReadyTitle
 import io.github.eslamasabry.oc.ui.words.res.appUpdateUpdate
 import io.github.eslamasabry.oc.ui.words.res.appUpdateUpdatedTo
 import io.github.eslamasabry.oc.ui.words.res.appUpdateVerifying
-import io.github.eslamasabry.oc.ui.words.res.appUpdateWhatsNew
 import io.github.eslamasabry.oc.ui.words.res.kitSheetClose
 import io.github.eslamasabry.oc.ui.words.res.notifyDismiss
 import org.jetbrains.compose.resources.stringResource
@@ -115,49 +113,6 @@ public fun updateStatus(notice: NoticeUi, actions: UpdateNoticeActions): KitStat
 @Composable
 public fun UpdateNotice(notice: NoticeUi, actions: UpdateNoticeActions, modifier: Modifier = Modifier) {
     KitStatusLine(updateStatus(notice, actions), modifier)
-}
-
-/**
- * The sheet the Settings gear opens while a release waits (Flutter `showKitUpdateSheet`; B: "a tap asks: Update now
- * or Open Settings"): "Version 2.2.0 is ready", the release's first plain sentence, then Update now or Open Settings.
- * Each choice closes the sheet ([onDismiss]) and then acts; Back, Close and the scrim only close it and choose nothing.
- * Needs a KitSheetHost above it (KitScreen places one).
- */
-@Composable
-public fun UpdateOfferSheet(
-    version: String,
-    onUpdateNow: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onDismiss: () -> Unit,
-    summary: String = "",
-    visible: Boolean = true,
-    onWhatsNew: (() -> Unit)? = null,
-) {
-    KitSheet(
-        visible = visible,
-        onDismissRequest = onDismiss,
-        title = stringResource(Res.string.appUpdateReadyTitle, version),
-        closeLabel = stringResource(Res.string.kitSheetClose),
-        primary =
-            KitAction(
-                stringResource(Res.string.appUpdateNow),
-                {
-                    onDismiss()
-                    onUpdateNow()
-                },
-            ),
-        secondary =
-            KitAction(
-                stringResource(Res.string.appUpdateOpenSettings),
-                {
-                    onDismiss()
-                    onOpenSettings()
-                },
-            ),
-        tertiary = listOfNotNull(onWhatsNew?.let { KitAction(stringResource(Res.string.appUpdateWhatsNew), it) }),
-    ) {
-        if (summary.isNotEmpty()) KitText(summary)
-    }
 }
 
 /**

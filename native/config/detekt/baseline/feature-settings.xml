@@ -290,8 +290,6 @@
     <ID>WildcardImport:SettingsGroupTest.kt$import io.github.eslamasabry.oc.feature.settings.presentation.*</ID>
     <ID>WildcardImport:SettingsHubGateTest.kt$import androidx.compose.ui.test.*</ID>
     <ID>WildcardImport:SettingsHubGateTest.kt$import io.github.eslamasabry.oc.feature.settings.presentation.*</ID>
-    <ID>WildcardImport:ThemePreviewSheet.kt$import androidx.compose.runtime.*</ID>
-    <ID>WildcardImport:ThemePreviewSheet.kt$import io.github.eslamasabry.oc.ui.words.res.*</ID>
     <ID>WildcardImport:UpdatesAboutPages.kt$import io.github.eslamasabry.oc.ui.words.res.*</ID>
     <ID>WildcardImport:VoiceNotificationsPages.kt$import androidx.compose.runtime.*</ID>
     <ID>WildcardImport:VoiceNotificationsPages.kt$import io.github.eslamasabry.oc.ui.words.res.*</ID>
