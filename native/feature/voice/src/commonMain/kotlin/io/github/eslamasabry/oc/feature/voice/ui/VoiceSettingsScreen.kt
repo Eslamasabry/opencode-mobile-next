@@ -415,25 +415,19 @@ private fun Models(state: VoiceSettingsUi, actions: VoiceSettingsPresenter) {
                     val where =
                         when (val status = pack.status) {
                             PackStatus.Installed -> stringResource(Res.string.e7VoiceUiInstalled)
-                            is PackStatus.Partial ->
-                                stringResource(
-                                    Res.string.voiceNativePartial,
-                                    sizeWords(status.bytes),
-                                    sizeWords(status.total),
-                                )
+                            is PackStatus.Partial -> {
+                                val done = sizeWords(status.bytes)
+                                stringResource(Res.string.voiceNativePartial, done, sizeWords(status.total))
+                            }
                             else -> stringResource(Res.string.voiceSetupNotDownloaded, sizeWords(pack.bytes))
                         }
-                    KitChoice(
-                        value = pack.id,
-                        title = packName(pack.id),
-                        supporting = "$where · ${packDetail(pack.id)}",
-                        enabled =
-                            when {
-                                pack.unsupported -> KitEnabled.Disabled(unsupportedReason(pack))
-                                state.busy -> KitEnabled.Disabled("") // the group's note says why
-                                else -> KitEnabled.Enabled
-                            },
-                    )
+                    val enabled =
+                        when {
+                            pack.unsupported -> KitEnabled.Disabled(unsupportedReason(pack))
+                            state.busy -> KitEnabled.Disabled("") // the group's note says why
+                            else -> KitEnabled.Enabled
+                        }
+                    KitChoice(pack.id, packName(pack.id), "$where · ${packDetail(pack.id)}", enabled = enabled)
                 },
             selected = state.selected,
             semanticsLabel = stringResource(Res.string.voiceSetupModelLabel),
@@ -447,19 +441,14 @@ private fun Models(state: VoiceSettingsUi, actions: VoiceSettingsPresenter) {
     if (row != null)
         Column(Modifier.fillMaxWidth().padding(horizontal = kitPageGutter(), vertical = Space.S1.dp)) {
             KitButton(
-                stringResource(Res.string.voiceSetupRedownloadPack, name),
-                actions::downloadAgain,
+                stringResource(Res.string.voiceSetupRedownloadPack, name), actions::downloadAgain,
                 Modifier.testTag("voice-redownload-${row.id.raw}"),
-                role = KitButtonRole.Tertiary,
-                icon = KitIcons.retry,
+                role = KitButtonRole.Tertiary, icon = KitIcons.retry,
             )
             KitButton(
-                stringResource(Res.string.voiceSetupDeletePack, name, size),
-                actions::askDelete,
+                stringResource(Res.string.voiceSetupDeletePack, name, size), actions::askDelete,
                 Modifier.testTag("voice-delete-${row.id.raw}"),
-                role = KitButtonRole.Tertiary,
-                icon = KitIcons.delete,
-                destructive = true,
+                role = KitButtonRole.Tertiary, icon = KitIcons.delete, destructive = true,
             )
         }
 }
