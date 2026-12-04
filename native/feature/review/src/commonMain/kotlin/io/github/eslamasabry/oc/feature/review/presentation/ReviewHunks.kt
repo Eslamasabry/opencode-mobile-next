@@ -22,11 +22,15 @@ public data class ReviewHunk(
 /** Splits a [DiffFile] into reviewable hunks and maps comments to the hunk holding their line (B-156). */
 public object ReviewHunks {
     /**
-     * Splits [file] at `@@` headers and [DiffGap] boundaries. Gaps stay with the following hunk (trailing gaps with the
-     * last); `@@` header lines are omitted from each hunk's [DiffFile]; groups without a change are dropped.
+     * Splits [file] at `@@` headers and [DiffGap] boundaries. Gaps and change-less groups stay with the following hunk
+     * (trailing ones with the last); `@@` header lines are omitted from each hunk's [DiffFile].
      */
     public fun split(file: DiffFile): List<ReviewHunk> =
-        if (file.binary) emptyList() else collectHunks(file).mapIndexed { index, built -> built.toReviewHunk(index) }
+        if (file.binary) {
+            emptyList()
+        } else {
+            collectHunks(file).mapIndexed { index, segments -> buildHunk(index, file.path, segments) }
+        }
 
     /** The index of the hunk holding [anchor]'s start line, preferring [CommentAnchor.hunk] when it matches. */
     public fun holding(hunks: List<ReviewHunk>, anchor: CommentAnchor): Int? {
@@ -38,69 +42,73 @@ public object ReviewHunks {
         }
     }
 
-    private fun collectHunks(file: DiffFile): List<BuiltHunk> {
-        val found = ArrayList<BuiltHunk>()
-        val pendingGaps = ArrayList<DiffGap>()
-        var open: HunkAccumulator? = null
+    private fun collectHunks(file: DiffFile): List<List<DiffSegment>> {
+        val found = ArrayList<ArrayList<DiffSegment>>()
+        val pending = ArrayList<DiffSegment>()
+        val openLines = ArrayList<DiffLine>()
+        var openHasChange = false
 
         fun close() {
-            val current = open
-            open = null
-            if (current != null && current.hasChange) {
-                found += current.build(file.path, pendingGaps)
-                pendingGaps.clear()
+            if (openHasChange) {
+                val combined = ArrayList<DiffSegment>(pending.size + openLines.size)
+                combined.addAll(pending)
+                combined.addAll(openLines)
+                found += combined
+                pending.clear()
+            } else if (openLines.isNotEmpty()) {
+                pending.addAll(openLines)
             }
+            openLines.clear()
+            openHasChange = false
         }
 
         for (segment in file.segments) {
             when (segment) {
                 is DiffGap -> {
                     close()
-                    pendingGaps += segment
+                    pending += segment
                 }
                 is DiffLine -> {
                     if (segment.kind == DiffLineKind.Hunk) {
                         close()
-                        open = HunkAccumulator()
                     } else {
-                        (open ?: HunkAccumulator().also { open = it }).add(segment)
+                        openLines += segment
+                        if (segment.kind == DiffLineKind.Added || segment.kind == DiffLineKind.Removed) {
+                            openHasChange = true
+                        }
                     }
                 }
             }
         }
         close()
 
-        if (found.isNotEmpty() && pendingGaps.isNotEmpty()) {
-            val last = found.removeAt(found.lastIndex)
-            found += last.withTrailing(pendingGaps)
+        if (found.isNotEmpty() && pending.isNotEmpty()) {
+            found.last().addAll(pending)
         }
         return found
+    }
+
+    private fun buildHunk(index: Int, path: String, segments: List<DiffSegment>): ReviewHunk {
+        val stats = HunkStats()
+        for (segment in segments) {
+            if (segment is DiffLine) stats.add(segment)
+        }
+        return stats.toReviewHunk(index, path, segments)
     }
 
     private fun hasStartLine(hunk: ReviewHunk, anchor: CommentAnchor): Boolean =
         CommentLines.side(hunk.file, anchor.side).any { it?.first == anchor.start }
 }
 
-private data class HunkBounds(
-    val oldStart: Int?,
-    val oldEnd: Int?,
-    val newStart: Int?,
-    val newEnd: Int?,
-)
-
-private class HunkAccumulator {
-    private val lines = ArrayList<DiffLine>()
+private class HunkStats {
     private var oldStart: Int? = null
     private var oldEnd: Int? = null
     private var newStart: Int? = null
     private var newEnd: Int? = null
     private var added: Int = 0
     private var removed: Int = 0
-    var hasChange: Boolean = false
-        private set
 
     fun add(line: DiffLine) {
-        lines += line
         val old = if (line.kind == DiffLineKind.Added) null else line.oldNo
         val current = if (line.kind == DiffLineKind.Removed) null else line.newNo
         if (old != null) {
@@ -112,46 +120,20 @@ private class HunkAccumulator {
             newEnd = maxOf(newEnd ?: current, current)
         }
         when (line.kind) {
-            DiffLineKind.Added -> {
-                added++
-                hasChange = true
-            }
-            DiffLineKind.Removed -> {
-                removed++
-                hasChange = true
-            }
+            DiffLineKind.Added -> added++
+            DiffLineKind.Removed -> removed++
             DiffLineKind.Context, DiffLineKind.Hunk -> Unit
         }
     }
 
-    fun build(path: String, leadingGaps: List<DiffGap>): BuiltHunk =
-        BuiltHunk(
-            path = path,
-            segments = leadingGaps + lines,
-            bounds = HunkBounds(oldStart, oldEnd, newStart, newEnd),
-            added = added,
-            removed = removed,
-        )
-}
-
-private class BuiltHunk(
-    private val path: String,
-    private val segments: List<DiffSegment>,
-    private val bounds: HunkBounds,
-    private val added: Int,
-    private val removed: Int,
-) {
-    fun withTrailing(trailing: List<DiffGap>): BuiltHunk =
-        BuiltHunk(path, segments + trailing, bounds, added, removed)
-
-    fun toReviewHunk(index: Int): ReviewHunk =
+    fun toReviewHunk(index: Int, path: String, segments: List<DiffSegment>): ReviewHunk =
         ReviewHunk(
             index = index,
             file = DiffFile(path, segments.toImmutableList(), added, removed),
-            oldStart = bounds.oldStart,
-            oldEnd = bounds.oldEnd,
-            newStart = bounds.newStart,
-            newEnd = bounds.newEnd,
+            oldStart = oldStart,
+            oldEnd = oldEnd,
+            newStart = newStart,
+            newEnd = newEnd,
             added = added,
             removed = removed,
         )
