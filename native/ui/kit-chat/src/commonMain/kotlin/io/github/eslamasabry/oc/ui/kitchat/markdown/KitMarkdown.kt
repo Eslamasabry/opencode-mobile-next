@@ -403,7 +403,10 @@ internal fun InlineSelectionOverlay(
         val anchor = selectionAnchorRect(selection, origin)
         val gap = with(LocalDensity.current) { Space.S2.dp.roundToPx() }
         val margin = with(LocalDensity.current) { Space.S3.dp.roundToPx() }
-        val position = remember(anchor, gap, margin) { ToolbarPositionProvider(anchor, gap, margin) }
+        // Below the words the toolbar clears the handles hanging under them, so it never covers one.
+        val handles = with(LocalDensity.current) { HANDLE_HIT_DP.dp.roundToPx() }
+        val position =
+            remember(anchor, gap, margin, handles) { ToolbarPositionProvider(anchor, gap, margin, handles) }
         Popup(
             popupPositionProvider = position,
             onDismissRequest = callbacks.onDone,
@@ -458,6 +461,7 @@ private class ToolbarPositionProvider(
     private val anchor: IntRect,
     private val gap: Int,
     private val margin: Int,
+    private val handles: Int,
 ) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
@@ -468,7 +472,7 @@ private class ToolbarPositionProvider(
         val maxX = (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin)
         val x = (anchor.left + (anchor.width - popupContentSize.width) / 2).coerceIn(margin, maxX)
         val above = anchor.top - gap - popupContentSize.height
-        val below = anchor.bottom + gap
+        val below = anchor.bottom + handles + gap
         val maxY = (windowSize.height - popupContentSize.height - margin).coerceAtLeast(margin)
         val y = (if (above >= margin) above else below).coerceIn(margin, maxY)
         return IntOffset(x, y)
