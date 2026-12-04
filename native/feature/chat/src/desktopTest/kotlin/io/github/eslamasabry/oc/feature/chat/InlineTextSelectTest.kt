@@ -315,9 +315,8 @@ class InlineTextSelectTest {
     @Test
     fun `B-CHAT-163-07 holding and extending across words quotes the extended phrase in the composer`() =
         kitUiTest(WIDTH, HEIGHT) {
-            // The box already holds a quote, so it keeps its height when Quote replaces it: a chip arriving in an
-            // empty box moves the transcript a frame late (KitScreen's padding, outside this job), which is not this.
-            val p = show(*settled(), quoted = EARLIER_QUOTE)
+            // The box already holds a quote of matching width, so replacing it keeps both box height and chip x put.
+            val p = show(*settled(), quoted = EARLIER_PHRASE)
             val startAt = wordIn(REPLY, "docs")
             val endAt = wordIn(REPLY, "folder")
             onNodeWithText(REPLY, useUnmergedTree = true).performTouchInput {
@@ -328,6 +327,7 @@ class InlineTextSelectTest {
                 up()
             }
             waitForIdle()
+            picture("07-reply-extended-toolbar")
             assertEquals("docs folder", selectedSubstring(REPLY), "dragging extends selection across words")
             onNodeWithText("Quote").performClick()
             waitForIdle()
@@ -342,8 +342,8 @@ class InlineTextSelectTest {
         kitUiTest(WIDTH, HEIGHT) {
             val attached =
                 prompt("u1", PROMPT).copy(files = listOf(PromptFile("notes.md", "text/markdown", null)))
-            // As in B-CHAT-163-07: the box already holds a quote, and Quote replaces it in place.
-            val p = show(attached, block("u1", "a1", "p", 0, REPLY), footer("u1"), quoted = EARLIER_QUOTE)
+            // As in B-CHAT-163-07: a matching-width quote already in the box keeps the chip's Remove button in place.
+            val p = show(attached, block("u1", "a1", "p", 0, REPLY), footer("u1"), quoted = EARLIER_WORD)
             val bubble = onNodeWithTag(PROMPT_BUBBLE_TAG, useUnmergedTree = true).getBoundsInRoot()
             val at = wordIn(PROMPT, "docs")
             onNodeWithText(PROMPT, useUnmergedTree = true).performTouchInput { longClick(at) }
@@ -398,7 +398,8 @@ class InlineTextSelectTest {
         const val LINK = "https://example.com/docs"
         const val LINKED = "Read **the guide** at [the docs]($LINK)."
         const val LINKED_SHOWN = "Read the guide at the docs."
-        const val EARLIER_QUOTE = "an earlier passage"
+        const val EARLIER_PHRASE = "old passage"
+        const val EARLIER_WORD = "note"
         const val WRAPPED =
             "The guide lives in the docs folder, next to the notes on setup, and the release steps sit right under " +
                 "it in the order you run them."

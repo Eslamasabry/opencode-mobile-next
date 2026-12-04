@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
@@ -163,9 +164,11 @@ class KitMarkdownTest {
             node1.performTouchInput { longClick(alphaAt) }
             waitForIdle()
             onNode(SemanticsMatcher.keyIsDefined(KitSelectionEndHandle)).performTouchInput {
-                down(center)
-                moveBy(androidx.compose.ui.geometry.Offset(300f, 160f))
-                up()
+                swipe(
+                    start = center,
+                    end = center + androidx.compose.ui.geometry.Offset(260f, 140f),
+                    durationMillis = 200L,
+                )
             }
             waitForIdle()
             val region1 =

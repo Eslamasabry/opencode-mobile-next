@@ -548,6 +548,7 @@ private fun SelectionHandlePopup(
     val latestOrigin by rememberUpdatedState(faceOrigin)
     val latestAnchor by rememberUpdatedState(anchor)
     val latestCallbacks by rememberUpdatedState(callbacks)
+    var handleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val position = remember(anchor) { HandlePositionProvider(anchor) }
     val key = if (isStart) KitSelectionStartHandle else KitSelectionEndHandle
     Popup(
@@ -557,31 +558,29 @@ private fun SelectionHandlePopup(
         Box(
             Modifier
                 .size(HANDLE_HIT_DP.dp)
+                .onGloballyPositioned { handleCoords = it }
                 .semantics { this[key] = Unit }
                 .pointerInput(isStart) {
-                    var finger = Offset.Zero
+                    var yGrabOffset = 0f
+                    var fallbackFinger = Offset.Zero
                     detectDragGestures(
-                        onDragStart = {
-                            finger = Offset(latestAnchor.x, latestAnchor.y - lineMid)
+                        onDragStart = { startLocal ->
+                            val startWin = handleCoords?.takeIf { it.isAttached }?.localToWindow(startLocal)
+                            val targetY = latestAnchor.y - lineMid
+                            yGrabOffset = if (startWin != null) startWin.y - targetY else 0f
+                            fallbackFinger = Offset(latestAnchor.x, targetY)
                             latestCallbacks.onDragging(true)
                         },
                         onDragEnd = { latestCallbacks.onDragging(false) },
                         onDragCancel = { latestCallbacks.onDragging(false) },
                         onDrag = { change, amount ->
                             change.consume()
-                            finger += amount
+                            fallbackFinger += amount
+                            val win = handleCoords?.takeIf { it.isAttached }?.localToWindow(change.position)
+                            val finger =
+                                if (win != null) Offset(win.x, win.y - yGrabOffset) else fallbackFinger
                             val cur = latestSelection
-                            val local = finger - cur.origin(latestOrigin)
-                            val idx = cur.layout.getOffsetForPosition(local).coerceIn(0, cur.text.length)
-                            val next =
-                                if (isStart) {
-                                    val other = cur.range.max
-                                    if (idx <= other) TextRange(idx, other) else TextRange(other, idx)
-                                } else {
-                                    val other = cur.range.min
-                                    if (idx >= other) TextRange(other, idx) else TextRange(idx, other)
-                                }
-                            latestCallbacks.onRange(next)
+                            latestCallbacks.onRange(updatedHandleRange(cur, finger, cur.origin(latestOrigin), isStart))
                         },
                     )
                 },
@@ -590,6 +589,12 @@ private fun SelectionHandlePopup(
             HandlePin(colors)
         }
     }
+}
+
+private fun updatedHandleRange(cur: InlineSelection, finger: Offset, origin: Offset, isStart: Boolean): TextRange {
+    val idx = cur.layout.getOffsetForPosition(finger - origin).coerceIn(0, cur.text.length)
+    val anchor = if (isStart) cur.range.max else cur.range.min
+    return TextRange(minOf(idx, anchor), maxOf(idx, anchor))
 }
 
 @Composable
