@@ -1,5 +1,8 @@
 package io.github.eslamasabry.oc.feature.chats
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -32,8 +35,13 @@ import io.github.eslamasabry.oc.feature.chats.presentation.ChatsState
 import io.github.eslamasabry.oc.feature.chats.presentation.ChatsUi
 import io.github.eslamasabry.oc.feature.chats.ui.AgentUpdateSheet
 import io.github.eslamasabry.oc.feature.chats.ui.ChatsScreen
+import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
+import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
+import io.github.eslamasabry.oc.ui.gate.flicker.FlickerFailure
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
+import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHost
+import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
 import java.io.File
 import java.util.Locale
 import javax.imageio.ImageIO
@@ -162,6 +170,41 @@ class HomeUxPolishTest {
         assertEquals(emptyList(), pills, "texts: ${texts()}")
         assertTrue(texts().any { "Running" in it }, "texts: ${texts()}")
     }
+
+    /** TEMPORARY diagnostic (removed before the report): what the recorder sees when the kept tap's line arrives. */
+    private fun diag(motion: MotionLevel) {
+        val rows = (0 until 5).map { item("r$it", at = NOW - it * 60_000L, title = "Row $it", status = RUNNING) }
+        val base = home(rows, phone)
+        val opening = ChatsOpeningUi(ChatsOpeningPhase.Connecting, "This phone", onThisPhone = true)
+        val idle = base.copy(home = base.home.copy(opening = opening))
+        try {
+            kitUiTest(360, 800) {
+                var state by mutableStateOf(idle)
+                setContent {
+                    ChatEnvironment {
+                        KitTheme(
+                            appearance = KitAppearance(motion = motion),
+                            platform = DesktopKitPlatform(),
+                            localeTag = "en",
+                            stillFrame = true,
+                        ) { ChatsScreen(state, RecordingChatsActions()) }
+                    }
+                }
+                waitForIdle()
+                state = idle.copy(newWaiting = true)
+                waitForIdle()
+                mainClock.advanceTimeBy(SETTLE_MS)
+                waitForIdle()
+            }
+        } catch (f: FlickerFailure) {
+            val seen = f.findings.joinToString(" | ") { "${it.rule} ${it.label.take(20)} ${it.detail.take(70)}" }
+            throw AssertionError("DX ${f.findings.size}: $seen")
+        }
+    }
+
+    @Test fun d1() = diag(MotionLevel.Off)
+
+    @Test fun d2() = diag(MotionLevel.Full)
 
     private companion object {
         const val NOW = 1_800_000_000_000L
