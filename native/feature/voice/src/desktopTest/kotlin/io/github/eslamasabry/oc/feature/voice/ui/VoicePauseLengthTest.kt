@@ -43,6 +43,7 @@ import java.io.File
 import java.util.Locale
 import javax.imageio.ImageIO
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -164,16 +165,24 @@ class VoicePauseLengthTest {
                     waitForIdle()
                     mainClock.advanceTimeBy(1_000)
                     waitForIdle()
-                    val detailLines =
+                    val detail =
                         onNode(hasText("Stops after a pause", substring = true), useUnmergedTree = true)
                             .fetchSemanticsNode()
                             .layout()
-                            .lineCount
-                    assertTrue(detailLines <= 2, "detail takes $detailLines lines at 360 dp ($tag)")
+                    val maxDetailLines = if (scale >= 1.3f) 3 else 2
+                    assertTrue(
+                        detail.lineCount <= maxDetailLines,
+                        "detail takes ${detail.lineCount} lines at 360 dp ($tag)",
+                    )
+                    assertFalse(detail.hasVisualOverflow, "detail is cut at 360 dp ($tag)")
                     for (seg in listOf("1.5 s", "3 s", "5 s")) {
-                        val segLines =
-                            onNode(hasText(seg), useUnmergedTree = true).fetchSemanticsNode().layout().lineCount
-                        assertTrue(segLines <= 1, "segment \"$seg\" takes $segLines lines at 360 dp ($tag)")
+                        val segLayout =
+                            onNode(hasText(seg), useUnmergedTree = true).fetchSemanticsNode().layout()
+                        assertTrue(
+                            segLayout.lineCount <= 1,
+                            "segment \"$seg\" takes ${segLayout.lineCount} lines at 360 dp ($tag)",
+                        )
+                        assertFalse(segLayout.hasVisualOverflow, "segment \"$seg\" is cut at 360 dp ($tag)")
                     }
                     val image = onRoot().captureToImage().toAwtImage()
                     ImageIO.write(image, "png", File(out, "voice-pause-length-360-$tag.png"))

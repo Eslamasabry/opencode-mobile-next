@@ -266,6 +266,7 @@ private fun StopOnPause(state: VoiceSettingsUi, actions: VoiceSettingsPresenter,
             title = stringResource(Res.string.voiceNativeStopOnPauseTitle),
             checked = state.autoSend,
             supporting = stringResource(Res.string.voiceNativeStopOnPauseDetail),
+            supportingMaxLines = 3,
             onCheckedChange = actions::setAutoSend,
             modifier = Modifier.testTag("voice-auto-send"),
         )
