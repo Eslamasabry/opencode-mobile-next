@@ -16,13 +16,10 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
@@ -41,7 +38,6 @@ import io.github.eslamasabry.oc.ui.design.effects.AppearanceMode
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.design.style.Style
-import io.github.eslamasabry.oc.ui.gate.flicker.FrameRecorder
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
 import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
@@ -58,8 +54,9 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 
 /**
- * Home at 360 dp (Solid and Glass, text 1.0 and 1.3) with a "+N" filter cue showing, before and after tapping it.
- * Writes 8 PNGs into `build/home-chips-cue/` for visual review and asserts every cue stays inside the 360 dp frame.
+ * Home at 360 dp (Solid and Glass, text 1.0 and 1.3): the filter line rests with no "+N" pill, the chip cut at the end
+ * peeking under the end fade, and scrolled to its end shows Running whole. Writes 8 PNGs (rest, end) into
+ * `build/home-chips-cue/` for visual review.
  */
 @OptIn(ExperimentalTestApi::class)
 class HomeChipsCueRenders {
@@ -161,8 +158,7 @@ class HomeChipsCueRenders {
                         }
                     }
                 }
-                settleAndCaptureBefore(out, tag)
-                tapCueAndCaptureAfter(out, tag)
+                settleAndCaptureRest(out, tag)
                 scrollToEndAndCapture(out, tag)
             }
         } finally {
@@ -170,64 +166,28 @@ class HomeChipsCueRenders {
         }
     }
 
-    private fun ComposeUiTest.settleAndCaptureBefore(out: File, tag: String) {
+    /** At rest: no "+N" pill; more chips wait past the end, and the chip cut there peeks under the end fade. */
+    private fun ComposeUiTest.settleAndCaptureRest(out: File, tag: String) {
         waitForIdle()
         mainClock.advanceTimeBy(SETTLE_MS)
         waitForIdle()
-        val cues = onAllNodes(hasText("+", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
-        assertTrue(cues.isNotEmpty(), "$tag: expected a +N cue at 360dp")
-        assertCuesInFrame(cues, "$tag before")
-        saveShot(File(out, "$tag-before.png"))
-    }
-
-    private fun ComposeUiTest.tapCueAndCaptureAfter(out: File, tag: String) {
-        val beforeLabels = currentLabels()
-        mainClock.autoAdvance = false
-        onAllNodes(hasText("+", substring = true), useUnmergedTree = true).onLast().performClick()
-        val oneFrame = walkFramesForSingleFrameNodes(WALK_FRAMES, beforeLabels)
-        assertTrue(oneFrame.isEmpty(), "$tag after tap 1-frame nodes: $oneFrame")
-        mainClock.autoAdvance = true
-        waitForIdle()
-        mainClock.advanceTimeBy(SETTLE_MS)
-        waitForIdle()
+        val pills =
+            onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .map { node -> node.config[SemanticsProperties.Text].joinToString(" ") { it.text }.trim() }
+                .filter { PLUS_N.matches(it) }
+        assertTrue(pills.isEmpty(), "$tag rest: expected no +N pill at 360dp, found $pills")
         val line = onNodeWithTag("kit-filter-chips").fetchSemanticsNode().boundsInRoot
-        val revealed =
-            onAllNodes(hasText("All connections"), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
-        assertTrue(revealed != null, "$tag after: All connections missing")
-        val rb = revealed.boundsInRoot
-        assertTrue(
-            rb.left >= line.left - EDGE_SLACK && rb.right <= line.right + EDGE_SLACK,
-            "$tag after: All connections $rb not whole inside $line",
-        )
         val scroller = findScroller(onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes())
         val range = scroller.config[SemanticsProperties.HorizontalScrollAxisRange]
         assertTrue(
-            range.value() > 0f && range.value() < range.maxValue(),
-            "$tag after: expected mid scroll with hidden chips on both sides, got ${range.value()}/${range.maxValue()}",
+            range.value() <= EDGE_SLACK && range.maxValue() > 0f,
+            "$tag rest: expected the line at its start, chips past the end: ${range.value()}/${range.maxValue()}",
         )
-        val chip =
-            onAllNodes(hasContentDescription("All connections"), useUnmergedTree = true)
-                .fetchSemanticsNodes().firstOrNull()?.boundsInRoot ?: rb
         val shot = onRoot().captureToImage()
-        ImageIO.write(shot.toAwtImage(), "png", File(out, "$tag-after.png"))
-        assertTrue(File(out, "$tag-after.png").isFile)
-        assertAfterEdges(shot.toPixelMap(), line, chip, tag)
-    }
-
-    private fun assertAfterEdges(
-        map: PixelMap,
-        line: androidx.compose.ui.geometry.Rect,
-        chip: androidx.compose.ui.geometry.Rect,
-        tag: String,
-    ) {
-        // Edge fades only cover a chip cut at that edge; when "All connections" itself starts or ends
-        // right at the visible edge (large text at 360 dp), that edge stays unfaded.
-        if (chip.left > line.left + EDGE_PROBE_PX) {
-            assertEdgeCleared(map, line, atStart = true, label = "$tag after start")
-        }
-        if (chip.right < line.right - EDGE_PROBE_PX || chip.right > line.right + EDGE_SLACK) {
-            assertEdgeCleared(map, line, atStart = false, label = "$tag after end")
-        }
+        ImageIO.write(shot.toAwtImage(), "png", File(out, "$tag-rest.png"))
+        assertTrue(File(out, "$tag-rest.png").isFile)
+        assertEdgeCleared(shot.toPixelMap(), line, atStart = false, label = "$tag rest end")
     }
 
     private fun ComposeUiTest.scrollToEndAndCapture(out: File, tag: String) {
@@ -263,27 +223,6 @@ class HomeChipsCueRenders {
         assertTrue(File(out, "$tag-end.png").isFile)
     }
 
-    private fun ComposeUiTest.currentLabels(): Set<String> {
-        val roots = onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
-        return FrameRecorder.read(roots).nodes.map { it.label }.toSet()
-    }
-
-    private fun ComposeUiTest.walkFramesForSingleFrameNodes(
-        frames: Int,
-        alreadyVisible: Set<String> = emptySet(),
-    ): Map<String, List<Int>> {
-        val seen = LinkedHashMap<String, MutableList<Int>>()
-        repeat(frames) { frame ->
-            mainClock.advanceTimeByFrame()
-            for (label in currentLabels()) {
-                seen.getOrPut(label) { mutableListOf() }.add(frame)
-            }
-        }
-        return seen.filter { (label, shown) ->
-            shown.size == 1 && !(label in alreadyVisible && shown[0] == 0)
-        }
-    }
-
     private fun findScroller(roots: List<SemanticsNode>): SemanticsNode {
         val queue = ArrayDeque(roots)
         while (queue.isNotEmpty()) {
@@ -313,35 +252,20 @@ class HomeChipsCueRenders {
         )
     }
 
-    private fun assertCuesInFrame(cues: List<SemanticsNode>, label: String) {
-        for (cue in cues) {
-            val b = cue.boundsInRoot
-            assertTrue(
-                b.left >= -EDGE_SLACK && b.right <= W_PX + EDGE_SLACK,
-                "$label: cue $b overflows 360dp frame",
-            )
-        }
-    }
-
-    private fun ComposeUiTest.saveShot(file: File) {
-        ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", file)
-        assertTrue(file.isFile)
-    }
-
     @Test
-    fun `home 360dp Solid text 1_0 before and after cue tap`() =
+    fun `home 360dp Solid text 1_0 chips peek at rest and end whole`() =
         capturePair("home-360-solid-t10", Style.Solid, 1f)
 
     @Test
-    fun `home 360dp Solid text 1_3 before and after cue tap`() =
+    fun `home 360dp Solid text 1_3 chips peek at rest and end whole`() =
         capturePair("home-360-solid-t13", Style.Solid, LARGE_SCALE, project = "/root/projects/site")
 
     @Test
-    fun `home 360dp Glass text 1_0 before and after cue tap`() =
+    fun `home 360dp Glass text 1_0 chips peek at rest and end whole`() =
         capturePair("home-360-glass-t10", Style.Glass, 1f)
 
     @Test
-    fun `home 360dp Glass text 1_3 before and after cue tap`() =
+    fun `home 360dp Glass text 1_3 chips peek at rest and end whole`() =
         capturePair("home-360-glass-t13", Style.Glass, LARGE_SCALE, project = "/root/projects/site")
 
     private companion object {
@@ -357,6 +281,6 @@ class HomeChipsCueRenders {
         const val EDGE_CLEAR_DIFF = 0.06f
         const val SCROLL_TO_END_PX = 10_000f
         const val END_TAIL_MAX_PX = 36f
-        const val WALK_FRAMES = 12
+        val PLUS_N = Regex("\\+\\d+")
     }
 }
