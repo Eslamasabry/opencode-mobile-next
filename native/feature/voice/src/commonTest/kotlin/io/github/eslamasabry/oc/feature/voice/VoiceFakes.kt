@@ -11,6 +11,7 @@ import io.github.eslamasabry.oc.engine.voice.language.VoiceLanguage
 import io.github.eslamasabry.oc.engine.voice.models.DeviceProbeResult
 import io.github.eslamasabry.oc.engine.voice.models.ModelCatalog
 import io.github.eslamasabry.oc.engine.voice.models.ModelPackSpec
+import io.github.eslamasabry.oc.engine.voice.prefs.VoicePause
 import io.github.eslamasabry.oc.engine.voice.readaloud.ReadRequest
 import io.github.eslamasabry.oc.engine.voice.state.ModelPacksState
 import io.github.eslamasabry.oc.engine.voice.state.PackId
@@ -162,6 +163,12 @@ class FakeModels(autoSend: Boolean = false) : VoiceModels {
     override suspend fun setAutoSend(on: Boolean): Outcome<Unit> {
         calls += "autoSend:$on"
         state.update { it.copy(autoSend = on) }
+        return Unit.ok()
+    }
+
+    override suspend fun setPause(choice: VoicePause): Outcome<Unit> {
+        calls += "pause:${choice.stored}"
+        state.update { it.copy(pause = choice) }
         return Unit.ok()
     }
 
