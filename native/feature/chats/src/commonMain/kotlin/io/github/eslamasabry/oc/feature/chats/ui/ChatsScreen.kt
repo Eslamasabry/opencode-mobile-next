@@ -157,7 +157,6 @@ import io.github.eslamasabry.oc.ui.kit.wait.KitWaitMarkHere
 import io.github.eslamasabry.oc.feature.chats.presentation.HomeDownloadSizes
 import io.github.eslamasabry.oc.feature.chats.presentation.HomeHeldAgents
 import io.github.eslamasabry.oc.ui.kit.status.KitStatusKind
-import io.github.eslamasabry.oc.ui.kit.status.KitStatusLine
 import io.github.eslamasabry.oc.ui.kit.state.kitGroundBackdrop
 import io.github.eslamasabry.oc.ui.words.res.agentUpdatesButtonUpdate
 import io.github.eslamasabry.oc.ui.words.res.commonRetry
@@ -319,12 +318,10 @@ public fun ChatsScreen(
     // The foot bar's + and the wide screen's lone + glow alike.
     val newLight =
         state.newWaiting && !state.newBlocked && state.home.opening?.phase != ChatsOpeningPhase.Failed
-    // A New conversation tap while the server still opens is answered over the top of the list (below), never as a
-    // list item: there it scrolled away with the list. The failure card stays in the list.
-    val newStatus =
-        state.home.opening
-            ?.takeIf { (state.newBlocked || state.newWaiting) && it.phase != ChatsOpeningPhase.Failed }
-            ?.let { newConversationStatus(it, actions, waiting = state.newWaiting && !state.newBlocked) }
+    // A New conversation tap while the server still opens is answered by a notice pinned over the top of the list
+    // (below): as a plain list item it scrolled away with the list. The failure card stays in the list.
+    val newOpening =
+        state.home.opening?.takeIf { (state.newBlocked || state.newWaiting) && it.phase != ChatsOpeningPhase.Failed }
     // Big screens: the page open beside this list. With New conversation itself beside it, the + is not shown a second
     // time (one name, one place); beside any page the empty state is one quiet line, the page beside already invites.
     val openBeside = LocalOpenBeside.current
@@ -456,6 +453,17 @@ public fun ChatsScreen(
             // frame's chrome room keeps the last row above it at rest.
             contentPadding = PaddingValues(bottom = kitScreenChromePadding().calculateBottomPadding() + if ((state.phase == ChatsPhase.Empty || state.phase == ChatsPhase.NotRead || state.phase == ChatsPhase.NoMatch) && state.home.opening == null) 0.dp else Space.S4.dp),
         ) {
+            // The answer to a + tapped while the server still opens: pinned over the top of the list on the page's own
+            // ground, so it stays in sight however far the list is scrolled and moves with the list's own scrolling,
+            // never with the title and chips above it (a status line folding in jumped them at reduced motion).
+            newOpening?.let { opening ->
+                @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+                stickyHeader(key = "new-blocked", contentType = "new-blocked") {
+                    Box(Modifier.fillMaxWidth().kitGroundBackdrop()) {
+                        NewConversationBlocked(opening, actions, waiting = state.newWaiting && !state.newBlocked)
+                    }
+                }
+            }
             // The saved rows draw as the normal list (the view model puts them in the feed); only a failure adds its card.
             state.home.opening?.takeIf { it.phase == ChatsOpeningPhase.Failed }?.let { opening ->
                 item(key = "opening-status", contentType = "opening-status") { Box(kitItemMotion()) { OpeningStatus(opening, actions, blocked = state.newBlocked) } }
@@ -741,12 +749,6 @@ public fun ChatsScreen(
         }
         // Rings are retired on Home; keep the parameter for callers without mounting edgeDock.
         edgeDock.let { Unit }
-        // The answer to a + tapped while the server still opens lies over the top of the list, on the page's own
-        // ground: it stays in sight however far the list is scrolled, and it moves nothing (the title and chips above,
-        // the rows under it), so it never jumps the page as a status line folding in would at reduced motion.
-        newStatus?.let {
-            KitStatusLine(it, Modifier.align(Alignment.TopCenter).fillMaxWidth().kitGroundBackdrop())
-        }
       }
         ChatsHomeSheets(state, actions)
         ConversationRenameDialog(state.renaming, actions::finishRename)
