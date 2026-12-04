@@ -130,18 +130,9 @@ private fun QuestionBody(shown: AgentUpdateSheetUi, actions: AgentUpdateActions)
             }
             NeededRows(shown)
             // One agent and nothing to remove: the button already names the whole choice, so a switch would only
-            // repeat it. Its name, versions and size, as a plain row. A row that cannot be kept keeps its locked
-            // switch.
-            val lone = shown.optional.singleOrNull()?.takeIf { shown.removing == 0 && it.keepBlock == null }
-            if (lone != null) {
-                KitRow(
-                    title = KitBidi.auto(lone.name),
-                    supporting = versionAndSize(lone.from, lone.to, lone.downloadBytes),
-                    supportingMaxLines = 3,
-                )
-            } else {
-                shown.optional.forEach { row -> OptionalRow(row, actions) }
-            }
+            // repeat it (OptionalRow draws it as a plain row unless it cannot be kept).
+            val alone = shown.optional.size == 1 && shown.removing == 0
+            shown.optional.forEach { row -> OptionalRow(row, actions, alone) }
         }
     }
     KitGroupNote(
@@ -201,12 +192,18 @@ private fun WifiOnlyRow(wifiOnly: Boolean, actions: AgentUpdateActions) {
     )
 }
 
-/** One agent: its name, versions and size (with spoken "from … to …" and quieter off ink), and one switch. */
+/** One agent: its name, versions and size (spoken "from … to …", quieter off ink), and one switch unless alone. */
 @Composable
-private fun OptionalRow(row: AgentUpdateRowUi, actions: AgentUpdateActions) {
+private fun OptionalRow(row: AgentUpdateRowUi, actions: AgentUpdateActions, alone: Boolean = false) {
     val facts = versionAndSize(row.from, row.to, row.downloadBytes)
-    val spokenFacts = versionAndSizeSpoken(row.from, row.to, row.downloadBytes)
     val block = row.keepBlock
+    // The sheet's only agent, with nothing to remove: its name, versions and size, as a plain row, no switch. One that
+    // cannot be kept keeps its locked switch and its reason.
+    if (alone && block == null) {
+        KitRow(title = KitBidi.auto(row.name), supporting = facts, supportingMaxLines = 3)
+        return
+    }
+    val spokenFacts = versionAndSizeSpoken(row.from, row.to, row.downloadBytes)
     if (block != null) {
         val reason =
             stringResource(
