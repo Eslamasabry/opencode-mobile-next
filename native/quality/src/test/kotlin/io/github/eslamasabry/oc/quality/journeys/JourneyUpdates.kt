@@ -73,17 +73,19 @@ internal class JourneyUpdates(
     fun behind(): List<AgentId> = synchronized(rows) { rows.map { it.id } }
 
     /**
-     * What the app's timers do after an answer, once each, in the order the phone runs them: the shared parts first,
-     * then OpenCode, then each agent. Every start must come from the sheet's one answer.
+     * What the phone's timers do after an answer, look after look: the shared parts' own job (only when the answer
+     * allowed mobile data; on Wi-Fi the first agent's install brings them), each agent, and OpenCode once the shared
+     * parts are in place. Every start must come from the sheet's one answer.
      */
     suspend fun drain() {
-        engine.startShared(meteredAllowed = false) { finish(HELPER) }
-        settle()
-        openCode.changed()
-        settle()
-        repeat(2) {
+        repeat(DRAIN_LOOKS) {
+            if (behind().isEmpty()) return
+            engine.startShared(meteredAllowed = false) { finish(HELPER) }
+            settle()
             agents.changed()
             agents.decision.value.agent?.let(agents::finished)
+            settle()
+            openCode.changed()
             settle()
         }
     }
@@ -95,8 +97,13 @@ internal class JourneyUpdates(
     }
 
     private fun finish(id: AgentId): Boolean {
-        started += id.raw
-        synchronized(rows) { rows.removeAll { it.id == id } }
+        synchronized(rows) {
+            // An agent's install brings the shared parts it needs (the helper) when they are still behind.
+            val agent = id != HELPER && id != AgentId.OPENCODE
+            if (agent && rows.removeAll { it.id == HELPER }) started += HELPER.raw
+            started += id.raw
+            rows.removeAll { it.id == id }
+        }
         return true
     }
 
@@ -191,6 +198,9 @@ internal class JourneyUpdates(
         const val FROM = "1.0.0"
         const val TO = "2.0.0"
         const val REMOVED_BYTES = 200_000_000L
+
+        /** Looks enough for every row of one batch; a row still behind after them is a split wave. */
+        const val DRAIN_LOOKS = 3
 
         fun helperStep(step: AgentUpdateStep): HomeHelperStep =
             when (step) {

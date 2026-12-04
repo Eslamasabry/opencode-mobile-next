@@ -163,7 +163,9 @@ class AppJourneyGateTest {
         awaitGone(SHEET_TITLE)
         runBlocking { world.updates.drain() }
         awaitScreen("every update left the offer", WAIT) { world.updates.behind().isEmpty() }
-        assertEquals(listOf("agent-paseo", "opencode", "claude", "codex"), world.updates.started)
+        val started = world.updates.started.toList()
+        assertEquals(setOf("agent-paseo", "opencode", "claude", "codex"), started.toSet(), "what the answer started")
+        assertEquals(started.distinct(), started, "a row started twice")
         waitForIdle()
         listOf(SHEET_TITLE, "Agent updates ready", "Download on mobile data", "waiting for Wi-Fi").forEach {
             assertTrue(!shown(it), "Conversations asks again: \"$it\"")
