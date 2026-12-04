@@ -137,10 +137,62 @@ class ClaudeInstallScriptTest {
         )
     }
 
+    /**
+     * The #164 change to the released prelude: every dpkg call runs with --force-not-root and a refused dpkg ends on
+     * a plain line. Each swap must hit the released text exactly [count] times; the rest stays byte for byte.
+     */
+    private fun withDpkgRightsFix(released: String): String {
+        val retryLine = "'Package repair could not finish. Retry setup to repair the interrupted installation.'"
+        val probe =
+            "  oc_apt_probe_rc=0\n" +
+                "  oc_apt_probe=\$(oc_dpkg --configure -a 2>&1) || oc_apt_probe_rc=\$?\n" +
+                "  if [ \"\$oc_apt_probe_rc\" != 0 ]; then\n" +
+                "    if oc_dpkg_refused \"\$oc_apt_probe\"; then\n" +
+                "      oc_dpkg_refused_failure \"\$oc_apt_probe_rc\" 'dpkg --configure -a' " +
+                "\"\$oc_apt_probe\" || return\n" +
+                "    fi\n"
+        val auditVerdict = "  fi\n  if [ \"\$oc_apt_audit_rc\" != 0 ] || [ -n \"\$oc_apt_audit\" ]; then\n"
+        val refusedAudit =
+            "  fi\n  if [ \"\$oc_apt_audit_rc\" != 0 ] && oc_dpkg_refused \"\$oc_apt_audit\"; then\n" +
+                "    oc_dpkg_refused_failure \"\$oc_apt_audit_rc\" 'dpkg --audit' \"\$oc_apt_audit\" || return\n" +
+                auditVerdict
+        val text = SetupPrelude.SETUP_PRELUDE
+        val helpers = text.substring(text.indexOf("oc_dpkg() {"), text.indexOf("oc_apt_run() {"))
+        val swaps =
+            listOf(
+                Triple(
+                    "apt-get -o APT::Status-Fd=3 \"\$@\"",
+                    "apt-get -o APT::Status-Fd=3 -o Dpkg::Options::=--force-not-root \"\$@\"",
+                    1,
+                ),
+                Triple("  dpkg --audit 2>&1 || true\n", "  oc_dpkg --audit 2>&1 || true\n", 1),
+                Triple(
+                    "  dpkg --configure -a || {\n    oc_apt_failure 1 $retryLine\n    return 1\n  }\n",
+                    "  oc_dpkg_configure || return\n",
+                    1,
+                ),
+                Triple("  if ! dpkg --configure -a >/dev/null 2>&1; then\n", probe, 1),
+                Triple(
+                    "    if dpkg --configure -a; then\n      :\n    else\n      oc_apt_repair_rc=\$?\n" +
+                        "      oc_apt_failure \"\$oc_apt_repair_rc\" \\\n        $retryLine || return\n    fi\n",
+                    "    oc_dpkg_configure || return\n",
+                    1,
+                ),
+                Triple("\$(dpkg --audit 2>&1)", "\$(oc_dpkg --audit 2>&1)", 2),
+                Triple(auditVerdict, refusedAudit, 1),
+                Triple("oc_apt_run() {\n", helpers + "oc_apt_run() {\n", 1),
+            )
+        return swaps.fold(released) { current, (old, new, count) ->
+            assertEquals(count, current.split(old).size - 1, "released prelude no longer holds: $old")
+            current.replace(old, new)
+        }
+    }
+
     @Test
-    fun `B-LINUX-053 the ported installer and preludes equal the Flutter source byte for byte`() {
-        // The prelude follows the released app (#117 crash fallbacks), newer than this repository's lib/ snapshot.
-        assertEquals(releasedDartRawStrings("lib/builtin/setup/setup_scripts.dart").getValue("setupPrelude"), SetupPrelude.SETUP_PRELUDE)
+    fun `B-LINUX-053 the ported installer and preludes equal the Flutter source apart from the dpkg rights fix`() {
+        // The prelude follows the released app (#117 crash fallbacks), plus the #164 dpkg rights fix.
+        val releasedPrelude = releasedDartRawStrings("lib/builtin/setup/setup_scripts.dart").getValue("setupPrelude")
+        assertEquals(withDpkgRightsFix(releasedPrelude), SetupPrelude.SETUP_PRELUDE)
         assertEquals(
             releasedDartRawStrings("lib/builtin/setup/component_updates.dart").getValue("componentUpdatePrelude"),
             SetupPrelude.COMPONENT_UPDATE_PRELUDE,
