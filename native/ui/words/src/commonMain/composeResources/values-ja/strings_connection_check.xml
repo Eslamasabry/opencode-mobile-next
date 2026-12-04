@@ -27,4 +27,21 @@
     <string name="connectionCheckSkipped">前の手順で確認が必要なためチェックしていません。</string>
     <string name="connectionCheckTrust">もう一度確認する前にこのサーバーの接続信頼設定を確認してください。</string>
     <string name="connectionCheckChanged">保存済みサーバーが変更されました。この確認画面を閉じて開き直してください。</string>
+    <string name="connectionCheckOffline">このスマートフォンはネットワークに接続されていません。Wi-Fiまたはモバイルデータ通信をオンにして、もう一度確認してください。</string>
+    <string name="connectionCheckNameNotFound">サーバー名が見つかりませんでした。アドレスの綴りを確認してください。</string>
+    <string name="connectionCheckTailnetName">Tailscale名が見つかりませんでした。このスマートフォンでTailscaleが接続されていることを確認してから、もう一度確認してください。</string>
+    <string name="connectionCheckRefused">パソコンは応答しましたが、接続を受け入れるものがありませんでした。サーバーを起動してポートを確認してください。</string>
+    <string name="connectionCheckNoRoute">このスマートフォンからそのアドレスに接続できません。両方の端末が同じネットワークにあることを確認してください。</string>
+    <string name="connectionCheckTailnetUnreachable">このTailscaleアドレスに接続できませんでした。このスマートフォンとサーバーのパソコンの両方でTailscaleが接続され、サーバーが起動していることを確認してください。</string>
+    <string name="connectionCheckTimedOut">サーバーが時間内に応答しませんでした。パソコンが起動してオンラインになっていることを確認してください。</string>
+    <string name="connectionCheckReset">サーバーが応答する前に接続が切断されました。もう一度確認してください。</string>
+    <string name="connectionCheckCertChanged">サーバーのセキュリティ証明書が信頼済みのものと異なります。このサーバーを編集して確認してください。</string>
+    <string name="connectionCheckCertExpired">サーバーのセキュリティ証明書が有効期限外です。更新するか、このスマートフォンの日付を確認してください。</string>
+    <string name="connectionCheckCertUntrusted">このスマートフォンはサーバーのセキュリティ証明書を信頼していません。このサーバーを編集して確認してください。</string>
+    <string name="connectionCheckHostNotAllowed">サーバーはこのアドレス名を許可していません。サーバーの許可済みホストに追加してください。</string>
+    <string name="connectionCheckForbidden">サーバーがこのアカウントを拒否しました。保存されているパスワードまたはトークンを確認してください。</string>
+    <string name="serverDetailsConnection">接続</string>
+    <string name="serverDetailsNotChecked">まだ確認されていません</string>
+    <string name="serverDetailsHealthy">接続可能</string>
+    <string name="serverDetailsLastChecked">最終確認</string>
 </resources>

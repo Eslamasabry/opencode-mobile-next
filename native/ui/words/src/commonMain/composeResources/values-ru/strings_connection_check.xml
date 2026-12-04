@@ -27,4 +27,21 @@
     <string name="connectionCheckSkipped">Не проверено, потому что предыдущий шаг требует внимания.</string>
     <string name="connectionCheckTrust">Проверьте доверие к подключению этого сервера, прежде чем проверять снова.</string>
     <string name="connectionCheckChanged">Сохранённый сервер изменился. Закройте эту проверку и откройте её снова.</string>
+    <string name="connectionCheckOffline">Этот телефон не подключён к сети. Включите Wi-Fi или мобильный интернет и проверьте ещё раз.</string>
+    <string name="connectionCheckNameNotFound">Имя сервера не найдено. Проверьте написание адреса.</string>
+    <string name="connectionCheckTailnetName">Имя Tailscale не найдено. Проверьте, подключён ли Tailscale на этом телефоне, затем проверьте ещё раз.</string>
+    <string name="connectionCheckRefused">Компьютер ответил, но ни одна служба не приняла подключение. Запустите сервер и проверьте порт.</string>
+    <string name="connectionCheckNoRoute">Этот телефон не может связаться с этим адресом. Убедитесь, что оба устройства в одной сети.</string>
+    <string name="connectionCheckTailnetUnreachable">Не удалось связаться с этим адресом Tailscale. Проверьте, что Tailscale подключён на этом телефоне и на компьютере с сервером, а сервер запущен.</string>
+    <string name="connectionCheckTimedOut">Сервер не ответил вовремя. Проверьте, что его компьютер не спит и в сети.</string>
+    <string name="connectionCheckReset">Подключение оборвалось до ответа сервера. Проверьте ещё раз.</string>
+    <string name="connectionCheckCertChanged">Сертификат безопасности сервера не совпадает с доверенным. Отредактируйте этот сервер и проверьте сертификат.</string>
+    <string name="connectionCheckCertExpired">Срок действия сертификата безопасности сервера недействителен. Обновите его или проверьте дату на этом телефоне.</string>
+    <string name="connectionCheckCertUntrusted">Этот телефон не доверяет сертификату безопасности сервера. Отредактируйте этот сервер, чтобы проверить сертификат.</string>
+    <string name="connectionCheckHostNotAllowed">Сервер не разрешает это имя адреса. Добавьте его в список разрешённых хостов сервера.</string>
+    <string name="connectionCheckForbidden">Сервер отклонил эту учётную запись. Проверьте, какой пароль или токен сохранён.</string>
+    <string name="serverDetailsConnection">Подключение</string>
+    <string name="serverDetailsNotChecked">Ещё не проверялось</string>
+    <string name="serverDetailsHealthy">Доступен</string>
+    <string name="serverDetailsLastChecked">Последняя проверка</string>
 </resources>
