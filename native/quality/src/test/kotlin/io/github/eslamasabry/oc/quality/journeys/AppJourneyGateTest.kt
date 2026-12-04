@@ -41,7 +41,7 @@ class AppJourneyGateTest {
     @Test
     fun `B-JRN-001 J1 Update all on mobile data drains OpenCode, the helper and two agents in one batch`() =
         journey(updatedWorld(AgentUpdateNetwork.Metered)) { world ->
-            awaitSheet(world)
+            phoneFindsUpdates(world)
             listOf("Agent helper", "Claude Code", "Codex").forEach { awaitWords(it) }
             // The sheet says mobile data; the person lets this one answer use it.
             tap("Wi-Fi only")
@@ -52,7 +52,7 @@ class AppJourneyGateTest {
     @Test
     fun `B-JRN-002 J1 Update all on Wi-Fi drains OpenCode, the helper and two agents in one batch`() =
         journey(updatedWorld(AgentUpdateNetwork.Unmetered)) { world ->
-            awaitSheet(world)
+            phoneFindsUpdates(world)
             tap("Update all")
             assertOneBatch(world)
         }
@@ -121,7 +121,7 @@ class AppJourneyGateTest {
     @Test
     fun `B-JRN-006 J6 Agents page and Home's update sheet lead to each other and a removal is confirmed`() =
         journey(updatedWorld(AgentUpdateNetwork.Unmetered)) { world ->
-            awaitSheet(world)
+            phoneFindsUpdates(world)
             tap("Remove it in Agents")
             awaitWords("Review updates")
             tap("Review updates")
@@ -135,6 +135,16 @@ class AppJourneyGateTest {
             awaitScreen("the removal reached the phone", WAIT) { world.phoneAgents.removed == listOf("codex") }
             awaitWords("Program removed")
         }
+
+    /**
+     * As on the phone after an app update: Home is up first, then the phone's first look at the agents' versions
+     * (about 45 s after start there) finds them behind the pins, and Home raises the sheet by itself.
+     */
+    private fun ComposeUiTest.phoneFindsUpdates(world: JourneyWorld) {
+        awaitWords("Earlier work")
+        runBlocking { world.updates.engine.refresh() }
+        awaitSheet(world)
+    }
 
     /** Home raises the update sheet by itself; a wait that runs out also says what the engine offered. */
     private fun ComposeUiTest.awaitSheet(world: JourneyWorld) {
@@ -169,7 +179,6 @@ class AppJourneyGateTest {
                 runBlocking {
                     world.server.base.events.connect()
                     graph.registry.open(journeyProfile(LAPTOP, "Laptop"))
-                    world.updates.engine.refresh()
                 }
                 setContent {
                     graph.kitChatEnvironment.Provide {
