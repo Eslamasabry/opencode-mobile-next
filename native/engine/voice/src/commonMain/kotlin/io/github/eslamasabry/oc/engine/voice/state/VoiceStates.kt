@@ -2,6 +2,7 @@ package io.github.eslamasabry.oc.engine.voice.state
 
 import io.github.eslamasabry.oc.core.common.MediaProblem
 import io.github.eslamasabry.oc.engine.voice.language.VoiceLanguage
+import io.github.eslamasabry.oc.engine.voice.prefs.VoicePause
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
 import kotlin.jvm.JvmInline
@@ -94,6 +95,7 @@ public data class ModelPacksState(
     val selected: PackId = PackId("base"),
     val language: VoiceLanguage = VoiceLanguage.Auto,
     val autoSend: Boolean = false,
+    val pause: VoicePause = VoicePause.Short,
     /** `voice.read_aloud_natural`: true only once the natural voice is installed. */
     val naturalVoice: Boolean = false,
     val job: PackJob? = null,

@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.engine.voice.language.VoiceLanguage
 import io.github.eslamasabry.oc.engine.voice.models.SetupNetwork
+import io.github.eslamasabry.oc.engine.voice.prefs.VoicePause
 import io.github.eslamasabry.oc.engine.voice.state.PackStatus
 import io.github.eslamasabry.oc.feature.voice.presentation.PackRowUi
 import io.github.eslamasabry.oc.feature.voice.presentation.SpeechEngineKind
@@ -95,6 +96,12 @@ import io.github.eslamasabry.oc.ui.words.res.voiceAutoSetupMobileData
 import io.github.eslamasabry.oc.ui.words.res.voiceInputUnavailable
 import io.github.eslamasabry.oc.ui.words.res.voiceNativeNaturalNeedsEngine
 import io.github.eslamasabry.oc.ui.words.res.voiceNativePartial
+import io.github.eslamasabry.oc.ui.words.res.voiceNativePauseLength
+import io.github.eslamasabry.oc.ui.words.res.voiceNativePauseLong
+import io.github.eslamasabry.oc.ui.words.res.voiceNativePauseMedium
+import io.github.eslamasabry.oc.ui.words.res.voiceNativePauseShort
+import io.github.eslamasabry.oc.ui.words.res.voiceNativeStopOnPauseDetail
+import io.github.eslamasabry.oc.ui.words.res.voiceNativeStopOnPauseTitle
 import io.github.eslamasabry.oc.ui.words.res.voiceSetupBusyReason
 import io.github.eslamasabry.oc.ui.words.res.voiceSetupDeletePack
 import io.github.eslamasabry.oc.ui.words.res.voiceSetupDownloadSize
@@ -104,8 +111,6 @@ import io.github.eslamasabry.oc.ui.words.res.voiceSetupModelLabel
 import io.github.eslamasabry.oc.ui.words.res.voiceSetupNotDownloaded
 import io.github.eslamasabry.oc.ui.words.res.voiceSetupRedownloadPack
 import io.github.eslamasabry.oc.ui.words.res.voiceSetupSubtitle
-import io.github.eslamasabry.oc.ui.words.res.vpttAutoSendDetailShort
-import io.github.eslamasabry.oc.ui.words.res.vpttAutoSendTitle
 import io.github.eslamasabry.oc.ui.words.res.vpttLanguageDetectDetail
 import io.github.eslamasabry.oc.ui.words.res.vpttLanguageFollowAppDetail
 import org.jetbrains.compose.resources.stringResource
@@ -113,7 +118,7 @@ import org.jetbrains.compose.resources.stringResource
 /**
  * Settings › Voice typing (plan 07 I11, Flutter `VoiceSettingsScreen`): what types (the phone's
  * recognizer or the offline model), the speech models with download, verification, download again
- * and delete, the transcription language, "Send when I stop talking" (off by default) and the
+ * and delete, the transcription language, "Stop when I stop talking" (off by default) and the
  * read-aloud voice.
  */
 @Composable
@@ -208,17 +213,7 @@ public fun VoiceSettingsScreen(state: VoiceSettingsUi, actions: VoiceSettingsPre
             }
             Models(state, actions)
             Language(state, actions, gutter)
-            Spacer(Modifier.height(LocalKitTokens.current.sectionGap.dp))
-            KitRowGroup {
-                KitSwitchRow(
-                    title = stringResource(Res.string.vpttAutoSendTitle),
-                    checked = state.autoSend,
-                    // P-026: two lines at most; the old sentence ran to three.
-                    supporting = stringResource(Res.string.vpttAutoSendDetailShort),
-                    onCheckedChange = actions::setAutoSend,
-                    modifier = Modifier.testTag("voice-auto-send"),
-                )
-            }
+            StopOnPause(state, actions, gutter)
             ReadAloudVoice(state, actions)
             }
         }
@@ -259,6 +254,36 @@ private fun DownloadProblem(
             label = stringResource(Res.string.kitDetails),
             copyLabel = stringResource(Res.string.kitCopyDetails),
             notes = listOf(stringResource(Res.string.voiceDownloadDetailCode, problem.name)),
+        )
+    }
+}
+
+@Composable
+private fun StopOnPause(state: VoiceSettingsUi, actions: VoiceSettingsPresenter, gutter: Modifier) {
+    Spacer(Modifier.height(LocalKitTokens.current.sectionGap.dp))
+    KitRowGroup {
+        KitSwitchRow(
+            title = stringResource(Res.string.voiceNativeStopOnPauseTitle),
+            checked = state.autoSend,
+            supporting = stringResource(Res.string.voiceNativeStopOnPauseDetail),
+            onCheckedChange = actions::setAutoSend,
+            modifier = Modifier.testTag("voice-auto-send"),
+        )
+    }
+    if (state.autoSend && state.engine == SpeechEngineKind.OfflineModel) {
+        val pauseLabel = stringResource(Res.string.voiceNativePauseLength)
+        KitSectionLabel(pauseLabel, gapBefore = Space.S3.dp)
+        KitSegmented(
+            segments =
+                listOf(
+                    KitSegment(VoicePause.Short, stringResource(Res.string.voiceNativePauseShort)),
+                    KitSegment(VoicePause.Medium, stringResource(Res.string.voiceNativePauseMedium)),
+                    KitSegment(VoicePause.Long, stringResource(Res.string.voiceNativePauseLong)),
+                ),
+            selected = state.pause,
+            semanticsLabel = pauseLabel,
+            onChange = actions::setPause,
+            modifier = gutter.testTag("voice-pause-length"),
         )
     }
 }

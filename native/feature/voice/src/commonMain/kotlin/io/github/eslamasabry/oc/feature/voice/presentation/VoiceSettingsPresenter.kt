@@ -7,6 +7,7 @@ import io.github.eslamasabry.oc.engine.voice.language.VoiceLanguage
 import io.github.eslamasabry.oc.engine.voice.models.DeviceProbeResult
 import io.github.eslamasabry.oc.engine.voice.models.ModelPackSpec
 import io.github.eslamasabry.oc.engine.voice.models.SetupNetwork
+import io.github.eslamasabry.oc.engine.voice.prefs.VoicePause
 import io.github.eslamasabry.oc.engine.voice.state.ModelPacksState
 import io.github.eslamasabry.oc.engine.voice.state.PackId
 import io.github.eslamasabry.oc.engine.voice.state.PackJobPhase
@@ -94,6 +95,7 @@ public data class VoiceSettingsUi(
     val language: VoiceLanguage = VoiceLanguage.Auto,
     val languagePicking: Boolean = false,
     val autoSend: Boolean = false,
+    val pause: VoicePause = VoicePause.Short,
     val natural: NaturalVoiceUi? = null,
     val confirm: VoiceConfirm? = null,
 ) {
@@ -108,7 +110,7 @@ public data class VoiceSettingsUi(
  * Settings › Voice typing (Flutter `VoiceSettingsScreen` + `NaturalVoiceSection`, plan 10 §7.8):
  * choose a speech model (a tap only chooses; the one primary action downloads it), see the download
  * and the SHA-256 verification with Cancel, download again or delete, pick the transcription
- * language, turn "Send when I stop talking" on or off (off by default), and choose the read-aloud
+ * language, turn "Stop when I stop talking" on or off (off by default), and choose the read-aloud
  * voice. A download keeps running when the page closes.
  */
 public class VoiceSettingsPresenter(
@@ -185,6 +187,7 @@ public class VoiceSettingsPresenter(
                     },
                 language = s.language,
                 autoSend = s.autoSend,
+                pause = s.pause,
                 natural =
                     NaturalVoiceUi(
                         bytes = natural.totalBytes,
@@ -303,6 +306,10 @@ public class VoiceSettingsPresenter(
 
     public fun setAutoSend(on: Boolean) {
         act { it.setAutoSend(on) }
+    }
+
+    public fun setPause(choice: VoicePause) {
+        act { it.setPause(choice) }
     }
 
     /** false = the phone's voice; true = the natural voice (downloads it first when missing). */
