@@ -82,10 +82,6 @@ internal interface JourneyTestGraph : ViewModelGraph, AgentsPageStandIns {
     @Provides @SingleIn(AppScope::class)
     fun pacer(): Pacer = DefaultPacer(MutableStateFlow(Visibility.Foreground))
 
-    @Provides
-    fun chatEnvironment(redactor: Redactor, dispatchers: AppDispatchers): KitChatEnvironment =
-        KitChatEnvironment(redactor, dispatchers)
-
     @Provides @IntoSet fun backend(world: JourneyWorld): GatewayFactory = world.gateways
 
     @Provides fun feed(world: JourneyWorld): ConversationsFeed = world.feed
