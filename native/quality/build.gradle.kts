@@ -19,6 +19,8 @@ dependencies {
         ":core:common", ":core:security", ":core:model", ":core:domain", ":core:testing",
         ":engine:connection", ":engine:transcript", ":ui:routes", ":ui:kit", ":ui:shell", ":feature:chats",
         ":ui:kit-chat", ":feature:chat", ":engine:composer", // P3: the headless transcript stream test (K1 forbids test imports in features)
+        // The Level 1 journeys (journeys/): the Agents page and the real OpenCode auto-updater join the app graph.
+        ":feature:agents", ":engine:runtime",
     ).forEach { testImplementation(project(it)) }
     testImplementation(libs.compose.foundation)
     testImplementation(libs.metrox.viewmodel)
