@@ -81,27 +81,25 @@ class WidgetCardRenderTest {
     @Test fun `B-ANDR-131 every size that offers Allow offers Deny beside it, whole and named`() {
         // "Run ls?" is short enough for the 4x1 strip to answer as well as the cards.
         for (fixture in listOf(WidgetFixtures.needs(), WidgetFixtures.needs(command = "ls"))) {
-            for ((name, size) in SIZES) {
-                val v = render(fixture, size.first, size.second, null)
-                assertEquals("$name: Allow and Deny come together", shown(v, R.id.wc_allow), shown(v, R.id.wc_deny))
-                if (!shown(v, R.id.wc_deny)) continue
-                assertEquals("Deny", text(v, R.id.wc_deny))
-                assertEquals(
-                    "Deny: Neon brick breaker",
-                    v.findViewById<View>(R.id.wc_deny).contentDescription.toString(),
-                )
-                for (id in listOf(R.id.wc_allow, R.id.wc_deny, R.id.wc_open_text)) {
-                    if (shown(v, id)) WidgetTaps.assertWhole(v, id, name)
-                }
-                // The question being answered is on screen whole beside the answers.
-                val title = v.findViewById<TextView>(R.id.wc_title)
-                assertTrue("$name: question is cut", title.layout.getEllipsisCount(title.layout.lineCount - 1) == 0)
-            }
+            for ((name, size) in SIZES) assertDenyBesideAllow(render(fixture, size.first, size.second, null), name)
         }
         val short = WidgetFixtures.needs(command = "ls")
-        for ((name, size) in listOf("2x2" to (CARD_W to CARD_H), "4x2" to (WIDE_W to WIDE_H), "4x1" to (WIDE_W to 96))) {
+        for ((name, size) in ANSWER_SIZES) {
             assertTrue("$name answers", shown(render(short, size.first, size.second, "deny-$name"), R.id.wc_deny))
         }
+    }
+
+    private fun assertDenyBesideAllow(v: View, name: String) {
+        assertEquals("$name: Allow and Deny come together", shown(v, R.id.wc_allow), shown(v, R.id.wc_deny))
+        if (!shown(v, R.id.wc_deny)) return
+        assertEquals("Deny", text(v, R.id.wc_deny))
+        assertEquals("Deny: Neon brick breaker", v.findViewById<View>(R.id.wc_deny).contentDescription.toString())
+        for (id in listOf(R.id.wc_allow, R.id.wc_deny, R.id.wc_open_text)) {
+            if (shown(v, id)) WidgetTaps.assertWhole(v, id, name)
+        }
+        // The question being answered is on screen whole beside the answers.
+        val title = v.findViewById<TextView>(R.id.wc_title)
+        assertTrue("$name: question is cut", title.layout.getEllipsisCount(title.layout.lineCount - 1) == 0)
     }
 
     @Test fun `B-ANDR-131 a narrow card keeps Allow and Deny and the card itself opens the conversation`() {
@@ -116,7 +114,7 @@ class WidgetCardRenderTest {
     }
 
     @Test fun `B-ANDR-131 Deny refuses the exact request on the card and the strip`() {
-        for ((name, size) in listOf("4x2" to (WIDE_W to WIDE_H), "2x2" to (CARD_W to CARD_H), "4x1" to (WIDE_W to 96))) {
+        for ((name, size) in ANSWER_SIZES) {
             val v = render(WidgetFixtures.needs(command = "ls"), size.first, size.second, null)
             val deny = WidgetTaps.payload(v, R.id.wc_deny)
             assertEquals(name, "reject", deny.getString("action"))
@@ -333,6 +331,8 @@ class WidgetCardRenderTest {
             "4x1" to (WIDE_W to 96),
             "2x1" to (CARD_W to 96),
         )
+        /** The sizes that answer a short request from the widget: both cards and the strip. */
+        val ANSWER_SIZES = listOf("2x2" to (CARD_W to CARD_H), "4x2" to (WIDE_W to WIDE_H), "4x1" to (WIDE_W to 96))
         // The old images' pixel sizes at 420dpi (2.625): 462x586, 966x272, 966x1214. The 4x2 entry's
         // image is the Conversations widget's (TwoWidgetsRenderTest).
         val PREVIEWS: Map<String, Pair<() -> JSONObject, Pair<Int, Int>>> = linkedMapOf(

@@ -12,18 +12,24 @@ import android.widget.TextView
  */
 internal object WidgetReadable {
     fun whole(context: Context, views: RemoteViews, frame: SessionWidgetFrame, textId: Int): Boolean {
-        val root = views.apply(context, null)
         val density = context.resources.displayMetrics.density
         val scale = context.resources.configuration.fontScale.coerceAtLeast(1f)
         val width = (frame.widthDp * density).toInt()
         val height = (frame.effectiveHeightDp * scale * density).toInt()
-        if (width <= 0 || height <= 0) return false
+        return width > 0 && height > 0 && drawnWhole(laidOut(context, views, width, height).findViewById(textId))
+    }
+
+    private fun laidOut(context: Context, views: RemoteViews, width: Int, height: Int): View {
+        val root = views.apply(context, null)
         root.measure(
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
         )
         root.layout(0, 0, width, height)
-        val text = root.findViewById<TextView>(textId)
+        return root
+    }
+
+    private fun drawnWhole(text: TextView): Boolean {
         val layout = text.layout ?: return false
         val visible = android.graphics.Rect()
         return text.visibility == View.VISIBLE &&

@@ -71,28 +71,33 @@ internal class WidgetStripBinder(private val env: WidgetRowEnv, private val text
         views.setTextViewText(R.id.wc_title, if (needs) ask.question else m.title)
         stripState(views, m)
         if (needs && readable && m.can("allowOnce")) {
-            views.setViewVisibility(R.id.wc_allow, View.VISIBLE)
-            views.setTextViewText(R.id.wc_allow, env.str(R.string.widget_v2_allow_short))
-            views.setContentDescription(R.id.wc_allow, env.str(R.string.widget_allow_for, m.title))
-            views.setOnClickPendingIntent(R.id.wc_allow, env.action(m, "allowOnce"))
-            views.show(R.id.wc_deny, deny)
-            if (deny) {
-                views.setTextViewText(R.id.wc_deny, env.str(R.string.widget_v2_deny))
-                views.setContentDescription(R.id.wc_deny, env.str(R.string.widget_deny_for, m.title))
-                views.setOnClickPendingIntent(R.id.wc_deny, env.action(m, "reject"))
-            }
-            // The estimate can be generous; the question as drawn must be whole beside the answers.
-            if (!WidgetReadable.whole(env.context, views, frame, R.id.wc_title)) {
-                for (id in listOf(R.id.wc_allow, R.id.wc_deny)) {
-                    views.setViewVisibility(id, View.GONE)
-                    views.setOnClickPendingIntent(id, null)
-                }
-            }
+            answers(views, m, frame, deny)
         } else if (!needs && !env.settings && m.lead != WidgetLayoutPolicy.Lead.OFFLINE) {
             views.setViewVisibility(R.id.wc_mic, View.VISIBLE)
             views.setContentDescription(R.id.wc_mic, env.str(R.string.widget_v2_voice))
             val working = m.lead == WidgetLayoutPolicy.Lead.WORKING
             views.setOnClickPendingIntent(R.id.wc_mic, if (working) env.micIntent(m) else env.newConversationIntent())
+        }
+    }
+
+    /** Allow, and Deny beside it; neither when the question as drawn is not whole beside them. */
+    private fun answers(views: RemoteViews, m: WidgetRowModel, frame: SessionWidgetFrame, deny: Boolean) {
+        views.setViewVisibility(R.id.wc_allow, View.VISIBLE)
+        views.setTextViewText(R.id.wc_allow, env.str(R.string.widget_v2_allow_short))
+        views.setContentDescription(R.id.wc_allow, env.str(R.string.widget_allow_for, m.title))
+        views.setOnClickPendingIntent(R.id.wc_allow, env.action(m, "allowOnce"))
+        views.show(R.id.wc_deny, deny)
+        if (deny) {
+            views.setTextViewText(R.id.wc_deny, env.str(R.string.widget_v2_deny))
+            views.setContentDescription(R.id.wc_deny, env.str(R.string.widget_deny_for, m.title))
+            views.setOnClickPendingIntent(R.id.wc_deny, env.action(m, "reject"))
+        }
+        // The estimate can be generous; the question as drawn must be whole beside the answers.
+        if (!WidgetReadable.whole(env.context, views, frame, R.id.wc_title)) {
+            for (id in listOf(R.id.wc_allow, R.id.wc_deny)) {
+                views.setViewVisibility(id, View.GONE)
+                views.setOnClickPendingIntent(id, null)
+            }
         }
     }
 
