@@ -221,10 +221,10 @@ class InlineTextSelectTest {
     fun `B-CHAT-163-01 a long-press on a reply's words selects them and opens no menu`() =
         kitUiTest(WIDTH, HEIGHT) {
             val p = show(*settled())
-            picture("01-before-hold")
+            picture("reply-hold-before-360dp")
             onNodeWithText(REPLY, useUnmergedTree = true).performTouchInput { longClick() }
             waitForIdle()
-            picture("01-after-hold-selects")
+            picture("reply-hold-after-360dp")
             assertEquals(null, p.current().menu, "a hold on the words is for selecting them, not the menu")
             onAllNodesWithText("Copy message text").assertCountEquals(0)
         }
@@ -327,14 +327,14 @@ class InlineTextSelectTest {
                 up()
             }
             waitForIdle()
-            picture("07-reply-extended-toolbar")
+            picture("quote-before-360dp")
             assertEquals("docs folder", selectedSubstring(REPLY), "dragging extends selection across words")
             onNodeWithText("Quote").performClick()
             waitForIdle()
             assertEquals("docs folder", p.current().quote?.text, "the quote holds the extended phrase")
             onNodeWithTag("chat-quote-chip", useUnmergedTree = true).assertExists("composer quote bar shows")
             onNodeWithText("docs folder", useUnmergedTree = true).assertExists("composer shows exact quoted words")
-            picture("07-composer-quote-bar")
+            picture("quote-after-360dp")
         }
 
     @Test
@@ -346,21 +346,23 @@ class InlineTextSelectTest {
             val p = show(attached, block("u1", "a1", "p", 0, REPLY), footer("u1"), quoted = EARLIER_WORD)
             val bubble = onNodeWithTag(PROMPT_BUBBLE_TAG, useUnmergedTree = true).getBoundsInRoot()
             val at = wordIn(PROMPT, "docs")
+            picture("prompt-hold-before-360dp")
             onNodeWithText(PROMPT, useUnmergedTree = true).performTouchInput { longClick(at) }
             waitForIdle()
-            picture("08-prompt-held-toolbar")
+            picture("prompt-hold-after-360dp")
             assertEquals("docs", selectedSubstring(PROMPT), "the held word in the prompt is selected")
             onNodeWithTag(PROMPT_BUBBLE_TAG, useUnmergedTree = true).assertExists("the bubble stays while held")
             assertEquals(bubble, onNodeWithTag(PROMPT_BUBBLE_TAG, useUnmergedTree = true).getBoundsInRoot())
             onNodeWithContentDescription("File, notes.md", useUnmergedTree = true)
                 .assertExists("attachments stay intact while selecting")
             onNodeWithText("Copy").assertExists("Copy shows as the finger lifts")
+            picture("prompt-quote-before-360dp")
             onNodeWithText("Quote").performClick()
             waitForIdle()
             assertEquals("docs", p.current().quote?.text, "Quote holds the held word")
             onNodeWithTag("chat-quote-chip", useUnmergedTree = true).assertExists("composer quote chip shows")
             onNodeWithText("docs", useUnmergedTree = true).assertExists("composer displays the exact quoted word")
-            picture("08-composer-quote-bar")
+            picture("prompt-quote-after-360dp")
         }
 
     @Test
@@ -370,9 +372,10 @@ class InlineTextSelectTest {
             show(prompt("u1", PROMPT), block("u1", "a1", "p", 0, WRAPPED), footer("u1"), outside = outside)
             val words = onNodeWithText(WRAPPED, useUnmergedTree = true).getBoundsInRoot()
             val at = wordIn(WRAPPED, "release")
+            picture("wrapped-reply-hold-before-360dp")
             onNodeWithText(WRAPPED, useUnmergedTree = true).performTouchInput { longClick(at) }
             waitForIdle()
-            picture("09-reply-held-toolbar")
+            picture("wrapped-reply-hold-after-360dp")
             assertEquals("release", selectedSubstring(WRAPPED), "the held word in the wrapped reply is selected")
             assertEquals(words, onNodeWithText(WRAPPED, useUnmergedTree = true).getBoundsInRoot(), "words stay put")
             onNodeWithText("Quote").assertExists("Quote shows as the finger lifts")
