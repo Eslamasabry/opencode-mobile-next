@@ -123,7 +123,12 @@ class AgentRemovalFlowTest {
                             state.value.agents
                                 .map {
                                     if (it.id == id)
-                                        it.copy(status = PhoneAgentStatus.NotInstalled, removable = false)
+                                        it.copy(
+                                            status = PhoneAgentStatus.NotInstalled,
+                                            removable = false,
+                                            installable = true,
+                                            supportedInstallation = true,
+                                        )
                                     else it
                                 }
                                 .toPersistentList()
