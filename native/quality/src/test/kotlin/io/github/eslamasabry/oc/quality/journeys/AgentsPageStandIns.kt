@@ -1,6 +1,8 @@
 package io.github.eslamasabry.oc.quality.journeys
 
+import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.Provides
+import io.github.eslamasabry.oc.core.domain.RemoteTerminalRenderer
 import io.github.eslamasabry.oc.feature.agents.hub.AgentComputer
 import io.github.eslamasabry.oc.feature.agents.hub.AgentComputers
 import io.github.eslamasabry.oc.feature.agents.hub.AgentsHubConnection
@@ -18,6 +20,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * server to switch to, and no sign-in terminal: a journey that reaches one of those has left its path.
  */
 interface AgentsPageStandIns {
+    /** The remote terminal's renderers: the phone contributes its own; none here (declared by :feature:agenttools). */
+    @Multibinds(allowEmpty = true) val remoteTerminalRenderers: Set<RemoteTerminalRenderer>
+
     @Provides fun agentsHub(): AgentsHubConnection = JourneyHub
 
     @Provides
