@@ -16,8 +16,8 @@ private const val COMMAND_MAX_LINES = 2
  * The adaptive card (widget_card.xml), every size from 2x2 up. It shows the one thing that
  * matters now, in this order: a request that needs the person (the question, the exact command,
  * Allow once, and Deny on a wide card, where the widget can answer it, else Open); a working
- * turn (its title and one live line); else the last conversation and a quiet New conversation field. Taller sizes add the
- * other conversations as rows; nothing else changes with the size.
+ * turn (its title and one live line); else the last conversation and a quiet New conversation
+ * field. Taller sizes add the other conversations as rows; nothing else changes with the size.
  */
 internal class WidgetCardBinder(private val env: WidgetRowEnv, private val text: WidgetRowText) {
     private val g = env.g
@@ -144,16 +144,19 @@ internal class WidgetCardBinder(private val env: WidgetRowEnv, private val text:
         val stale = m.lead == WidgetLayoutPolicy.Lead.WORKING && !m.ticking && !env.settings
         v.show(R.id.wc_buttons, needs || team || stale)
         v.show(R.id.wc_field, !(needs || team || stale))
-        if (needs || team || stale) {
-            val allow = needs && commandShown && m.can("allowOnce")
-            // Deny only where three answers fit: never on a narrow card.
-            answers(v, m, Answers(allow, allow && !narrow && m.can("reject"), team), narrow)
-        } else {
-            quietField(v, m)
-        }
+        if (needs || team || stale) answers(v, m, Answers.of(m, needs && commandShown, team, narrow), narrow)
+        else quietField(v, m)
     }
 
-    private class Answers(val allow: Boolean, val deny: Boolean, val team: Boolean)
+    private class Answers(val allow: Boolean, val deny: Boolean, val team: Boolean) {
+        companion object {
+            /** Deny only beside Allow, and only where three answers fit: never on a narrow card. */
+            fun of(m: WidgetRowModel, answerable: Boolean, team: Boolean, narrow: Boolean): Answers {
+                val allow = answerable && m.can("allowOnce")
+                return Answers(allow, allow && !narrow && m.can("reject"), team)
+            }
+        }
+    }
 
     /**
      * Allow once (or the AI Team step) in mint, Deny beside Allow on a wide card, then Open; Open
