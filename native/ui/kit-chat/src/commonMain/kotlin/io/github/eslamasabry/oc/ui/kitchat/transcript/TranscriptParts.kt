@@ -11,7 +11,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -32,9 +31,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.ui.kitchat.code.CodeOverflow
-import io.github.eslamasabry.oc.ui.kitchat.markdown.InlineTextSlot
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitLiveSelectionScope
-import io.github.eslamasabry.oc.ui.kitchat.markdown.LocalKitInlineTexts
+import io.github.eslamasabry.oc.ui.kitchat.markdown.rememberInlineTextSlot
 import io.github.eslamasabry.oc.ui.kitchat.code.KitCodeColors
 import io.github.eslamasabry.oc.ui.kitchat.code.codeChunkFrame
 import io.github.eslamasabry.oc.ui.kitchat.code.codeChunkStyle
@@ -121,23 +119,15 @@ public fun KitReplyBlock(
         if (motion == KitMotionLevel.Full)
             m = m.preferredFrameRate(FrameRateCategory.High) // §8.5, only while live
     }
-    val inlineTexts = LocalKitInlineTexts.current
-    val inlineSlot = remember { InlineTextSlot() }
-    DisposableEffect(inlineTexts, live) {
-        if (!live && inlineTexts != null) {
-            inlineTexts.register(inlineSlot)
-            onDispose { inlineTexts.unregister(inlineSlot) }
-        } else onDispose {}
-    }
+    val inlineSlot = rememberInlineTextSlot(active = !live)
     val baseTextMod = if (revealing) Modifier.kitFreshFade({ holder.layout }, reveal) else Modifier
     val textModifier =
-        if (!live && inlineTexts != null) baseTextMod.onGloballyPositioned { inlineSlot.coordinates = it }
-        else baseTextMod
-    val onLayout = { it: TextLayoutResult ->
-        holder.layout = it
-        inlineSlot.layout = it
-        inlineSlot.text = visible
-        registry.laidOut(it.layoutInput.text.length)
+        if (inlineSlot != null) baseTextMod.onGloballyPositioned { inlineSlot.coordinates = it } else baseTextMod
+    val onLayout = { laid: TextLayoutResult ->
+        holder.layout = laid
+        inlineSlot?.layout = laid
+        inlineSlot?.text = visible
+        registry.laidOut(laid.layoutInput.text.length)
     }
     // Issue 163: a block still streaming is not selectable (the Compose selection-while-streaming issue, §7.8).
     // P-002: a fence's rows draw on the settled code chunk's own surface (null style: the code look).

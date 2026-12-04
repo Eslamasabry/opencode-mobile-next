@@ -25,8 +25,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import io.github.eslamasabry.oc.ui.kitchat.ChatTestTheme
 import io.github.eslamasabry.oc.ui.kitchat.transcript.KitMessageActions
-import io.github.eslamasabry.oc.ui.kitchat.transcript.KitSelectionHost
-import io.github.eslamasabry.oc.ui.kitchat.transcript.LocalKitSelectionHost
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlin.test.Test

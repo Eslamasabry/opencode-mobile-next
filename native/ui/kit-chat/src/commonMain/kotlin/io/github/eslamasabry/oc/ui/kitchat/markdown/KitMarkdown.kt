@@ -305,15 +305,56 @@ internal data class InlineSelection(
             ?: fallbackOrigin
 }
 
+/** Coordinates inline selection across rows so starting one selection clears any previous row's selection. */
+public class KitSelectionHost {
+    private var activeClear: (() -> Unit)? = null
+
+    /** Dismisses whichever message row currently holds an inline selection, if any. */
+    public fun clear() {
+        val prev = activeClear
+        activeClear = null
+        prev?.invoke()
+    }
+
+    internal fun claim(clearMine: () -> Unit) {
+        if (activeClear !== clearMine) {
+            activeClear?.invoke()
+            activeClear = clearMine
+        }
+    }
+
+    internal fun release(clearMine: () -> Unit) {
+        if (activeClear === clearMine) activeClear = null
+    }
+}
+
+/** Optional transcript-level host for clearing an active inline selection when another row is held or tapped. */
+public val LocalKitSelectionHost: ProvidableCompositionLocal<KitSelectionHost?> = staticCompositionLocalOf { null }
+
+/** Registers a settled [InlineTextSlot] with [LocalKitInlineTexts] while [active] is true; null otherwise. */
+@Composable
+internal fun rememberInlineTextSlot(active: Boolean = true, key: Any = Unit): InlineTextSlot? {
+    val registry = LocalKitInlineTexts.current
+    val slot = remember(key) { InlineTextSlot() }
+    DisposableEffect(registry, active, slot) {
+        if (active && registry != null) {
+            registry.register(slot)
+            onDispose { registry.unregister(slot) }
+        } else onDispose {}
+    }
+    return if (active && registry != null) slot else null
+}
+
 /** Word range under [local] (text-local px) in [layout]; trims spaces and falls back to an adjacent word or all. */
 internal fun wordRangeAt(text: String, layout: TextLayoutResult, local: Offset): TextRange {
     if (text.isEmpty()) return TextRange.Zero
     val raw = layout.getOffsetForPosition(local).coerceIn(0, text.length)
     val probe = if (raw == text.length) text.length - 1 else raw
-    trimmedWord(text, layout, probe)?.let { return it }
-    if (probe > 0) trimmedWord(text, layout, probe - 1)?.let { return it }
-    if (probe + 1 < text.length) trimmedWord(text, layout, probe + 1)?.let { return it }
-    return TextRange(0, text.length)
+    val hit =
+        trimmedWord(text, layout, probe)
+            ?: (if (probe > 0) trimmedWord(text, layout, probe - 1) else null)
+            ?: (if (probe + 1 < text.length) trimmedWord(text, layout, probe + 1) else null)
+    return hit ?: TextRange(0, text.length)
 }
 
 private fun trimmedWord(text: String, layout: TextLayoutResult, offset: Int): TextRange? {
@@ -546,15 +587,20 @@ private fun SelectionHandlePopup(
                 },
             contentAlignment = Alignment.TopCenter,
         ) {
-            Canvas(Modifier.size(HANDLE_DRAW_DP.dp)) {
-                val cx = size.width / 2f
-                val stem = 3.dp.toPx()
-                val radius = 5.5.dp.toPx()
-                drawRect(colors.accent, Offset(cx - 1.dp.toPx(), 0f), Size(2.dp.toPx(), stem + radius))
-                drawCircle(colors.ground, radius + 1.5.dp.toPx(), Offset(cx, stem + radius))
-                drawCircle(colors.accent, radius, Offset(cx, stem + radius))
-            }
+            HandlePin(colors)
         }
+    }
+}
+
+@Composable
+private fun HandlePin(colors: KitColors) {
+    Canvas(Modifier.size(HANDLE_DRAW_DP.dp)) {
+        val cx = size.width / 2f
+        val stem = 3.dp.toPx()
+        val radius = 5.5.dp.toPx()
+        drawRect(colors.accent, Offset(cx - 1.dp.toPx(), 0f), Size(2.dp.toPx(), stem + radius))
+        drawCircle(colors.ground, radius + 1.5.dp.toPx(), Offset(cx, stem + radius))
+        drawCircle(colors.accent, radius, Offset(cx, stem + radius))
     }
 }
 
@@ -1151,14 +1197,7 @@ public fun KitMarkdownTable(
                                     KitAlign.End -> TextAlign.End
                                     else -> TextAlign.Start
                                 }
-                            val inlineTexts = LocalKitInlineTexts.current
-                            val cellSlot = remember(r, c) { InlineTextSlot() }
-                            DisposableEffect(inlineTexts, cellSlot) {
-                                if (inlineTexts != null) {
-                                    inlineTexts.register(cellSlot)
-                                    onDispose { inlineTexts.unregister(cellSlot) }
-                                } else onDispose {}
-                            }
+                            val cellSlot = rememberInlineTextSlot(key = r to c)
                             BasicText(
                                 shownCells[r][c],
                                 Modifier.then(
@@ -1171,14 +1210,17 @@ public fun KitMarkdownTable(
                                         if (r > 0) drawRect(colors.hairline, Offset.Zero, Size(size.width, 1f))
                                     }
                                     .padding(horizontal = Space.S3.dp, vertical = Space.S2.dp)
-                                    .onGloballyPositioned { cellSlot.coordinates = it },
+                                    .then(
+                                        if (cellSlot != null) Modifier.onGloballyPositioned { cellSlot.coordinates = it }
+                                        else Modifier
+                                    ),
                                 style =
                                     (if (r == 0) style.copy(fontWeight = FontWeight.SemiBold)
                                         else style)
                                         .copy(textAlign = align),
                                 onTextLayout = {
-                                    cellSlot.layout = it
-                                    cellSlot.text = shownCells[r][c].text
+                                    cellSlot?.layout = it
+                                    cellSlot?.text = shownCells[r][c].text
                                 },
                             )
                         }
@@ -1472,24 +1514,18 @@ private fun MdText(
             LayoutDirection.Ltr -> style.copy(textDirection = TextDirection.Ltr)
             null -> style
         }
-    val inlineTexts = LocalKitInlineTexts.current
-    val inlineSlot = remember { InlineTextSlot() }
-    DisposableEffect(inlineTexts, live) {
-        if (!live && inlineTexts != null) {
-            inlineTexts.register(inlineSlot)
-            onDispose { inlineTexts.unregister(inlineSlot) }
-        } else onDispose {}
-    }
+    val inlineSlot = rememberInlineTextSlot(active = !live)
+    val placed = if (inlineSlot != null) Modifier.onGloballyPositioned { inlineSlot.coordinates = it } else Modifier
     Box(m) {
         BasicText(
             text = visible,
             style = directed,
             onTextLayout = {
                 holder.layout = it
-                inlineSlot.layout = it
-                inlineSlot.text = visible.text
+                inlineSlot?.layout = it
+                inlineSlot?.text = visible.text
             },
-            modifier = Modifier.fillMaxWidth().onGloballyPositioned { inlineSlot.coordinates = it }.then(textModifier),
+            modifier = Modifier.fillMaxWidth().then(placed).then(textModifier),
         )
     }
 }

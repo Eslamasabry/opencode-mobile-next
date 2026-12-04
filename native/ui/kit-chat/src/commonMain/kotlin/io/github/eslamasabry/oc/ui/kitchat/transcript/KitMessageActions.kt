@@ -10,13 +10,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -70,39 +68,15 @@ import io.github.eslamasabry.oc.ui.kitchat.markdown.InlineOverlayCallbacks
 import io.github.eslamasabry.oc.ui.kitchat.markdown.InlineSelection
 import io.github.eslamasabry.oc.ui.kitchat.markdown.InlineSelectionOverlay
 import io.github.eslamasabry.oc.ui.kitchat.markdown.InlineTextRegistry
+import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectionHost
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectionRegion
 import io.github.eslamasabry.oc.ui.kitchat.markdown.LocalKitInlineTexts
 import io.github.eslamasabry.oc.ui.kitchat.markdown.LocalKitSelectionCopy
+import io.github.eslamasabry.oc.ui.kitchat.markdown.LocalKitSelectionHost
 import io.github.eslamasabry.oc.ui.kitchat.markdown.chosenInlineWords
 import io.github.eslamasabry.oc.ui.kitchat.markdown.isInlineCopyShortcut
 import io.github.eslamasabry.oc.ui.kitchat.markdown.wordRangeAt
 import kotlin.math.roundToInt
-
-/** Coordinates inline selection across rows so starting one selection clears any previous row's selection. */
-public class KitSelectionHost {
-    private var activeClear: (() -> Unit)? = null
-
-    /** Dismisses whichever message row currently holds an inline selection, if any. */
-    public fun clear() {
-        val prev = activeClear
-        activeClear = null
-        prev?.invoke()
-    }
-
-    internal fun claim(clearMine: () -> Unit) {
-        if (activeClear !== clearMine) {
-            activeClear?.invoke()
-            activeClear = clearMine
-        }
-    }
-
-    internal fun release(clearMine: () -> Unit) {
-        if (activeClear === clearMine) activeClear = null
-    }
-}
-
-/** Optional transcript-level host for clearing an active inline selection when another row is held or tapped. */
-public val LocalKitSelectionHost: ProvidableCompositionLocal<KitSelectionHost?> = staticCompositionLocalOf { null }
 
 /**
  * Reading content keeps its natural height and its own link/code interactions. A tap opens the message menu; the
@@ -369,19 +343,26 @@ private class InlineResolveEnv(
             layoutDirection = measure.direction,
         )
 
-    fun faceOrigin(selection: InlineSelection): Offset? {
-        if (selection.slot != null) return null
-        val focus = face.face()
-        if (focus != null && focus.shape != tile) {
-            val padH = with(measure.density) { Space.S3.dp.roundToPx() }
-            val padV = with(measure.density) { BUBBLE_PADDING_VERTICAL.dp.roundToPx() }
-            val x =
-                if (measure.direction == LayoutDirection.Rtl) focus.bounds.right - padH - selection.layout.size.width
-                else focus.bounds.left + padH
-            return Offset(x.toFloat(), (focus.bounds.top + padV).toFloat())
+    fun faceOrigin(selection: InlineSelection): Offset? =
+        when {
+            selection.slot != null -> null
+            else -> {
+                val focus = face.face()
+                if (focus != null && focus.shape != tile) {
+                    val padH = with(measure.density) { Space.S3.dp.roundToPx() }
+                    val padV = with(measure.density) { BUBBLE_PADDING_VERTICAL.dp.roundToPx() }
+                    val x =
+                        if (measure.direction == LayoutDirection.Rtl) {
+                            focus.bounds.right - padH - selection.layout.size.width
+                        } else {
+                            focus.bounds.left + padH
+                        }
+                    Offset(x.toFloat(), (focus.bounds.top + padV).toFloat())
+                } else {
+                    wordsPlace.window(Offset.Zero)
+                }
+            }
         }
-        return wordsPlace.window(Offset.Zero)
-    }
 }
 
 /**

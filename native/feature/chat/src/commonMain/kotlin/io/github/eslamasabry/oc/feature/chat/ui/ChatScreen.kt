@@ -134,10 +134,10 @@ import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMarkdownActions
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMdBlock
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectableText
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectionAction
+import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectionHost
 import io.github.eslamasabry.oc.ui.kitchat.markdown.LocalKitSelectionCopy
+import io.github.eslamasabry.oc.ui.kitchat.markdown.LocalKitSelectionHost
 import io.github.eslamasabry.oc.ui.kitchat.markdown.LocalKitSelectionQuote
-import io.github.eslamasabry.oc.ui.kitchat.transcript.KitSelectionHost
-import io.github.eslamasabry.oc.ui.kitchat.transcript.LocalKitSelectionHost
 import io.github.eslamasabry.oc.ui.kitchat.stream.KitMotionLevel
 import io.github.eslamasabry.oc.ui.kitchat.stream.KitPromptLiftHost
 import io.github.eslamasabry.oc.ui.kitchat.stream.rememberRevealRegistry
