@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 4x1: the same card in one row. The app mark, the one thing that matters now on one line,
-     one state line under it, and Allow and Deny (or the mic) at the end. -->
+     one state line under it, and Allow once (or the mic) at the end. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="horizontal" android:gravity="center_vertical" android:layoutDirection="locale"
@@ -37,9 +37,4 @@
         android:minWidth="84dp" android:paddingStart="16dp" android:paddingEnd="16dp" android:layout_marginStart="10dp"
         android:gravity="center" android:fontFamily="sans-serif-medium" android:textSize="14sp" android:maxLines="1"
         android:background="@drawable/widget_btn_mint_dark" android:textColor="#FF03140B" android:visibility="gone" />
-    <TextView android:id="@+id/wc_deny" android:layout_width="wrap_content" android:layout_height="38dp"
-        android:minWidth="72dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:layout_marginStart="8dp"
-        android:gravity="center" android:fontFamily="sans-serif-medium" android:textSize="14sp" android:maxLines="1"
-        android:text="@string/widget_v2_deny"
-        android:background="@drawable/widget_btn_outline_dark" android:textColor="#FFF3F3F1" android:visibility="gone" />
 </LinearLayout>

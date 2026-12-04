@@ -52,24 +52,58 @@ internal class ConversationsWidgetBinder(
             return v
         }
         val inner = frame.widthDp - SIDE_PADDING_DP
+        // Deny needs room for three answers, counted in text widths so large text drops it too.
+        val fontScale = env.context.resources.configuration.fontScale.coerceAtLeast(1f)
+        val wide = frame.widthDp / fontScale >= DENY_WIDTH_DP
         v.setOnClickPendingIntent(R.id.cv_hero, env.open(hero.session))
         val heroHeight =
             when (hero.lead) {
-                WidgetLayoutPolicy.Lead.NEEDS_YOU -> needs(v, hero, inner)
+                WidgetLayoutPolicy.Lead.NEEDS_YOU -> needs(v, hero, inner, wide)
                 WidgetLayoutPolicy.Lead.WORKING -> working(v, hero)
                 else -> last(v, hero)
             }
         val rows =
             ConversationsWidgetPlan.rows(frame.effectiveHeightDp, heroHeight, sessions.size - 1)
         ConversationsWidgetRows(env).bind(v, sessions.drop(1).take(rows))
-        val askId = if (hero.ask?.optString("file").isNullOrBlank()) R.id.cv_title else R.id.cv_ask
-        if (hero.request && !WidgetReadable.whole(env.context, v, frame, askId)) {
+        if (
+            hero.request && !readableApproval(v, frame, hero.ask?.optString("file").isNullOrBlank())
+        ) {
             // Not readable whole: no answer from here. Deny leaves with Allow and Reply returns.
-            answers(v, hero, false)
+            answers(v, hero, false, wide)
             v.show(R.id.cv_allow_hit, false)
             v.setOnClickPendingIntent(R.id.cv_allow_hit, null)
         }
         return v
+    }
+
+    /** Verify the final RemoteViews too: even two complete lines can be clipped by a short host. */
+    private fun readableApproval(
+        views: RemoteViews,
+        frame: SessionWidgetFrame,
+        inTitle: Boolean,
+    ): Boolean {
+        val root = views.apply(env.context, null)
+        val density = env.context.resources.displayMetrics.density
+        val scale = env.context.resources.configuration.fontScale.coerceAtLeast(1f)
+        val width = (frame.widthDp * density).toInt()
+        val height = (frame.effectiveHeightDp * scale * density).toInt()
+        if (width <= 0 || height <= 0) return false
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+        )
+        root.layout(0, 0, width, height)
+        val text = root.findViewById<TextView>(if (inTitle) R.id.cv_title else R.id.cv_ask)
+        val layout = text.layout ?: return false
+        val visible = android.graphics.Rect()
+        return text.visibility == View.VISIBLE &&
+            text.getGlobalVisibleRect(visible) &&
+            visible.width() >= text.width &&
+            visible.height() >= text.height &&
+            text.height - text.compoundPaddingTop - text.compoundPaddingBottom >= layout.height &&
+            layout.lineCount > 0 &&
+            layout.getLineEnd(layout.lineCount - 1) == text.text.length &&
+            (0 until layout.lineCount).none { layout.getEllipsisCount(it) > 0 }
     }
 
     private fun paintChrome(v: RemoteViews) {
@@ -99,7 +133,7 @@ internal class ConversationsWidgetBinder(
      * "● Needs you · project · Run this command?", the command in mono, then the answers. A
      * question without a command reads as the title instead. Returns the hero's height in dp.
      */
-    private fun needs(v: RemoteViews, m: WidgetRowModel, innerDp: Float): Int {
+    private fun needs(v: RemoteViews, m: WidgetRowModel, innerDp: Float, wide: Boolean): Int {
         val (word, color) = needsWord(m)
         val question = m.ask?.optString("q").orEmpty().ifBlank { m.title }
         val command = m.ask?.optString("file").orEmpty()
@@ -125,18 +159,18 @@ internal class ConversationsWidgetBinder(
             height +=
                 ConversationsWidgetPlan.askHeight(commandLines.coerceAtMost(MAX_COMMAND_LINES))
         }
-        answers(v, m, command.isBlank() || commandLines <= MAX_COMMAND_LINES)
+        answers(v, m, command.isBlank() || commandLines <= MAX_COMMAND_LINES, wide)
         return height + BUTTONS_DP
     }
 
     /**
-     * Allow (only what can be read whole here; a longer command is answered in the app) and Deny
-     * in Reply's place, or the AI Team step and Reply; then Open. A question has no Allow: Reply
-     * and Open take it to the app.
+     * Allow (only what can be read whole here; a longer command is answered in the app), then Deny
+     * in Reply's place when the widget is [wide] enough, else the AI Team step or Reply; then
+     * Open. A question has no Allow: Reply and Open take it to the app.
      */
-    private fun answers(v: RemoteViews, m: WidgetRowModel, readable: Boolean) {
+    private fun answers(v: RemoteViews, m: WidgetRowModel, readable: Boolean, wide: Boolean) {
         val allow = m.request && readable && m.can("allowOnce")
-        val deny = allow && m.can("reject")
+        val deny = allow && wide && m.can("reject")
         val team = m.teamAction.isNotBlank() && m.can(m.teamAction)
         v.show(R.id.cv_buttons, true)
         v.show(R.id.cv_allow_hit, allow || team)
@@ -283,6 +317,8 @@ internal class ConversationsWidgetBinder(
         const val MAX_COMMAND_LINES = 2
         const val META_DP = 20
         const val BUTTONS_DP = 51
+        /** Allow, Deny and Open side by side need this width in text widths. */
+        const val DENY_WIDTH_DP = 290f
     }
 }
 
