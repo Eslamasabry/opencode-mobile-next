@@ -35,7 +35,9 @@ import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
+import io.github.eslamasabry.oc.ui.kit.theme.KitWindowInfo
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitWindow
 import io.github.eslamasabry.oc.ui.kitchat.LocalKitRedactor
 import java.io.File
 import java.util.Locale
@@ -75,7 +77,10 @@ class ReviewHunksViewTest {
                 localeTag = "en",
                 stillFrame = true,
             ) {
-                CompositionLocalProvider(LocalKitRedactor provides Redactor()) {
+                CompositionLocalProvider(
+                    LocalKitWindow provides KitWindowInfo(width.value, height.value),
+                    LocalKitRedactor provides Redactor(),
+                ) {
                     Box(Modifier.size(width, height).background(LocalKitColors.current.ground)) { content() }
                 }
             }
