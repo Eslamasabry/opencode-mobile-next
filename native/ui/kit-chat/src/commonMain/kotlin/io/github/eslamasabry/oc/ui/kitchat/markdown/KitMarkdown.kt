@@ -73,6 +73,9 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -197,19 +200,25 @@ public fun KitMarkdownSelection(modifier: Modifier = Modifier, content: @Composa
 /**
  * One message row's words, selectable where they stand (issue 163): a hold starts the selection. Each row is its own
  * region, so a selection never runs from one chunk of a long reply into the next; a block still streaming stays out
- * of it ([KitLiveSelectionScope]). The menu is filtered to Copy, through the kit's clipboard boundary, so no system
- * "Open" or "Call" on a selected address bypasses the link policy (R17). A link tap still reaches its listener.
+ * of it ([KitLiveSelectionScope]). Nothing selected here reaches the clipboard: the chat copies only through its masked
+ * copy, and a selection cannot hand its words to it, so the menu keeps Select all alone (no Copy, and no system "Open"
+ * or "Call" that would bypass the link policy, R17) and a copy shortcut is swallowed. Copy stays in the message menu
+ * and the Select text sheet. A link tap still reaches its listener.
  */
 @Composable
 public fun KitMessageSelection(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    KitClipboardSelection(
-        KitClipboardMode.Public,
-        modifier.semantics { this[KitSelectionRegion] = Unit }.filterTextContextMenuComponents {
-            it.key == TextContextMenuKeys.CopyKey
-        },
+    androidx.compose.foundation.text.selection.SelectionContainer(
+        modifier
+            .semantics { this[KitSelectionRegion] = Unit }
+            .onPreviewKeyEvent { it.isCopyShortcut() }
+            .filterTextContextMenuComponents { it.key == TextContextMenuKeys.SelectAllKey },
         content = content,
     )
 }
+
+/** Ctrl or Cmd with C or Insert, or the Copy key: what would copy a selection past the masked copy. */
+private fun KeyEvent.isCopyShortcut(): Boolean =
+    ((isCtrlPressed || isMetaPressed) && (key == Key.C || key == Key.Insert)) || key == Key.Copy
 
 /**
  * Marks a message row's selection region ([KitMessageSelection]) for tests. A key, not a test tag: the region moves
