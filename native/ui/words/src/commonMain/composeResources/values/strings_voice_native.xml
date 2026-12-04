@@ -13,4 +13,10 @@
     <string name="kitVoiceUseWords">Put the words in the message box</string>
     <string name="kitVoiceSendSpoken">Send what you said</string>
     <string name="kitVoiceListeningFor">Listening, %1$s</string>
+    <string name="voiceNativeStopOnPauseTitle">Stop when I stop talking</string>
+    <string name="voiceNativeStopOnPauseDetail">Stops after a pause and keeps your words in the box. Holding the mic isn't affected.</string>
+    <string name="voiceNativePauseLength">Pause length</string>
+    <string name="voiceNativePauseShort">1.5 s</string>
+    <string name="voiceNativePauseMedium">3 s</string>
+    <string name="voiceNativePauseLong">5 s</string>
 </resources>

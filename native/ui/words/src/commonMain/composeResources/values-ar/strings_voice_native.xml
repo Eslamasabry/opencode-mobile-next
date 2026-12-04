@@ -13,4 +13,10 @@
     <string name="kitVoiceUseWords">ضع الكلمات في مربع الرسالة</string>
     <string name="kitVoiceSendSpoken">أرسل ما قلته</string>
     <string name="kitVoiceListeningFor">جارٍ الاستماع، %1$s</string>
+    <string name="voiceNativeStopOnPauseTitle">توقّف عندما أتوقف عن الكلام</string>
+    <string name="voiceNativeStopOnPauseDetail">يتوقف بعد وقفة ويبقي كلماتك في المربع. لا يتأثر الضغط المطوّل على الميكروفون.</string>
+    <string name="voiceNativePauseLength">مدة الوقفة</string>
+    <string name="voiceNativePauseShort">1.5 ث</string>
+    <string name="voiceNativePauseMedium">3 ث</string>
+    <string name="voiceNativePauseLong">5 ث</string>
 </resources>

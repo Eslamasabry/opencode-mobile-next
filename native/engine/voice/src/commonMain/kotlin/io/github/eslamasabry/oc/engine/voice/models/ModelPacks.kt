@@ -7,6 +7,7 @@ import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.failed
 import io.github.eslamasabry.oc.core.common.ok
 import io.github.eslamasabry.oc.engine.voice.language.VoiceLanguage
+import io.github.eslamasabry.oc.engine.voice.prefs.VoicePause
 import io.github.eslamasabry.oc.engine.voice.prefs.VoicePrefs
 import io.github.eslamasabry.oc.engine.voice.state.ModelPacksState
 import io.github.eslamasabry.oc.engine.voice.state.PackId
@@ -54,6 +55,7 @@ public class ModelPacks(
                 selected = ModelCatalog.speechOrDefault(prefs.selectedPack()).id,
                 language = VoiceLanguage.fromStoredId(prefs.language()),
                 autoSend = prefs.autoSend(),
+                pause = VoicePause.fromStored(prefs.pauseLength()),
                 naturalVoice = prefs.readAloudNatural(),
             )
         )
@@ -164,10 +166,16 @@ public class ModelPacks(
         return prefs.setLanguage(choice.storedId)
     }
 
-    /** "Send when I stop talking": off by default (B-MEDIA-017). */
+    /** "Stop when I stop talking": stops dictation on a pause, off by default (B-MEDIA-017). */
     public suspend fun setAutoSend(on: Boolean): Outcome<Unit> {
         mutableState.update { it.copy(autoSend = on) }
         return prefs.setAutoSend(on)
+    }
+
+    /** How long of quiet ends a tapped recording when stop-on-pause is on. */
+    public suspend fun setPause(choice: VoicePause): Outcome<Unit> {
+        mutableState.update { it.copy(pause = choice) }
+        return prefs.setPauseLength(choice.stored)
     }
 
     /**

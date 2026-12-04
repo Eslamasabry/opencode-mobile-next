@@ -4,6 +4,7 @@ import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.MediaProblem
 import io.github.eslamasabry.oc.core.common.ok
 import io.github.eslamasabry.oc.engine.voice.language.VoiceLanguage
+import io.github.eslamasabry.oc.engine.voice.prefs.VoicePause
 import io.github.eslamasabry.oc.engine.voice.state.PackId
 import io.github.eslamasabry.oc.engine.voice.state.PackJobPhase
 import io.github.eslamasabry.oc.engine.voice.state.PackStatus
@@ -121,6 +122,18 @@ class VoiceSettingsPresenterTest {
         runCurrent()
         assertTrue(presenter.state.value.autoSend)
         assertEquals(listOf("language:arabic", "autoSend:true"), hub.models.calls.filter { !it.startsWith("refresh") })
+    }
+
+    @Test
+    fun `B-MEDIA-022 the pause length goes to the model manager`() = runTest {
+        val hub = FakeHub()
+        val presenter = VoiceSettingsPresenter(hub, backgroundScope) {}
+        runCurrent()
+        assertEquals(VoicePause.Short, presenter.state.value.pause)
+        presenter.setPause(VoicePause.Medium)
+        runCurrent()
+        assertEquals(VoicePause.Medium, presenter.state.value.pause)
+        assertTrue("pause:medium" in hub.models.calls)
     }
 
     @Test
