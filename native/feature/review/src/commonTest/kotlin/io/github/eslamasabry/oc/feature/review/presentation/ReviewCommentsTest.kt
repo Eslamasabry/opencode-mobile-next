@@ -365,6 +365,22 @@ class ReviewCommentsTest {
     }
 
     @Test
+    fun `B-156 ReviewHunks keeps leading context lines split by a fold gap`() {
+        val leading = (40..49).joinToString("\n") { " ctx $it" }
+        val patch =
+            "@@ -1,2 +1,2 @@\n-val x = 1\n+log()\n }\n" +
+                "@@ -40,12 +40,12 @@\n$leading\n-val z = 3\n+log()\n }\n"
+        val file = DiffModel.parseFilePatch("src/a.kt", patch)
+        val expectedLines = file.segments.filterIsInstance<DiffLine>().filter { it.kind != DiffLineKind.Hunk }
+        val hunks = ReviewHunks.split(file)
+        assertEquals(2, hunks.size)
+        val actualLines = hunks.flatMap { it.file.segments.filterIsInstance<DiffLine>() }
+        assertEquals(expectedLines, actualLines)
+        assertEquals(40 to 51, hunks[1].newStart to hunks[1].newEnd)
+        assertEquals(1 to 1, hunks[1].added to hunks[1].removed)
+    }
+
+    @Test
     fun `B-156 commenting with hunk index keeps the raw text of that hunk when line numbers repeat`() =
         runTest(UnconfinedTestDispatcher()) {
             fake.history =
