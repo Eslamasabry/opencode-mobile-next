@@ -1,18 +1,27 @@
 package io.github.eslamasabry.oc.feature.agents
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
@@ -23,6 +32,7 @@ import io.github.eslamasabry.oc.core.common.text.PhoneSizes
 import io.github.eslamasabry.oc.feature.agents.hub.AgentComputer
 import io.github.eslamasabry.oc.feature.agents.hub.AgentComputers
 import io.github.eslamasabry.oc.feature.agents.hub.AgentsPresenter
+import io.github.eslamasabry.oc.feature.agents.hub.AgentsUi
 import io.github.eslamasabry.oc.feature.agents.hub.PhoneAgentRemoval
 import io.github.eslamasabry.oc.feature.agents.hub.PhoneAgentRemovalIssue
 import io.github.eslamasabry.oc.feature.agents.hub.PhoneAgentRow
@@ -36,11 +46,15 @@ import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.input.KitSecretSink
 import io.github.eslamasabry.oc.ui.kit.input.LocalKitSecretSink
 import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
+import java.io.File
 import java.util.Locale
+import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CompletableDeferred
@@ -205,6 +219,72 @@ class AgentRemovalFlowTest {
         phone.answer.complete(Outcome.Failed(Failure.TimedOut()))
         waitForIdle()
         onNodeWithText("Phone agent files could not be read or removed. Refresh and try again.").assertExists()
+    }
+
+    /**
+     * Pictures for review (360 dp, text 1.0 and 1.3), written to build/renders/. BEFORE: what the page showed until
+     * now (nothing while removing, then the unnamed words). AFTER: the real presenter's Removing and Removed states.
+     */
+    @Test
+    fun `B-LINUX-188 pictures of the removal words at 360 dp`() {
+        val out = File("build/renders").apply { mkdirs() }
+        for ((scale, tag) in listOf(1f to "t10", 1.3f to "t13")) {
+            picture(File(out, "177-before-removing-$tag.png"), scale) {
+                val shown = AgentsUi(phone = phoneState(), busy = true)
+                setContent { Frame(scale) { AgentsScreen(shown, AgentsBentoTest.Recorder()) } }
+            }
+            picture(File(out, "177-before-removed-$tag.png"), scale) {
+                val shown = AgentsUi(phone = phoneState(), removal = PhoneAgentRemoval.Removed(101_982_208L))
+                setContent { Frame(scale) { AgentsScreen(shown, AgentsBentoTest.Recorder()) } }
+            }
+            val phone = Phone(codex)
+            val presenter = presenter(phone)
+            picture(File(out, "177-after-removing-$tag.png"), scale) {
+                setContent { Frame(scale) { AgentsScreen(presenter.state.collectAsState().value, presenter) } }
+                confirmCodexRemoval(presenter)
+            }
+            phone.answer.complete(PhoneAgentRemoval.Removed(101_982_208L).ok())
+            picture(File(out, "177-after-removed-$tag.png"), scale) {
+                setContent { Frame(scale) { AgentsScreen(presenter.state.collectAsState().value, presenter) } }
+            }
+        }
+    }
+
+    private fun phoneState() =
+        PhoneAgentsState(available = true, agents = persistentListOf(codex), owner = ProfileId("owner"))
+
+    @Composable
+    private fun Frame(scale: Float, content: @Composable () -> Unit) {
+        CompositionLocalProvider(
+            LocalDensity provides Density(PICTURE_DENSITY, scale),
+            LocalKitSecretSink provides KitSecretSink {},
+        ) {
+            KitTheme(
+                platform = DesktopKitPlatform(),
+                appearance = KitAppearance(motion = MotionLevel.Off),
+                localeTag = "en",
+                stillFrame = true,
+            ) {
+                Box(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) { content() }
+            }
+        }
+    }
+
+    private fun picture(file: File, scale: Float, scene: ComposeUiTest.() -> Unit) {
+        runDesktopComposeUiTest((WIDTH_DP * PICTURE_DENSITY).toInt(), (HEIGHT_DP * PICTURE_DENSITY).toInt()) {
+            scene()
+            waitForIdle()
+            mainClock.advanceTimeBy(1_000)
+            waitForIdle()
+            ImageIO.write(onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage(), "png", file)
+        }
+        assertTrue(file.isFile, "expected picture ${file.name} at text $scale")
+    }
+
+    private companion object {
+        const val WIDTH_DP = 360
+        const val HEIGHT_DP = 760
+        const val PICTURE_DENSITY = 2f
     }
 
     @Test
