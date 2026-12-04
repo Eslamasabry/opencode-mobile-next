@@ -78,24 +78,26 @@ public fun KitMessageActions(
     val face = remember { KitMessageFace() }
     val tile = KitShapeId.Tile.shape()
     val placed = remember { TapPlace() }
+    val wordsPlace = remember { TapPlace() }
     var heldAt by remember { mutableStateOf<Offset?>(null) }
     var holding by remember { mutableStateOf(false) }
+    // The hold is the words' (the content's own box): a hold on the row beside them stays a plain press of the row.
     val hold =
         if (words == null) Modifier
-        else Modifier.messageHold { at ->
-            heldAt = placed.window(at)
-            holding = true
-        }
+        else Modifier.semantics { this[KitSelectionRegion] = Unit }
+            .onPlaced { wordsPlace.coordinates = it }
+            .messageHold(onFace = { at -> wordsPlace.window(at)?.let(face::holds) == true }) { at ->
+                heldAt = wordsPlace.window(at)
+                holding = true
+            }
     Box(
         modifier
             .heightIn(min = minTarget)
             .kitEdge(KitEdge.Bleed)
-            .messageTap(label, { holding = false; onOpen() }, face, placed)
-            .then(hold),
+            .messageTap(label, { holding = false; onOpen() }, face, placed),
         contentAlignment = Alignment.CenterStart,
     ) {
-        val region = if (words == null) Modifier else Modifier.semantics { this[KitSelectionRegion] = Unit }
-        Box(Modifier.kitMessageContent(face, tile).then(region)) {
+        Box(Modifier.kitMessageContent(face, tile).then(hold)) {
             if (holding && words != null) {
                 KitMessageSelection(words, heldAt, onDone = { holding = false }, Modifier.heldWordsFrame())
             } else {
@@ -111,16 +113,20 @@ private fun Modifier.heldWordsFrame(): Modifier =
     fillMaxWidth().widthIn(max = kitConversationCap()).padding(horizontal = Space.S4.dp, vertical = Space.S1.dp)
 
 /**
- * A hold on the row: [onHold] gets where it landed (the row's own px) and the rest of that touch is the hold's, so the
- * row's tap does not also open the menu. No semantics action: the menu's Select text is the hold's twin.
+ * A hold on the words: when it lands on the message's face ([onFace]: the prompt's bubble, the reply's block),
+ * [onHold] gets where (the words' own px) and the rest of that touch is the hold's, so the row's tap does not also
+ * open the menu. A hold beside the face stays a plain press of the row. No semantics action: the menu's Select text
+ * is the hold's twin.
  */
 @Composable
-private fun Modifier.messageHold(onHold: (Offset) -> Unit): Modifier {
+private fun Modifier.messageHold(onFace: (Offset) -> Boolean, onHold: (Offset) -> Unit): Modifier {
     val latest by rememberUpdatedState(onHold)
+    val accepts by rememberUpdatedState(onFace)
     return pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+            if (!accepts(held.position)) return@awaitEachGesture
             latest(held.position)
             held.consume()
             do {
@@ -162,12 +168,18 @@ private fun Modifier.messageTap(label: String, onOpen: () -> Unit, face: KitMess
         }
 }
 
+/** Whether [window] (window px) lies on the message's face; true while the face is not placed yet. */
+private fun KitMessageFace.holds(window: Offset): Boolean {
+    val bounds = face()?.bounds ?: return true
+    return bounds.contains(IntOffset(window.x.roundToInt(), window.y.roundToInt()))
+}
+
 /** Where the message row was last placed and where the last finger landed on it (its own px). */
 private class TapPlace {
     var coordinates: LayoutCoordinates? = null
     var down: Offset? = null
 
-    /** [local] (the row's own px) in window px, as the held field reads the hold. */
+    /** [local] (this part's own px) in window px, as the held field reads the hold. */
     fun window(local: Offset): Offset? = coordinates?.takeIf { it.isAttached }?.localToWindow(local)
 
     fun press(face: KitMessageFace): KitPress? {
