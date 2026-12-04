@@ -136,6 +136,8 @@ import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectableText
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectionAction
 import io.github.eslamasabry.oc.ui.kitchat.markdown.LocalKitSelectionCopy
 import io.github.eslamasabry.oc.ui.kitchat.markdown.LocalKitSelectionQuote
+import io.github.eslamasabry.oc.ui.kitchat.transcript.KitSelectionHost
+import io.github.eslamasabry.oc.ui.kitchat.transcript.LocalKitSelectionHost
 import io.github.eslamasabry.oc.ui.kitchat.stream.KitMotionLevel
 import io.github.eslamasabry.oc.ui.kitchat.stream.KitPromptLiftHost
 import io.github.eslamasabry.oc.ui.kitchat.stream.rememberRevealRegistry
@@ -1226,6 +1228,7 @@ public fun ChatScreen(
                                                     KitSelectionAction(label, actions::quoteSelection)
                                                 }
                                             },
+                                        LocalKitSelectionHost provides remember { KitSelectionHost() },
                                         // A send refused while an undo waits: its row opens the undo's review, as
                                         // the staged line does (that line hides while the keyboard is up).
                                         LocalUndoReview provides

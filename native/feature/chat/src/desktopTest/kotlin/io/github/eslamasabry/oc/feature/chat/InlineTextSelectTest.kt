@@ -1,45 +1,42 @@
 package io.github.eslamasabry.oc.feature.chat
 
-import androidx.compose.foundation.ComposeFoundationFlags
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performMouseInput
-import io.github.eslamasabry.oc.ui.kitchat.transcript.PROMPT_BUBBLE_TAG
-import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.rightClick
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.graphics.toAwtImage
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.text.TextLayoutResult
-import java.io.File
-import javax.imageio.ImageIO
+import androidx.compose.ui.unit.Density
 import io.github.eslamasabry.oc.core.security.Redactor
+import io.github.eslamasabry.oc.engine.transcript.state.PromptFile
 import io.github.eslamasabry.oc.engine.transcript.state.TranscriptRow
 import io.github.eslamasabry.oc.feature.chat.composer.BasicComposer
 import io.github.eslamasabry.oc.feature.chat.composer.ComposerChrome
@@ -47,6 +44,7 @@ import io.github.eslamasabry.oc.feature.chat.composer.ComposerHost
 import io.github.eslamasabry.oc.feature.chat.composer.ComposerTarget
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerActions
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerUi
+import io.github.eslamasabry.oc.feature.chat.presentation.ChatActions
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatOutside
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatPhase
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatPresenter
@@ -66,6 +64,9 @@ import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
 import io.github.eslamasabry.oc.ui.kitchat.LocalKitRedactor
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectionRegion
+import io.github.eslamasabry.oc.ui.kitchat.transcript.PROMPT_BUBBLE_TAG
+import java.io.File
+import javax.imageio.ImageIO
 import kotlinx.collections.immutable.toPersistentList
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -73,9 +74,10 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * Issue 163 (no catalog row yet: B-CHAT-163-01 to -05): a long-press on a message's words selects them where they
- * stand, instead of opening the message menu; a tap and the reply's More still open the menu; a link still opens
- * through the link check; each chunk of a long reply is its own selection region.
+ * Issue 163 (no catalog row yet: B-CHAT-163-01 to -09): a long-press on a message's words selects them in place
+ * against the original text layout (keeping bubble, attachments and row position intact), opens the touch toolbar
+ * with Copy (masked) and Quote (into the composer quote chip), lets selection be extended, preserves link taps and
+ * tap/More menu paths, and keeps each chunk of a long reply isolated in its own selection region.
  */
 @OptIn(ExperimentalTestApi::class)
 class InlineTextSelectTest {
@@ -124,13 +126,26 @@ class InlineTextSelectTest {
 
     /**
      * The real chat page over [rows] (oldest first), on a 360 dp phone, already holding them on its first frame; the
-     * presenter answers what a person does ([ChatPresenter.current] reads its menu and its link check).
+     * presenter answers what a person does and mirrors quote updates into the live composer chip.
      */
     private fun KitUiTest.show(vararg rows: TranscriptRow, outside: Outside = Outside()): ChatPresenter {
         val world = FakeChatWorld()
         world.transcript.value = stateOf(*rows)
         val p = ChatPresenter(world, RecordingNavigator(), Immediate, outside = outside)
-        val state =
+        var quote by mutableStateOf(p.current().quote)
+        val actions =
+            object : ChatActions by p {
+                override fun quoteSelection(text: String) {
+                    p.quoteSelection(text)
+                    quote = p.current().quote
+                }
+
+                override fun clearQuote(id: Long) {
+                    p.clearQuote(id)
+                    quote = p.current().quote
+                }
+            }
+        val base =
             ChatUi.loading(Ref).copy(
                 title = "Inline selection",
                 phase = ChatPhase.Live,
@@ -147,7 +162,7 @@ class InlineTextSelectTest {
                 ) {
                     CompositionLocalProvider(LocalKitRedactor provides Redactor()) {
                         Box(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
-                            ChatScreen(state, p, composer, facts = completedReplyFacts)
+                            ChatScreen(base.copy(quote = quote), actions, composer, facts = completedReplyFacts)
                         }
                     }
                 }
@@ -167,6 +182,14 @@ class InlineTextSelectTest {
             useUnmergedTree = true,
         ).fetchSemanticsNodes()
 
+    /** The currently selected substring inside the selection region holding [text], or null if none is active. */
+    private fun KitUiTest.selectedSubstring(text: String): String? {
+        val range =
+            regionsHolding(text).firstOrNull()?.config?.getOrNull(SemanticsProperties.TextSelectionRange)
+                ?: return null
+        return text.substring(range.min.coerceIn(0, text.length), range.max.coerceIn(0, text.length))
+    }
+
     /** The message rows whose tap opens the message menu. */
     private val opensMenu =
         SemanticsMatcher("its tap opens the message menu") {
@@ -178,6 +201,14 @@ class InlineTextSelectTest {
         waitForIdle()
         val image = onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage()
         ImageIO.write(image, "png", File(out, "$name.png"))
+    }
+
+    /** Where [word] is drawn inside the text node showing [text] (the node's own px), from its own layout. */
+    private fun KitUiTest.wordIn(text: String, word: String): Offset {
+        val node = onNodeWithText(text, useUnmergedTree = true)
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        return layouts.first().getBoundingBox(text.indexOf(word) + 1).center
     }
 
     @Test
@@ -259,49 +290,15 @@ class InlineTextSelectTest {
             }
         }
 
-    /**
-     * Holds the reply's words, picks [word] in the selectable words the hold gave, and opens their menu on it (the
-     * secondary click a desktop uses where a phone shows its toolbar).
-     */
-    private fun KitUiTest.holdAndChoose(word: String) {
-        onNodeWithText(REPLY, useUnmergedTree = true).performTouchInput { longClick() }
-        waitForIdle()
-        val held = onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetSelection) and hasText(REPLY))
-        val start = REPLY.indexOf(word)
-        held.performTextInputSelection(TextRange(start, start + word.length))
-        waitForIdle()
-        val layouts = mutableListOf<TextLayoutResult>()
-        held.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        val at = layouts.first().getBoundingBox(start + 1).center
-        held.performMouseInput { rightClick(at) }
-        waitForIdle()
-    }
-
-    /**
-     * Runs [block] with Compose's text menu built from its parts (the one a phone shows, where Copy and Quote are added
-     * items); a desktop window otherwise shows its older menu, which knows only its own items.
-     */
-    @OptIn(ExperimentalFoundationApi::class)
-    private fun withPartsMenu(block: () -> Unit) {
-        val was = ComposeFoundationFlags.isNewContextMenuEnabled
-        ComposeFoundationFlags.isNewContextMenuEnabled = true
-        try {
-            block()
-        } finally {
-            ComposeFoundationFlags.isNewContextMenuEnabled = was
-        }
-    }
-
     @Test
     fun `B-CHAT-163-06 Copy on held words sends the chosen words through the chat's masked copy`() =
-        withPartsMenu { copyChosen() }
-
-    private fun copyChosen() =
         kitUiTest(WIDTH, HEIGHT) {
             val outside = Outside()
-            // No footer: its Copy button and the menu's Copy would be one word shown twice to the recorder.
-            show(prompt("u1", PROMPT), block("u1", "a1", "p", 0, REPLY), outside = outside)
-            holdAndChoose("docs")
+            show(*settled(), outside = outside)
+            val at = wordIn(REPLY, "docs")
+            onNodeWithText(REPLY, useUnmergedTree = true).performTouchInput { longClick(at) }
+            waitForIdle()
+            assertEquals("docs", selectedSubstring(REPLY), "the held word is selected")
             picture("06-held-words-menu")
             onNodeWithText("Copy").performClick()
             waitForIdle()
@@ -310,41 +307,51 @@ class InlineTextSelectTest {
         }
 
     @Test
-    fun `B-CHAT-163-07 Quote on held words puts the chosen words in the message box's quote`() =
-        withPartsMenu { quoteChosen() }
-
-    private fun quoteChosen() =
+    fun `B-CHAT-163-07 holding and extending across words quotes the extended phrase in the composer`() =
         kitUiTest(WIDTH, HEIGHT) {
             val p = show(*settled())
-            holdAndChoose("docs")
+            val startAt = wordIn(REPLY, "docs")
+            val endAt = wordIn(REPLY, "folder")
+            onNodeWithText(REPLY, useUnmergedTree = true).performTouchInput {
+                down(startAt)
+                advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100L)
+                moveTo(endAt)
+                advanceEventTime(50L)
+                up()
+            }
+            waitForIdle()
+            assertEquals("docs folder", selectedSubstring(REPLY), "dragging extends selection across words")
             onNodeWithText("Quote").performClick()
             waitForIdle()
-            assertEquals("docs", p.current().quote?.text, "the quote holds the chosen words")
+            assertEquals("docs folder", p.current().quote?.text, "the quote holds the extended phrase")
+            onNodeWithTag("chat-quote-chip", useUnmergedTree = true).assertExists("composer quote bar shows")
+            onNodeWithText("docs folder", useUnmergedTree = true).assertExists("composer shows exact quoted words")
+            picture("07-composer-quote-bar")
         }
-
-    /** Where [word] is drawn inside the text node showing [text] (the node's own px), from its own layout. */
-    private fun KitUiTest.wordIn(text: String, word: String): androidx.compose.ui.geometry.Offset {
-        val node = onNodeWithText(text, useUnmergedTree = true)
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        return layouts.first().getBoundingBox(text.indexOf(word) + 1).center
-    }
 
     @Test
     fun `B-CHAT-163-08 a finger held on a word of a prompt selects it in its bubble with Copy and Quote`() =
         kitUiTest(WIDTH, HEIGHT) {
-            val p = show(*settled())
+            val attached =
+                prompt("u1", PROMPT).copy(files = listOf(PromptFile("notes.md", "text/markdown", null)))
+            val p = show(attached, block("u1", "a1", "p", 0, REPLY), footer("u1"))
             val bubble = onNodeWithTag(PROMPT_BUBBLE_TAG, useUnmergedTree = true).getBoundsInRoot()
             val at = wordIn(PROMPT, "docs")
             onNodeWithText(PROMPT, useUnmergedTree = true).performTouchInput { longClick(at) }
             waitForIdle()
             picture("08-prompt-held-toolbar")
+            assertEquals("docs", selectedSubstring(PROMPT), "the held word in the prompt is selected")
             onNodeWithTag(PROMPT_BUBBLE_TAG, useUnmergedTree = true).assertExists("the bubble stays while held")
             assertEquals(bubble, onNodeWithTag(PROMPT_BUBBLE_TAG, useUnmergedTree = true).getBoundsInRoot())
+            onNodeWithContentDescription("File, notes.md", useUnmergedTree = true)
+                .assertExists("attachments stay intact while selecting")
             onNodeWithText("Copy").assertExists("Copy shows as the finger lifts")
             onNodeWithText("Quote").performClick()
             waitForIdle()
             assertEquals("docs", p.current().quote?.text, "Quote holds the held word")
+            onNodeWithTag("chat-quote-chip", useUnmergedTree = true).assertExists("composer quote chip shows")
+            onNodeWithText("docs", useUnmergedTree = true).assertExists("composer displays the exact quoted word")
+            picture("08-composer-quote-bar")
         }
 
     @Test
@@ -357,6 +364,7 @@ class InlineTextSelectTest {
             onNodeWithText(WRAPPED, useUnmergedTree = true).performTouchInput { longClick(at) }
             waitForIdle()
             picture("09-reply-held-toolbar")
+            assertEquals("release", selectedSubstring(WRAPPED), "the held word in the wrapped reply is selected")
             assertEquals(words, onNodeWithText(WRAPPED, useUnmergedTree = true).getBoundsInRoot(), "words stay put")
             onNodeWithText("Quote").assertExists("Quote shows as the finger lifts")
             onNodeWithText("Copy").performClick()
@@ -367,8 +375,7 @@ class InlineTextSelectTest {
 
     private fun SemanticsNode.holds(words: String): Boolean =
         children.any { child ->
-            child.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)
-                ?.any { words in it.text } == true || child.holds(words)
+            child.config.getOrNull(SemanticsProperties.Text)?.any { words in it.text } == true || child.holds(words)
         }
 
     private val out: File = File("build/renders/inline-text-select").also(File::mkdirs)

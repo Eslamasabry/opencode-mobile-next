@@ -1,22 +1,38 @@
 package io.github.eslamasabry.oc.ui.kitchat.markdown
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import io.github.eslamasabry.oc.ui.kitchat.ChatTestTheme
+import io.github.eslamasabry.oc.ui.kitchat.transcript.KitMessageActions
+import io.github.eslamasabry.oc.ui.kitchat.transcript.KitSelectionHost
+import io.github.eslamasabry.oc.ui.kitchat.transcript.LocalKitSelectionHost
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class KitMarkdownTest {
@@ -114,5 +130,86 @@ class KitMarkdownTest {
             onNodeWithTag("agent-check-open").assertExists()
             onNodeWithText("Run on your computer").assertExists()
             onNodeWithText("ls -la").assertExists()
+        }
+
+    @Test
+    fun `B-CHAT-163-10 holding a word in one chunk isolates selection and extension to that chunk`() =
+        runComposeUiTest {
+            val chunk1 = "First chunk holds alpha words."
+            val chunk2 = "Second chunk holds beta words."
+            val quoted = mutableListOf<String>()
+            val b1 = KitMdSource.blocks("c1", chunk1, false).single()
+            val b2 = KitMdSource.blocks("c2", chunk2, false).single()
+            setContent {
+                ChatTestTheme {
+                    CompositionLocalProvider(
+                        LocalKitSelectionCopy provides KitSelectionAction("Copy") {},
+                        LocalKitSelectionQuote provides KitSelectionAction("Quote") { quoted += it },
+                        LocalKitSelectionHost provides KitSelectionHost(),
+                    ) {
+                        Column {
+                            KitMessageActions("Message actions", onOpen = {}, words = chunk1) {
+                                KitMarkdownBlock(b1, actions)
+                            }
+                            KitMessageActions("Message actions", onOpen = {}, words = chunk2) {
+                                KitMarkdownBlock(b2, actions)
+                            }
+                        }
+                    }
+                }
+            }
+            val node1 = onNodeWithText(chunk1, useUnmergedTree = true)
+            val layouts = mutableListOf<TextLayoutResult>()
+            node1.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            val alphaAt = layouts.first().getBoundingBox(chunk1.indexOf("alpha") + 1).center
+            node1.performTouchInput { longClick(alphaAt) }
+            waitForIdle()
+            onNode(SemanticsMatcher.keyIsDefined(KitSelectionEndHandle)).performTouchInput {
+                down(center)
+                moveBy(androidx.compose.ui.geometry.Offset(300f, 160f))
+                up()
+            }
+            waitForIdle()
+            val region1 =
+                onNode(
+                    SemanticsMatcher.keyIsDefined(KitSelectionRegion) and hasAnyDescendant(hasText(chunk1)),
+                    useUnmergedTree = true,
+                ).fetchSemanticsNode()
+            val range = region1.config.getOrNull(SemanticsProperties.TextSelectionRange)
+            assertTrue(range != null && range.max > chunk1.indexOf("alpha") + "alpha".length, "end handle extended")
+            onNodeWithText("Quote").performClick()
+            waitForIdle()
+            assertEquals(1, quoted.size)
+            assertTrue(quoted.single().startsWith("alpha"), "extended from held word: ${quoted.single()}")
+            assertFalse("Second" in quoted.single(), "selection never spills into next chunk: ${quoted.single()}")
+        }
+
+    @Test
+    fun `B-CHAT-163-11 empty inline selection keeps Quote available for the whole chunk`() =
+        runComposeUiTest {
+            val chunk = "Whole reply chunk stays quotable."
+            val quoted = mutableListOf<String>()
+            val block = KitMdSource.blocks("c1", chunk, false).single()
+            setContent {
+                ChatTestTheme {
+                    CompositionLocalProvider(
+                        LocalKitSelectionCopy provides KitSelectionAction("Copy") {},
+                        LocalKitSelectionQuote provides KitSelectionAction("Quote") { quoted += it },
+                    ) {
+                        KitMessageActions("Message actions", onOpen = {}, words = chunk) {
+                            KitMarkdownBlock(block, actions)
+                        }
+                    }
+                }
+            }
+            onNodeWithText(chunk, useUnmergedTree = true).performTouchInput { longClick() }
+            waitForIdle()
+            onNode(SemanticsMatcher.keyIsDefined(KitSelectionRegion), useUnmergedTree = true)
+                .performTextInputSelection(TextRange(0, 0))
+            waitForIdle()
+            onNodeWithText("Quote").assertExists("Quote remains visible when selection is empty")
+            onNodeWithText("Quote").performClick()
+            waitForIdle()
+            assertEquals(listOf(chunk), quoted, "empty selection quotes the whole chunk")
         }
 }
