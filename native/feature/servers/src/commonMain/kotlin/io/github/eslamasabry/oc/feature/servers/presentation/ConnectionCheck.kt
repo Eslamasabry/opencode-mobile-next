@@ -136,8 +136,14 @@ public data class ConnectionCheckUi(
             }
             is Failure.SignIn -> {
                 set(ConnectionCheckStep.Address, ConnectionCheckState.Pass)
-                set(ConnectionCheckStep.SignIn, ConnectionCheckState.Fail, signInCheckReason(failure.why))
+                set(ConnectionCheckStep.SignIn, ConnectionCheckState.Fail, ConnectionCheckReason.PasswordRejected)
             }
+            is Failure.Certificate ->
+                set(ConnectionCheckStep.Address, ConnectionCheckState.Fail, ConnectionCheckReason.Trust)
+            is Failure.Network,
+            is Failure.TimedOut,
+            is Failure.ComputerDidNotAnswer ->
+                set(ConnectionCheckStep.Address, ConnectionCheckState.Fail, ConnectionCheckReason.Unreachable)
             is Failure.Incompatible -> {
                 set(ConnectionCheckStep.Address, ConnectionCheckState.Pass)
                 set(ConnectionCheckStep.SignIn, ConnectionCheckState.Pass)
