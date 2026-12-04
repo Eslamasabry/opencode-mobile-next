@@ -66,7 +66,7 @@ class KitImageMarkupTopBarRenders {
                 }
             }
             // The picture is decoded off the first frame: shoot once it is drawn.
-            waitUntil(LOAD_MS) { onAllNodesWithTag(ready).fetchSemanticsNodes().isNotEmpty() }
+            waitUntil(timeoutMillis = LOAD_MS) { onAllNodesWithTag(ready).fetchSemanticsNodes().isNotEmpty() }
             waitForIdle()
             val file = File(out, "$PHASE-$screen-$size.png")
             ImageIO.write(onNodeWithTag("window").captureToImage().toAwtImage(), "png", file)

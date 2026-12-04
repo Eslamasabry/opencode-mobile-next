@@ -153,7 +153,15 @@ class KitImageMarkupTopBarTest {
         val widthDp = layout.size.width / density
         val roomDp = layout.layoutInput.constraints.maxWidth / density
         return "density $density, scale $scale: ${layout.lineCount} line(s), cut ${cut(layout)}, " +
-            "overflow ${layout.hasVisualOverflow}, title width $widthDp dp of a $roomDp dp room"
+            "overflow ${layout.hasVisualOverflow}, title width $widthDp dp of a $roomDp dp room (${words(layout)})"
+    }
+
+    /** How the words were sized: their one-line width as the layout measured it, the size and the tracking. */
+    private fun words(layout: TextLayoutResult): String {
+        val style = layout.layoutInput.style
+        val lines = (0 until layout.lineCount).joinToString { layout.getLineRight(it).toString() }
+        return "max intrinsic ${layout.multiParagraph.intrinsics.maxIntrinsicWidth} px, line ends $lines px, " +
+            "size ${style.fontSize}, tracking ${style.letterSpacing}, ${layout.layoutInput.text.length} chars"
     }
 
     /** A line ends in "…" or runs past the layout's width (desktop cuts a too-long last word with no flag). */
