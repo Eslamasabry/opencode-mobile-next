@@ -24,7 +24,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The two picker widgets (owner, 2026-10-29), drawn from their real RemoteViews: Conversations
- * (4x2) and Status (2x2). With `WIDGET_RENDER_OUT=<dir>` every case is written there as a PNG; with
+ * (4x2) and Status (2x2). Every named case is written as a PNG to `WIDGET_RENDER_OUT`, else build/renders; with
  * `WIDGET_PREVIEW_OUT=<res dir>` their picker images are written into `drawable-nodpi` and
  * `drawable-night-nodpi`.
  */
@@ -509,8 +509,8 @@ class TwoWidgetsRenderTest {
             View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
         )
         view.layout(0, 0, w, h)
-        val out = System.getenv("WIDGET_RENDER_OUT")?.takeIf { it.isNotBlank() }
-        if (out != null && name != null) {
+        val out = WidgetTaps.renderOut()
+        if (name != null) {
             File(out).mkdirs()
             File(out, "$name.png").outputStream().use {
                 draw(view).compress(Bitmap.CompressFormat.PNG, 100, it)

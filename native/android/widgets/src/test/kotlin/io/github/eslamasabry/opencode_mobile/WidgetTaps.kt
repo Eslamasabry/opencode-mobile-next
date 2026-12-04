@@ -15,6 +15,12 @@ internal object WidgetTaps {
     private val pendingIntentTag: Int =
         Resources.getSystem().getIdentifier("pending_intent_tag", "id", "android")
 
+    /**
+     * Where the render tests write their PNGs: `WIDGET_RENDER_OUT` when set, else the module's `build/renders`, the
+     * folder the factory's render pull copies back (the check cannot set the variable).
+     */
+    fun renderOut(): String = System.getenv("WIDGET_RENDER_OUT")?.takeIf { it.isNotBlank() } ?: "build/renders"
+
     fun intent(root: View, id: Int): PendingIntent? =
         root.findViewById<View>(id)?.getTag(pendingIntentTag) as? PendingIntent
 

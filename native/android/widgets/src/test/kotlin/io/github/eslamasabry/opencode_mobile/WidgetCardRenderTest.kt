@@ -24,7 +24,7 @@ import io.github.eslamasabry.oc.android.widgets.R
  * Applies the widget's real RemoteViews (the layouts and binders the launcher gets) and draws
  * them, so the card is checked as a picture of what the launcher shows, not only as XML.
  *
- * With `WIDGET_RENDER_OUT=<dir>` every case is also written there as a PNG (the QA renders);
+ * Every named case is also written as a PNG to `WIDGET_RENDER_OUT`, else `build/renders` (the QA renders);
  * with `WIDGET_PREVIEW_OUT=<res dir>` the picker preview images are written into
  * `drawable-nodpi` and `drawable-night-nodpi` (launchers that ignore previewLayout use them).
  */
@@ -289,8 +289,8 @@ class WidgetCardRenderTest {
             if (v is android.view.ViewGroup) for (i in 0 until v.childCount) tick(v.getChildAt(i))
         }
         tick(view)
-        val out = System.getenv("WIDGET_RENDER_OUT")?.takeIf { it.isNotBlank() }
-        if (out != null && name != null) {
+        val out = WidgetTaps.renderOut()
+        if (name != null) {
             File(out).mkdirs()
             File(out, "$name.png").outputStream().use { draw(view).compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
