@@ -27,4 +27,21 @@
     <string name="connectionCheckSkipped">Non verificato perché un passaggio precedente richiede attenzione.</string>
     <string name="connectionCheckTrust">Esamina l'attendibilità della connessione di questo server prima di rifare la verifica.</string>
     <string name="connectionCheckChanged">Il server salvato è cambiato. Chiudi questa verifica e aprila di nuovo.</string>
+    <string name="connectionCheckOffline">Questo telefono non ha connessione di rete. Attiva il Wi-Fi o i dati mobili, poi verifica di nuovo.</string>
+    <string name="connectionCheckNameNotFound">Il nome del server non è stato trovato. Controlla come è scritto l’indirizzo.</string>
+    <string name="connectionCheckTailnetName">Il nome Tailscale non è stato trovato. Verifica che Tailscale sia connesso su questo telefono, poi verifica di nuovo.</string>
+    <string name="connectionCheckRefused">Il computer ha risposto, ma nulla ha accettato la connessione. Avvia il server e controlla la porta.</string>
+    <string name="connectionCheckNoRoute">Questo telefono non riesce a raggiungere quell’indirizzo. Verifica che entrambi i dispositivi siano sulla stessa rete.</string>
+    <string name="connectionCheckTailnetUnreachable">Impossibile raggiungere questo indirizzo Tailscale. Verifica che Tailscale sia connesso su questo telefono e sul computer del server, e che il server sia in esecuzione.</string>
+    <string name="connectionCheckTimedOut">Il server non ha risposto in tempo. Verifica che il suo computer sia attivo e online.</string>
+    <string name="connectionCheckReset">La connessione si è interrotta prima che il server rispondesse. Verifica di nuovo.</string>
+    <string name="connectionCheckCertChanged">Il certificato di sicurezza del server non è quello di cui ti sei fidato. Modifica questo server e controllalo.</string>
+    <string name="connectionCheckCertExpired">Il certificato di sicurezza del server non è nelle date di validità. Rinnovalo o controlla la data di questo telefono.</string>
+    <string name="connectionCheckCertUntrusted">Questo telefono non si fida del certificato di sicurezza del server. Modifica questo server per controllarlo.</string>
+    <string name="connectionCheckHostNotAllowed">Il server non consente questo nome di indirizzo. Aggiungilo agli host consentiti del server.</string>
+    <string name="connectionCheckForbidden">Il server ha rifiutato questo account. Controlla quale password o token è salvato.</string>
+    <string name="serverDetailsConnection">Connessione</string>
+    <string name="serverDetailsNotChecked">Non ancora controllato</string>
+    <string name="serverDetailsHealthy">Raggiungibile</string>
+    <string name="serverDetailsLastChecked">Ultimo controllo</string>
 </resources>

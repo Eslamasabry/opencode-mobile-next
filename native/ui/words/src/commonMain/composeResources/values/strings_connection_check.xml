@@ -26,4 +26,21 @@
     <string name="connectionCheckSkipped">Not checked because an earlier step needs attention.</string>
     <string name="connectionCheckTrust">Review this server’s connection trust before checking again.</string>
     <string name="connectionCheckChanged">The saved server changed. Close this check and open it again.</string>
+    <string name="connectionCheckOffline">This phone has no network connection. Turn on Wi-Fi or mobile data, then check again.</string>
+    <string name="connectionCheckNameNotFound">The server name was not found. Check the spelling of the address.</string>
+    <string name="connectionCheckTailnetName">The Tailscale name was not found. Check that Tailscale is connected on this phone, then check again.</string>
+    <string name="connectionCheckRefused">The computer answered, but nothing accepted the connection. Start the server and check the port.</string>
+    <string name="connectionCheckNoRoute">This phone cannot reach that address. Check that both devices are on the same network.</string>
+    <string name="connectionCheckTailnetUnreachable">Could not reach this Tailscale address. Check that Tailscale is connected on this phone and on the server’s computer, and that the server is running.</string>
+    <string name="connectionCheckTimedOut">The server did not answer in time. Check that its computer is awake and online.</string>
+    <string name="connectionCheckReset">The connection was cut off before the server answered. Check again.</string>
+    <string name="connectionCheckCertChanged">The server’s security certificate is not the one you trusted. Edit this server and review it.</string>
+    <string name="connectionCheckCertExpired">The server’s security certificate is outside its valid dates. Renew it, or check this phone’s date.</string>
+    <string name="connectionCheckCertUntrusted">This phone does not trust the server’s security certificate. Edit this server to review it.</string>
+    <string name="connectionCheckHostNotAllowed">The server does not allow this address name. Add it to the server’s allowed hosts.</string>
+    <string name="connectionCheckForbidden">The server refused this account. Check which password or token is saved.</string>
+    <string name="serverDetailsConnection">Connection</string>
+    <string name="serverDetailsNotChecked">Not checked yet</string>
+    <string name="serverDetailsHealthy">Reachable</string>
+    <string name="serverDetailsLastChecked">Last checked</string>
 </resources>
