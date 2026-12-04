@@ -4,12 +4,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.feature.preview.presentation.DevPreviewActions
@@ -21,6 +26,7 @@ import io.github.eslamasabry.oc.feature.preview.presentation.PortsActions
 import io.github.eslamasabry.oc.feature.preview.presentation.PortsUi
 import io.github.eslamasabry.oc.feature.preview.presentation.PreviewBlock
 import io.github.eslamasabry.oc.feature.preview.presentation.PreviewEgress
+import io.github.eslamasabry.oc.feature.preview.presentation.PreviewPicture
 import io.github.eslamasabry.oc.feature.preview.presentation.WebOrigin
 import io.github.eslamasabry.oc.feature.preview.ui.DevPreviewScreen
 import io.github.eslamasabry.oc.feature.preview.ui.NoWebPreviewSlot
@@ -31,13 +37,18 @@ import io.github.eslamasabry.oc.feature.preview.ui.WebPreviewSlot
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.kit.KitTheme
+import io.github.eslamasabry.oc.ui.kit.content.image.KitPngEncoder
 import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
 import io.github.eslamasabry.oc.ui.routes.PreviewPort
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.util.Locale
+import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.collections.immutable.persistentListOf
 
 /** The real preview screens by visible words (unit PREVIEW-QR). */
@@ -78,15 +89,46 @@ class PreviewScreensTest {
         override fun open(port: PreviewPort) { calls += "open:${port.port}" }
 
         override fun openTyped(text: String) { calls += "typed:$text" }
+
+        override fun pictureTaken(png: ByteArray?) {
+            calls += if (png == null) "taken:null" else "taken:${png.size}"
+        }
+
+        override fun pictureDrawn(png: ByteArray?) {
+            calls += if (png == null) "drawn:null" else "drawn:${png.size}"
+        }
+
+        override fun removePicture() {
+            calls += "removePicture"
+        }
     }
 
     /** Stands in for the Android web view: draws a marked box. */
     private object FakeWebView : WebPreviewSlot {
+        val capturedBytes = byteArrayOf(1, 2, 3, 4)
+
         override val supported: Boolean = true
 
+        override val encodePng: KitPngEncoder = { capturedBytes }
+
         @Composable
-        override fun Page(origin: String, egress: PreviewEgress, handle: WebPreviewHandle, events: WebPreviewEvents, modifier: Modifier) {
+        override fun Page(
+            origin: String,
+            egress: PreviewEgress,
+            handle: WebPreviewHandle,
+            events: WebPreviewEvents,
+            modifier: Modifier,
+        ) {
+            handle.capture = { capturedBytes }
             Box(modifier.testTag("fake-web-view"))
+        }
+    }
+
+    private fun testPng(size: Int = 1): ByteArray {
+        val image = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
+        return ByteArrayOutputStream().use { out ->
+            ImageIO.write(image, "png", out)
+            out.toByteArray()
         }
     }
 
@@ -172,5 +214,152 @@ class PreviewScreensTest {
         onNodeWithText("Port number").assertExists()
         onNodeWithText("Enter a port from 1 to 65535.").assertExists()
         onNodeWithText("Open port").assertIsDisplayed()
+    }
+
+    @Test
+    fun `B-CHAT-586 Draw on this page takes a picture`() = runComposeUiTest {
+        val actions = Actions()
+        val ready =
+            DevPreviewUi(
+                port = 5173,
+                target = phone,
+                phase = PagePhase.Ready,
+                shown = phone.url,
+                menu = true,
+                canAsk = true,
+                canDraw = true,
+            )
+        setContent { Themed { DevPreviewScreen(ready, actions, FakeWebView, egress) } }
+        onNodeWithText("Draw on this page").performClick()
+        waitForIdle()
+        assertEquals(listOf("taken:${FakeWebView.capturedBytes.size}"), actions.calls)
+    }
+
+    @Test
+    fun `B-CHAT-586 Draw on this page hides when unavailable`() {
+        val base =
+            DevPreviewUi(
+                port = 5173,
+                target = phone,
+                phase = PagePhase.Ready,
+                shown = phone.url,
+                menu = true,
+                canAsk = true,
+                canDraw = true,
+            )
+        runComposeUiTest {
+            setContent {
+                Themed {
+                    DevPreviewScreen(base.copy(canDraw = false), Actions(), FakeWebView, egress)
+                }
+            }
+            onNodeWithText("Draw on this page").assertDoesNotExist()
+        }
+        runComposeUiTest {
+            setContent {
+                Themed { DevPreviewScreen(base, Actions(), NoWebPreviewSlot(), egress) }
+            }
+            onNodeWithText("Draw on this page").assertDoesNotExist()
+        }
+        runComposeUiTest {
+            setContent {
+                Themed {
+                    DevPreviewScreen(
+                        base.copy(phase = PagePhase.Failed),
+                        Actions(),
+                        FakeWebView,
+                        egress,
+                    )
+                }
+            }
+            onNodeWithText("Draw on this page").assertDoesNotExist()
+        }
+        runComposeUiTest {
+            setContent {
+                Themed {
+                    DevPreviewScreen(base.copy(asking = true), Actions(), FakeWebView, egress)
+                }
+            }
+            onNodeWithText("Draw on this page").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun `B-CHAT-587 the editor and the attached picture show in plain words`() {
+        val png = testPng(size = 1)
+        runComposeUiTest {
+            val actions = Actions()
+            val editing =
+                DevPreviewUi(
+                    port = 5173,
+                    target = phone,
+                    phase = PagePhase.Ready,
+                    shown = phone.url,
+                    canAsk = true,
+                    canDraw = true,
+                    markup = PreviewPicture(png),
+                )
+            setContent { Themed { DevPreviewScreen(editing, actions, FakeWebView, egress) } }
+            waitForIdle()
+            onNodeWithText("Edit picture").assertExists()
+            onNodeWithContentDescription("Close").performClick()
+            assertEquals(listOf("drawn:null"), actions.calls)
+        }
+        runComposeUiTest {
+            val actions = Actions()
+            val drawing =
+                DevPreviewUi(
+                    port = 5173,
+                    target = phone,
+                    phase = PagePhase.Ready,
+                    shown = phone.url,
+                    canAsk = true,
+                    canDraw = true,
+                    markup = PreviewPicture(testPng(size = 64)),
+                )
+            setContent { Themed { DevPreviewScreen(drawing, actions, FakeWebView, egress) } }
+            waitForIdle()
+            onNodeWithTag("kit-markup-undo").assertIsNotEnabled()
+            onNodeWithTag("kit-markup-canvas").performTouchInput {
+                down(center)
+                moveBy(Offset(20f, 10f))
+                up()
+            }
+            onNodeWithTag("kit-markup-undo").assertIsEnabled().performClick()
+            onNodeWithTag("kit-markup-undo").assertIsNotEnabled()
+            onNodeWithTag("kit-markup-canvas").performTouchInput {
+                down(center)
+                moveBy(Offset(20f, 10f))
+                up()
+            }
+            onNodeWithTag("kit-markup-clear").assertIsEnabled().performClick()
+            onNodeWithTag("kit-markup-clear").assertIsNotEnabled()
+            onNodeWithTag("kit-markup-canvas").performTouchInput {
+                down(center)
+                moveBy(Offset(20f, 10f))
+                up()
+            }
+            onNodeWithTag("kit-markup-done").performClick()
+            waitForIdle()
+            assertTrue(actions.calls.contains("drawn:${FakeWebView.capturedBytes.size}"))
+        }
+        runComposeUiTest {
+            val actions = Actions()
+            val attached =
+                DevPreviewUi(
+                    port = 5173,
+                    target = phone,
+                    phase = PagePhase.Ready,
+                    shown = phone.url,
+                    canAsk = true,
+                    canDraw = true,
+                    attached = PreviewPicture(png),
+                )
+            setContent { Themed { DevPreviewScreen(attached, actions, FakeWebView, egress) } }
+            onNodeWithText("Your marked-up picture goes with your words").assertExists()
+            onNodeWithText("Send to the conversation").assertIsNotEnabled()
+            onNodeWithContentDescription("Remove the picture").performClick()
+            assertEquals(listOf("removePicture"), actions.calls)
+        }
     }
 }
