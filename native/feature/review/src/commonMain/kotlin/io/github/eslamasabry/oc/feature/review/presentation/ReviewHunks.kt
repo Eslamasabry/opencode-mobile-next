@@ -63,20 +63,15 @@ public object ReviewHunks {
         }
 
         for (segment in file.segments) {
-            when (segment) {
-                is DiffGap -> {
+            when {
+                segment is DiffGap -> {
                     close()
                     pending += segment
                 }
-                is DiffLine -> {
-                    if (segment.kind == DiffLineKind.Hunk) {
-                        close()
-                    } else {
-                        openLines += segment
-                        if (segment.kind == DiffLineKind.Added || segment.kind == DiffLineKind.Removed) {
-                            openHasChange = true
-                        }
-                    }
+                segment is DiffLine && segment.kind == DiffLineKind.Hunk -> close()
+                segment is DiffLine -> {
+                    openLines += segment
+                    openHasChange = openHasChange || segment.isChange()
                 }
             }
         }
@@ -98,6 +93,8 @@ public object ReviewHunks {
 
     private fun hasStartLine(hunk: ReviewHunk, anchor: CommentAnchor): Boolean =
         CommentLines.side(hunk.file, anchor.side).any { it?.first == anchor.start }
+
+    private fun DiffLine.isChange(): Boolean = kind == DiffLineKind.Added || kind == DiffLineKind.Removed
 }
 
 private class HunkStats {
