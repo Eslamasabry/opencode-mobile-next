@@ -20,7 +20,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.text.TextLayoutResult
+import java.io.File
+import javax.imageio.ImageIO
 import io.github.eslamasabry.oc.engine.transcript.state.TranscriptRow
 import io.github.eslamasabry.oc.feature.chat.composer.ComposerChrome
 import io.github.eslamasabry.oc.feature.chat.composer.ComposerHost
@@ -113,19 +119,37 @@ class InlineTextSelectTest {
             it.config.getOrNull(SemanticsActions.OnClick)?.label == "Message actions"
         }
 
+    /** The page as a person sees it now, for the render pull (`build/renders`, copied back after the run). */
+    private fun KitUiTest.picture(name: String) {
+        waitForIdle()
+        val image = onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage()
+        ImageIO.write(image, "png", File(out, "$name.png"))
+    }
+
+    /** [kitUiTest], with what failed written beside the pictures (the check's summary cuts a long message). */
+    private fun recorded(name: String, block: suspend KitUiTest.() -> Unit) =
+        try {
+            kitUiTest(block = block)
+        } catch (failure: AssertionError) {
+            File(out, "$name-failure.txt").writeText(failure.message.orEmpty())
+            throw failure
+        }
+
     @Test
     fun `B-CHAT-163-01 a long-press on a reply's words selects them and opens no menu`() =
-        kitUiTest {
+        recorded("01") {
             val p = show(*settled())
+            picture("01-before-hold")
             onNodeWithText(REPLY, useUnmergedTree = true).performTouchInput { longClick() }
             waitForIdle()
+            picture("01-after-hold-selects")
             assertEquals(null, p.current().menu, "a hold on the words is for selecting them, not the menu")
             onAllNodesWithText("Copy message text").assertCountEquals(0)
         }
 
     @Test
     fun `B-CHAT-163-02 a tap on a link in selectable words reaches the link check and selects nothing`() =
-        kitUiTest {
+        recorded("02") {
             val outside = Outside()
             val p = show(prompt("u1", PROMPT), block("u1", "a1", "p", 0, LINKED), footer("u1"), outside = outside)
             assertEquals(1, regionsHolding(LINKED_SHOWN).size, "the link's words sit in the reply's selection region")
@@ -135,6 +159,7 @@ class InlineTextSelectTest {
             val link = layouts.first().getBoundingBox(LINKED_SHOWN.indexOf("the docs") + 2)
             words.performTouchInput { click(link.center) }
             waitForIdle()
+            picture("02-after-link-tap")
             assertTrue("check $LINK" in outside.calls, "the link goes through the link check: ${outside.calls}")
             assertEquals(null, p.current().menu, "a link tap opens no menu")
             onAllNodesWithText("Copy").assertCountEquals(0)
@@ -142,7 +167,7 @@ class InlineTextSelectTest {
 
     @Test
     fun `B-CHAT-163-03 a settled reply and its prompt each have a selection region`() =
-        kitUiTest {
+        recorded("03") {
             show(*settled())
             assertEquals(1, regionsHolding(REPLY).size, "the reply's words can be selected where they stand")
             assertEquals(1, regionsHolding(PROMPT).size, "the prompt's words can be selected where they stand")
@@ -150,7 +175,7 @@ class InlineTextSelectTest {
 
     @Test
     fun `B-CHAT-163-04 a tap and More still open the menu, and a hold is no longer the menu's`() =
-        kitUiTest {
+        recorded("04") {
             val p = show(*settled())
             val rows = onAllNodes(opensMenu, useUnmergedTree = true).fetchSemanticsNodes()
             assertTrue(rows.isNotEmpty(), "a tap on a message still opens its menu")
@@ -158,19 +183,20 @@ class InlineTextSelectTest {
                 rows.none { it.config.getOrNull(SemanticsActions.OnLongClick) != null },
                 "a hold on a message's words belongs to the selection, not to the menu",
             )
+            onNodeWithText(PROMPT, useUnmergedTree = true).performClick()
+            waitForIdle()
+            picture("04-after-prompt-tap")
+            assertNotNull(p.current().menu, "a tap on the prompt opens the menu")
+            p.closeMessageMenu()
+            waitForIdle()
             onNodeWithContentDescription("More for this reply").performClick()
             waitForIdle()
             assertNotNull(p.current().menu, "the reply's More opens the menu")
-            p.closeMessageMenu()
-            waitForIdle()
-            onNodeWithText(PROMPT, useUnmergedTree = true).performClick()
-            waitForIdle()
-            assertNotNull(p.current().menu, "a tap on the prompt opens the menu")
         }
 
     @Test
     fun `B-CHAT-163-05 each chunk of a long reply keeps its own selection region`() =
-        kitUiTest {
+        recorded("05") {
             val chunks =
                 arrayOf(
                     block("u1", "a1", "p", 0, CHUNKS[0]).copy(continues = true),
@@ -194,6 +220,8 @@ class InlineTextSelectTest {
             child.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)
                 ?.any { words in it.text } == true || child.holds(words)
         }
+
+    private val out: File = File("build/renders/inline-text-select").also(File::mkdirs)
 
     private companion object {
         const val SELECTION_REGION = "kit-selection-region"
