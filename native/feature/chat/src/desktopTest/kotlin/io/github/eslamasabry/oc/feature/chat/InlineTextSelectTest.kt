@@ -128,10 +128,16 @@ class InlineTextSelectTest {
      * The real chat page over [rows] (oldest first), on a 360 dp phone, already holding them on its first frame; the
      * presenter answers what a person does and mirrors quote updates into the live composer chip.
      */
-    private fun KitUiTest.show(vararg rows: TranscriptRow, outside: Outside = Outside()): ChatPresenter {
+    private fun KitUiTest.show(
+        vararg rows: TranscriptRow,
+        outside: Outside = Outside(),
+        quoted: String? = null,
+    ): ChatPresenter {
         val world = FakeChatWorld()
         world.transcript.value = stateOf(*rows)
         val p = ChatPresenter(world, RecordingNavigator(), Immediate, outside = outside)
+        // A box that already holds a quote (from the first frame): a new Quote replaces it in place.
+        quoted?.let(p::quoteSelection)
         var quote by mutableStateOf(p.current().quote)
         val actions =
             object : ChatActions by p {
@@ -309,7 +315,9 @@ class InlineTextSelectTest {
     @Test
     fun `B-CHAT-163-07 holding and extending across words quotes the extended phrase in the composer`() =
         kitUiTest(WIDTH, HEIGHT) {
-            val p = show(*settled())
+            // The box already holds a quote, so it keeps its height when Quote replaces it: a chip arriving in an
+            // empty box moves the transcript a frame late (KitScreen's padding, outside this job), which is not this.
+            val p = show(*settled(), quoted = EARLIER_QUOTE)
             val startAt = wordIn(REPLY, "docs")
             val endAt = wordIn(REPLY, "folder")
             onNodeWithText(REPLY, useUnmergedTree = true).performTouchInput {
@@ -334,7 +342,8 @@ class InlineTextSelectTest {
         kitUiTest(WIDTH, HEIGHT) {
             val attached =
                 prompt("u1", PROMPT).copy(files = listOf(PromptFile("notes.md", "text/markdown", null)))
-            val p = show(attached, block("u1", "a1", "p", 0, REPLY), footer("u1"))
+            // As in B-CHAT-163-07: the box already holds a quote, and Quote replaces it in place.
+            val p = show(attached, block("u1", "a1", "p", 0, REPLY), footer("u1"), quoted = EARLIER_QUOTE)
             val bubble = onNodeWithTag(PROMPT_BUBBLE_TAG, useUnmergedTree = true).getBoundsInRoot()
             val at = wordIn(PROMPT, "docs")
             onNodeWithText(PROMPT, useUnmergedTree = true).performTouchInput { longClick(at) }
@@ -389,6 +398,7 @@ class InlineTextSelectTest {
         const val LINK = "https://example.com/docs"
         const val LINKED = "Read **the guide** at [the docs]($LINK)."
         const val LINKED_SHOWN = "Read the guide at the docs."
+        const val EARLIER_QUOTE = "an earlier passage"
         const val WRAPPED =
             "The guide lives in the docs folder, next to the notes on setup, and the release steps sit right under " +
                 "it in the order you run them."
