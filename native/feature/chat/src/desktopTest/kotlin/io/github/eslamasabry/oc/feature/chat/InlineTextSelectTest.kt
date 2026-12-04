@@ -22,7 +22,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
@@ -73,7 +77,7 @@ class InlineTextSelectTest {
     private class Outside : ChatOutside {
         val calls = mutableListOf<String>()
 
-        override fun mask(text: String): String = text
+        override fun mask(text: String): String = text.also { calls += "mask $text" }
 
         override fun copy(text: String): Boolean = true.also { calls += "copy $text" }
 
@@ -248,6 +252,46 @@ class InlineTextSelectTest {
                     "no selection region runs from \"$chunk\" into another chunk",
                 )
             }
+        }
+
+    /**
+     * Holds the reply's words, picks [word] in the selectable words the hold gave, and opens their menu on it (the
+     * secondary click a desktop uses where a phone shows its toolbar).
+     */
+    private fun KitUiTest.holdAndChoose(word: String) {
+        onNodeWithText(REPLY, useUnmergedTree = true).performTouchInput { longClick() }
+        waitForIdle()
+        val held = onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetSelection) and hasText(REPLY))
+        val start = REPLY.indexOf(word)
+        held.performTextInputSelection(TextRange(start, start + word.length))
+        waitForIdle()
+        val layouts = mutableListOf<TextLayoutResult>()
+        held.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val at = layouts.first().getBoundingBox(start + 1).center
+        held.performMouseInput { rightClick(at) }
+        waitForIdle()
+    }
+
+    @Test
+    fun `B-CHAT-163-06 Copy on held words sends the chosen words through the chat's masked copy`() =
+        kitUiTest(WIDTH, HEIGHT) {
+            val outside = Outside()
+            show(*settled(), outside = outside)
+            holdAndChoose("docs")
+            onNodeWithText("Copy").performClick()
+            waitForIdle()
+            val copied = outside.calls.filter { it.startsWith("mask ") || it.startsWith("copy ") }
+            assertEquals(listOf("mask docs", "copy docs"), copied, "only the chosen words, masked first")
+        }
+
+    @Test
+    fun `B-CHAT-163-07 Quote on held words puts the chosen words in the message box's quote`() =
+        kitUiTest(WIDTH, HEIGHT) {
+            val p = show(*settled())
+            holdAndChoose("docs")
+            onNodeWithText("Quote").performClick()
+            waitForIdle()
+            assertEquals("docs", p.current().quote?.text, "the quote holds the chosen words")
         }
 
     private fun SemanticsNode.holds(words: String): Boolean =
