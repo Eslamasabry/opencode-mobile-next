@@ -16,6 +16,8 @@ import io.github.eslamasabry.oc.core.testing.TestDispatchers
 import io.github.eslamasabry.oc.engine.voice.language.VoiceLanguage
 import io.github.eslamasabry.oc.engine.voice.prefs.InMemoryVoicePrefs
 import io.github.eslamasabry.oc.engine.voice.prefs.KeyValueVoicePrefs
+import io.github.eslamasabry.oc.engine.voice.prefs.VoicePause
+import io.github.eslamasabry.oc.engine.voice.prefs.VoicePrefs
 import io.github.eslamasabry.oc.engine.voice.state.PackId
 import io.github.eslamasabry.oc.engine.voice.state.PackJobPhase
 import io.github.eslamasabry.oc.engine.voice.state.PackStatus
@@ -199,6 +201,47 @@ class ModelPacksTest {
             assertEquals(VoiceLanguage.Arabic, restarted.state.value.language)
             assertTrue(restarted.state.value.autoSend)
             assertEquals("arabic", (backend.load()["flutter.voice.language"] as? io.github.eslamasabry.oc.core.data.kv.RawPref.Str)?.value)
+        }
+
+    @Test
+    fun `B-MEDIA-022 the pause length is 1_5 s by default and survives a restart`() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val backend = InMemoryPrefsBackend()
+            fun store() =
+                PrefsKeyValueStore(
+                    backend,
+                    FlutterPrefsCodec(JavaListDecoder.Unsupported),
+                    StateMigrationGate.alwaysOpen(),
+                    dispatcher,
+                )
+            val installer =
+                PackInstaller(
+                    root,
+                    SystemModelFiles(),
+                    fetcher,
+                    TestDispatchers(dispatcher),
+                    SchedulerClock(testScheduler),
+                )
+            val first =
+                ModelPacks(installer, probe, KeyValueVoicePrefs(store(), WriterLane("voice")), backgroundScope)
+            assertEquals(VoicePause.Short, first.state.value.pause)
+            assertEquals(Unit.ok(), first.setPause(VoicePause.Long))
+            assertEquals(VoicePause.Long, first.state.value.pause)
+
+            val restarted =
+                ModelPacks(installer, probe, KeyValueVoicePrefs(store(), WriterLane("voice")), backgroundScope)
+            assertEquals(VoicePause.Long, restarted.state.value.pause)
+            assertEquals(
+                "long",
+                (backend.load()["flutter.voice.pause_length"] as? io.github.eslamasabry.oc.core.data.kv.RawPref.Str)
+                    ?.value,
+            )
+
+            store().commit(WriterLane("voice")) { putString(VoicePrefs.PAUSE_LENGTH, "nonsense") }
+            val fallback =
+                ModelPacks(installer, probe, KeyValueVoicePrefs(store(), WriterLane("voice")), backgroundScope)
+            assertEquals(VoicePause.Short, fallback.state.value.pause)
         }
 
     @Test

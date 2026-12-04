@@ -209,7 +209,7 @@ private fun AgentTile(tile: AgentTileModel, actions: AgentsActions, chat: Boolea
                 AgentTileState.HelperDown -> KitAgentTileTone.NeedsYou
                 else -> KitAgentTileTone.Calm
             },
-        progress = if (tile.state == AgentTileState.Installing) tileProgress(tile) else null,
+        progress = if (tile.state == AgentTileState.Installing) tile.progress else null,
         ready = tile.state == AgentTileState.Ready,
         action =
             when (tile.act) {
@@ -321,8 +321,9 @@ private fun AgentTile(tile: AgentTileModel, actions: AgentsActions, chat: Boolea
     )
 }
 
-private fun tileProgress(tile: AgentTileModel): KitProgress =
-    tile.fraction?.let { KitProgress.Known(it.toFloat()) } ?: KitProgress.Waiting()
+/** A running install's bar: its share when the job counts it, else waiting. */
+private val AgentTileModel.progress: KitProgress
+    get() = fraction?.let { KitProgress.Known(it.toFloat()) } ?: KitProgress.Waiting()
 
 /** The tile's one line (Flutter `agentRowLine`). */
 @Composable
@@ -617,7 +618,7 @@ internal fun PhoneAgentSheet(
         if (tile != null) {
         when {
             tile.state == AgentTileState.Installing -> {
-                KitProgressView(tileProgress(tile))
+                KitProgressView(tile.progress)
                 KitText(stringResource(Res.string.linuxAgentInstallBackground))
             }
             tile.state == AgentTileState.Retired -> KitText(stringResource(Res.string.agentsRetiredBody, tile.agent.name))
@@ -635,7 +636,7 @@ internal fun PhoneAgentSheet(
                 KitText(stringResource(Res.string.agentsCheckRunning, tile.agent.name))
             }
             tile.state == AgentTileState.PhoneCheck && state.checkFailedAgent == tile.agent.id ->
-                state.checkFailure?.let { KitText(stringResource(checkFailureWords(it))) }
+                state.checkFailure?.let { KitText(stringResource(it.checkFailureWords)) }
             tile.justInstalled -> KitText(stringResource(Res.string.linuxAgentInstallDone, tile.agent.name))
             tile.state == AgentTileState.PhoneCheck ->
                 KitText(stringResource(Res.string.agentsCheckTitle))
@@ -667,8 +668,8 @@ internal fun PhoneAgentSheet(
 }
 
 /** Why a phone check did not pass, in plain words (Flutter `AgentHostFailure` sentences). */
-internal fun checkFailureWords(failure: PhoneCheckFailure): org.jetbrains.compose.resources.StringResource =
-    when (failure) {
+internal val PhoneCheckFailure.checkFailureWords: org.jetbrains.compose.resources.StringResource
+    get() = when (this) {
         PhoneCheckFailure.Busy -> Res.string.agentsFailBusy
         PhoneCheckFailure.WrongArchitecture -> Res.string.agentsFailArchitecture
         PhoneCheckFailure.Install -> Res.string.agentsFailInstall

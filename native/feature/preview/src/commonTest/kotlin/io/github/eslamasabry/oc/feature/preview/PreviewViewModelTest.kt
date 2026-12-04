@@ -1,10 +1,12 @@
 package io.github.eslamasabry.oc.feature.preview
 
 import io.github.eslamasabry.oc.core.common.Failure
+import io.github.eslamasabry.oc.core.common.FeatureId
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.core.common.ids.SessionId
+import io.github.eslamasabry.oc.core.model.PromptAttachment
 import io.github.eslamasabry.oc.core.security.ApprovedLink
 import io.github.eslamasabry.oc.core.security.ExternalLinkOpener
 import io.github.eslamasabry.oc.core.security.ExternalLinkPolicy
@@ -22,18 +24,24 @@ import io.github.eslamasabry.oc.feature.preview.presentation.PortsViewModel
 import io.github.eslamasabry.oc.feature.preview.presentation.PreviewBlock
 import io.github.eslamasabry.oc.feature.preview.presentation.PreviewHosts
 import io.github.eslamasabry.oc.feature.preview.presentation.PreviewNotice
+import io.github.eslamasabry.oc.feature.preview.presentation.PreviewSent
+import io.github.eslamasabry.oc.feature.preview.presentation.PreviewTools
 import io.github.eslamasabry.oc.ui.routes.AppNavigator
 import io.github.eslamasabry.oc.ui.routes.AppRoute
 import io.github.eslamasabry.oc.ui.routes.PreviewPort
 import io.github.eslamasabry.oc.ui.routes.PreviewRoute
+import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,8 +115,52 @@ class PreviewViewModelTest {
 
     @AfterTest fun reset() = Dispatchers.resetMain()
 
+    private data class RecordedSend(
+        val text: String,
+        val attachments: ImmutableList<PromptAttachment>,
+    )
+
+    private class FakeTools(
+        var canAskValue: Boolean = true,
+        var canAttachValue: Boolean = true,
+        var deliveryValue: PreviewSent = PreviewSent.Now,
+        var sendResult: Outcome<PreviewSent> = Outcome.Ok(PreviewSent.Now),
+        var gate: CompletableDeferred<Unit>? = null,
+    ) : PreviewTools {
+        val sends = mutableListOf<RecordedSend>()
+
+        override fun canAsk(ref: ConversationRef): Boolean = canAskValue
+
+        override fun canAttach(ref: ConversationRef): Boolean = canAttachValue
+
+        override fun canReadLogs(ref: ConversationRef?): Boolean = false
+
+        override fun delivery(ref: ConversationRef): PreviewSent = deliveryValue
+
+        override suspend fun send(
+            ref: ConversationRef,
+            text: String,
+            allowRestart: Boolean,
+            attachments: ImmutableList<PromptAttachment>,
+        ): Outcome<PreviewSent> {
+            gate?.await()
+            sends += RecordedSend(text, attachments)
+            return sendResult
+        }
+
+        override suspend fun readLogs(ref: ConversationRef?, port: Int): Outcome<String> =
+            Outcome.Failed(Failure.Unavailable(FeatureId("devServerLog")))
+    }
+
     private fun page(route: PreviewRoute.Page, vararg saved: SavedServer, opener: Opener = Opener()) =
         DevPreviewViewModel(route, Connections(*saved), Navigator(), PolicyBrowser(opener))
+
+    private fun pageWithTools(
+        route: PreviewRoute.Page,
+        connections: Connections,
+        tools: PreviewTools,
+    ): DevPreviewViewModel =
+        DevPreviewViewModel(route, connections, Navigator(), PolicyBrowser(Opener()), tools = tools)
 
     @Test
     fun `B-CHAT-027 the page opens the conversation's server, else the connected one`() {
@@ -243,5 +295,160 @@ class PreviewViewModelTest {
     fun `B-CHAT-027 the ports page says when there is no server to point at`() {
         val vm = PortsViewModel(PreviewRoute.Ports(null, listOf(PreviewPort(3000))), Connections(), Navigator())
         assertEquals(PreviewBlock.NoServer, vm.state.value.blocked)
+    }
+
+    @Test
+    fun `B-CHAT-580 drawing is offered only where the conversation takes pictures`() {
+        val canAttach = pageWithTools(PreviewRoute.Page(5173, ref = ref), Connections(phone), FakeTools())
+        assertTrue(canAttach.state.value.canDraw)
+
+        val noAttach =
+            pageWithTools(
+                PreviewRoute.Page(5173, ref = ref),
+                Connections(phone),
+                FakeTools(canAttachValue = false),
+            )
+        assertFalse(noAttach.state.value.canDraw)
+
+        val noAsk =
+            pageWithTools(
+                PreviewRoute.Page(5173, ref = ref),
+                Connections(phone),
+                FakeTools(canAskValue = false, canAttachValue = true),
+            )
+        assertFalse(noAsk.state.value.canDraw)
+
+        val noRef = pageWithTools(PreviewRoute.Page(5173), Connections(phone), FakeTools())
+        assertFalse(noRef.state.value.canDraw)
+    }
+
+    @Test
+    fun `B-CHAT-581 a finished drawing is attached and sent with the words`() {
+        val tools = FakeTools()
+        val vm = pageWithTools(PreviewRoute.Page(5173, ref = ref), Connections(phone), tools)
+        val raw = byteArrayOf(1, 2, 3)
+        val drawn = byteArrayOf(4, 5, 6, 7)
+
+        vm.pictureTaken(raw)
+        assertContentEquals(raw, vm.state.value.markup?.bytes)
+
+        vm.pictureDrawn(drawn)
+        assertNull(vm.state.value.markup)
+        assertContentEquals(drawn, vm.state.value.attached?.bytes)
+
+        vm.ask("")
+        vm.ask("   ")
+        assertTrue(tools.sends.isEmpty())
+        assertContentEquals(drawn, vm.state.value.attached?.bytes)
+
+        vm.ask("fix this")
+        assertEquals(1, tools.sends.size)
+        val first = tools.sends.single()
+        assertEquals("fix this", first.text)
+        assertEquals(
+            listOf(
+                PromptAttachment(
+                    mime = "image/png",
+                    filename = "preview-5173.png",
+                    url = "data:image/png;base64,${Base64.encode(drawn)}",
+                )
+            ),
+            first.attachments,
+        )
+        assertNull(vm.state.value.attached)
+        assertEquals(1L, vm.state.value.askClear)
+
+        vm.ask("plain words")
+        assertEquals(2, tools.sends.size)
+        assertTrue(tools.sends[1].attachments.isEmpty())
+    }
+
+    @Test
+    fun `B-CHAT-582 a failed send keeps the picture`() {
+        val tools = FakeTools(sendResult = Outcome.Failed(Failure.Device()))
+        val vm = pageWithTools(PreviewRoute.Page(5173, ref = ref), Connections(phone), tools)
+        val drawn = byteArrayOf(9, 8, 7)
+        vm.pictureTaken(drawn)
+        vm.pictureDrawn(drawn)
+
+        vm.ask("fix this")
+        assertEquals(PreviewNotice.AskFailed, vm.state.value.notice)
+        assertContentEquals(drawn, vm.state.value.attached?.bytes)
+        assertEquals(0L, vm.state.value.askClear)
+
+        // Two-tap restart confirmation keeps the picture too.
+        tools.deliveryValue = PreviewSent.RestartsTurn
+        tools.sendResult = Outcome.Ok(PreviewSent.RestartsTurn)
+        vm.ask("fix this")
+        assertEquals(PreviewSent.RestartsTurn, vm.state.value.delivery)
+        assertContentEquals(drawn, vm.state.value.attached?.bytes)
+
+        // While asking, picture changes are ignored.
+        val gate = CompletableDeferred<Unit>()
+        tools.gate = gate
+        vm.ask("fix this")
+        assertTrue(vm.state.value.asking)
+        vm.pictureTaken(byteArrayOf(1, 1))
+        vm.pictureDrawn(byteArrayOf(2, 2))
+        vm.removePicture()
+        assertNull(vm.state.value.markup)
+        assertContentEquals(drawn, vm.state.value.attached?.bytes)
+        gate.complete(Unit)
+        assertNull(vm.state.value.attached)
+    }
+
+    @Test
+    fun `B-CHAT-583 closing the editor keeps the earlier picture and Remove drops it`() {
+        val vm = pageWithTools(PreviewRoute.Page(5173, ref = ref), Connections(phone), FakeTools())
+        val first = byteArrayOf(1, 2)
+        val second = byteArrayOf(3, 4)
+        val third = byteArrayOf(5, 6)
+
+        vm.pictureTaken(first)
+        vm.pictureDrawn(first)
+        assertContentEquals(first, vm.state.value.attached?.bytes)
+
+        vm.pictureTaken(second)
+        assertContentEquals(second, vm.state.value.markup?.bytes)
+        vm.pictureDrawn(null)
+        assertNull(vm.state.value.markup)
+        assertContentEquals(first, vm.state.value.attached?.bytes)
+
+        vm.pictureTaken(third)
+        vm.pictureDrawn(third)
+        assertContentEquals(third, vm.state.value.attached?.bytes)
+
+        vm.removePicture()
+        assertNull(vm.state.value.attached)
+    }
+
+    @Test
+    fun `B-CHAT-584 a failed capture says so`() {
+        val vm = pageWithTools(PreviewRoute.Page(5173, ref = ref), Connections(phone), FakeTools())
+        vm.pictureTaken(null)
+        assertEquals(PreviewNotice.CaptureFailed, vm.state.value.notice)
+        assertNull(vm.state.value.markup)
+
+        vm.noticeShown()
+        vm.pictureTaken(ByteArray(0))
+        assertEquals(PreviewNotice.CaptureFailed, vm.state.value.notice)
+        assertNull(vm.state.value.markup)
+    }
+
+    @Test
+    fun `B-CHAT-585 a retired server drops the picture`() {
+        val connections = Connections(phone)
+        val vm = pageWithTools(PreviewRoute.Page(5173, ref = ref), connections, FakeTools())
+        val first = byteArrayOf(1, 2)
+        val open = byteArrayOf(3, 4)
+        vm.pictureTaken(first)
+        vm.pictureDrawn(first)
+        vm.pictureTaken(open)
+        assertTrue(vm.state.value.canDraw)
+
+        connections.servers.value = persistentListOf(phone.copy(address = "http://127.0.0.1:4097"))
+        assertNull(vm.state.value.markup)
+        assertNull(vm.state.value.attached)
+        assertFalse(vm.state.value.canDraw)
     }
 }

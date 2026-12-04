@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.net.Uri
@@ -32,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -47,6 +49,7 @@ import io.github.eslamasabry.oc.android.webview.KitWebPreview
 import io.github.eslamasabry.oc.android.webview.PreviewEvents
 import io.github.eslamasabry.oc.android.webview.PreviewGuard
 import io.github.eslamasabry.oc.android.webview.PreviewPhase
+import io.github.eslamasabry.oc.core.common.AppDispatchers
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.domain.ConnectionCredentials
@@ -75,9 +78,12 @@ import io.github.eslamasabry.oc.feature.servers.pairing.PairingText
 import io.github.eslamasabry.oc.feature.servers.pairing.QrScannerHandle
 import io.github.eslamasabry.oc.feature.servers.pairing.QrScannerSlot
 import io.github.eslamasabry.oc.feature.servers.pairing.ScanStage
+import io.github.eslamasabry.oc.ui.kit.content.image.KitPngEncoder
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executor
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /*
@@ -138,8 +144,18 @@ class PolicyPreviewBrowser(
  */
 @ContributesBinding(AppScope::class, replaces = [NoWebPreviewSlot::class])
 @Inject
-class AndroidWebPreviewSlot : WebPreviewSlot {
+class AndroidWebPreviewSlot(private val dispatchers: AppDispatchers) : WebPreviewSlot {
     override val supported: Boolean = true
+
+    override val encodePng: KitPngEncoder = { image -> compressPng(image.asAndroidBitmap()) }
+
+    private suspend fun compressPng(bitmap: Bitmap): ByteArray =
+        withContext(dispatchers.io) {
+            ByteArrayOutputStream().use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, out)
+                out.toByteArray()
+            }
+        }
 
     @Composable
     override fun Page(
@@ -158,6 +174,7 @@ class AndroidWebPreviewSlot : WebPreviewSlot {
                     holder[0] = null
                     handle.reload = {}
                     handle.goBack = { false }
+                    handle.capture = { null }
                 }
             }
             AndroidView(
@@ -192,11 +209,25 @@ class AndroidWebPreviewSlot : WebPreviewSlot {
                     holder[0] = preview
                     handle.reload = preview::reload
                     handle.goBack = preview::goBack
+                    handle.capture = {
+                        val bitmap = preview.snapshot()
+                        if (bitmap == null) null
+                        else
+                            try {
+                                compressPng(bitmap)
+                            } finally {
+                                bitmap.recycle()
+                            }
+                    }
                     preview.view
                 },
                 modifier = modifier,
             )
         }
+    }
+
+    private companion object {
+        const val PNG_QUALITY = 100
     }
 }
 

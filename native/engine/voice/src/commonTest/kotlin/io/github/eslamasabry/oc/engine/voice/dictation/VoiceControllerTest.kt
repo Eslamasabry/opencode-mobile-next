@@ -275,6 +275,22 @@ class VoiceControllerTest {
         }
 
     @Test
+    fun `B-MEDIA-015 a 3 s pause length waits 3 s of quiet before stopping`() =
+        runTest {
+            recognizer.result = { "run it".ok() }
+            val voice = controller()
+            voice.start(VoiceStart(VoiceMode.Tap, stopOnSilence = true, silence = 3.seconds))
+            runCurrent()
+            capture.speak(1, 0.2f)
+            capture.speak(2, 0.001f)
+            runCurrent()
+            assertIs<VoiceState.Listening>(voice.state.value)
+            capture.speak(1, 0.001f)
+            advanceUntilIdle()
+            assertEquals(VoiceState.Done("run it", VoiceEnd.Silence), voice.state.value)
+        }
+
+    @Test
     fun `B-MEDIA-017 without the opt-in a long pause never stops it`() =
         runTest {
             val voice = controller()

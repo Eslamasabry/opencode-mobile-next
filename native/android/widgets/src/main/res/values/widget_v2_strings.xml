@@ -3,6 +3,7 @@
     <string name="widget_label_short">OpenCode</string>
     <string name="widget_v2_allow">Allow once</string>
     <string name="widget_v2_allow_short">Allow</string>
+    <string name="widget_v2_deny">Deny</string>
     <string name="widget_v2_new_in">New conversation in %1$s</string>
     <string name="widget_v2_new">New conversation</string>
     <string name="widget_v2_short_write">Write %1$s?</string>
@@ -80,6 +81,7 @@
     <string name="widget_status_replace">Replace this widget: add Conversations or Status</string>
     <!-- Spoken names of the widget's answer buttons; they say which conversation they act on. -->
     <string name="widget_allow_for">Allow once: %1$s</string>
+    <string name="widget_deny_for">Deny: %1$s</string>
     <string name="widget_reply_for">Reply to %1$s</string>
     <string name="widget_step_for">%1$s: %2$s</string>
 </resources>

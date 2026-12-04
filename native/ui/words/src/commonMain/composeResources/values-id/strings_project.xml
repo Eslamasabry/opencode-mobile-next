@@ -933,4 +933,8 @@
     <string name="gitMoreTools">Alat lainnya</string>
     <string name="gitMoreToolsHint">Ke mana simpanan dikirim, menyalin proyek, memperbaiki riwayat yang rusak</string>
     <string name="devPreviewAskNeedsText">Tulis dulu apa yang ingin diubah.</string>
+    <string name="devPreviewDraw">Gambar di halaman ini</string>
+    <string name="devPreviewDrawAttached">Gambar bertanda Anda dikirim bersama pesan Anda</string>
+    <string name="devPreviewDrawRemove">Hapus gambar</string>
+    <string name="devPreviewDrawFailed">Tidak dapat mengambil gambar halaman. Coba lagi.</string>
 </resources>

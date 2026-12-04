@@ -79,8 +79,7 @@ public sealed interface VoiceNote {
     public data object NothingHeard : VoiceNote
 
     /**
-     * "Send when I stop talking" stopped the recording after a pause, but the words were not
-     * sendable by themselves.
+     * "Stop when I stop talking" stopped the recording after a pause; the words stay in the box.
      */
     public data object StoppedAfterPause : VoiceNote
 
@@ -154,7 +153,7 @@ public data class ComposerVoiceUi(
 
 /**
  * Voice typing in one conversation's composer (Flutter `chat_voice.dart` P10.3, plan 10 §6): tap to
- * talk until Done (or until a pause when "Send when I stop talking" is on), hold to talk and let go
+ * talk until Done (or until a pause when "Stop when I stop talking" is on), hold to talk and let go
  * to finish, slide away and let go to cancel. The words heard so far are shown live; when the
  * recording ends they are merged into the field around its selection ([DraftMerge], B-MEDIA-024). A
  * recording that stopped on a pause keeps its words in the box and says why (B-MEDIA-017); dictation never
@@ -875,7 +874,8 @@ public class ComposerVoicePresenter(
                 note = null,
             )
         }
-        return VoiceStart(mode, stopsOnSilence(mode, p.models.state.value.autoSend))
+        val settings = p.models.state.value
+        return VoiceStart(mode, stopsOnSilence(mode, settings.autoSend), settings.pause.length)
     }
 
     // ---- first-mic setup (Flutter `showVoiceAutomaticSetupSheet`) ----

@@ -16,6 +16,7 @@ public data class ServersUi(
     val busy: Boolean = false,
     val connectionCheckAvailable: Boolean = false,
     val connectionCheck: ConnectionCheckUi? = null,
+    val lastChecks: Map<ProfileId, ServerLastCheck> = emptyMap(),
     val readSharing: Map<ProfileId, ServerReadSharingUi> = emptyMap(),
     val monitoring: Map<ProfileId, ServerMonitorUi> = emptyMap(),
     val newConversation: Boolean = false,
@@ -36,7 +37,10 @@ public data class ServersUi(
     val pairingArrival: Int = 0,
     val pairingProblem: PairingProblem? = null,
     val pairingChecks: ImmutableList<PairingCheck> = persistentListOf(),
-)
+) {
+    public fun lastCheckFor(server: SavedServer): ServerLastCheck? =
+        lastChecks[server.id]?.takeIf { it.address == server.address }
+}
 
 public enum class ServerIssue {
     InputRequired,

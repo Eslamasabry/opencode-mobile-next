@@ -7,6 +7,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import io.github.eslamasabry.oc.feature.preview.presentation.PagePhase
 import io.github.eslamasabry.oc.feature.preview.presentation.PreviewEgress
+import io.github.eslamasabry.oc.ui.kit.content.image.KitPngEncoder
 
 /** What the page tells the screen. */
 public interface WebPreviewEvents {
@@ -23,6 +24,7 @@ public interface WebPreviewEvents {
 public class WebPreviewHandle {
     public var reload: () -> Unit = {}
     public var goBack: () -> Boolean = { false }
+    public var capture: suspend () -> ByteArray? = { null }
 }
 
 /**
@@ -31,6 +33,9 @@ public class WebPreviewHandle {
  */
 public interface WebPreviewSlot {
     public val supported: Boolean
+
+    public val encodePng: KitPngEncoder?
+        get() = null
 
     @Composable
     public fun Page(origin: String, egress: PreviewEgress, handle: WebPreviewHandle, events: WebPreviewEvents, modifier: Modifier)

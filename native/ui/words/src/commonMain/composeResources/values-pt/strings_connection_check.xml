@@ -27,4 +27,21 @@
     <string name="connectionCheckSkipped">Não verificado porque uma etapa anterior precisa de atenção.</string>
     <string name="connectionCheckTrust">Revise a confiança na conexão deste servidor antes de verificar de novo.</string>
     <string name="connectionCheckChanged">O servidor salvo mudou. Feche esta verificação e abra-a de novo.</string>
+    <string name="connectionCheckOffline">Este celular está sem conexão de rede. Ative o Wi-Fi ou os dados móveis e verifique novamente.</string>
+    <string name="connectionCheckNameNotFound">O nome do servidor não foi encontrado. Confira a ortografia do endereço.</string>
+    <string name="connectionCheckTailnetName">O nome do Tailscale não foi encontrado. Verifique se o Tailscale está conectado neste celular e verifique novamente.</string>
+    <string name="connectionCheckRefused">O computador respondeu, mas nada aceitou a conexão. Inicie o servidor e confira a porta.</string>
+    <string name="connectionCheckNoRoute">Este celular não consegue alcançar esse endereço. Verifique se os dois dispositivos estão na mesma rede.</string>
+    <string name="connectionCheckTailnetUnreachable">Não foi possível alcançar este endereço do Tailscale. Verifique se o Tailscale está conectado neste celular e no computador do servidor, e se o servidor está em execução.</string>
+    <string name="connectionCheckTimedOut">O servidor não respondeu a tempo. Verifique se o computador está ligado e online.</string>
+    <string name="connectionCheckReset">A conexão foi interrompida antes de o servidor responder. Verifique novamente.</string>
+    <string name="connectionCheckCertChanged">O certificado de segurança do servidor não é o que foi confiado antes. Edite este servidor e revise-o.</string>
+    <string name="connectionCheckCertExpired">O certificado de segurança do servidor está fora do prazo de validade. Renove-o ou confira a data deste celular.</string>
+    <string name="connectionCheckCertUntrusted">Este celular não confia no certificado de segurança do servidor. Edite este servidor para revisá-lo.</string>
+    <string name="connectionCheckHostNotAllowed">O servidor não permite este nome de endereço. Adicione-o aos hosts permitidos do servidor.</string>
+    <string name="connectionCheckForbidden">O servidor recusou esta conta. Confira qual senha ou token está salvo.</string>
+    <string name="serverDetailsConnection">Conexão</string>
+    <string name="serverDetailsNotChecked">Ainda não verificado</string>
+    <string name="serverDetailsHealthy">Acessível</string>
+    <string name="serverDetailsLastChecked">Última verificação</string>
 </resources>

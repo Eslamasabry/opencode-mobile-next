@@ -13,6 +13,7 @@ import io.github.eslamasabry.oc.engine.voice.models.ModelCatalog
 import io.github.eslamasabry.oc.engine.voice.models.ModelPackSpec
 import io.github.eslamasabry.oc.engine.voice.models.ModelPacks
 import io.github.eslamasabry.oc.engine.voice.models.SetupNetwork
+import io.github.eslamasabry.oc.engine.voice.prefs.VoicePause
 import io.github.eslamasabry.oc.engine.voice.readaloud.ReadAloud
 import io.github.eslamasabry.oc.engine.voice.setup.VoiceSetup
 import io.github.eslamasabry.oc.engine.voice.setup.VoiceSetupHost
@@ -140,6 +141,8 @@ public interface VoiceModels {
 
     public suspend fun setAutoSend(on: Boolean): Outcome<Unit>
 
+    public suspend fun setPause(choice: VoicePause): Outcome<Unit>
+
     public suspend fun setNaturalVoice(on: Boolean): Outcome<Unit>
 }
 
@@ -189,6 +192,8 @@ public fun ModelPacks.asVoiceModels(): VoiceModels =
             packs.setLanguage(choice)
 
         override suspend fun setAutoSend(on: Boolean): Outcome<Unit> = packs.setAutoSend(on)
+
+        override suspend fun setPause(choice: VoicePause): Outcome<Unit> = packs.setPause(choice)
 
         override suspend fun setNaturalVoice(on: Boolean): Outcome<Unit> = packs.setNaturalVoice(on)
     }

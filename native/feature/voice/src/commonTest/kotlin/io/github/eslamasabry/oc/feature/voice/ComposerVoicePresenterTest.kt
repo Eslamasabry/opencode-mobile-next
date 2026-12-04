@@ -1,6 +1,7 @@
 package io.github.eslamasabry.oc.feature.voice
 
 import io.github.eslamasabry.oc.core.common.MediaProblem
+import io.github.eslamasabry.oc.engine.voice.prefs.VoicePause
 import io.github.eslamasabry.oc.engine.voice.state.VoiceEnd
 import io.github.eslamasabry.oc.engine.voice.state.VoiceMode
 import io.github.eslamasabry.oc.engine.voice.state.VoiceState
@@ -12,7 +13,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -57,6 +60,25 @@ class ComposerVoicePresenterTest {
         runCurrent()
         assertEquals(VoiceMode.Hold, hold.dictation.starts.single().mode)
         assertFalse(hold.dictation.starts.single().stopOnSilence, "holding the mic never sends by itself")
+    }
+
+    @Test
+    fun `B-MEDIA-015 a tap asks for the chosen pause length`() = runTest {
+        val rig = Rig(this, autoSend = true)
+        rig.hub.models.state.update { it.copy(pause = VoicePause.Long) }
+        runCurrent()
+        rig.presenter.tapMic()
+        runCurrent()
+        val tap = rig.dictation.starts.single()
+        assertTrue(tap.stopOnSilence)
+        assertEquals(5.seconds, tap.silence)
+
+        val hold = Rig(this, autoSend = true)
+        hold.hub.models.state.update { it.copy(pause = VoicePause.Long) }
+        runCurrent()
+        hold.presenter.holdStart()
+        runCurrent()
+        assertFalse(hold.dictation.starts.single().stopOnSilence)
     }
 
     @Test

@@ -133,7 +133,7 @@ class AppJourneyGateTest {
             awaitWords("from this phone")
             tapLast("Remove", "Codex")
             awaitScreen("the removal reached the phone", WAIT) { world.phoneAgents.removed == listOf("codex") }
-            awaitWords("Program removed")
+            awaitWords("Codex removed")
         }
 
     /**

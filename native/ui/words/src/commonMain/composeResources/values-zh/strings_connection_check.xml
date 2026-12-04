@@ -27,4 +27,21 @@
     <string name="connectionCheckSkipped">未检查，因为前一步需要处理。</string>
     <string name="connectionCheckTrust">再次检查前，请先查看此服务器的连接信任设置。</string>
     <string name="connectionCheckChanged">已保存的服务器已变更。请关闭此检查并重新打开。</string>
+    <string name="connectionCheckOffline">这部手机没有网络连接。请开启 Wi-Fi 或移动数据后再检查。</string>
+    <string name="connectionCheckNameNotFound">找不到该服务器名称。请检查地址拼写。</string>
+    <string name="connectionCheckTailnetName">找不到该 Tailscale 名称。请确认这部手机已连接 Tailscale，然后再检查。</string>
+    <string name="connectionCheckRefused">电脑已响应，但没有程序接受连接。请启动服务器并检查端口。</string>
+    <string name="connectionCheckNoRoute">这部手机无法访问该地址。请确认两台设备在同一网络中。</string>
+    <string name="connectionCheckTailnetUnreachable">无法访问这个 Tailscale 地址。请确认这部手机和服务器所在的电脑都已连接 Tailscale，且服务器正在运行。</string>
+    <string name="connectionCheckTimedOut">服务器未及时响应。请确认对应电脑处于唤醒且在线状态。</string>
+    <string name="connectionCheckReset">在服务器响应前连接已断开。请再检查一次。</string>
+    <string name="connectionCheckCertChanged">服务器的安全证书与你之前信任的不一致。请编辑此服务器并重新核对。</string>
+    <string name="connectionCheckCertExpired">服务器的安全证书不在有效期内。请更新证书，或检查这部手机的日期。</string>
+    <string name="connectionCheckCertUntrusted">这部手机不信任此服务器的安全证书。请编辑此服务器以进行核对。</string>
+    <string name="connectionCheckHostNotAllowed">服务器不允许此地址名称。请将其添加到服务器的允许主机列表中。</string>
+    <string name="connectionCheckForbidden">服务器拒绝了此账号。请检查已保存的密码或令牌。</string>
+    <string name="serverDetailsConnection">连接</string>
+    <string name="serverDetailsNotChecked">尚未检查</string>
+    <string name="serverDetailsHealthy">可访问</string>
+    <string name="serverDetailsLastChecked">上次检查</string>
 </resources>

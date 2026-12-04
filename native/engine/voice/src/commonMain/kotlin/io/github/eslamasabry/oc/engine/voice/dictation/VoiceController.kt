@@ -14,6 +14,7 @@ import io.github.eslamasabry.oc.engine.voice.audio.CaptureEvent
 import io.github.eslamasabry.oc.engine.voice.audio.PCM16_BYTES_PER_MS
 import io.github.eslamasabry.oc.engine.voice.audio.Pcm16Chunker
 import io.github.eslamasabry.oc.engine.voice.audio.SilenceDetector
+import io.github.eslamasabry.oc.engine.voice.audio.VOICE_SILENCE_TO_STOP
 import io.github.eslamasabry.oc.engine.voice.language.recognizerCode
 import io.github.eslamasabry.oc.engine.voice.models.DeviceProbe
 import io.github.eslamasabry.oc.engine.voice.models.DeviceProbeResult
@@ -44,7 +45,11 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /** `VoiceController.start` arguments (plan 10 §4.6). */
-public data class VoiceStart(val mode: VoiceMode, val stopOnSilence: Boolean)
+public data class VoiceStart(
+    val mode: VoiceMode,
+    val stopOnSilence: Boolean,
+    val silence: Duration = VOICE_SILENCE_TO_STOP,
+)
 
 /**
  * Voice typing (plan 10 §6.4, MEDIA-VOICE-01…07; ported from Dart `VoiceComposerController`).
@@ -100,7 +105,7 @@ public class VoiceController(
 
     private inner class Recording(val start: VoiceStart, val pack: InstalledPack, val language: String, val since: Instant) {
         val chunker = Pcm16Chunker()
-        val silence = SilenceDetector()
+        val silence = SilenceDetector(silence = start.silence)
         val queue = Channel<FloatArray>(Channel.UNLIMITED)
         val words = mutableListOf<String>()
 

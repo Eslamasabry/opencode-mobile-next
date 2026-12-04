@@ -996,4 +996,8 @@
     <string name="gitMoreTools">Другие инструменты</string>
     <string name="gitMoreToolsHint">Куда отправляются сохранения, копирование проекта, починка повреждённой истории</string>
     <string name="devPreviewAskNeedsText">Сначала напишите, что изменить.</string>
+    <string name="devPreviewDraw">Рисовать на странице</string>
+    <string name="devPreviewDrawAttached">Изображение с пометками отправится вместе с текстом</string>
+    <string name="devPreviewDrawRemove">Убрать изображение</string>
+    <string name="devPreviewDrawFailed">Не удалось снять изображение страницы. Попробуйте ещё раз.</string>
 </resources>

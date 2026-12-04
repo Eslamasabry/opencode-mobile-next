@@ -39,7 +39,9 @@ class WidgetSessionCardLayoutTest {
         )
         val children = children(doc.documentElement).map { it.android("id").removePrefix("@+id/") }
         assertEquals("wc_tile", children.first())
+        // The strip never answers with Deny.
         assertEquals(listOf("wc_mic", "wc_allow"), children.takeLast(2))
+        assertTrue(file("res/layout/widget_sessions_strip.xml").readText().let { !it.contains("wc_deny") })
     }
 
     @Test
@@ -70,12 +72,15 @@ class WidgetSessionCardLayoutTest {
         // The exact command is code: left to right whatever the language.
         assertEquals("ltr", view(doc, "wc_cmd").android("textDirection"))
         assertEquals("monospace", view(doc, "wc_cmd").android("fontFamily"))
-        // One main action in solid mint, Open beside it as an outline.
+        // One main action in solid mint; Deny and Open beside it as outlines, never red.
         assertEquals("@drawable/widget_btn_mint_dark", view(doc, "wc_allow").android("background"))
-        assertEquals(
-            "@drawable/widget_btn_outline_dark",
-            view(doc, "wc_open").android("background"),
-        )
+        for (id in listOf("wc_deny", "wc_open")) {
+            assertEquals(id, "@drawable/widget_btn_outline_dark", view(doc, id).android("background"))
+        }
+        // B-ANDR-131: Deny sits between Allow and Open and is gone until the binder shows it.
+        val answers = children(view(doc, "wc_buttons")).map { it.android("id").removePrefix("@+id/") }
+        assertEquals(listOf("wc_allow", "wc_deny", "wc_open"), answers)
+        assertEquals("gone", view(doc, "wc_deny").android("visibility"))
         // No raw reply text and no flipper: one thing at a time.
         val text = file("res/layout/widget_card.xml").readText()
         assertTrue(!text.contains("wc_preview") && !text.contains("ViewFlipper"))
