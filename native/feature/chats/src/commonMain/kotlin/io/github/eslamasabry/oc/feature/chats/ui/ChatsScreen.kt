@@ -263,6 +263,9 @@ import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import io.github.eslamasabry.oc.ui.words.res.agentPersonaOtherName
 import io.github.eslamasabry.oc.ui.words.res.workspaceDismissNotice
+import io.github.eslamasabry.oc.ui.words.res.homeNewBlockedOpening
+import io.github.eslamasabry.oc.ui.words.res.homeNewWaitingCancel
+import io.github.eslamasabry.oc.ui.words.res.homeNewWaitingOpening
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -1634,3 +1637,35 @@ internal fun homeStageWords(stage: io.github.eslamasabry.oc.feature.chats.presen
         // named() folds the agents' warm-up into the helper's name, so this is never reached for it.
         io.github.eslamasabry.oc.feature.chats.presentation.HomeStage.Agents -> Res.string.stageStartingHelper
     }
+
+/**
+ * The words of [NewConversationBlocked], as the home's one status line under the bar, so the answer to a tapped +
+ * stays on screen however far the list is scrolled. A kept tap is a wait (the working mark, Cancel drops it); a tap
+ * that was not kept is a notice the person dismisses.
+ */
+@Composable
+internal fun newConversationStatus(
+    opening: io.github.eslamasabry.oc.feature.chats.presentation.ChatsOpeningUi,
+    actions: ChatsActions,
+    waiting: Boolean,
+): KitStatus =
+    if (waiting)
+        KitStatus(
+            kind = KitStatusKind.Work,
+            message = stringResource(Res.string.homeNewWaitingOpening, openingNameShown(opening)),
+            id = NEW_CONVERSATION_STATUS_ID,
+            tone = StatusTone.Neutral,
+            action = KitLineAction(stringResource(Res.string.homeNewWaitingCancel), actions::dismissNewBlocked),
+            working = true,
+        )
+    else
+        KitStatus(
+            kind = KitStatusKind.Info,
+            message = stringResource(Res.string.homeNewBlockedOpening, openingErrorNameShown(opening)),
+            id = NEW_CONVERSATION_STATUS_ID,
+            tone = StatusTone.Neutral,
+            onDismiss = actions::dismissNewBlocked,
+            dismissLabel = stringResource(Res.string.workspaceDismissNotice),
+        )
+
+private const val NEW_CONVERSATION_STATUS_ID = "new-conversation:opening"
