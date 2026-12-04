@@ -193,6 +193,26 @@ public fun KitMarkdownSelection(modifier: Modifier = Modifier, content: @Composa
     )
 }
 
+/**
+ * One message row's words, selectable where they stand (issue 163): a hold starts the selection. Each row is its own
+ * region, so a selection never runs from one chunk of a long reply into the next; a block still streaming stays out
+ * of it ([KitLiveSelectionScope]). The menu is filtered to Copy, through the kit's clipboard boundary, so no system
+ * "Open" or "Call" on a selected address bypasses the link policy (R17). A link tap still reaches its listener.
+ */
+@Composable
+public fun KitMessageSelection(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    KitClipboardSelection(
+        KitClipboardMode.Public,
+        modifier.testTag(KIT_SELECTION_REGION_TAG).filterTextContextMenuComponents {
+            it.key == TextContextMenuKeys.CopyKey
+        },
+        content = content,
+    )
+}
+
+/** The test tag of a message row's selection region ([KitMessageSelection]). */
+public const val KIT_SELECTION_REGION_TAG: String = "kit-selection-region"
+
 private object QuoteContextMenuKey
 
 /**

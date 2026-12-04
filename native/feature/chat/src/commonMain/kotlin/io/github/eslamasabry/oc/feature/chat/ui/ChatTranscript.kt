@@ -1436,8 +1436,8 @@ private fun ChatRow(
         is PromptRow ->
             Column {
                 if (onOpenMenu != null && listWords != null) {
-                    // Tap is the visible way to the message's actions; long-press is the familiar
-                    // hidden twin (06 §11.1).
+                    // Tap is the way to the message's actions; a long-press selects the words where
+                    // they stand (issue 163).
                     KitMessageActions(
                         label = listWords.messageActions,
                         onOpen = { onOpenMenu(row.key) },

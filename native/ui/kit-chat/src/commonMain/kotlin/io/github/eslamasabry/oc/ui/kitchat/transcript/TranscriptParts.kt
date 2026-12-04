@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.ui.kitchat.code.CodeOverflow
+import io.github.eslamasabry.oc.ui.kitchat.markdown.KitLiveSelectionScope
 import io.github.eslamasabry.oc.ui.kitchat.code.KitCodeColors
 import io.github.eslamasabry.oc.ui.kitchat.code.codeChunkFrame
 import io.github.eslamasabry.oc.ui.kitchat.code.codeChunkStyle
@@ -121,6 +122,23 @@ public fun KitReplyBlock(
         holder.layout = it
         registry.laidOut(it.layoutInput.text.length)
     }
+    // Issue 163: a block still streaming is not selectable (the Compose selection-while-streaming issue, §7.8).
+    KitLiveSelectionScope(live) {
+        ReplyBlockText(visible, kind, style, m, textModifier, onLayout, continued, continues)
+    }
+}
+
+@Composable
+private fun ReplyBlockText(
+    visible: String,
+    kind: KitBlockKind,
+    style: TextStyle,
+    m: Modifier,
+    textModifier: Modifier,
+    onLayout: (TextLayoutResult) -> Unit,
+    continued: Boolean,
+    continues: Boolean,
+) {
     if (kind == KitBlockKind.Code) {
         // P-002: a fence's rows draw on the settled code chunk's own surface, in its text style and without
         // wrapping (lines scroll sideways), so a row still revealing and a settled one beside it read as one box.
