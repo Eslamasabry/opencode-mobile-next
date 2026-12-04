@@ -289,9 +289,7 @@ class ServerDetailsDiagnosticsTest {
         }
     }
 
-    @Test
-    fun `B-SRV-341 server Details and check sheet render cleanly at 360 dp text 1-3`() {
-        val clock = TestTimeSource()
+    private fun captureDetailsBeforeAndAfter(base: ServersUi, clock: TestTimeSource) {
         val failed =
             ServerLastCheck(
                 address = server.address,
@@ -312,6 +310,24 @@ class ServerDetailsDiagnosticsTest {
                 latencyMs = 120L,
                 checkedAt = clock.markNow(),
             )
+        val beforeDetails =
+            ServersUi(servers = persistentListOf(server), connectionCheckAvailable = false)
+        captureDetailsRender(beforeDetails, 1f, "server-details-before-360-text10")
+        captureDetailsRender(beforeDetails, SCALE_LARGE, "server-details-before-360-text13")
+        captureDetailsRender(base, SCALE_LARGE, "server-details-never-checked-after-360-text13")
+        captureDetailsRender(
+            base.copy(lastChecks = mapOf(serverId to failed)),
+            SCALE_LARGE,
+            "server-details-after-360-text13",
+        )
+        captureDetailsRender(
+            base.copy(lastChecks = mapOf(serverId to ok)),
+            SCALE_LARGE,
+            "server-details-healthy-after-360-text13",
+        )
+    }
+
+    private fun captureCheckSheetBeforeAndAfter(base: ServersUi) {
         val checkBefore =
             ConnectionCheckUi(serverId, server.name, tailnet = false)
                 .finish(
@@ -330,22 +346,6 @@ class ServerDetailsDiagnosticsTest {
                         elapsedMs = 0L,
                     )
                 )
-        val beforeDetails =
-            ServersUi(servers = persistentListOf(server), connectionCheckAvailable = false)
-        val base = ServersUi(servers = persistentListOf(server), connectionCheckAvailable = true)
-        captureDetailsRender(beforeDetails, 1f, "server-details-before-360-text10")
-        captureDetailsRender(beforeDetails, SCALE_LARGE, "server-details-before-360-text13")
-        captureDetailsRender(base, SCALE_LARGE, "server-details-never-checked-after-360-text13")
-        captureDetailsRender(
-            base.copy(lastChecks = mapOf(serverId to failed)),
-            SCALE_LARGE,
-            "server-details-after-360-text13",
-        )
-        captureDetailsRender(
-            base.copy(lastChecks = mapOf(serverId to ok)),
-            SCALE_LARGE,
-            "server-details-healthy-after-360-text13",
-        )
         for ((suffix, scale) in listOf("text10" to 1f, "text13" to SCALE_LARGE)) {
             captureCheckSheetRender(
                 base.copy(connectionCheck = checkBefore),
@@ -360,6 +360,14 @@ class ServerDetailsDiagnosticsTest {
                 "connection-check-sheet-after-360-$suffix",
             )
         }
+    }
+
+    @Test
+    fun `B-SRV-341 server Details and check sheet render cleanly at 360 dp text 1-3`() {
+        val clock = TestTimeSource()
+        val base = ServersUi(servers = persistentListOf(server), connectionCheckAvailable = true)
+        captureDetailsBeforeAndAfter(base, clock)
+        captureCheckSheetBeforeAndAfter(base)
     }
 
     private companion object {

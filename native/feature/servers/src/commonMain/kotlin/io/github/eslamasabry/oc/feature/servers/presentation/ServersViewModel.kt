@@ -202,7 +202,13 @@ public class ServersViewModel(
                         current.copy(connectionCheck = null)
                     } else {
                         val finished = initial.finish(facts)
-                        val summary = summarizeLastCheck(checkedAddress, finished, facts, checkedAt)
+                        val summary =
+                            ConnectionCauses.summarizeLastCheck(
+                                checkedAddress,
+                                finished,
+                                facts,
+                                checkedAt,
+                            )
                         current.copy(
                             connectionCheck = finished,
                             lastChecks =

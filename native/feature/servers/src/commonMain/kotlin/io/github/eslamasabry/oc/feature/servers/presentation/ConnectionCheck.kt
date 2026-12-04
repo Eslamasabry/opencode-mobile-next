@@ -136,7 +136,11 @@ public data class ConnectionCheckUi(
             }
             is Failure.SignIn -> {
                 set(ConnectionCheckStep.Address, ConnectionCheckState.Pass)
-                set(ConnectionCheckStep.SignIn, ConnectionCheckState.Fail, signInCheckReason(failure.why))
+                set(
+                    ConnectionCheckStep.SignIn,
+                    ConnectionCheckState.Fail,
+                    ConnectionCauses.signInCheckReason(failure.why),
+                )
             }
             is Failure.Incompatible -> {
                 set(ConnectionCheckStep.Address, ConnectionCheckState.Pass)
@@ -149,7 +153,12 @@ public data class ConnectionCheckUi(
                 set(ConnectionCheckStep.SignIn, ConnectionCheckState.Pass)
                 set(ConnectionCheckStep.Version, ConnectionCheckState.Warn, ConnectionCheckReason.VersionNotReady)
             }
-            else -> set(ConnectionCheckStep.Address, ConnectionCheckState.Fail, addressFailureReason(failure, tailnet))
+            else ->
+                set(
+                    ConnectionCheckStep.Address,
+                    ConnectionCheckState.Fail,
+                    ConnectionCauses.addressFailureReason(failure, tailnet),
+                )
         }
     }
 
