@@ -156,7 +156,6 @@ feature/settings/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/settings
 feature/settings/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/settings/ui/ServerCapabilitiesPage.kt
 feature/settings/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/settings/ui/SettingsScreen.kt
 feature/settings/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/settings/ui/SettingsWords.kt
-feature/settings/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/settings/ui/ThemePreviewSheet.kt
 feature/settings/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/settings/ui/VoiceNotificationsPages.kt
 feature/setup/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/setup/ui/SetupScreen.kt
 feature/setupassistant/src/commonMain/kotlin/io/github/eslamasabry/oc/feature/setupassistant/SetupEntries.kt

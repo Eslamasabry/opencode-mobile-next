@@ -297,7 +297,6 @@
     <ID>MagicNumber:SetupContract.kt$ComponentProgress$100</ID>
     <ID>MagicNumber:SetupEngine.kt$SetupEngine$1_000</ID>
     <ID>MagicNumber:SetupEngine.kt$SetupEngine$1_000_000</ID>
-    <ID>MagicNumber:SetupJobEngine.kt$SetupJobEngine$1000</ID>
     <ID>MagicNumber:SetupPlanning.kt$SetupPlanning$0.5</ID>
     <ID>MagicNumber:SetupPlanning.kt$SetupPlanning$0.98</ID>
     <ID>MagicNumber:SetupPlanning.kt$SetupPlanning$1000.0</ID>
@@ -593,15 +592,6 @@
     <ID>MaxLineLength:SetupJob.kt$SetupJobRecord.Companion$*</ID>
     <ID>MaxLineLength:SetupJob.kt$SetupJobRecord.Companion$val ids = if (order is List&lt;*&gt;) order.filterIsInstance&lt;String&gt;() else componentMap.keys.filterIsInstance&lt;String&gt;()</ID>
     <ID>MaxLineLength:SetupJob.kt$return if (names.size &lt;= 1) names.joinToString("") else pair(names.dropLast(1).joinToString(separator), names.last())</ID>
-    <ID>MaxLineLength:SetupJobEngine.kt$SetupJobEngine$finish.finish(SetupFinishRequest(openCodeChanged = step.data["openCodeChanged"] == "true", version = version))</ID>
-    <ID>MaxLineLength:SetupJobEngine.kt$SetupJobEngine$if (!text.isNullOrBlank() &amp;&amp; record == null) Failure.Runtime(RuntimeProblem.Generic).failed() else Outcome.Ok(record)</ID>
-    <ID>MaxLineLength:SetupJobEngine.kt$SetupJobEngine$job.associate { it.id to ComponentProgress(it.id, if (it.jobStep) ComponentState.Pending else ComponentState.Checking) }</ID>
-    <ID>MaxLineLength:SetupJobEngine.kt$SetupJobEngine$private fun pending(job: List&lt;SetupPart&gt;)</ID>
-    <ID>MaxLineLength:SetupJobEngine.kt$SetupRunnerPort$public suspend fun completeSetupStep(jobId: String, id: String, ok: Boolean, error: String?, version: String?): Outcome&lt;Unit&gt;</ID>
-    <ID>MaxLineLength:SetupJobEngineTest.kt$SetupJobEngineTest$assertEquals(listOf(id), engine.progress.value.adding, "the old record never replaces the starting job ($ended)")</ID>
-    <ID>MaxLineLength:SetupJobEngineTest.kt$SetupJobEngineTest$assertTrue(failure is Failure.Unexpected &amp;&amp; failure.details?.text?.contains("IllegalStateException") == true, "$failure")</ID>
-    <ID>MaxLineLength:SetupJobEngineTest.kt$SetupJobEngineTest$fun</ID>
-    <ID>MaxLineLength:SetupJobEngineTest.kt$SetupJobEngineTest.FakeRunner$override suspend</ID>
     <ID>MaxLineLength:SetupJobHost.kt$SetupJobHost$/** Tells the native job how an app-run step went (`SetupRunner.completeStep`). [error] is a code or redacted text. */</ID>
     <ID>MaxLineLength:SetupJobHost.kt$SetupJobHost$public suspend</ID>
     <ID>MaxLineLength:SetupJobParamsTest.kt$SetupJobParamsTest$assertEquals("tail", (services.log("helper", tailBytes = 10) as? io.github.eslamasabry.oc.core.common.Outcome.Ok)?.value)</ID>
@@ -796,8 +786,6 @@
     <ID>ReturnCount:SetupEngine.kt$SetupEngine$public suspend fun run( ids: Set&lt;String&gt;, params: Map&lt;String, Map&lt;String, String&gt;&gt; = emptyMap(), )</ID>
     <ID>ReturnCount:SetupInspectionController.kt$SetupInspectionController$public suspend fun refresh(): Outcome&lt;Unit&gt;</ID>
     <ID>ReturnCount:SetupJob.kt$SetupJobRecord.Companion$public fun parse(text: String?): SetupJobRecord?</ID>
-    <ID>ReturnCount:SetupJobEngine.kt$SetupJobEngine$public suspend fun poll()</ID>
-    <ID>ReturnCount:SetupJobEngine.kt$SetupJobEngine$public suspend fun run(ids: Set&lt;String&gt;, params: JobParams = emptyMap())</ID>
     <ID>ReturnCount:SetupJobRecord.kt$SetupJobRecord.Companion$public fun parse(text: String?): SetupJobRecord?</ID>
     <ID>ReturnCount:SetupMessages.kt$SetupMessages$private fun whole(message: String): SetupMessage.Known?</ID>
     <ID>ReturnCount:SetupPlanning.kt$SetupPlanning$private fun fraction(progress: ComponentProgress, floors: MutableMap&lt;String, Double&gt;?): Double</ID>
@@ -827,7 +815,6 @@
     <ID>TooManyFunctions:ServerRecovery.kt$ServerRecovery</ID>
     <ID>TooManyFunctions:ServerRestartBudget.kt$ServerRestartBudget</ID>
     <ID>TooManyFunctions:SetupEngine.kt$SetupEngine</ID>
-    <ID>TooManyFunctions:SetupJobEngine.kt$SetupJobEngine</ID>
     <ID>TooManyFunctions:SetupPlanning.kt$SetupPlanning</ID>
     <ID>TooManyFunctions:SetupRegistryStore.kt$SetupRegistryStore</ID>
     <ID>TooManyFunctions:ThermalGuard.kt$ThermalGuard</ID>

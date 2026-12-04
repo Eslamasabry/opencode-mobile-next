@@ -53,7 +53,6 @@ import io.github.eslamasabry.oc.feature.updates.presentation.UpdatesUi
 import io.github.eslamasabry.oc.feature.updates.presentation.updatesUi
 import io.github.eslamasabry.oc.feature.updates.ui.UPDATED_HOLD_MS
 import io.github.eslamasabry.oc.feature.updates.ui.UpdateNotice
-import io.github.eslamasabry.oc.feature.updates.ui.UpdateOfferSheet
 import io.github.eslamasabry.oc.feature.updates.ui.UpdatePromptSheet
 import io.github.eslamasabry.oc.feature.updates.ui.UpdatesScreen
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
@@ -75,7 +74,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
-/** The Updates page, the notice and the offer sheet on the desktop JVM, found by the words a person reads. */
+/** The Updates page, the notice and the update prompt on the desktop JVM, found by the words a person reads. */
 @OptIn(ExperimentalTestApi::class)
 class UpdatesScreenUiTest {
     private var previousLocale: Locale = Locale.getDefault()
@@ -294,30 +293,6 @@ class UpdatesScreenUiTest {
         onNodeWithText("To install it, allow this app to install updates, then come back.").assertExists()
         onNodeWithText("Install").performClick()
         assertEquals(listOf("install"), actions.calls)
-    }
-
-    @Test
-    fun `B-MIGR-012 the gear's offer sheet asks Update now or Open Settings`() = runComposeUiTest {
-        val calls = mutableListOf<String>()
-        setContent {
-            Themed {
-                KitSheetHost {
-                    UpdateOfferSheet(
-                        version = "2.2.0",
-                        onUpdateNow = { calls += "now" },
-                        onOpenSettings = { calls += "settings" },
-                        onDismiss = { calls += "dismiss" },
-                        summary = "This release is faster.",
-                    )
-                }
-            }
-        }
-        waitForIdle()
-        onNodeWithText("Version 2.2.0 is ready").assertExists()
-        onNodeWithText("This release is faster.").assertExists()
-        onNodeWithText("Update now").assertExists()
-        onNodeWithText("Open Settings").performClick()
-        assertEquals(listOf("dismiss", "settings"), calls)
     }
 
     @Test

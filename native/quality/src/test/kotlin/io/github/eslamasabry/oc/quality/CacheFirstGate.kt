@@ -64,7 +64,6 @@ internal object CacheFirstGate {
     val REVIEWED: Map<String, Review> =
         mapOf(
             f("agenttools", "ui/AgentToolsScreen.kt") to Review(1, Cold("CF-87")),
-            f("chat", "agentfeatures/ui/AgentFeaturesScreen.kt") to Review(1, Cold("CF-80")),
             f("chat", "context/ActiveContextSheet.kt") to Review(1, Cold("CF-84")),
             f("chat", "forms/ConnectionFormScreen.kt") to Review(1, Local),
             f("chat", "ui/ChatScreen.kt") to Review(1, Cold("CF-12")),

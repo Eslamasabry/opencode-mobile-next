@@ -2,10 +2,8 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>ComplexCondition:WidgetComposeBridge.kt$WidgetComposeBridge$!WidgetFeed.connectionActive || WidgetFeed.liveDispatcher == null || (identity["profileID"] as? String).isNullOrBlank() || (identity["scopeToken"] as? String).isNullOrBlank() || WidgetActionPolicy.identityFields.any { identity[it]?.toString().orEmpty() != current[it]?.toString().orEmpty() }</ID>
     <ID>ComplexCondition:WidgetPanelStore.kt$WidgetPanelStore.Companion$uri.scheme != "opencode-widget" || uri.host != mode || uri.pathSegments.size != 2 || uri.pathSegments[0] != id.toString() || uri.pathSegments[1] != WidgetActionPolicy.token(launch)</ID>
     <ID>CyclomaticComplexMethod:WidgetActionAdmission.kt$WidgetActionAdmission$private suspend fun execute(payload: Map&lt;String, Any?&gt;): WidgetActionResult</ID>
-    <ID>CyclomaticComplexMethod:WidgetComposeBridge.kt$WidgetComposeBridge$public fun inspect(): WidgetComposeInspection</ID>
     <ID>CyclomaticComplexMethod:WidgetPanelStore.kt$WidgetPanelStore$private suspend fun save(old: WidgetPanelStyle, project: String?, edit: (JSONObject) -&gt; JSONObject): Outcome&lt;Unit&gt;</ID>
     <ID>CyclomaticComplexMethod:WidgetPanelStore.kt$WidgetPanelStore.Companion$public fun fromIntent( context: Context, intent: Intent, configureOnly: Boolean, ): WidgetPanelStore?</ID>
     <ID>CyclomaticComplexMethod:WidgetPresentation.kt$WidgetPresentation$public fun ask( permission: String, patterns: List&lt;String&gt;, tool: String? = null, target: String? = null, ): Map&lt;String, String&gt;</ID>
@@ -22,11 +20,6 @@
     <ID>MagicNumber:WidgetTextActions.kt$WidgetTextActions$7_000L</ID>
     <ID>MaxLineLength:FrozenComponents.kt$BuiltinServerService$/** E10: the second half of the old read (the server service in the foreground) is folded into [WidgetFeed.phoneServer]. */</ID>
     <ID>MaxLineLength:TwoWidgetsRenderTest.kt$TwoWidgetsRenderTest$val openB = org.robolectric.Shadows.shadowOf(SessionWidgetIntents.chatIntent(ctx, 7, snapshot, other)).savedIntent</ID>
-    <ID>MaxLineLength:WidgetComposeBridge.kt$WidgetComposeBridge$WidgetActionPolicy.identityFields.any { identity[it]?.toString().orEmpty() != current[it]?.toString().orEmpty() }</ID>
-    <ID>MaxLineLength:WidgetComposeBridge.kt$WidgetComposeBridge$if (continuation.isActive) continuation.resumeWith(Result.success(WidgetComposeResponse(status, result["error"] as? String)))</ID>
-    <ID>MaxLineLength:WidgetComposeBridge.kt$WidgetComposeBridge$if (current["busy"] != true || (identity["expectedStartedAt"] as? Number)?.toLong()?.let { it &lt;= 0 } != false) return unavailable()</ID>
-    <ID>MaxLineLength:WidgetComposeBridge.kt$WidgetComposeBridge$if (provider.packageName != app.packageName || provider.className !in WidgetProviders.allNames) return unavailable()</ID>
-    <ID>MaxLineLength:WidgetComposeBridge.kt$WidgetComposeBridge$val row = (0 until rows.length()).mapNotNull(rows::optJSONObject).firstOrNull { it.optString("id") == identity["sessionID"] }</ID>
     <ID>MaxLineLength:WidgetPanelStore.kt$WidgetPanelStore$?:</ID>
     <ID>MaxLineLength:WidgetPanelStore.kt$WidgetPanelStore$AppWidgetManager.getInstance(app).getAppWidgetInfo(widgetId)?.provider?.className == SessionsWideWidgetProvider::class.java.name</ID>
     <ID>MaxLineLength:WidgetPanelStore.kt$WidgetPanelStore$for (index in 0 until rows.length()) rows.optJSONObject(index)?.optString("project")?.takeIf(String::isNotBlank)?.let(result::add)</ID>
@@ -49,8 +42,6 @@
     <ID>ReturnCount:WidgetActionRuntime.kt$WidgetActionRuntime$fun start()</ID>
     <ID>ReturnCount:WidgetActionSnapshot.kt$WidgetActionSnapshot$suspend fun apply(context: Context, payload: Map&lt;String, Any?&gt;, value: Map&lt;*, *&gt;?): Boolean</ID>
     <ID>ReturnCount:WidgetActionSnapshot.kt$WidgetActionSnapshot$suspend fun applyIdleStatus( context: Context, ticket: Map&lt;String, Any?&gt;, preview: String? = null, ): Boolean</ID>
-    <ID>ReturnCount:WidgetComposeBridge.kt$WidgetComposeBridge$public fun inspect(): WidgetComposeInspection</ID>
-    <ID>ReturnCount:WidgetComposeBridge.kt$WidgetComposeBridge$public suspend fun submit(text: String): WidgetComposeResponse</ID>
     <ID>ReturnCount:WidgetPanelStore.kt$WidgetPanelStore$private fun projects(): List&lt;String&gt;</ID>
     <ID>ReturnCount:WidgetPanelStore.kt$WidgetPanelStore$private suspend fun save(edit: (JSONObject) -&gt; Unit): Outcome&lt;Unit&gt;</ID>
     <ID>ReturnCount:WidgetPanelStore.kt$WidgetPanelStore.Companion$public fun fromIntent( context: Context, intent: Intent, configureOnly: Boolean, ): WidgetPanelStore?</ID>

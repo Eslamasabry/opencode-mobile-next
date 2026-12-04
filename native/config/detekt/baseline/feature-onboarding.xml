@@ -2,14 +2,11 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>ComplexCondition:OpeningGate.kt$OpeningGateViewModel$confirmationId == null || confirmationId != this.confirmationId || world.phase.value.phase != OpeningPhase.Failed || reset.value != Reset.Confirming</ID>
     <ID>CyclomaticComplexMethod:WelcomeScreen.kt$@Composable public fun WelcomeScreen(state: WelcomeUi, actions: WelcomeActions)</ID>
     <ID>EmptyFunctionBlock:LooksCaptureTest.kt$LooksCaptureTest.A${}</ID>
-    <ID>EmptyFunctionBlock:OpeningGateTest.kt$TestKitPlatform${}</ID>
     <ID>EmptyFunctionBlock:WelcomeScreenTest.kt$WelcomeScreenTest.&lt;no name provided&gt;${}</ID>
     <ID>EmptyFunctionBlock:WelcomeScreenTest.kt$WelcomeScreenTest.Platform${}</ID>
     <ID>LongMethod:ManagedMoveScreen.kt$@Composable public fun ManagedMoveScreen(state: ManagedMoveUi, actions: ManagedMoveActions)</ID>
-    <ID>LongMethod:OpeningGateScreen.kt$@Composable public fun OpeningGateScreen(state: OpeningGateUi, actions: OpeningGateActions)</ID>
     <ID>LongMethod:WelcomeScreen.kt$@Composable public fun WelcomeScreen(state: WelcomeUi, actions: WelcomeActions)</ID>
     <ID>MagicNumber:ManagedMove.kt$ManagedMoveViewModel$20_000L</ID>
     <ID>MagicNumber:ManagedMove.kt$ManagedMoveViewModel$45_000L</ID>

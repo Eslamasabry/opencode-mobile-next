@@ -1365,12 +1365,6 @@
     <ID>MaxLineLength:VoiceWiring.kt$/* * P12-VOICE app wiring (the one Android-only voice file). It builds `:android:voice`'s stack over the app's stores and * asks for the microphone through the resumed activity. P12-FIX-LINUX-VOICE: it types with the offline engine * (sherpa-onnx Whisper, [OfflineSpeechEngine] in LinuxVoiceWiring.kt) over the models in files/voice_models, as the * Flutter app does. The phone's own recognizer ([PhoneDictation]) is only the fallback when the JNI library cannot load. */</ID>
     <ID>MaxLineLength:WidgetOverlayActivity.kt$WidgetOverlayActivity$"io.github.eslamasabry.opencode_mobile.extra.CODING_ALERT_PROFILE_ID"</ID>
     <ID>MaxLineLength:WidgetOverlayActivity.kt$WidgetOverlayActivity$"io.github.eslamasabry.opencode_mobile.extra.CODING_ALERT_SESSION_ID"</ID>
-    <ID>MaxLineLength:WidgetPanelWiring.kt$WidgetPanelBindings$private fun WidgetPanelSnapshot.style()</ID>
-    <ID>MaxLineLength:WidgetPanelWiring.kt$WidgetPanelBindings$private fun WidgetPanelStyle.snapshot()</ID>
-    <ID>MaxLineLength:WidgetPanelWiring.kt$WidgetPanelBindings$val value = requireNotNull(store).palette(background, accent, androidWidgetThemeColors(app, preferences.appearance.value))</ID>
-    <ID>MaxLineLength:WidgetPanelWiring.kt$WidgetPanelBindings$withContext(dispatchers.io) { store?.saveProject(snapshot.style(), project) ?: Outcome.Failed(Failure.StorageRefused()) }</ID>
-    <ID>MaxLineLength:WidgetPanelWiring.kt$WidgetPanelBindings$withContext(dispatchers.io) { store?.saveStyle(snapshot.style(), background, accent) ?: Outcome.Failed(Failure.StorageRefused()) }</ID>
-    <ID>MaxLineLength:WidgetPanelWiring.kt$WidgetPanelBindings.&lt;no name provided&gt;$when</ID>
     <ID>MaxLineLength:build.gradle.kts$VerifyNativeLibraries$"${apk.name}: lib/$abi/$name LOAD align ${align?.let { "0x" + it.toString(16) }} (needs 16 KB)"</ID>
     <ID>MemberNameEqualsClassName:AgentWidgetWiring.kt$AgentWidgetWiring.Action$private val action: String get() = payload["action"] as? String ?: ""</ID>
     <ID>NestedBlockDepth:AndroidComposerFiles.kt$private fun Uri.asPickedFile(resolver: ContentResolver): PickedFile</ID>
