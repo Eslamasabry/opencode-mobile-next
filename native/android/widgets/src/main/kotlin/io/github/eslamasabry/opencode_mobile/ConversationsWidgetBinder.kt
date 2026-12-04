@@ -20,7 +20,7 @@ import org.json.JSONObject
 
 /**
  * The Conversations widget (widget_conversations.xml, the 4x2 entry). The top item is the one that
- * matters now: a request that needs you (its ask, the exact command, Allow / Reply / Open), else a
+ * matters now: a request that needs you (its ask, the exact command, Allow / Deny / Open), else a
  * working turn (title, "Working · project · step · 3 min"), else the last conversation. The next
  * conversations follow as one-line rows, as many as the height holds. Allow keeps the card's rule:
  * only a command shown whole may be allowed from the home screen, and the tap goes through the same
@@ -62,43 +62,14 @@ internal class ConversationsWidgetBinder(
         val rows =
             ConversationsWidgetPlan.rows(frame.effectiveHeightDp, heroHeight, sessions.size - 1)
         ConversationsWidgetRows(env).bind(v, sessions.drop(1).take(rows))
-        if (
-            hero.request && !readableApproval(v, frame, hero.ask?.optString("file").isNullOrBlank())
-        ) {
+        val askId = if (hero.ask?.optString("file").isNullOrBlank()) R.id.cv_title else R.id.cv_ask
+        if (hero.request && !WidgetReadable.whole(env.context, v, frame, askId)) {
+            // Not readable whole: no answer from here. Deny leaves with Allow and Reply returns.
+            answers(v, hero, false)
             v.show(R.id.cv_allow_hit, false)
             v.setOnClickPendingIntent(R.id.cv_allow_hit, null)
         }
         return v
-    }
-
-    /** Verify the final RemoteViews too: even two complete lines can be clipped by a short host. */
-    private fun readableApproval(
-        views: RemoteViews,
-        frame: SessionWidgetFrame,
-        inTitle: Boolean,
-    ): Boolean {
-        val root = views.apply(env.context, null)
-        val density = env.context.resources.displayMetrics.density
-        val scale = env.context.resources.configuration.fontScale.coerceAtLeast(1f)
-        val width = (frame.widthDp * density).toInt()
-        val height = (frame.effectiveHeightDp * scale * density).toInt()
-        if (width <= 0 || height <= 0) return false
-        root.measure(
-            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
-        )
-        root.layout(0, 0, width, height)
-        val text = root.findViewById<TextView>(if (inTitle) R.id.cv_title else R.id.cv_ask)
-        val layout = text.layout ?: return false
-        val visible = android.graphics.Rect()
-        return text.visibility == View.VISIBLE &&
-            text.getGlobalVisibleRect(visible) &&
-            visible.width() >= text.width &&
-            visible.height() >= text.height &&
-            text.height - text.compoundPaddingTop - text.compoundPaddingBottom >= layout.height &&
-            layout.lineCount > 0 &&
-            layout.getLineEnd(layout.lineCount - 1) == text.text.length &&
-            (0 until layout.lineCount).none { layout.getEllipsisCount(it) > 0 }
     }
 
     private fun paintChrome(v: RemoteViews) {
@@ -117,7 +88,7 @@ internal class ConversationsWidgetBinder(
         v.setTextColor(R.id.cv_ask, g.text)
         v.setInt(R.id.cv_allow, "setBackgroundResource", g.amberBg)
         v.setTextColor(R.id.cv_allow, g.onAmber)
-        for (id in listOf(R.id.cv_reply, R.id.cv_open)) {
+        for (id in listOf(R.id.cv_deny, R.id.cv_reply, R.id.cv_open)) {
             v.setInt(id, "setBackgroundResource", g.pillBg)
             v.setTextColor(id, g.text)
         }
@@ -159,14 +130,24 @@ internal class ConversationsWidgetBinder(
     }
 
     /**
-     * Allow (only what can be read whole here; a longer command is answered in the app) or the AI
-     * Team step, then Reply and Open.
+     * Allow (only what can be read whole here; a longer command is answered in the app) and Deny
+     * in Reply's place, or the AI Team step and Reply; then Open. A question has no Allow: Reply
+     * and Open take it to the app.
      */
     private fun answers(v: RemoteViews, m: WidgetRowModel, readable: Boolean) {
         val allow = m.request && readable && m.can("allowOnce")
+        val deny = allow && m.can("reject")
         val team = m.teamAction.isNotBlank() && m.can(m.teamAction)
         v.show(R.id.cv_buttons, true)
         v.show(R.id.cv_allow_hit, allow || team)
+        v.show(R.id.cv_deny_hit, deny)
+        v.setTextViewText(R.id.cv_deny, env.str(R.string.widget_v2_deny))
+        if (deny) {
+            v.setContentDescription(R.id.cv_deny_hit, env.str(R.string.widget_deny_for, m.title))
+            v.setOnClickPendingIntent(R.id.cv_deny_hit, env.action(m, "reject"))
+        } else {
+            v.setOnClickPendingIntent(R.id.cv_deny_hit, null)
+        }
         // The touch area is the 48dp frame around each pill; its spoken name says which
         // conversation it acts on.
         if (allow) {
@@ -188,7 +169,7 @@ internal class ConversationsWidgetBinder(
         }
         // Reply opens the conversation ready to type (composer focused, keyboard up), where the
         // whole ask and its context are; Open just opens it.
-        val reply = m.session.optJSONObject("team") == null
+        val reply = !deny && m.session.optJSONObject("team") == null
         v.show(R.id.cv_reply_hit, reply)
         v.setTextViewText(R.id.cv_reply, env.str(R.string.widget_reply))
         if (reply) {

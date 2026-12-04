@@ -42,7 +42,13 @@ class WidgetCardRenderTest {
         assertEquals("Run npm install?", text(v, R.id.wc_title))
         assertEquals("Needs you", text(v, R.id.wc_status))
         assertTrue(shown(v, R.id.wc_allow))
-        assertEquals("Allow once", text(v, R.id.wc_allow))
+        // Beside Deny the label is short; it is still read aloud as what it does.
+        assertEquals("Allow", text(v, R.id.wc_allow))
+        assertEquals(
+            "Allow once: Neon brick breaker",
+            v.findViewById<View>(R.id.wc_allow).contentDescription.toString(),
+        )
+        assertTrue(shown(v, R.id.wc_deny))
         assertTrue(shown(v, R.id.wc_open))
         // The command is in the question, so no second line repeats it; no field under the buttons.
         assertTrue(!shown(v, R.id.wc_cmd))
@@ -60,6 +66,7 @@ class WidgetCardRenderTest {
         val small = render(long, CARD_W, CARD_H, "needs-long-2x2")
         assertTrue(!shown(small, R.id.wc_cmd))
         assertTrue(!shown(small, R.id.wc_allow))
+        assertTrue(!shown(small, R.id.wc_deny))
         assertTrue(shown(small, R.id.wc_open))
     }
 
@@ -67,6 +74,74 @@ class WidgetCardRenderTest {
         val v = render(WidgetFixtures.question(), WIDE_W, WIDE_H, "question-4x2")
         assertEquals("Needs you", text(v, R.id.wc_status))
         assertTrue(!shown(v, R.id.wc_allow))
+        assertTrue(!shown(v, R.id.wc_deny))
+        assertTrue(shown(v, R.id.wc_open))
+    }
+
+    @Test fun `B-ANDR-131 every size that offers Allow offers Deny beside it, whole and named`() {
+        // "Run ls?" is short enough for the 4x1 strip to answer as well as the cards.
+        for (fixture in listOf(WidgetFixtures.needs(), WidgetFixtures.needs(command = "ls"))) {
+            for ((name, size) in SIZES) {
+                val v = render(fixture, size.first, size.second, null)
+                assertEquals("$name: Allow and Deny come together", shown(v, R.id.wc_allow), shown(v, R.id.wc_deny))
+                if (!shown(v, R.id.wc_deny)) continue
+                assertEquals("Deny", text(v, R.id.wc_deny))
+                assertEquals(
+                    "Deny: Neon brick breaker",
+                    v.findViewById<View>(R.id.wc_deny).contentDescription.toString(),
+                )
+                for (id in listOf(R.id.wc_allow, R.id.wc_deny, R.id.wc_open_text)) {
+                    if (shown(v, id)) WidgetTaps.assertWhole(v, id, name)
+                }
+                // The question being answered is on screen whole beside the answers.
+                val title = v.findViewById<TextView>(R.id.wc_title)
+                assertTrue("$name: question is cut", title.layout.getEllipsisCount(title.layout.lineCount - 1) == 0)
+            }
+        }
+        val short = WidgetFixtures.needs(command = "ls")
+        for ((name, size) in listOf("2x2" to (CARD_W to CARD_H), "4x2" to (WIDE_W to WIDE_H), "4x1" to (WIDE_W to 96))) {
+            assertTrue("$name answers", shown(render(short, size.first, size.second, "deny-$name"), R.id.wc_deny))
+        }
+    }
+
+    @Test fun `B-ANDR-131 a narrow card keeps Allow and Deny and the card itself opens the conversation`() {
+        val small = render(WidgetFixtures.needs(), CARD_W, CARD_H, "deny-2x2")
+        assertTrue(shown(small, R.id.wc_allow) && shown(small, R.id.wc_deny))
+        assertTrue("no room for three answers", !shown(small, R.id.wc_open))
+        val open = org.robolectric.Shadows.shadowOf(WidgetTaps.intent(small, android.R.id.background)).savedIntent
+        assertEquals("s1", open.getStringExtra(
+            io.github.eslamasabry.oc.android.widgets.BackgroundConnectionService.EXTRA_CODING_ALERT_SESSION_ID))
+        val wide = render(WidgetFixtures.needs(), WIDE_W, WIDE_H, null)
+        assertTrue(shown(wide, R.id.wc_allow) && shown(wide, R.id.wc_deny) && shown(wide, R.id.wc_open))
+    }
+
+    @Test fun `B-ANDR-131 Deny refuses the exact request on the card and the strip`() {
+        for ((name, size) in listOf("4x2" to (WIDE_W to WIDE_H), "2x2" to (CARD_W to CARD_H), "4x1" to (WIDE_W to 96))) {
+            val v = render(WidgetFixtures.needs(command = "ls"), size.first, size.second, null)
+            val deny = WidgetTaps.payload(v, R.id.wc_deny)
+            assertEquals(name, "reject", deny.getString("action"))
+            assertEquals(name, "r1", deny.getString("requestID"))
+            assertEquals(name, "s1", deny.getString("sessionID"))
+            assertEquals(name, "allowOnce", WidgetTaps.payload(v, R.id.wc_allow).getString("action"))
+        }
+    }
+
+    @Test fun `B-ANDR-131 a question still only opens the app`() {
+        for ((name, size) in SIZES) {
+            val v = render(WidgetFixtures.question(), size.first, size.second, null)
+            assertTrue(name, !shown(v, R.id.wc_allow))
+            assertTrue(name, !shown(v, R.id.wc_deny))
+        }
+    }
+
+    @Test fun `B-ANDR-131 a cold tap that may only allow shows no Deny`() {
+        // Not connected: a tap connects on demand, and only the advertised answers are offered.
+        val allowOnly = WidgetFixtures.needs().put("connected", false)
+        allowOnly.getJSONArray("sessions").getJSONObject(0)
+            .put("onDemandActions", JSONArray(listOf("allowOnce")))
+        val v = render(allowOnly, WIDE_W, WIDE_H, null)
+        assertTrue(shown(v, R.id.wc_allow))
+        assertTrue(!shown(v, R.id.wc_deny))
         assertTrue(shown(v, R.id.wc_open))
     }
 
@@ -111,7 +186,7 @@ class WidgetCardRenderTest {
         for ((name, size) in SIZES) {
             for (fixture in listOf(WidgetFixtures.needs(), WidgetFixtures.working(), WidgetFixtures.idle())) {
                 val v = render(fixture, size.first, size.second, null)
-                val bottom = listOf(R.id.wc_buttons, R.id.wc_field, R.id.wc_allow, R.id.wc_mic)
+                val bottom = listOf(R.id.wc_buttons, R.id.wc_field, R.id.wc_allow, R.id.wc_deny, R.id.wc_mic)
                     .mapNotNull { v.findViewById<View>(it) }.filter { it.visibility == View.VISIBLE }
                 for (b in bottom) {
                     assertTrue("$name ${b.id}", b.bottom <= (b.parent as View).height)

@@ -7,6 +7,8 @@ import io.github.eslamasabry.oc.android.widgets.R
 
 private const val CARD_SIDE_PADDING_DP = 36f
 private const val NARROW_WIDTH_DP = 220f
+/** From this width (in text widths) Allow, Deny and Open fit side by side in every language. */
+private const val THREE_ANSWERS_WIDTH_DP = 320f
 private const val TITLE_SP = 22f
 private const val NARROW_TITLE_SP = 18f
 private const val COMMAND_SP = 13f
@@ -15,7 +17,7 @@ private const val COMMAND_MAX_LINES = 2
 /**
  * The adaptive card (widget_card.xml), every size from 2x2 up. It shows the one thing that
  * matters now, in this order: a request that needs the person (the question, the exact command,
- * Allow once where the widget can answer it, else Open); a working turn (its title and one live
+ * Allow and Deny where the widget can answer it, else Open); a working turn (its title and one live
  * line); else the last conversation and a quiet New conversation field. Taller sizes add the
  * other conversations as rows; nothing else changes with the size.
  */
@@ -34,6 +36,7 @@ internal class WidgetCardBinder(private val env: WidgetRowEnv, private val text:
         // Narrow in text widths: large text on a wide card makes the same choices as a 2x2.
         val fontScale = env.context.resources.configuration.fontScale.coerceAtLeast(1f)
         val narrow = frame.widthDp / fontScale < NARROW_WIDTH_DP
+        val width = CardWidth(narrow, frame.widthDp / fontScale >= THREE_ANSWERS_WIDTH_DP)
         val inner = frame.widthDp - CARD_SIDE_PADDING_DP
         v.setOnClickPendingIntent(android.R.id.background, env.open(hero.session))
         header(v, hero, narrow)
@@ -70,7 +73,7 @@ internal class WidgetCardBinder(private val env: WidgetRowEnv, private val text:
         WidgetCardRows(env, text).bind(v, sessions.drop(1).take(plan.rows))
         // A request may be allowed here only when its command is on the card, or it has none.
         val commandShown = ask == null || ask.command.isBlank() || plan.command > 0
-        bottom(v, hero, needs, commandShown, narrow)
+        bottom(v, hero, needs, commandShown, width)
         return v
     }
 
@@ -84,6 +87,8 @@ internal class WidgetCardBinder(private val env: WidgetRowEnv, private val text:
         v.setInt(R.id.wc_mic_icon, "setColorFilter", g.subtle)
         v.setInt(R.id.wc_allow, "setBackgroundResource", g.mintBg)
         v.setTextColor(R.id.wc_allow, g.onPrimary)
+        v.setInt(R.id.wc_deny, "setBackgroundResource", g.outlineBg)
+        v.setTextColor(R.id.wc_deny, g.text)
         v.setInt(R.id.wc_open, "setBackgroundResource", g.outlineBg)
         v.setTextColor(R.id.wc_open_text, g.text)
         v.setInt(R.id.wc_open_arrow, "setColorFilter", g.text)
@@ -136,24 +141,56 @@ internal class WidgetCardBinder(private val env: WidgetRowEnv, private val text:
         text.clock(v, R.id.wc_live, m, text.liveWords(m), if (shown) text.liveStatic(m) else "")
     }
 
-    private fun bottom(v: RemoteViews, m: WidgetRowModel, needs: Boolean, commandShown: Boolean, narrow: Boolean) {
+    private fun bottom(
+        v: RemoteViews,
+        m: WidgetRowModel,
+        needs: Boolean,
+        commandShown: Boolean,
+        width: CardWidth,
+    ) {
         val team = m.teamAction.isNotBlank() && m.can(m.teamAction)
         // A turn the widget cannot see live cannot be steered from it: Open alone.
         val stale = m.lead == WidgetLayoutPolicy.Lead.WORKING && !m.ticking && !env.settings
         v.show(R.id.wc_buttons, needs || team || stale)
         v.show(R.id.wc_field, !(needs || team || stale))
-        if (needs || team || stale) answers(v, m, needs && commandShown && m.can("allowOnce"), team, narrow)
-        else quietField(v, m)
+        if (needs || team || stale) {
+            val allow = needs && commandShown && m.can("allowOnce")
+            answers(v, m, Answers(allow, allow && m.can("reject"), team), width)
+        } else {
+            quietField(v, m)
+        }
     }
 
-    /** Allow once (or the AI Team step) in mint, Open beside it; Open alone when the widget cannot answer. */
-    private fun answers(v: RemoteViews, m: WidgetRowModel, allow: Boolean, team: Boolean, narrow: Boolean) {
+    private class Answers(val allow: Boolean, val deny: Boolean, val team: Boolean)
+
+    /** [narrow]: under 220 text dp; [roomy]: wide enough for three answers. */
+    private class CardWidth(val narrow: Boolean, val roomy: Boolean)
+
+    /**
+     * Allow once (or the AI Team step) in mint, Deny beside Allow, then Open; Open alone when the
+     * widget cannot answer. A card narrower than three answers keeps two, Allow and Deny, and the
+     * card itself opens the conversation.
+     */
+    private fun answers(v: RemoteViews, m: WidgetRowModel, a: Answers, width: CardWidth) {
+        val allow = a.allow
+        val team = a.team
+        val narrow = width.narrow
+        val open = !a.deny || width.roomy
         v.show(R.id.wc_allow, allow || team)
+        v.show(R.id.wc_deny, a.deny)
+        v.show(R.id.wc_deny_gap, a.deny && open)
+        v.show(R.id.wc_open, open)
         if (allow) {
-            v.setTextViewText(R.id.wc_allow,
-                env.str(if (narrow) R.string.widget_v2_allow_short else R.string.widget_v2_allow))
+            // Beside Deny every label is short, so three answers fit without a cut.
+            v.setTextViewText(R.id.wc_allow, env.str(
+                if (narrow || a.deny) R.string.widget_v2_allow_short else R.string.widget_v2_allow))
             v.setContentDescription(R.id.wc_allow, env.str(R.string.widget_allow_for, m.title))
             v.setOnClickPendingIntent(R.id.wc_allow, env.action(m, "allowOnce"))
+            if (a.deny) {
+                v.setTextViewText(R.id.wc_deny, env.str(R.string.widget_v2_deny))
+                v.setContentDescription(R.id.wc_deny, env.str(R.string.widget_deny_for, m.title))
+                v.setOnClickPendingIntent(R.id.wc_deny, env.action(m, "reject"))
+            }
         } else if (team) {
             v.setTextViewText(R.id.wc_allow, env.str(
                 if (m.teamAction == "approvePlan") R.string.widget_v2_approve else R.string.widget_v2_resume))
@@ -161,7 +198,7 @@ internal class WidgetCardBinder(private val env: WidgetRowEnv, private val text:
         }
         // Open names its target to a screen reader; the arrow says it on narrow cards too.
         v.setContentDescription(R.id.wc_open, env.str(R.string.widget_v2_open_chat))
-        v.show(R.id.wc_open_arrow, !(narrow && (allow || team)))
+        v.show(R.id.wc_open_arrow, !(narrow && (allow || team)) && !a.deny)
         v.setOnClickPendingIntent(R.id.wc_open, env.open(m.session))
     }
 

@@ -91,23 +91,59 @@ class TwoWidgetsRenderTest {
     }
 
     @Test
-    fun aRequestShowsItsAskWithAllowReplyAndOpen() {
+    fun `B-ANDR-131 a request shows its ask with Allow, Deny in Reply's place, and Open`() {
         val v = conversations(TwoFixtures.needs(), W4, H2, "conversations-needs")
         assertTrue(!shown(v, R.id.cv_title))
         assertEquals("Needs you · IPTV_King · Claude Code wants to run", text(v, R.id.cv_meta))
         assertEquals("git push origin main", text(v, R.id.cv_ask))
         assertEquals("Allow", text(v, R.id.cv_allow))
-        assertTrue(shown(v, R.id.cv_allow) && shown(v, R.id.cv_reply) && shown(v, R.id.cv_open))
-        assertEquals("Reply", text(v, R.id.cv_reply))
+        assertEquals("Deny", text(v, R.id.cv_deny))
+        assertTrue(shown(v, R.id.cv_allow) && shown(v, R.id.cv_deny) && shown(v, R.id.cv_open))
+        assertTrue("Deny takes Reply's place", !shown(v, R.id.cv_reply_hit))
+        for (id in listOf(R.id.cv_allow, R.id.cv_deny, R.id.cv_open)) WidgetTaps.assertWhole(v, id, "4x2")
         val buttons = v.findViewById<View>(R.id.cv_buttons)
         assertTrue(buttons.bottom <= (buttons.parent as View).height)
+    }
+
+    @Test
+    fun `B-ANDR-131 Deny refuses the exact request and Allow allows it once`() {
+        val v = conversations(TwoFixtures.needs(), W4, H2, null)
+        val deny = WidgetTaps.payload(v, R.id.cv_deny_hit)
+        assertEquals("reject", deny.getString("action"))
+        assertEquals("r1", deny.getString("requestID"))
+        assertEquals("s1", deny.getString("sessionID"))
+        val allow = WidgetTaps.payload(v, R.id.cv_allow_hit)
+        assertEquals("allowOnce", allow.getString("action"))
+        assertEquals("r1", allow.getString("requestID"))
+        assertTrue("one tap token per answer", deny.getString("id") != allow.getString("id"))
+    }
+
+    @Test
+    fun `B-ANDR-131 without Allow there is no Deny and Reply comes back`() {
+        // A command too long to read whole, and a question: both are answered in the app.
+        val long =
+            TwoFixtures.needs(command = WidgetFixtures.LONG_COMMAND + " && " + WidgetFixtures.LONG_COMMAND)
+        val question = TwoFixtures.needs()
+        question.getJSONArray("sessions").getJSONObject(0).apply {
+            remove("requestID")
+            put("needsYou", true)
+            put("onDemandActions", org.json.JSONArray())
+            put("ask", JSONObject().put("kind", "question").put("q", "Which colour should the ring be?"))
+        }
+        for ((name, snapshot) in listOf("long" to long, "question" to question)) {
+            val v = conversations(snapshot, W4, H2, "conversations-$name")
+            assertTrue(name, !shown(v, R.id.cv_allow_hit))
+            assertTrue(name, !shown(v, R.id.cv_deny_hit))
+            assertTrue(name, WidgetTaps.intent(v, R.id.cv_deny_hit) == null)
+            assertTrue(name, shown(v, R.id.cv_reply_hit) && shown(v, R.id.cv_open_hit))
+        }
     }
 
     @Test
     fun everyConversationsTargetIsAtLeast48dpAndAnswersSayWhichConversation() {
         val v = conversations(TwoFixtures.needs(), W4, H2, null)
         val density = v.resources.displayMetrics.density
-        for (id in listOf(R.id.cv_new, R.id.cv_allow_hit, R.id.cv_reply_hit, R.id.cv_open_hit)) {
+        for (id in listOf(R.id.cv_new, R.id.cv_allow_hit, R.id.cv_deny_hit, R.id.cv_open_hit)) {
             val hit = v.findViewById<View>(id)
             assertTrue("$id is ${hit.height / density}dp", hit.height >= 48 * density - 1)
             assertTrue("$id is ${hit.width / density}dp wide", hit.width >= 48 * density - 1)
@@ -119,8 +155,20 @@ class TwoWidgetsRenderTest {
             v.findViewById<View>(R.id.cv_allow_hit).contentDescription.toString(),
         )
         assertEquals(
+            "Deny: $title",
+            v.findViewById<View>(R.id.cv_deny_hit).contentDescription.toString(),
+        )
+        // Where Reply shows (nothing to allow here), it names its conversation too.
+        val long =
+            conversations(
+                TwoFixtures.needs(command = WidgetFixtures.LONG_COMMAND + " && " + WidgetFixtures.LONG_COMMAND),
+                W4,
+                H2,
+                null,
+            )
+        assertEquals(
             "Reply to $title",
-            v.findViewById<View>(R.id.cv_reply_hit).contentDescription.toString(),
+            long.findViewById<View>(R.id.cv_reply_hit).contentDescription.toString(),
         )
         // The pills keep their look and are not read twice.
         assertEquals(34 * density, v.findViewById<View>(R.id.cv_allow).height.toFloat(), 1f)

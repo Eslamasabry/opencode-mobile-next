@@ -6,6 +6,8 @@ import org.json.JSONObject
 import io.github.eslamasabry.oc.android.widgets.R
 
 private const val STRIP_SIDE_DP = 150f
+/** Deny's pill (72) and the gap before it (8). */
+private const val STRIP_DENY_DP = 80f
 private const val STRIP_MIN_TEXT_DP = 80f
 private const val STRIP_TITLE_SP = 15f
 private const val TINY_TWO_LINE_HEIGHT_DP = 56
@@ -42,7 +44,10 @@ internal class WidgetStripBinder(private val env: WidgetRowEnv, private val text
         views.setInt(R.id.wc_mic_icon, "setColorFilter", g.subtle)
         views.setInt(R.id.wc_allow, "setBackgroundResource", g.mintBg)
         views.setTextColor(R.id.wc_allow, g.onPrimary)
+        views.setInt(R.id.wc_deny, "setBackgroundResource", g.outlineBg)
+        views.setTextColor(R.id.wc_deny, g.text)
         views.setViewVisibility(R.id.wc_allow, View.GONE)
+        views.setViewVisibility(R.id.wc_deny, View.GONE)
         views.setViewVisibility(R.id.wc_mic, View.GONE)
         views.setTextColor(R.id.wc_title, g.text)
         if (m == null) {
@@ -56,8 +61,11 @@ internal class WidgetStripBinder(private val env: WidgetRowEnv, private val text
         val needs = m.lead == WidgetLayoutPolicy.Lead.NEEDS_YOU
         val ask = env.copy.ask(m.ask, m.question)
         // The short question carries its command; a long command does not fit a strip, so the
-        // strip asks in plain words and offers Open (a tap) instead of Allow.
-        val stripText = (frame.widthDp - STRIP_SIDE_DP).coerceAtLeast(STRIP_MIN_TEXT_DP)
+        // strip asks in plain words and offers Open (a tap) instead of Allow. Deny comes with
+        // Allow, so the question must fit beside both; never one answer without the other.
+        val deny = m.can("allowOnce") && m.can("reject")
+        val side = STRIP_SIDE_DP + if (deny) STRIP_DENY_DP else 0f
+        val stripText = (frame.widthDp - side).coerceAtLeast(STRIP_MIN_TEXT_DP)
         val readable = ask.command.isBlank() &&
             WidgetLayoutPolicy.estimateLines(ask.question, stripText, STRIP_TITLE_SP, true, 2) <= 1
         views.setTextViewText(R.id.wc_title, if (needs) ask.question else m.title)
@@ -65,7 +73,21 @@ internal class WidgetStripBinder(private val env: WidgetRowEnv, private val text
         if (needs && readable && m.can("allowOnce")) {
             views.setViewVisibility(R.id.wc_allow, View.VISIBLE)
             views.setTextViewText(R.id.wc_allow, env.str(R.string.widget_v2_allow_short))
+            views.setContentDescription(R.id.wc_allow, env.str(R.string.widget_allow_for, m.title))
             views.setOnClickPendingIntent(R.id.wc_allow, env.action(m, "allowOnce"))
+            views.show(R.id.wc_deny, deny)
+            if (deny) {
+                views.setTextViewText(R.id.wc_deny, env.str(R.string.widget_v2_deny))
+                views.setContentDescription(R.id.wc_deny, env.str(R.string.widget_deny_for, m.title))
+                views.setOnClickPendingIntent(R.id.wc_deny, env.action(m, "reject"))
+            }
+            // The estimate can be generous; the question as drawn must be whole beside the answers.
+            if (!WidgetReadable.whole(env.context, views, frame, R.id.wc_title)) {
+                for (id in listOf(R.id.wc_allow, R.id.wc_deny)) {
+                    views.setViewVisibility(id, View.GONE)
+                    views.setOnClickPendingIntent(id, null)
+                }
+            }
         } else if (!needs && !env.settings && m.lead != WidgetLayoutPolicy.Lead.OFFLINE) {
             views.setViewVisibility(R.id.wc_mic, View.VISIBLE)
             views.setContentDescription(R.id.wc_mic, env.str(R.string.widget_v2_voice))

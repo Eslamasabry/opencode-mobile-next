@@ -76,6 +76,15 @@
             android:layout_height="match_parent" android:layout_marginEnd="10dp" android:gravity="center"
             android:fontFamily="sans-serif-medium" android:textSize="15sp" android:maxLines="1" android:ellipsize="end"
             android:background="@drawable/widget_btn_mint_dark" android:textColor="#FF03140B" />
+        <!-- Deny sits beside Allow: whatever the widget may allow, it may also refuse. -->
+        <TextView android:id="@+id/wc_deny" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="match_parent" android:gravity="center"
+            android:fontFamily="sans-serif-medium" android:textSize="15sp" android:maxLines="1" android:ellipsize="end"
+            android:text="@string/widget_v2_deny" android:visibility="gone"
+            android:background="@drawable/widget_btn_outline_dark" android:textColor="#FFF3F3F1" />
+        <!-- The gap after Deny, only while Open follows it (a narrow card drops Open). -->
+        <FrameLayout android:id="@+id/wc_deny_gap" android:layout_width="10dp" android:layout_height="match_parent"
+            android:visibility="gone" />
         <LinearLayout android:id="@+id/wc_open" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="match_parent" android:gravity="center"
             android:background="@drawable/widget_btn_outline_dark">

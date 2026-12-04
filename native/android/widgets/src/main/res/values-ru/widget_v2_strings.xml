@@ -91,4 +91,6 @@
     <string name="widget_step_for">%1$s: %2$s</string>
     <string name="widget_status_set_up">настроено</string>
     <string name="widget_status_not_set_up">не настроено</string>
+    <string name="widget_v2_deny">Запретить</string>
+    <string name="widget_deny_for">Запретить: %1$s</string>
 </resources>
