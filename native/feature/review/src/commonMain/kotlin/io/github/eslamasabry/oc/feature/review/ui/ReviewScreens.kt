@@ -866,7 +866,7 @@ private fun DiffBody(diff: FileDiff, fullContext: Boolean, state: FileDiffUi, ac
                     remember(file) {
                         if (file.totalLines <= MAX_DIFF_LINES) ReviewHunks.split(file) else emptyList()
                     }
-                if (hunks.size < 2) {
+                if (true) {
                     val onComment: ((String) -> Unit)? =
                         if (!state.canComment) null
                         else { selected ->
