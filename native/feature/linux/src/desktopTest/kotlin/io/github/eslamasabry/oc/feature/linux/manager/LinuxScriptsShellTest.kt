@@ -3,6 +3,8 @@ package io.github.eslamasabry.oc.feature.linux.manager
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** "scripts parse as shell" (test/linux_manager_parse_test.dart): every generated script passes `sh -n` and `bash -n`. */
 class LinuxScriptsShellTest {
@@ -37,5 +39,23 @@ class LinuxScriptsShellTest {
             val (code, text) = syntaxOk("/bin/sh", script)
             assertEquals(0, code, "$text\n$script")
         }
+    }
+
+    @Test
+    fun `B-LINUX-089 the package install script forces dpkg past the root check`() {
+        val script = LinuxPackages.jobScript(LinuxJobKind.Install, listOf("htop"))
+        assertTrue(
+            script.contains("dpkg --force-not-root \"\$@\""),
+            "dpkg must run with --force-not-root",
+        )
+        assertTrue(
+            script.contains("-o Dpkg::Options::=--force-not-root"),
+            "apt-get must run with -o Dpkg::Options::=--force-not-root",
+        )
+        // The lookbehind leaves `oc_dpkg --configure -a` and the quoted 'dpkg --configure -a' label alone.
+        assertFalse(
+            Regex("""(?<![_'])dpkg --configure -a""").containsMatchIn(script),
+            "a bare dpkg --configure -a is left",
+        )
     }
 }

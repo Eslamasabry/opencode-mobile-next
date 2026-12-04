@@ -120,6 +120,24 @@ class ClaudeInstallScriptTest {
     fun `B-LINUX-053 activated Claude failure restores program and command link`() = update(activeFails = true)
 
     @Test
+    fun `B-LINUX-053 the agents prelude forces dpkg past the root check`() {
+        val prelude = SetupPrelude.with("")
+        assertTrue(
+            prelude.contains("dpkg --force-not-root \"\$@\""),
+            "dpkg must run with --force-not-root",
+        )
+        assertTrue(
+            prelude.contains("-o Dpkg::Options::=--force-not-root"),
+            "apt-get must run with -o Dpkg::Options::=--force-not-root",
+        )
+        // The lookbehind leaves `oc_dpkg --configure -a` and the quoted 'dpkg --configure -a' label alone.
+        assertFalse(
+            Regex("""(?<![_'])dpkg --configure -a""").containsMatchIn(prelude),
+            "a bare dpkg --configure -a is left",
+        )
+    }
+
+    @Test
     fun `B-LINUX-053 the ported installer and preludes equal the Flutter source byte for byte`() {
         // The prelude follows the released app (#117 crash fallbacks), newer than this repository's lib/ snapshot.
         assertEquals(releasedDartRawStrings("lib/builtin/setup/setup_scripts.dart").getValue("setupPrelude"), SetupPrelude.SETUP_PRELUDE)

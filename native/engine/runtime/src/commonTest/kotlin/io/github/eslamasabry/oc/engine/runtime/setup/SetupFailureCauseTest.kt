@@ -33,4 +33,20 @@ class SetupFailureCauseTest {
             )
         assertIs<SetupError.Install>(job)
     }
+
+    @Test
+    fun `B-LINUX-182 a refused dpkg is a package repair problem`() {
+        val (row, job) =
+            SetupPlanning.describeFailure(
+                SetupJobComponent(
+                    id = "essentials",
+                    state = "failed",
+                    error = "[oc] Setup was not given administrator rights inside the phone's Linux. Retry setup.",
+                ),
+                "dpkg: error: requested operation requires superuser privilege\n",
+                "Git and SSH",
+            )
+        assertEquals(SetupError.PackageRepair, row)
+        assertEquals(SetupError.PackageRepair, job)
+    }
 }
