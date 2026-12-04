@@ -24,7 +24,7 @@ import io.github.eslamasabry.oc.android.widgets.R
  * Applies the widget's real RemoteViews (the layouts and binders the launcher gets) and draws
  * them, so the card is checked as a picture of what the launcher shows, not only as XML.
  *
- * With `WIDGET_RENDER_OUT=<dir>` every case is also written there as a PNG (the QA renders);
+ * Every named case is also written as a PNG to `WIDGET_RENDER_OUT`, else `build/renders` (the QA renders);
  * with `WIDGET_PREVIEW_OUT=<res dir>` the picker preview images are written into
  * `drawable-nodpi` and `drawable-night-nodpi` (launchers that ignore previewLayout use them).
  */
@@ -43,6 +43,11 @@ class WidgetCardRenderTest {
         assertEquals("Needs you", text(v, R.id.wc_status))
         assertTrue(shown(v, R.id.wc_allow))
         assertEquals("Allow once", text(v, R.id.wc_allow))
+        assertEquals(
+            "Allow once: Neon brick breaker",
+            v.findViewById<View>(R.id.wc_allow).contentDescription.toString(),
+        )
+        assertTrue(shown(v, R.id.wc_deny))
         assertTrue(shown(v, R.id.wc_open))
         // The command is in the question, so no second line repeats it; no field under the buttons.
         assertTrue(!shown(v, R.id.wc_cmd))
@@ -60,6 +65,7 @@ class WidgetCardRenderTest {
         val small = render(long, CARD_W, CARD_H, "needs-long-2x2")
         assertTrue(!shown(small, R.id.wc_cmd))
         assertTrue(!shown(small, R.id.wc_allow))
+        assertTrue(!shown(small, R.id.wc_deny))
         assertTrue(shown(small, R.id.wc_open))
     }
 
@@ -67,7 +73,64 @@ class WidgetCardRenderTest {
         val v = render(WidgetFixtures.question(), WIDE_W, WIDE_H, "question-4x2")
         assertEquals("Needs you", text(v, R.id.wc_status))
         assertTrue(!shown(v, R.id.wc_allow))
+        assertTrue(!shown(v, R.id.wc_deny))
         assertTrue(shown(v, R.id.wc_open))
+    }
+
+    @Test fun `B-ANDR-131 a wide card answers Allow once, Deny and Open in that order`() {
+        val v = render(WidgetFixtures.needs(), WIDE_W, WIDE_H, "deny-4x2")
+        val ids = listOf(R.id.wc_allow, R.id.wc_deny, R.id.wc_open)
+        assertTrue(ids.all { shown(v, it) })
+        val lefts = ids.map { v.findViewById<View>(it).left }
+        assertEquals("left to right Allow once, Deny, Open", lefts.sorted(), lefts)
+        assertEquals("Allow once", text(v, R.id.wc_allow))
+        assertEquals("Deny", text(v, R.id.wc_deny))
+        assertEquals("Deny: Neon brick breaker", v.findViewById<View>(R.id.wc_deny).contentDescription.toString())
+        assertTrue("Open's arrow hides while Deny shows", !shown(v, R.id.wc_open_arrow))
+        for (id in listOf(R.id.wc_allow, R.id.wc_deny, R.id.wc_open_text)) WidgetTaps.assertWhole(v, id, "4x2")
+        val deny = WidgetTaps.payload(v, R.id.wc_deny)
+        assertEquals("reject", deny.getString("action"))
+        assertEquals("r1", deny.getString("requestID"))
+        assertEquals("s1", deny.getString("sessionID"))
+        assertEquals("allowOnce", WidgetTaps.payload(v, R.id.wc_allow).getString("action"))
+    }
+
+    @Test fun `B-ANDR-131 a narrow card keeps Allow and Open and shows no Deny`() {
+        val small = render(WidgetFixtures.needs(), CARD_W, CARD_H, "deny-2x2")
+        assertTrue(shown(small, R.id.wc_allow) && shown(small, R.id.wc_open))
+        assertTrue(!shown(small, R.id.wc_deny))
+        assertEquals("Allow", text(small, R.id.wc_allow))
+        // As before Deny: a narrow card that can answer hides Open's arrow.
+        assertTrue(!shown(small, R.id.wc_open_arrow))
+    }
+
+    @Test fun `B-ANDR-131 the strip and the tiny line never show Deny`() {
+        val short = WidgetFixtures.needs(command = "ls")
+        // The strip still answers a short request with Allow, as before.
+        assertTrue(shown(render(short, WIDE_W, STRIP_H, "deny-4x1"), R.id.wc_allow))
+        for ((name, size) in listOf("4x1" to (WIDE_W to STRIP_H), "2x1" to (CARD_W to STRIP_H))) {
+            for (fixture in listOf(WidgetFixtures.needs(), short)) {
+                assertTrue(name, !shown(render(fixture, size.first, size.second, null), R.id.wc_deny))
+            }
+        }
+    }
+
+    @Test fun `B-ANDR-131 no Deny for a question, without reject, or for an AI Team step`() {
+        for ((name, size) in SIZES) {
+            val v = render(WidgetFixtures.question(), size.first, size.second, null)
+            assertTrue(name, !shown(v, R.id.wc_allow) && !shown(v, R.id.wc_deny))
+        }
+        // Not connected: a tap connects on demand, and only the advertised answers are offered.
+        val allowOnly = WidgetFixtures.needs().put("connected", false)
+        allowOnly.getJSONArray("sessions").getJSONObject(0).put("onDemandActions", JSONArray(listOf("allowOnce")))
+        val cold = render(allowOnly, WIDE_W, WIDE_H, null)
+        assertTrue(shown(cold, R.id.wc_allow) && shown(cold, R.id.wc_open) && !shown(cold, R.id.wc_deny))
+        assertTrue("arrow as before Deny", shown(cold, R.id.wc_open_arrow))
+        val team = WidgetFixtures.idle()
+        team.getJSONArray("sessions").getJSONObject(0)
+            .put("team", JSONObject().put("action", "approvePlan").put("runID", "run1").put("gateID", "g1"))
+        val step = render(team, WIDE_W, WIDE_H, null)
+        assertTrue(!shown(step, R.id.wc_deny))
     }
 
     @Test fun aWorkingTurnShowsItsTitleAndOneLiveLine() {
@@ -111,7 +174,7 @@ class WidgetCardRenderTest {
         for ((name, size) in SIZES) {
             for (fixture in listOf(WidgetFixtures.needs(), WidgetFixtures.working(), WidgetFixtures.idle())) {
                 val v = render(fixture, size.first, size.second, null)
-                val bottom = listOf(R.id.wc_buttons, R.id.wc_field, R.id.wc_allow, R.id.wc_mic)
+                val bottom = listOf(R.id.wc_buttons, R.id.wc_field, R.id.wc_allow, R.id.wc_deny, R.id.wc_mic)
                     .mapNotNull { v.findViewById<View>(it) }.filter { it.visibility == View.VISIBLE }
                 for (b in bottom) {
                     assertTrue("$name ${b.id}", b.bottom <= (b.parent as View).height)
@@ -226,8 +289,8 @@ class WidgetCardRenderTest {
             if (v is android.view.ViewGroup) for (i in 0 until v.childCount) tick(v.getChildAt(i))
         }
         tick(view)
-        val out = System.getenv("WIDGET_RENDER_OUT")?.takeIf { it.isNotBlank() }
-        if (out != null && name != null) {
+        val out = WidgetTaps.renderOut()
+        if (name != null) {
             File(out).mkdirs()
             File(out, "$name.png").outputStream().use { draw(view).compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
@@ -251,12 +314,13 @@ class WidgetCardRenderTest {
         const val WIDE_W = 360
         const val WIDE_H = 190
         const val LIST_H = 400
+        const val STRIP_H = 96
         val SIZES = linkedMapOf(
             "2x2" to (CARD_W to CARD_H),
             "4x2" to (WIDE_W to WIDE_H),
             "4x4" to (WIDE_W to LIST_H),
-            "4x1" to (WIDE_W to 96),
-            "2x1" to (CARD_W to 96),
+            "4x1" to (WIDE_W to STRIP_H),
+            "2x1" to (CARD_W to STRIP_H),
         )
         // The old images' pixel sizes at 420dpi (2.625): 462x586, 966x272, 966x1214. The 4x2 entry's
         // image is the Conversations widget's (TwoWidgetsRenderTest).

@@ -86,4 +86,6 @@
     <string name="widget_step_for">%1$s: %2$s</string>
     <string name="widget_status_set_up">configurato</string>
     <string name="widget_status_not_set_up">non configurato</string>
+    <string name="widget_v2_deny">Nega</string>
+    <string name="widget_deny_for">Nega: %1$s</string>
 </resources>

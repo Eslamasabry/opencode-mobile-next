@@ -70,6 +70,17 @@
                     android:importantForAccessibility="no"
                     android:background="@drawable/widget_btn_amber_dark" android:textColor="#FF1A1300" />
             </FrameLayout>
+            <!-- Deny takes Reply's place when the request can be answered here. -->
+            <FrameLayout android:id="@+id/cv_deny_hit" android:layout_width="wrap_content"
+                android:layout_height="match_parent" android:layout_marginEnd="2dp" android:visibility="gone">
+                <TextView android:id="@+id/cv_deny" android:layout_width="wrap_content" android:layout_height="34dp"
+                    android:layout_gravity="center" android:layout_marginStart="3dp" android:layout_marginEnd="3dp"
+                    android:minWidth="72dp" android:paddingStart="18dp" android:paddingEnd="18dp" android:gravity="center"
+                    android:fontFamily="sans-serif-medium" android:textStyle="bold" android:textSize="14sp"
+                    android:maxLines="1" android:text="@string/widget_v2_deny"
+                    android:importantForAccessibility="no"
+                    android:background="@drawable/widget_pill_dark" android:textColor="#FFF3F3F1" />
+            </FrameLayout>
             <FrameLayout android:id="@+id/cv_reply_hit" android:layout_width="wrap_content"
                 android:layout_height="match_parent" android:layout_marginEnd="2dp">
                 <TextView android:id="@+id/cv_reply" android:layout_width="wrap_content" android:layout_height="34dp"

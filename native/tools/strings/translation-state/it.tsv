@@ -14755,6 +14755,7 @@ widgets:widget_ask_read	e81121a3e8
 widgets:widget_conversations_empty	2270197f3c
 widgets:widget_conversations_empty_in	c164a213fb
 widgets:widget_conversations_title	7fd3ccb9ee
+widgets:widget_deny_for	9cacb18c88
 widgets:widget_description	0197e51bd8
 widgets:widget_description_list	7af1593237
 widgets:widget_description_status	1db2b8edda
@@ -14805,6 +14806,7 @@ widgets:widget_v2_allow	01739f0290
 widgets:widget_v2_allow_short	56f76c0729
 widgets:widget_v2_approve	87936093b0
 widgets:widget_v2_background_settings	070ccceb40
+widgets:widget_v2_deny	56030cb830
 widgets:widget_v2_empty	9863ba55b4
 widgets:widget_v2_failed	9cca3a94e2
 widgets:widget_v2_needs_you	3adeb53ae4
