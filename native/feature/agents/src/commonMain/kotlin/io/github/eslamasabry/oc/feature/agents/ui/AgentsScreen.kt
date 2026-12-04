@@ -80,6 +80,7 @@ import io.github.eslamasabry.oc.ui.words.res.agentComputerCodex
 import io.github.eslamasabry.oc.ui.words.res.agentComputerCodexNote
 import io.github.eslamasabry.oc.ui.words.res.agentComputerPaseo
 import io.github.eslamasabry.oc.ui.words.res.agentDraftTitle
+import io.github.eslamasabry.oc.ui.words.res.agentsAlreadyRemoved
 import io.github.eslamasabry.oc.ui.words.res.agentsHelperMayHaveStopped
 import io.github.eslamasabry.oc.ui.words.res.agentsHelperNoAnswer
 import io.github.eslamasabry.oc.ui.words.res.agentsHelperStartAgain
@@ -105,6 +106,8 @@ import io.github.eslamasabry.oc.ui.words.res.agentsHubSignInFailed
 import io.github.eslamasabry.oc.ui.words.res.agentsHubStartFailed
 import io.github.eslamasabry.oc.ui.words.res.agentsHubSwitchFailed
 import io.github.eslamasabry.oc.ui.words.res.agentsPreviousVersion
+import io.github.eslamasabry.oc.ui.words.res.agentsRemoved
+import io.github.eslamasabry.oc.ui.words.res.agentsRemoving
 import io.github.eslamasabry.oc.ui.words.res.agentsPreviousVersionBody
 import io.github.eslamasabry.oc.ui.words.res.agentsPreviousVersionFailed
 import io.github.eslamasabry.oc.ui.words.res.agentsPreviousVersionRestored
@@ -399,6 +402,50 @@ private fun issueWords(issue: AgentsProblem): String =
 
 
 
+/**
+ * A phone agent's removal: "Removing {agent}…" while it runs, then its answer naming the agent (#177). A removal
+ * whose agent is not known keeps the unnamed words; refusals keep theirs.
+ */
+@Composable
+private fun PhoneRemovalNotice(state: AgentsUi, gutter: Modifier) {
+    state.removingNow?.let { KitNotice(stringResource(Res.string.agentsRemoving, it), gutter) }
+    state.removal?.let { removal ->
+        when (removal) {
+            is PhoneAgentRemoval.Removed -> {
+                val name = state.removedName
+                KitNotice(
+                    when {
+                        // The app's one size words ("97 MB"), as every storage page writes them; never raw bytes.
+                        name == null ->
+                            stringResource(
+                                Res.string.linuxAgentPayloadRemovedFreed,
+                                PhoneSizes.text(removal.freedBytes),
+                            )
+                        removal.freedBytes <= 0 -> stringResource(Res.string.agentsAlreadyRemoved, name)
+                        else -> stringResource(Res.string.agentsRemoved, name, PhoneSizes.text(removal.freedBytes))
+                    },
+                    gutter,
+                )
+            }
+            is PhoneAgentRemoval.Refused ->
+                KitErrorNotice(
+                    stringResource(
+                        when (removal.issue) {
+                            PhoneAgentRemovalIssue.Busy -> Res.string.linuxAgentPayloadBusy
+                            PhoneAgentRemovalIssue.Unsafe ->
+                                Res.string.linuxAgentPayloadUnsafe
+                            PhoneAgentRemovalIssue.Unconfirmed ->
+                                Res.string.linuxAgentPayloadUnconfirmed
+                            PhoneAgentRemovalIssue.Unavailable ->
+                                Res.string.linuxAgentPayloadUnavailable
+                        }
+                    ),
+                    gutter,
+                )
+        }
+    }
+}
+
 /** The add-a-computer form's fields, kept by the screen so a save can clear them. */
 private class ComputerFields(
     val name: TextFieldState,
@@ -485,31 +532,7 @@ private fun PhoneTab(
     if (state.resetFailed) {
         KitErrorNotice(stringResource(Res.string.agentsResetSavedSignInsFailed), gutter)
     }
-    state.removal?.let { removal ->
-        when (removal) {
-            is PhoneAgentRemoval.Removed ->
-                KitNotice(
-                    // The app's one size words ("97 MB"), as every storage page writes them; never a raw byte count.
-                    stringResource(Res.string.linuxAgentPayloadRemovedFreed, PhoneSizes.text(removal.freedBytes)),
-                    gutter,
-                )
-            is PhoneAgentRemoval.Refused ->
-                KitErrorNotice(
-                    stringResource(
-                        when (removal.issue) {
-                            PhoneAgentRemovalIssue.Busy -> Res.string.linuxAgentPayloadBusy
-                            PhoneAgentRemovalIssue.Unsafe ->
-                                Res.string.linuxAgentPayloadUnsafe
-                            PhoneAgentRemovalIssue.Unconfirmed ->
-                                Res.string.linuxAgentPayloadUnconfirmed
-                            PhoneAgentRemovalIssue.Unavailable ->
-                                Res.string.linuxAgentPayloadUnavailable
-                        }
-                    ),
-                    gutter,
-                )
-        }
-    }
+    PhoneRemovalNotice(state, gutter)
     hub?.failure?.let { failure ->
         KitErrorNotice(
             stringResource(Res.string.agentsHubSwitchFailed),

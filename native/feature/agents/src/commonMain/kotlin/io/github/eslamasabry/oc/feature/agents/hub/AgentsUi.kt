@@ -43,6 +43,10 @@ public data class AgentsUi(
     val draftCopied: Boolean = false,
     val removingAgent: PhoneAgentRow? = null,
     val removal: PhoneAgentRemoval? = null,
+    /** The name of the agent being removed right now: the page says "Removing {agent}…" until the answer. */
+    val removingNow: String? = null,
+    /** The name of the agent [removal] answers for; null when no removal of a known agent gave it. */
+    val removedName: String? = null,
     val installIssue: PhoneAgentInstallIssue? = null,
     val installingAgent: PhoneAgentRow? = null,
     /** The free space the open install review needs and what the phone has, once read; null until then or unknown. */
