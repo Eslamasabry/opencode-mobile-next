@@ -36,6 +36,12 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setSelection
+import androidx.compose.ui.semantics.requestFocus
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
@@ -112,7 +118,11 @@ public fun KitMessageActions(
     val env = rememberInlineEnv(inlineTexts, face, tile, wordsPlace)
     val state = remember(words, host) { InlineSelectionState(host) }
     DisposableEffect(state) { onDispose { state.release() } }
-    val hold = if (words == null) Modifier else Modifier.inlineSelectionHost(words, state, env)
+    // A row holding a selection takes focus, so its copy shortcut reaches it; at rest it is no focus stop at all.
+    val focus = remember { FocusRequester() }
+    val selecting = words != null && state.active != null
+    LaunchedEffect(selecting) { if (selecting) focus.requestFocus() }
+    val hold = if (words == null) Modifier else Modifier.inlineSelectionHost(words, state, env, focus)
     Box(
         modifier
             .heightIn(min = minTarget)
@@ -230,10 +240,11 @@ private fun Modifier.inlineSelectionHost(
     words: String,
     state: InlineSelectionState,
     env: InlineResolveEnv,
+    focus: FocusRequester,
 ): Modifier {
     val copyAction = LocalKitSelectionCopy.current
     return this
-        .selectionSemantics(state.active) { start, end ->
+        .selectionSemantics(state.active, onFocus = { focus.requestFocus() }) { start, end ->
             val base = state.active ?: env.resolve(words, null) ?: return@selectionSemantics false
             val s = start.coerceIn(0, base.text.length)
             val e = end.coerceIn(0, base.text.length)
@@ -251,6 +262,9 @@ private fun Modifier.inlineSelectionHost(
             }
             copies
         }
+        .focusRequester(focus)
+        .focusProperties { canFocus = state.active != null }
+        .focusTarget()
         .onPlaced { env.wordsPlace.coordinates = it }
         .messageHold(
             onFace = { at -> env.wordsPlace.window(at)?.let(env.face::holds) == true },
@@ -280,12 +294,21 @@ private fun Modifier.drawSelectionHighlight(active: InlineSelection?, env: Inlin
         }
     }
 
+/**
+ * The words' selection for assistive tools and tests: the chosen range, setting it, and asking for focus (taken
+ * once a selection is active; the request is answered at rest too, as a text field answers it).
+ */
 private fun Modifier.selectionSemantics(
     active: InlineSelection?,
+    onFocus: () -> Unit,
     onSet: (Int, Int) -> Boolean,
 ): Modifier = semantics {
     this[KitSelectionRegion] = Unit
     if (active != null) this[SemanticsProperties.TextSelectionRange] = active.range
+    requestFocus {
+        onFocus()
+        true
+    }
     setSelection { start, end, _ -> onSet(start, end) }
 }
 
