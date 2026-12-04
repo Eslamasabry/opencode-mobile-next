@@ -347,7 +347,6 @@ public fun KitTopBar(
             KitText(
                 title,
                 Modifier.weight(1f, fill = false)
-                    .then(if (hasClose) Modifier.wholeLineRoom() else Modifier)
                     .semantics { heading() }
                     // A pushed page's title starts on the 56 dp text rail beside Back (Flutter), not on the content edge.
                     .then(if (oneRowBack) Modifier else Modifier.kitContentEdge("bar-title")).kitGrowPageTitle()
@@ -360,7 +359,7 @@ public fun KitTopBar(
                 // E-4: a conversation's title reads in its own direction, so its "…" closes the words.
                 ownDirection = true,
             )
-            if (onTitleTap != null) KitExitGlyph(ExitGlyph.Chevron, colors.text2)
+            if (onTitleTap != null) KitExitGlyph(ExitGlyph.Chevron, colors.text2, Modifier.testTag("kit-top-bar-chevron"))
         }
     }
     Column(
@@ -942,28 +941,6 @@ private fun Modifier.tuckedTarget(by: androidx.compose.ui.unit.Dp): Modifier =
         val placeable = measurable.measure(constraints)
         layout(placeable.width, (placeable.height - 2 * inset).coerceAtLeast(0)) { placeable.place(0, -inset) }
     }
-
-/**
- * B-KIT-029: a Close bar's title box is as wide as its words' measured line plus [TITLE_LINE_SLACK], never wider than
- * its room. In a loose box text is laid out at its measured one-line width, and at a fractional size with tracking
- * (text 1.3: 20.8 sp, -0.22 sp) that width falls a fraction of a pixel short of the line itself, so a short title
- * ("Port 5173") broke onto two lines, or ended in "…" in the capsule, beside an empty bar. A title wider than its room
- * still gets the whole room and wraps there, as before.
- */
-private fun Modifier.wholeLineRoom(): Modifier =
-    layout { measurable, constraints ->
-        val room =
-            if (!constraints.hasBoundedWidth) constraints
-            else {
-                val words = measurable.maxIntrinsicWidth(Constraints.Infinity) + TITLE_LINE_SLACK.roundToPx()
-                constraints.copy(minWidth = words.coerceIn(constraints.minWidth, constraints.maxWidth))
-            }
-        val p = measurable.measure(room)
-        layout(p.width, p.height) { p.placeRelative(0, 0) }
-    }
-
-/** What a title's box keeps past its measured line: more than the line's rounding and tracking can fall short by. */
-private val TITLE_LINE_SLACK = 2.dp
 
 /** [by] of room before the content, only where the content takes a width: an empty row takes none of it. */
 private fun Modifier.stepWhereDrawn(by: androidx.compose.ui.unit.Dp): Modifier =
