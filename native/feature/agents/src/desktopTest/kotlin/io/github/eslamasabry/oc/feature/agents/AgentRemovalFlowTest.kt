@@ -57,6 +57,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,7 +99,10 @@ class AgentRemovalFlowTest {
             Outcome.Failed(Failure.TimedOut())
     }
 
-    /** A phone whose removal waits for the answer the test gives it through [answer]. */
+    /**
+     * A phone whose removal waits for the answer the test gives it through [answer]. A removal that happened leaves the
+     * agent's row as the real phone's re-read does (AppPhoneAgents rereadLocked): listed, no longer installed.
+     */
     private class Phone(vararg rows: PhoneAgentRow) : PhoneAgents {
         override val state =
             MutableStateFlow(
@@ -111,7 +115,20 @@ class AgentRemovalFlowTest {
 
         override suspend fun remove(id: String): Outcome<PhoneAgentRemoval> {
             removals += id
-            return answer.await()
+            val result = answer.await()
+            if ((result as? Outcome.Ok)?.value is PhoneAgentRemoval.Removed)
+                state.value =
+                    state.value.copy(
+                        agents =
+                            state.value.agents
+                                .map {
+                                    if (it.id == id)
+                                        it.copy(status = PhoneAgentStatus.NotInstalled, removable = false)
+                                    else it
+                                }
+                                .toPersistentList()
+                    )
+            return result
         }
     }
 
