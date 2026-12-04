@@ -264,6 +264,13 @@ public object SetupPlanning {
     private val interrupted =
         Regex("""terminated with signal (?:9|15)\b|\bSIG(?:KILL|TERM)\b""", RegexOption.IGNORE_CASE)
     private val checksum = Regex("checksum|did not match its checksum", RegexOption.IGNORE_CASE)
+    private val packageRepairMarkers =
+        listOf(
+            "[oc] Some packages are still unfinished.",
+            "[oc] Package repair could not finish.",
+            "[oc] A required package is not fully installed.",
+            "[oc] Setup was not given administrator rights",
+        )
     private const val STEP_STALLED_PREFIX = "[oc] Step stopped making progress"
     private const val LINUX_PROBE_FAILED = "Linux did not answer in normal or compatibility mode"
 
@@ -291,11 +298,7 @@ public object SetupPlanning {
                     both(SetupError.Install(title))
                 }
         }
-        if (
-            reason.startsWith("[oc] Some packages are still unfinished.") ||
-                reason.startsWith("[oc] Package repair could not finish.") ||
-                reason.startsWith("[oc] A required package is not fully installed.")
-        ) {
+        if (packageRepairMarkers.any { reason.startsWith(it) }) {
             return both(SetupError.PackageRepair)
         }
         Regex("""Another OpenCode server is already using port (\d+) on this phone\.""")
