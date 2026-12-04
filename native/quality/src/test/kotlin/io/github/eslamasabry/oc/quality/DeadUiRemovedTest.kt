@@ -29,17 +29,17 @@ class DeadUiRemovedTest {
     }
 
     private companion object {
-        val KOTLIN = "src/commonMain/kotlin/io/github/eslamasabry/oc/"
-        val SHELL = "ui/shell/$KOTLIN"
-        val CHAT = "feature/chat/$KOTLIN"
-        val ONBOARDING = "feature/onboarding/$KOTLIN"
-        val SETTINGS = "feature/settings/$KOTLIN"
-        val UPDATES = "feature/updates/$KOTLIN"
-        val RUNTIME = "engine/runtime/$KOTLIN"
-        val PREFS = "engine/settings/$KOTLIN"
-        val APP = "androidApp/src/main/kotlin/io/github/eslamasabry/opencode_mobile/graph/"
-        val WIDGETS = "android/widgets/src/main/kotlin/io/github/eslamasabry/oc/android/widgets/"
-        val QUALITY = "quality/src/test/kotlin/io/github/eslamasabry/oc/quality/"
+        const val KOTLIN = "src/commonMain/kotlin/io/github/eslamasabry/oc/"
+        const val SHELL = "ui/shell/$KOTLIN"
+        const val CHAT = "feature/chat/$KOTLIN"
+        const val ONBOARDING = "feature/onboarding/$KOTLIN"
+        const val SETTINGS = "feature/settings/$KOTLIN"
+        const val UPDATES = "feature/updates/$KOTLIN"
+        const val RUNTIME = "engine/runtime/$KOTLIN"
+        const val PREFS = "engine/settings/$KOTLIN"
+        const val APP = "androidApp/src/main/kotlin/io/github/eslamasabry/opencode_mobile/graph/"
+        const val WIDGETS = "android/widgets/src/main/kotlin/io/github/eslamasabry/oc/android/widgets/"
+        const val QUALITY = "quality/src/test/kotlin/io/github/eslamasabry/oc/quality/"
 
         val GONE_FILES =
             listOf(
