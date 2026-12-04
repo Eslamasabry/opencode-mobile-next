@@ -83,19 +83,22 @@ class AndroidPreviewTools(
     }
 
     private suspend fun sendWithGraph(pending: PendingPreviewSend): Outcome<PreviewSent> {
-        val graph = graph(pending.ref) ?: return refused()
-        if (
-            pending.attachments.isNotEmpty() &&
+        val graph = graph(pending.ref)
+        val unavailable =
+            graph != null &&
+                pending.attachments.isNotEmpty() &&
                 !graph.session.capabilities.value.promptAttachments
-        ) {
-            return Outcome.Failed(Failure.Unavailable(FeatureId("promptAttachments")))
-        }
-        return when (val ready = graph.session.server.awaitActionTransport()) {
-            is Outcome.Failed -> ready
-            is Outcome.Ok ->
-                when (val read = graph.session.server.session(pending.ref.sessionId)) {
-                    is Outcome.Failed -> read
-                    is Outcome.Ok -> dispatchSend(graph, pending, read.value)
+        return when {
+            graph == null -> refused()
+            unavailable -> Outcome.Failed(Failure.Unavailable(FeatureId("promptAttachments")))
+            else ->
+                when (val ready = graph.session.server.awaitActionTransport()) {
+                    is Outcome.Failed -> ready
+                    is Outcome.Ok ->
+                        when (val read = graph.session.server.session(pending.ref.sessionId)) {
+                            is Outcome.Failed -> read
+                            is Outcome.Ok -> dispatchSend(graph, pending, read.value)
+                        }
                 }
         }
     }

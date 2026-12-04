@@ -323,6 +323,28 @@ class PreviewScreensTest {
         }
         runComposeUiTest {
             val actions = Actions()
+            val attached =
+                DevPreviewUi(
+                    port = 5173,
+                    target = phone,
+                    phase = PagePhase.Ready,
+                    shown = phone.url,
+                    canAsk = true,
+                    canDraw = true,
+                    attached = PreviewPicture(png),
+                )
+            setContent { Themed { DevPreviewScreen(attached, actions, FakeWebView, egress) } }
+            onNodeWithText("Your marked-up picture goes with your words").assertExists()
+            onNodeWithText("Send to the conversation").assertIsNotEnabled()
+            onNodeWithContentDescription("Remove the picture").performClick()
+            assertEquals(listOf("removePicture"), actions.calls)
+        }
+    }
+
+    @Test
+    fun `B-CHAT-587 drawing undo clear and Done return the marked-up picture`() =
+        runComposeUiTest {
+            val actions = Actions()
             val drawing =
                 DevPreviewUi(
                     port = 5173,
@@ -359,25 +381,6 @@ class PreviewScreensTest {
             waitForIdle()
             assertTrue(actions.calls.contains("drawn:${FakeWebView.capturedBytes.size}"))
         }
-        runComposeUiTest {
-            val actions = Actions()
-            val attached =
-                DevPreviewUi(
-                    port = 5173,
-                    target = phone,
-                    phase = PagePhase.Ready,
-                    shown = phone.url,
-                    canAsk = true,
-                    canDraw = true,
-                    attached = PreviewPicture(png),
-                )
-            setContent { Themed { DevPreviewScreen(attached, actions, FakeWebView, egress) } }
-            onNodeWithText("Your marked-up picture goes with your words").assertExists()
-            onNodeWithText("Send to the conversation").assertIsNotEnabled()
-            onNodeWithContentDescription("Remove the picture").performClick()
-            assertEquals(listOf("removePicture"), actions.calls)
-        }
-    }
 
     @Test
     fun `B-CHAT-587 renders 360 dp pictures for menu editor and attached states`() {
