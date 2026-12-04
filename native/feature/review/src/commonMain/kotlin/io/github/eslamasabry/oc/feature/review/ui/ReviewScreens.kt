@@ -53,6 +53,8 @@ import io.github.eslamasabry.oc.feature.review.presentation.FileNotice
 import io.github.eslamasabry.oc.feature.review.presentation.GuideUi
 import io.github.eslamasabry.oc.feature.review.presentation.LineComment
 import io.github.eslamasabry.oc.feature.review.presentation.ReviewGuide
+import io.github.eslamasabry.oc.feature.review.presentation.ReviewHunk
+import io.github.eslamasabry.oc.feature.review.presentation.ReviewHunks
 import io.github.eslamasabry.oc.ui.kit.motion.KitEntrance
 import io.github.eslamasabry.oc.ui.kit.row.KitExpandRow
 import io.github.eslamasabry.oc.ui.kit.row.KitRowState
@@ -860,19 +862,78 @@ private fun DiffBody(diff: FileDiff, fullContext: Boolean, state: FileDiffUi, ac
                     KitText(stringResource(Res.string.kitDiffNoChanges))
                 }
             else -> {
-                val onComment: ((String) -> Unit)? =
-                    if (!state.canComment) null
-                    else { selected ->
-                        val placed = CommentLines.anchor(file, selected) { redactor.redact(it) }
+                val hunks =
+                    remember(file) {
+                        if (file.totalLines <= MAX_DIFF_LINES) ReviewHunks.split(file) else emptyList()
+                    }
+                if (hunks.size < 2) {
+                    val onComment: ((String) -> Unit)? =
+                        if (!state.canComment) null
+                        else { selected ->
+                            val placed = CommentLines.anchor(file, selected) { redactor.redact(it) }
+                            unplaced = placed == null
+                            actions.comment(placed)
+                        }
+                    Listing(file, onComment)
+                } else {
+                    HunkListings(file, hunks, state) { hunk, selected ->
+                        val placed =
+                            CommentLines.anchor(hunk.file, selected) { redactor.redact(it) }
+                                ?.copy(hunk = hunk.index)
                         unplaced = placed == null
                         actions.comment(placed)
                     }
-                Listing(file, onComment)
+                }
             }
         }
         if (state.canComment) Comments(state, actions, unplaced)
     }
 }
+
+@Composable
+private fun HunkListings(
+    file: DiffFile,
+    hunks: List<ReviewHunk>,
+    state: FileDiffUi,
+    onComment: (ReviewHunk, String) -> Unit,
+) {
+    var folded by remember(file) { mutableStateOf(emptySet<Int>()) }
+    val draftHunks =
+        remember(hunks, state.comments) {
+            state.comments
+                .asSequence()
+                .filter { it.status == CommentStatus.Draft }
+                .mapNotNull { ReviewHunks.holding(hunks, it.anchor) }
+                .toSet()
+        }
+    val draftWord = stringResource(Res.string.reviewCommentDraft)
+    for (hunk in hunks) {
+        val (from, to) = hunk.displayRange()
+        val title = stringResource(Res.string.kitDiffLines, from.toString(), to.toString())
+        val counts = stringResource(Res.string.reviewRevertFileLines, hunk.added, hunk.removed)
+        val supporting = if (hunk.index in draftHunks) "$counts · $draftWord" else counts
+        val commentAction: ((String) -> Unit)? =
+            if (!state.canComment) null else { selected -> onComment(hunk, selected) }
+        KitExpandRow(
+            title = title,
+            expanded = hunk.index !in folded,
+            supporting = supporting,
+            onExpandedChange = { open ->
+                folded = if (open) folded - hunk.index else folded + hunk.index
+            },
+            inset = false,
+        ) {
+            Listing(hunk.file, commentAction)
+        }
+    }
+}
+
+private fun ReviewHunk.displayRange(): Pair<Int, Int> =
+    when {
+        newStart != null && newEnd != null -> newStart to newEnd
+        oldStart != null && oldEnd != null -> oldStart to oldEnd
+        else -> 1 to 1
+    }
 
 /** The kit diff view of [file] (capped), with "Comment" on a selection where [onComment] is given. */
 @Composable

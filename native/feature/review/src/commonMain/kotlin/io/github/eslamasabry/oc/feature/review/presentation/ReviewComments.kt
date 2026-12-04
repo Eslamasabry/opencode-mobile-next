@@ -30,6 +30,7 @@ public data class CommentAnchor(
     val start: Int,
     val end: Int,
     val quote: ImmutableList<String>,
+    val hunk: Int? = null,
 ) {
     override fun toString(): String = "CommentAnchor(${path.length} chars, $side, $start..$end)"
 }

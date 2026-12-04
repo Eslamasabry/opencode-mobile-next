@@ -212,11 +212,25 @@ public object TurnChanges {
             file = file.path,
             before = if (file.hasPair) file.before else null,
             after = if (file.hasPair) file.after else null,
-            patch = if (file.hasPair) null else file.patches.joinToString("\n").ifEmpty { null },
+            patch = if (file.hasPair) null else joinPatches(file.patches),
             additions = file.added,
             deletions = file.removed,
             status = if (file.hasPair && file.before.isNullOrEmpty() && file.kind == FileChangeKind.Written) "added" else null,
         )
+
+    private fun joinPatches(patches: List<String>): String? =
+        patches
+            .mapIndexed { index, patch ->
+                if (index == 0) {
+                    patch
+                } else {
+                    val lines = patch.split('\n')
+                    val firstHunk = lines.indexOfFirst { it.startsWith("@@") }
+                    if (firstHunk >= 0) lines.subList(firstHunk, lines.size).joinToString("\n") else patch
+                }
+            }
+            .joinToString("\n")
+            .ifEmpty { null }
 
     private fun chronological(messages: List<MessageWithParts>): List<MessageWithParts> =
         messages.withIndex().sortedWith(compareBy<IndexedValue<MessageWithParts>> { it.value.info.time?.createdMs ?: Long.MAX_VALUE }.thenBy { it.index }).map { it.value }
