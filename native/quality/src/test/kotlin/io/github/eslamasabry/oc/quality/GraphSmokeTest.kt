@@ -35,6 +35,7 @@ import io.github.eslamasabry.oc.engine.transcript.transcript
 import io.github.eslamasabry.oc.feature.chats.presentation.ChatsAllViewModel
 import io.github.eslamasabry.oc.feature.chats.presentation.ChatsViewModel
 import io.github.eslamasabry.oc.feature.chats.ChatsEntries
+import io.github.eslamasabry.oc.quality.journeys.AgentsPageStandIns
 import io.github.eslamasabry.oc.ui.routes.ChatsRoute
 import io.github.eslamasabry.oc.ui.shell.ShellDependencies
 import kotlinx.coroutines.Dispatchers
@@ -65,9 +66,16 @@ class GraphSmokeTest {
 
     /** The release graph's contributions plus one fake backend, so a ConnectionGraph can be opened. */
     @DependencyGraph(AppScope::class)
-    interface SmokeGraph : ViewModelGraph {
+    interface SmokeGraph : ViewModelGraph, AgentsPageStandIns {
         val registry: ConnectionRegistry
         val shell: ShellDependencies
+
+        // The journeys put the Agents page on this classpath; only the phone has agents of its own.
+        @Provides
+        fun phoneAgents(): io.github.eslamasabry.oc.feature.agents.hub.PhoneAgents =
+            io.github.eslamasabry.oc.feature.agents.hub.NoPhoneAgents(
+                MutableStateFlow(io.github.eslamasabry.oc.feature.agents.hub.PhoneAgentsState()),
+            )
 
         @Provides fun platformCapabilities(): PlatformCapabilities = PlatformCapabilities.desktop()
 

@@ -19,6 +19,8 @@ dependencies {
         ":core:common", ":core:security", ":core:model", ":core:domain", ":core:testing",
         ":engine:connection", ":engine:transcript", ":ui:routes", ":ui:kit", ":ui:shell", ":feature:chats",
         ":ui:kit-chat", ":feature:chat", ":engine:composer", // P3: the headless transcript stream test (K1 forbids test imports in features)
+        // The Level 1 journeys (journeys/): the Agents page and the real OpenCode auto-updater join the app graph.
+        ":feature:agents", ":engine:runtime",
     ).forEach { testImplementation(project(it)) }
     testImplementation(libs.compose.foundation)
     testImplementation(libs.metrox.viewmodel)
@@ -125,7 +127,7 @@ if (testCompileGuard.get() != "off") {
 // so nothing is copied or moved and `:quality:test` stays the full gate (it still runs every class, these included).
 //   OUT, because they need compiled modules (the feature/shell/desktop graph, Compose UI tests, the stream fixtures):
 //     ChatHeaderUiTest, ChatReviewUiTest, ChatWorldReviewTest, DesktopShellUiTest, GraphSmokeTest, p3/*
-//     (p3/TranscriptStreamUiTest, p3/Stream6000).
+//     (p3/TranscriptStreamUiTest, p3/Stream6000), journeys/* (the Level 1 user-journey gate, AppJourneyGateTest).
 //   IN: every other class in src/test (Konsist rules, K-rule and gate planted tests, kit-only, kit-surfaces, motion,
 //     privacy-leak, build-rest, cache-first, component-freeze, scope file, module owners, llms.txt, ...); a test added to
 //     src/test joins the scan by default, and fails to compile in it if it needs another module (then add it to OUT).
@@ -148,6 +150,8 @@ extensions.configure<org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension> 
         kotlin.exclude(
             "**/ChatHeaderUiTest.kt", "**/ChatReviewUiTest.kt", "**/ChatWorldReviewTest.kt",
             "**/DesktopShellUiTest.kt", "**/GraphSmokeTest.kt", "**/p3/**",
+            // The Level 1 user journeys build the whole app graph; `:quality:test` runs them on every run.
+            "**/journeys/**",
         )
     }
 }
