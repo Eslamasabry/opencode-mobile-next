@@ -199,7 +199,7 @@ private fun OptionalRow(row: AgentUpdateRowUi, actions: AgentUpdateActions, alon
     val block = row.keepBlock
     // The sheet's only agent, with nothing to remove: its name, versions and size, as a plain row, no switch. One that
     // cannot be kept keeps its locked switch and its reason.
-    if (alone && block == null) return KitRow(title = KitBidi.auto(row.name), supporting = facts, supportingMaxLines = 3)
+    if (alone && block == null) return KitRow(KitBidi.auto(row.name), supporting = facts, supportingMaxLines = 3)
     val spokenFacts = versionAndSizeSpoken(row.from, row.to, row.downloadBytes)
     if (block != null) {
         val reason =
