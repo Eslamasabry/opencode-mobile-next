@@ -48,6 +48,14 @@ public class MobileConsent(private val offer: () -> AgentUpdateOffer?) {
         }
     }
 
+    /**
+     * [id]'s started install ended without finishing: its spent yes is forgotten, so Home names that update again and
+     * a new yes may start it. A yes not spent yet (its install never started) stays.
+     */
+    public fun forgetSpent(id: AgentId) {
+        yes.update { approvals -> if (approvals[id]?.spent == true) approvals - id else approvals }
+    }
+
     /** Started rows can be forgotten once a complete reading no longer lists them. */
     internal fun retainSpentRows(rows: List<AgentUpdateItem>) {
         yes.update { approvals ->

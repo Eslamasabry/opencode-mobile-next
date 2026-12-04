@@ -20,7 +20,13 @@ class PhoneAgentUpdateStatus(val choices: PhoneUpdateChoices) {
 
     val decision: StateFlow<AgentUpdateDecision> = state.asStateFlow()
 
+    /**
+     * Every decision of the updater passes here. An install that ended Failed gives back its spent mobile-data yes:
+     * Home names that agent again and asks, instead of holding the batch until Wi-Fi.
+     */
     fun set(decision: AgentUpdateDecision) {
+        val agent = decision.agent
+        if (decision.step == AgentUpdateStep.Failed && agent != null) choices.mobile.forgetSpent(agent)
         state.value = decision
     }
 
