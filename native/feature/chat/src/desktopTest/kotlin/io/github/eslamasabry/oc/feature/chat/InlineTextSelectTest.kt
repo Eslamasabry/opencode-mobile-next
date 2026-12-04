@@ -24,7 +24,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
+import io.github.eslamasabry.oc.ui.kitchat.transcript.PROMPT_BUBBLE_TAG
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.rightClick
@@ -319,6 +322,49 @@ class InlineTextSelectTest {
             assertEquals("docs", p.current().quote?.text, "the quote holds the chosen words")
         }
 
+    /** Where [word] is drawn inside the text node showing [text] (the node's own px), from its own layout. */
+    private fun KitUiTest.wordIn(text: String, word: String): androidx.compose.ui.geometry.Offset {
+        val node = onNodeWithText(text, useUnmergedTree = true)
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        return layouts.first().getBoundingBox(text.indexOf(word) + 1).center
+    }
+
+    @Test
+    fun `B-CHAT-163-08 a finger held on a word of a prompt selects it in its bubble with Copy and Quote`() =
+        kitUiTest(WIDTH, HEIGHT) {
+            val p = show(*settled())
+            val bubble = onNodeWithTag(PROMPT_BUBBLE_TAG, useUnmergedTree = true).getBoundsInRoot()
+            val at = wordIn(PROMPT, "docs")
+            onNodeWithText(PROMPT, useUnmergedTree = true).performTouchInput { longClick(at) }
+            waitForIdle()
+            picture("08-prompt-held-toolbar")
+            onNodeWithTag(PROMPT_BUBBLE_TAG, useUnmergedTree = true).assertExists("the bubble stays while held")
+            assertEquals(bubble, onNodeWithTag(PROMPT_BUBBLE_TAG, useUnmergedTree = true).getBoundsInRoot())
+            onNodeWithText("Copy").assertExists("Copy shows as the finger lifts")
+            onNodeWithText("Quote").performClick()
+            waitForIdle()
+            assertEquals("docs", p.current().quote?.text, "Quote holds the held word")
+        }
+
+    @Test
+    fun `B-CHAT-163-09 a finger held on a word of a wrapped reply selects it in place, and Copy masks it`() =
+        kitUiTest(WIDTH, HEIGHT) {
+            val outside = Outside()
+            show(prompt("u1", PROMPT), block("u1", "a1", "p", 0, WRAPPED), footer("u1"), outside = outside)
+            val words = onNodeWithText(WRAPPED, useUnmergedTree = true).getBoundsInRoot()
+            val at = wordIn(WRAPPED, "release")
+            onNodeWithText(WRAPPED, useUnmergedTree = true).performTouchInput { longClick(at) }
+            waitForIdle()
+            picture("09-reply-held-toolbar")
+            assertEquals(words, onNodeWithText(WRAPPED, useUnmergedTree = true).getBoundsInRoot(), "words stay put")
+            onNodeWithText("Quote").assertExists("Quote shows as the finger lifts")
+            onNodeWithText("Copy").performClick()
+            waitForIdle()
+            val copied = outside.calls.filter { it.startsWith("mask ") || it.startsWith("copy ") }
+            assertEquals(listOf("mask release", "copy release"), copied, "the held word, masked first")
+        }
+
     private fun SemanticsNode.holds(words: String): Boolean =
         children.any { child ->
             child.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)
@@ -336,6 +382,9 @@ class InlineTextSelectTest {
         const val LINK = "https://example.com/docs"
         const val LINKED = "Read **the guide** at [the docs]($LINK)."
         const val LINKED_SHOWN = "Read the guide at the docs."
+        const val WRAPPED =
+            "The guide lives in the docs folder, next to the notes on setup, and the release steps sit right under " +
+                "it in the order you run them."
         val CHUNKS = listOf("First chunk of a long answer", "Second chunk keeps going", "Third chunk ends it")
     }
 }
