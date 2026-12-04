@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -343,7 +344,7 @@ class PreviewScreensTest {
 
     @Test
     fun `B-CHAT-587 drawing undo clear and Done return the marked-up picture`() =
-        runComposeUiTest {
+        runDesktopComposeUiTest(width = 720, height = 1520) {
             val actions = Actions()
             val drawing =
                 DevPreviewUi(
@@ -355,7 +356,18 @@ class PreviewScreensTest {
                     canDraw = true,
                     markup = PreviewPicture(testPng(size = 64)),
                 )
-            setContent { Themed { DevPreviewScreen(drawing, actions, FakeWebView, egress) } }
+            setContent { PhoneThemed(scale = 1.0f) { DevPreviewScreen(drawing, actions, FakeWebView, egress) } }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag("kit-markup-undo").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithTag("kit-markup-undo").assertIsNotEnabled()
+            onNodeWithTag("kit-markup-canvas").performTouchInput {
+                down(center)
+                moveBy(Offset(20f, 10f))
+                up()
+            }
+            waitForIdle()
+            onNodeWithTag("kit-markup-undo").assertIsEnabled().performClick()
             waitForIdle()
             onNodeWithTag("kit-markup-undo").assertIsNotEnabled()
             onNodeWithTag("kit-markup-canvas").performTouchInput {
@@ -363,22 +375,20 @@ class PreviewScreensTest {
                 moveBy(Offset(20f, 10f))
                 up()
             }
-            onNodeWithTag("kit-markup-undo").assertIsEnabled().performClick()
-            onNodeWithTag("kit-markup-undo").assertIsNotEnabled()
-            onNodeWithTag("kit-markup-canvas").performTouchInput {
-                down(center)
-                moveBy(Offset(20f, 10f))
-                up()
-            }
+            waitForIdle()
             onNodeWithTag("kit-markup-clear").assertIsEnabled().performClick()
+            waitForIdle()
             onNodeWithTag("kit-markup-clear").assertIsNotEnabled()
             onNodeWithTag("kit-markup-canvas").performTouchInput {
                 down(center)
                 moveBy(Offset(20f, 10f))
                 up()
             }
-            onNodeWithTag("kit-markup-done").performClick()
             waitForIdle()
+            onNodeWithTag("kit-markup-done").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                actions.calls.contains("drawn:${FakeWebView.capturedBytes.size}")
+            }
             assertTrue(actions.calls.contains("drawn:${FakeWebView.capturedBytes.size}"))
         }
 
@@ -425,6 +435,28 @@ class PreviewScreensTest {
         }
     }
 
+    @Composable
+    private fun PhoneThemed(scale: Float, content: @Composable () -> Unit) {
+        CompositionLocalProvider(
+            LocalDensity provides Density(2f, scale),
+            LocalKitWindow provides KitWindowInfo(360f, 760f),
+        ) {
+            KitTheme(
+                appearance =
+                    KitAppearance(
+                        mode = AppearanceMode.Dark,
+                        style = Style.Solid,
+                        motion = MotionLevel.Off,
+                    ),
+                platform = DesktopKitPlatform(),
+                localeTag = "en",
+                stillFrame = true,
+            ) {
+                Box(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) { content() }
+            }
+        }
+    }
+
     private fun renderShot(
         outDir: File,
         fileName: String,
@@ -434,26 +466,7 @@ class PreviewScreensTest {
     ) =
         runDesktopComposeUiTest(width = 720, height = 1520) {
             setContent {
-                CompositionLocalProvider(
-                    LocalDensity provides Density(2f, scale),
-                    LocalKitWindow provides KitWindowInfo(360f, 760f),
-                ) {
-                    KitTheme(
-                        appearance =
-                            KitAppearance(
-                                mode = AppearanceMode.Dark,
-                                style = Style.Solid,
-                                motion = MotionLevel.Off,
-                            ),
-                        platform = DesktopKitPlatform(),
-                        localeTag = "en",
-                        stillFrame = true,
-                    ) {
-                        Box(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
-                            DevPreviewScreen(state, Actions(), FakeWebView, egress)
-                        }
-                    }
-                }
+                PhoneThemed(scale) { DevPreviewScreen(state, Actions(), FakeWebView, egress) }
             }
             waitForIdle()
             if (drawStroke) {
