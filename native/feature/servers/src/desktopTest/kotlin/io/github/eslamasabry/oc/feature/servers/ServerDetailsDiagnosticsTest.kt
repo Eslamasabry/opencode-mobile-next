@@ -362,6 +362,34 @@ class ServerDetailsDiagnosticsTest {
         }
     }
 
+    private fun assertRefreshVisibleAndTappable(ui: ServersUi, fontScale: Float, name: String?) {
+        runDesktopComposeUiTest(WIDTH_PX, HEIGHT_PX) {
+            val actions = RecordingActions()
+            setContent { Screen(ui, actions, fontScale = fontScale) }
+            waitForIdle()
+            onNodeWithText(TAILNET_UNREACHABLE_COPY).assertExists()
+            val refresh = onNodeWithText("Refresh")
+            refresh.assertExists()
+            val bounds = refresh.fetchSemanticsNode().boundsInRoot
+            val root = onRoot().fetchSemanticsNode().boundsInRoot
+            val minTargetPx = MIN_TARGET_DP * DENSITY
+            assertTrue(
+                bounds.top >= root.top && bounds.bottom <= root.bottom,
+                "Refresh clipped vertically: $bounds vs $root",
+            )
+            assertTrue(
+                bounds.left >= root.left && bounds.right <= root.right,
+                "Refresh clipped horizontally: $bounds vs $root",
+            )
+            assertTrue(bounds.bottom - bounds.top >= minTargetPx, "Refresh height < 44dp: $bounds")
+            assertTrue(bounds.right - bounds.left >= minTargetPx, "Refresh width < 44dp: $bounds")
+            if (name != null) saveRender(name)
+            refresh.performClick()
+            waitForIdle()
+            assertEquals(listOf(serverId), actions.checked)
+        }
+    }
+
     @Test
     fun `B-SRV-341 server Details and check sheet render cleanly at 360 dp text 1-3`() {
         val clock = TestTimeSource()
@@ -370,11 +398,34 @@ class ServerDetailsDiagnosticsTest {
         captureCheckSheetBeforeAndAfter(base)
     }
 
+    @Test
+    fun `B-SRV-341 connection check Refresh stays visible and tappable at 360 dp text 1-3 and 2-0`() {
+        val checkAfter =
+            ConnectionCheckUi(serverId, server.name, tailnet = true)
+                .finish(
+                    ConnectionCheckFacts(
+                        probe = Outcome.Failed(Failure.TimedOut()),
+                        stream = ConnectionCheckStream.NotConnected,
+                        elapsedMs = 0L,
+                    )
+                )
+        val ui =
+            ServersUi(
+                servers = persistentListOf(server),
+                connectionCheckAvailable = true,
+                connectionCheck = checkAfter,
+            )
+        assertRefreshVisibleAndTappable(ui, SCALE_LARGE, null)
+        assertRefreshVisibleAndTappable(ui, SCALE_XLARGE, "connection-check-sheet-after-360-text20")
+    }
+
     private companion object {
         const val DENSITY = 2.625f
         const val WIDTH_PX = 945
         const val HEIGHT_PX = 2100
         const val SCALE_LARGE = 1.3f
+        const val SCALE_XLARGE = 2.0f
+        const val MIN_TARGET_DP = 44f
         const val UNREACHABLE_COPY =
             "Could not reach the server. Check the address and that the server is running."
         const val TAILNET_NAME_COPY =

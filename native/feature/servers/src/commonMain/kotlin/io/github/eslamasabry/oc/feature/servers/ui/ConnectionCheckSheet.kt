@@ -11,8 +11,7 @@ import io.github.eslamasabry.oc.feature.servers.presentation.ConnectionCheckStep
 import io.github.eslamasabry.oc.feature.servers.presentation.ConnectionCheckUi
 import io.github.eslamasabry.oc.feature.servers.presentation.ServersActions
 import io.github.eslamasabry.oc.ui.design.tokens.Space
-import io.github.eslamasabry.oc.ui.kit.KitButton
-import io.github.eslamasabry.oc.ui.kit.KitButtonRole
+import io.github.eslamasabry.oc.ui.kit.KitAction
 import io.github.eslamasabry.oc.ui.kit.KitText
 import io.github.eslamasabry.oc.ui.kit.modal.KitSheet
 import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHeight
@@ -67,6 +66,15 @@ internal fun ConnectionCheckSheet(state: ConnectionCheckUi?, actions: ServersAct
         title = stringResource(Res.string.connectionCheckTitle),
         closeLabel = stringResource(Res.string.kitSheetClose),
         height = KitSheetHeight.Full,
+        secondary =
+            state
+                ?.takeIf { !it.running }
+                ?.let {
+                    KitAction(
+                        label = stringResource(Res.string.connectionCheckAgain),
+                        onClick = { actions.checkConnection(it.id) },
+                    )
+                },
     ) {
         if (state != null) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.S3.dp)) {
@@ -76,14 +84,7 @@ internal fun ConnectionCheckSheet(state: ConnectionCheckUi?, actions: ServersAct
                     KitRow(
                         title = stepTitle(step),
                         supporting = checkWords(result, step),
-                        supportingMaxLines = SUPPORTING_MAX_LINES,
-                    )
-                }
-                if (!state.running) {
-                    KitButton(
-                        stringResource(Res.string.connectionCheckAgain),
-                        { actions.checkConnection(state.id) },
-                        role = KitButtonRole.Secondary,
+                        supportingMaxLines = Int.MAX_VALUE,
                     )
                 }
             }
@@ -120,8 +121,6 @@ internal fun checkWords(result: ConnectionCheckResult, step: ConnectionCheckStep
             stringResource(Res.string.connectionCheckVersionValue, result.value)
         else -> stringResource(REASON_RESOURCES.getValue(result.reason))
     }
-
-private const val SUPPORTING_MAX_LINES: Int = 6
 
 private val REASON_RESOURCES =
     mapOf(
