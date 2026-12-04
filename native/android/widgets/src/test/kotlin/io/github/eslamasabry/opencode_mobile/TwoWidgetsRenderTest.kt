@@ -103,6 +103,40 @@ class TwoWidgetsRenderTest {
         for (id in listOf(R.id.cv_allow, R.id.cv_deny, R.id.cv_open)) WidgetTaps.assertWhole(v, id, "4x2")
         val buttons = v.findViewById<View>(R.id.cv_buttons)
         assertTrue(buttons.bottom <= (buttons.parent as View).height)
+        // Left to right Allow, Deny, Open, each inside the row.
+        val hits = listOf(R.id.cv_allow_hit, R.id.cv_deny_hit, R.id.cv_open_hit).map { v.findViewById<View>(it) }
+        assertEquals(hits.map { it.left }.sorted(), hits.map { it.left })
+        for (hit in hits) assertTrue("${hit.right} within ${buttons.width}", hit.right <= buttons.width)
+    }
+
+    @Test
+    fun `B-ANDR-131 below 290 text dp there is no Deny and Reply stays`() {
+        val narrow = conversations(TwoFixtures.needs(), 280, H2, "conversations-needs-280")
+        assertTrue(shown(narrow, R.id.cv_allow_hit))
+        assertTrue(!shown(narrow, R.id.cv_deny_hit))
+        assertTrue(shown(narrow, R.id.cv_reply_hit) && shown(narrow, R.id.cv_open_hit))
+        // Large text counts too: 360 dp at 1.3 is under 290 text dp.
+        RuntimeEnvironment.setFontScale(1.3f)
+        try {
+            val large = conversations(TwoFixtures.needs(), W4, H2, null)
+            assertTrue(!shown(large, R.id.cv_deny_hit) && shown(large, R.id.cv_reply_hit))
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    @Test
+    fun `B-ANDR-131 a tap that may only allow, a working or an idle row shows no Deny`() {
+        // Not connected: a tap connects on demand, and only the advertised answers are offered.
+        val allowOnly = TwoFixtures.needs().put("connected", false)
+        allowOnly.getJSONArray("sessions").getJSONObject(0)
+            .put("onDemandActions", org.json.JSONArray(listOf("allowOnce")))
+        val cold = conversations(allowOnly, W4, H2, null)
+        assertTrue(shown(cold, R.id.cv_allow_hit) && shown(cold, R.id.cv_reply_hit))
+        assertTrue(!shown(cold, R.id.cv_deny_hit))
+        for (snapshot in listOf(TwoFixtures.working(), TwoFixtures.idle())) {
+            assertTrue(!shown(conversations(snapshot, W4, H2, null), R.id.cv_deny))
+        }
     }
 
     @Test
@@ -131,12 +165,17 @@ class TwoWidgetsRenderTest {
             put("ask", JSONObject().put("kind", "question").put("q", "Which colour should the ring be?"))
         }
         for ((name, snapshot) in listOf("long" to long, "question" to question)) {
-            val v = conversations(snapshot, W4, H2, "conversations-$name")
-            assertTrue(name, !shown(v, R.id.cv_allow_hit))
-            assertTrue(name, !shown(v, R.id.cv_deny_hit))
-            assertTrue(name, WidgetTaps.intent(v, R.id.cv_deny_hit) == null)
-            assertTrue(name, shown(v, R.id.cv_reply_hit) && shown(v, R.id.cv_open_hit))
+            assertNoDenyReplyBack(conversations(snapshot, W4, H2, "conversations-$name"), name)
         }
+        // A host so short the ask is clipped: the measured check removes Allow, so Deny goes too.
+        assertNoDenyReplyBack(conversations(TwoFixtures.needs(), 340, 85, "conversations-short"), "short")
+    }
+
+    private fun assertNoDenyReplyBack(v: View, name: String) {
+        assertTrue(name, !shown(v, R.id.cv_allow_hit))
+        assertTrue(name, !shown(v, R.id.cv_deny_hit))
+        assertTrue(name, WidgetTaps.intent(v, R.id.cv_deny_hit) == null)
+        assertTrue(name, shown(v, R.id.cv_reply_hit) && shown(v, R.id.cv_open_hit))
     }
 
     @Test
