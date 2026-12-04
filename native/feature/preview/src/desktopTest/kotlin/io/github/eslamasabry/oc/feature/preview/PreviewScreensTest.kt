@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -248,7 +249,7 @@ class PreviewScreensTest {
             )
         setContent { Themed { DevPreviewScreen(ready, actions, FakeWebView, egress) } }
         onNodeWithText("Draw on this page").performClick()
-        waitForIdle()
+        waitUntil(timeoutMillis = 5_000) { actions.calls.isNotEmpty() }
         assertEquals(listOf("taken:${FakeWebView.capturedBytes.size}"), actions.calls)
     }
 
@@ -470,6 +471,9 @@ class PreviewScreensTest {
             }
             waitForIdle()
             if (drawStroke) {
+                waitUntil(timeoutMillis = 5_000) {
+                    onAllNodesWithTag("kit-markup-canvas").fetchSemanticsNodes().isNotEmpty()
+                }
                 onNodeWithTag("kit-markup-canvas").performTouchInput {
                     down(Offset(center.x - 70f, center.y - 30f))
                     moveBy(Offset(140f, 15f))
