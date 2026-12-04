@@ -152,8 +152,9 @@ public fun KitRequestFrame(
     // standard card is one pane with one outline, its attention line and face; it fills its slot as the message box
     // under it does. The question look and Signal keep their place as before.
     val ringWidth = FlutterKitTokens.NEEDS_YOU_RING_WIDTH.dp
+    val signal = LocalKitAppearance.current.style == KitSurfaceStyle.Signal
     val ring =
-        if (!inPlace && (question || LocalKitAppearance.current.style == KitSurfaceStyle.Signal)) Modifier.padding(horizontal = ringWidth)
+        if (!inPlace && (question || signal)) Modifier.padding(horizontal = ringWidth)
         else Modifier
     KitSignalSlip(
         modifier.widthIn(max = kitConversationCap()).fillMaxWidth().kitMaxHeightAtLayout(maxCardHeight()),
