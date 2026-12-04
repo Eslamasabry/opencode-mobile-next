@@ -87,6 +87,18 @@ class TurnChangesTest {
     }
 
     @Test
+    fun `B-CHAT-058 a later patch's file headers are not read as changed lines`() {
+        val first = "--- a.kt\n+++ a.kt\n@@ -1 +1 @@\n-a\n+b"
+        val second = "Index: a.kt\n===\n--- a.kt\n+++ a.kt\n@@ -9 +9 @@\n-c\n+d"
+        val steps = listOf(reply("a1", 2, edit("a.kt", diff = first), edit("a.kt", diff = second)))
+        val diff = TurnChanges.asFileDiff(TurnChanges.editedFiles(steps).single())
+        assertEquals(
+            "--- a.kt\n+++ a.kt\n@@ -1 +1 @@\n-a\n+b\n@@ -9 +9 @@\n-c\n+d",
+            diff.patch,
+        )
+    }
+
+    @Test
     fun `B-CHAT-104 synthetic user rows are not prompts and turns start at the real prompt`() {
         val history = listOf(
             prompt("u1", 1),

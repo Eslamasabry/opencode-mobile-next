@@ -20,6 +20,9 @@ import io.github.eslamasabry.oc.core.testing.FakeOperationsGateway
 import io.github.eslamasabry.oc.core.testing.FakeServerGateway
 import io.github.eslamasabry.oc.engine.review.ConversationReview
 import io.github.eslamasabry.oc.engine.review.ReviewGateways
+import io.github.eslamasabry.oc.ui.kitchat.diff.DiffGap
+import io.github.eslamasabry.oc.ui.kitchat.diff.DiffLine
+import io.github.eslamasabry.oc.ui.kitchat.diff.DiffLineKind
 import io.github.eslamasabry.oc.ui.kitchat.diff.DiffModel
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -78,6 +81,30 @@ private fun edited(id: String, at: Long, path: String, before: String, after: St
     MessageWithParts(
         MessageInfo(id, SES.raw, Role.Assistant, time = MsgTime(at, at)),
         persistentListOf(editPart(id, path, before, after)),
+    )
+
+private fun patched(id: String, at: Long, path: String, vararg patches: String) =
+    MessageWithParts(
+        MessageInfo(id, SES.raw, Role.Assistant, time = MsgTime(at, at)),
+        patches
+            .mapIndexed { i, diff ->
+                Part(
+                    "t${id}_$i",
+                    id,
+                    SES.raw,
+                    PartType.Tool,
+                    "tool",
+                    toolName = "edit",
+                    tool =
+                        ToolState(
+                            ToolStatus.Completed,
+                            input = JsonObject(mapOf("filePath" to JsonPrimitive(path))),
+                            metadata = JsonObject(mapOf("diff" to JsonPrimitive(diff))),
+                            completedAtMs = 1,
+                        ),
+                )
+            }
+            .toImmutableList(),
     )
 
 /** One chronological page of history the test rewrites as the agent "edits". */
@@ -282,6 +309,109 @@ class ReviewCommentsTest {
         assertEquals(0, page.state.value.drafts)
         assertEquals(3, page.state.value.waiting)
     }
+
+    @Test
+    fun `B-156 ReviewHunks splits a two-hunk patch with ranges, counts, and holding`() {
+        val patch =
+            "@@ -1,2 +1,2 @@\n-val x = 1\n+log()\n }\n" +
+                "@@ -40,2 +40,2 @@\n-val z = 3\n+log()\n }\n"
+        val file = DiffModel.parseFilePatch("src/a.kt", patch)
+        val hunks = ReviewHunks.split(file)
+        assertEquals(2, hunks.size)
+        assertEquals(0, hunks[0].index)
+        assertEquals(1 to 2, hunks[0].newStart to hunks[0].newEnd)
+        assertEquals(1 to 1, hunks[0].added to hunks[0].removed)
+        assertEquals(1, hunks[1].index)
+        assertEquals(40 to 41, hunks[1].newStart to hunks[1].newEnd)
+        assertEquals(1 to 1, hunks[1].added to hunks[1].removed)
+        assertTrue(
+            hunks.all { h -> h.file.segments.none { it is DiffLine && it.kind == DiffLineKind.Hunk } },
+            "hunk header lines are omitted from each hunk's DiffFile",
+        )
+        val at40 = anchor(start = 40, end = 40, quote = listOf("log()"))
+        assertEquals(1, ReviewHunks.holding(hunks, at40))
+    }
+
+    @Test
+    fun `B-156 ReviewHunks splits distant before-after edits keeping gaps, one change, and binary`() {
+        val beforeLines = (1..30).map { "line $it" }
+        val afterLines =
+            beforeLines.mapIndexed { i, line ->
+                when (i) {
+                    4 -> "changed 5"
+                    24 -> "changed 25"
+                    else -> line
+                }
+            }
+        val twoEdits =
+            DiffModel.fromBeforeAfter(
+                "src/a.kt",
+                beforeLines.joinToString("\n") + "\n",
+                afterLines.joinToString("\n") + "\n",
+                null,
+            )
+        val originalGaps = twoEdits.segments.filterIsInstance<DiffGap>()
+        assertTrue(originalGaps.size >= 2)
+        val hunks = ReviewHunks.split(twoEdits)
+        assertEquals(2, hunks.size)
+        assertEquals(originalGaps, hunks.flatMap { it.file.segments.filterIsInstance<DiffGap>() })
+
+        val oneEdit = DiffModel.fromBeforeAfter("src/a.kt", "a\nb\n", "a\nB\n", null)
+        assertEquals(1, ReviewHunks.split(oneEdit).size)
+
+        val binary = DiffModel.parseFilePatch("img.png", "Binary files a/img.png and b/img.png differ\n")
+        assertTrue(binary.binary)
+        assertTrue(ReviewHunks.split(binary).isEmpty())
+    }
+
+    @Test
+    fun `B-156 ReviewHunks keeps leading context lines split by a fold gap`() {
+        val leading = (40..49).joinToString("\n") { " ctx $it" }
+        val patch =
+            "@@ -1,2 +1,2 @@\n-val x = 1\n+log()\n }\n" +
+                "@@ -40,12 +40,12 @@\n$leading\n-val z = 3\n+log()\n }\n"
+        val file = DiffModel.parseFilePatch("src/a.kt", patch)
+        val expectedLines = file.segments.filterIsInstance<DiffLine>().filter { it.kind != DiffLineKind.Hunk }
+        val hunks = ReviewHunks.split(file)
+        assertEquals(2, hunks.size)
+        val actualLines = hunks.flatMap { it.file.segments.filterIsInstance<DiffLine>() }
+        assertEquals(expectedLines, actualLines)
+        assertEquals(40 to 51, hunks[1].newStart to hunks[1].newEnd)
+        assertEquals(1 to 1, hunks[1].added to hunks[1].removed)
+    }
+
+    @Test
+    fun `B-156 commenting with hunk index keeps the raw text of that hunk when line numbers repeat`() =
+        runTest(UnconfinedTestDispatcher()) {
+            fake.history =
+                listOf(
+                    ask("u1", 1),
+                    patched(
+                        "a1",
+                        2,
+                        "src/a.kt",
+                        "@@ -1 +1 @@\n-oldA\n+firstLine",
+                        "@@ -1 +1 @@\n-oldB\n+secondLine",
+                    ),
+                )
+            val book = ReviewCommentBook()
+            val sent = Sent()
+            val page = diffPage(FileDiffSource.Changes, ReviewAgentPorts(book, sent))
+            val whole = CommentResolve.diffFile(assertNotNull(page.state.value.diff))
+            val hunks = ReviewHunks.split(whole)
+            assertEquals(2, hunks.size)
+
+            val secondAnchor =
+                assertNotNull(CommentLines.anchor(hunks[1].file, "secondLine")).copy(hunk = 1)
+            page.comment(secondAnchor)
+            page.commentText("fix second")
+            page.sendComments()
+
+            val stored = book.comments.value.single()
+            assertEquals(persistentListOf("secondLine"), stored.raw)
+            assertEquals(1, stored.anchor.hunk)
+            assertEquals(1, ReviewHunks.holding(hunks, stored.anchor))
+        }
 }
 
 internal object NoNav : ReviewNavigation {
