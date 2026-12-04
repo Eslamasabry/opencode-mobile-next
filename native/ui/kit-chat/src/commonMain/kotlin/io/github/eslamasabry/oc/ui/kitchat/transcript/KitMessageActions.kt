@@ -270,7 +270,8 @@ private fun Modifier.inlineSelectionHost(
             onFace = { at -> env.wordsPlace.window(at)?.let(env.face::holds) == true },
             onStart = { at ->
                 val started = env.resolve(words, env.wordsPlace.window(at)) ?: return@messageHold false
-                state.activate(started, started.range)
+                // The toolbar waits for the finger to lift: it appears once, never shown, hidden and shown again.
+                state.activate(started.copy(showToolbar = false), started.range)
                 true
             },
             onDrag = { at -> state.dragTo(at, env) },
@@ -425,7 +426,7 @@ private fun Modifier.messageHold(
                 }
                 event.changes.forEach { it.consume() }
             } while (event.changes.any { it.pressed })
-            if (moved) end()
+            end()
         }
     }
 }
