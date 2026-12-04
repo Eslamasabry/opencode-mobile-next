@@ -33,6 +33,8 @@ import io.github.eslamasabry.oc.ui.words.res.kitMarkupTitle
 import io.github.eslamasabry.oc.ui.words.res.kitTopBarClose
 import kotlinx.coroutines.awaitCancellation
 import org.jetbrains.compose.resources.stringResource
+import java.io.File
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.test.Test
@@ -41,44 +43,51 @@ import kotlin.test.assertTrue
 /**
  * B-KIT-029 at 360 dp on the draw-on-picture editor (owner decision 59: nothing is cut on a small phone): its heading
  * "Port 5173" is one whole line beside Close, and its bar keeps the same top inset as any full-screen kit page with a
- * Close bar.
+ * Close bar. Every case's measures go to `build/renders/kit-topbar-title/<name>.txt`.
  */
 @OptIn(ExperimentalTestApi::class)
 class KitImageMarkupTopBarTest {
     @Test
     fun `B-KIT-029 the draw-on-picture editor's heading Port 5173 is one whole line at 360 dp`() =
-        everyCase { density, scale -> oneLine(density, scale) }
+        everyCase("editor-line") { density, scale -> oneLine(density, scale) }
 
     @Test
     fun `B-KIT-029 the draw-on-picture editor's heading keeps the top inset of a plain Close page`() =
-        everyCase { density, scale -> sameInset(density, scale) }
+        everyCase("editor-inset") { density, scale -> sameInset(density, scale) }
 
-    /** Runs [check] at every density and text scale; each returns what it saw when it failed, else null. */
-    private fun everyCase(check: (Float, Float) -> String?) {
-        val failures = DENSITIES.flatMap { density -> SCALES.mapNotNull { scale -> check(density, scale) } }
-        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+    /** One case's measures, and whether it held. */
+    private class Case(val line: String, val ok: Boolean)
+
+    /** Runs [check] at every density and text scale, writes each case's measures, and fails on any that broke. */
+    private fun everyCase(name: String, check: (Float, Float) -> Case) {
+        val cases = DENSITIES.flatMap { density -> SCALES.map { scale -> check(density, scale) } }
+        File(OUT.also(File::mkdirs), "$name.txt").writeText(cases.joinToString("") { "${it.line}\n" })
+        val failed = cases.filterNot { it.ok }
+        assertTrue(failed.isEmpty(), "$name: " + failed.joinToString("; ") { it.line })
     }
 
-    private fun oneLine(density: Float, scale: Float): String? {
-        var failure: String? = null
+    private fun oneLine(density: Float, scale: Float): Case {
+        var case = Case("", false)
         runDesktopComposeUiTest(px(W, density), px(H, density)) {
             setContent { Page(density, scale, insets = null) { Editor() } }
             waitForIdle()
             val layout = titleLayout()
             val whole = layout.lineCount == 1 && !cut(layout) && !layout.hasVisualOverflow
-            if (!whole) failure = seen(layout, density, scale)
+            case = Case(seen(layout, density, scale), whole)
         }
-        return failure
+        return case
     }
 
-    private fun sameInset(density: Float, scale: Float): String? {
+    /**
+     * The editor's title starts at or below the 40 dp inset in every case; only its comparison with a plain Close
+     * page's title allows 1 dp.
+     */
+    private fun sameInset(density: Float, scale: Float): Case {
         val insets = WindowInsets(top = INSET_DP.dp)
         val editor = titleTop(density, scale, insets) { Editor() }
         val plain = titleTop(density, scale, insets) { PlainClosePage() }
-        val same = editor >= INSET_DP - TOLERANCE_DP && abs(editor - plain) <= TOLERANCE_DP
-        return if (same) null
-        else "density $density, scale $scale: the editor's title top is $editor dp, a plain Close page's $plain dp " +
-            "under a $INSET_DP dp inset"
+        val same = editor >= INSET_DP && abs(editor - plain) <= TOLERANCE_DP
+        return Case("d$density s$scale editor top ${dp(editor)} dp, plain Close page ${dp(plain)} dp", same)
     }
 
     /** The title's top in the window, in dp, with [insets] standing in for the system bars. */
@@ -148,20 +157,13 @@ class KitImageMarkupTopBarTest {
         return results.first()
     }
 
-    /** What the title's layout shows, for a failure: the case, its lines and its width against its room. */
+    /** A case's measures in short: density, scale, lines, cut, the title's width of its room, its measured words. */
     private fun seen(layout: TextLayoutResult, density: Float, scale: Float): String {
-        val widthDp = layout.size.width / density
-        val roomDp = layout.layoutInput.constraints.maxWidth / density
-        return "density $density, scale $scale: ${layout.lineCount} line(s), cut ${cut(layout)}, " +
-            "overflow ${layout.hasVisualOverflow}, title width $widthDp dp of a $roomDp dp room (${words(layout)})"
-    }
-
-    /** How the words were sized: their one-line width as the layout measured it, the size and the tracking. */
-    private fun words(layout: TextLayoutResult): String {
-        val style = layout.layoutInput.style
-        val lines = (0 until layout.lineCount).joinToString { layout.getLineRight(it).toString() }
-        return "max intrinsic ${layout.multiParagraph.intrinsics.maxIntrinsicWidth} px, line ends $lines px, " +
-            "size ${style.fontSize}, tracking ${style.letterSpacing}, ${layout.layoutInput.text.length} chars"
+        val width = dp(layout.size.width / density)
+        val room = dp(layout.layoutInput.constraints.maxWidth / density)
+        val words = dp(layout.multiParagraph.intrinsics.maxIntrinsicWidth / density)
+        val marks = (if (cut(layout)) " cut" else "") + (if (layout.hasVisualOverflow) " overflow" else "")
+        return "d$density s$scale L${layout.lineCount}$marks w$width/$room words $words dp"
     }
 
     /** A line ends in "…" or runs past the layout's width (desktop cuts a too-long last word with no flag). */
@@ -170,9 +172,12 @@ class KitImageMarkupTopBarTest {
             layout.isLineEllipsized(it) || layout.getLineRight(it) - layout.getLineLeft(it) > layout.size.width
         }
 
+    private fun dp(value: Float): String = "%.1f".format(Locale.ROOT, value)
+
     private fun px(dp: Int, density: Float): Int = ceil(dp * density).toInt()
 
     private companion object {
+        val OUT = File("build/renders/kit-topbar-title")
         const val W = 360
         const val H = 640
         const val NAME = "Port 5173"

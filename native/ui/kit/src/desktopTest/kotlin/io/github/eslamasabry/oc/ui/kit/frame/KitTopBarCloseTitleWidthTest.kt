@@ -17,78 +17,109 @@ import io.github.eslamasabry.oc.ui.kit.FakeKitPlatform
 import io.github.eslamasabry.oc.ui.kit.InWindow
 import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.text.KitBidi
+import java.io.File
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
  * B-KIT-029 at 360 dp (owner decision 59: nothing is cut on a small phone): a Close bar gives its title all the width
  * between its start and the Close control. A short title, the draw-on-picture editor's "Port 5173", stays one whole
- * line at text 1.0 and 1.3, plain and in the header capsule; only a title that truly does not fit wraps.
+ * line at text 1.0 and 1.3, plain and in the header capsule; only a title that truly does not fit wraps. A tappable
+ * title's chevron stays right after its words. Every case's measures go to `build/renders/kit-topbar-title/<name>.txt`.
  */
 @OptIn(ExperimentalTestApi::class)
 class KitTopBarCloseTitleWidthTest {
     @Test
     fun `B-KIT-029 a short title beside Close stays one whole line at 360 dp`() =
-        everyCase { density, scale -> shortTitle(density, scale, capsule = false) }
+        everyCase("width-plain") { density, scale -> shortTitle(density, scale, capsule = false) }
 
     @Test
     fun `B-KIT-029 a short title beside Close stays one whole line in the header capsule at 360 dp`() =
-        everyCase { density, scale -> shortTitle(density, scale, capsule = true) }
+        everyCase("width-capsule") { density, scale -> shortTitle(density, scale, capsule = true) }
+
+    @Test
+    fun `B-KIT-029 a tappable title beside Close stays one line with its chevron right after its words`() =
+        everyCase("width-chevron") { density, scale -> chevronTitle(density, scale) }
 
     @Test
     fun `B-KIT-029 a long title beside Close wraps to two lines that end just before the Close control`() =
-        everyCase { density, scale -> longPlainTitle(density, scale) }
+        everyCase("width-long-plain") { density, scale -> longPlainTitle(density, scale) }
 
     @Test
     fun `B-KIT-029 a long title beside Close stays one line in the header capsule`() =
-        everyCase { density, scale -> longCapsuleTitle(density, scale) }
+        everyCase("width-long-capsule") { density, scale -> longCapsuleTitle(density, scale) }
 
-    /** Runs [check] at every density and text scale; each returns what it saw when it failed, else null. */
-    private fun everyCase(check: (Float, Float) -> String?) {
-        val failures = DENSITIES.flatMap { density -> SCALES.mapNotNull { scale -> check(density, scale) } }
-        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+    /** One case's measures, and whether it held. */
+    private class Case(val line: String, val ok: Boolean)
+
+    /** Runs [check] at every density and text scale, writes each case's measures, and fails on any that broke. */
+    private fun everyCase(name: String, check: (Float, Float) -> Case) {
+        val cases = DENSITIES.flatMap { density -> SCALES.map { scale -> check(density, scale) } }
+        File(OUT.also(File::mkdirs), "$name.txt").writeText(cases.joinToString("") { "${it.line}\n" })
+        val failed = cases.filterNot { it.ok }
+        assertTrue(failed.isEmpty(), "$name: " + failed.joinToString("; ") { it.line })
     }
 
-    private fun shortTitle(density: Float, scale: Float, capsule: Boolean): String? {
-        var failure: String? = null
+    private fun shortTitle(density: Float, scale: Float, capsule: Boolean): Case {
+        var case = Case("", false)
         runDesktopComposeUiTest(px(W, density), px(H, density)) {
             setContent { CloseBar(density, scale, capsule, SHORT) }
             waitForIdle()
             val layout = titleLayout()
-            val whole = layout.lineCount == 1 && !cut(layout) && !layout.hasVisualOverflow
-            if (!whole) failure = "capsule $capsule: ${seen(layout, density, scale)}"
+            case = Case(seen(layout, density, scale), whole(layout))
         }
-        return failure
+        return case
     }
 
-    private fun longPlainTitle(density: Float, scale: Float): String? {
-        var failure: String? = null
+    private fun chevronTitle(density: Float, scale: Float): Case {
+        var case = Case("", false)
+        runDesktopComposeUiTest(px(W, density), px(H, density)) {
+            setContent { CloseBar(density, scale, capsule = false, title = SHORT, tappable = true) }
+            waitForIdle()
+            val layout = titleLayout()
+            // Where the chevron always sat: the row's 4 dp step after the title's box, as wide as its measured words.
+            val words = ceil(layout.multiParagraph.intrinsics.maxIntrinsicWidth)
+            val step = (STEP_DP * density).roundToInt()
+            val title = bounds(TITLE_TAG)
+            val chevron = bounds(CHEVRON_TAG)
+            val afterWords = (chevron.left - title.left - words) / density
+            val held = whole(layout) && abs(chevron.left - (title.left + words + step)) <= 1f
+            case = Case("${seen(layout, density, scale)} chevron ${dp(afterWords)} dp after the words", held)
+        }
+        return case
+    }
+
+    private fun longPlainTitle(density: Float, scale: Float): Case {
+        var case = Case("", false)
         runDesktopComposeUiTest(px(W, density), px(H, density)) {
             setContent { CloseBar(density, scale, capsule = false, title = LONG) }
             waitForIdle()
             val layout = titleLayout()
             val gapDp = (bounds(EXIT_TAG).left - bounds(TITLE_TAG).right) / density
             val fits = layout.lineCount == 2 && gapDp >= -HALF_PX / density && gapDp <= MAX_GAP_DP
-            if (!fits) failure = "long title: ${seen(layout, density, scale)}, ends $gapDp dp before Close"
+            case = Case("${seen(layout, density, scale)} ends ${dp(gapDp)} dp before Close", fits)
         }
-        return failure
+        return case
     }
 
-    private fun longCapsuleTitle(density: Float, scale: Float): String? {
-        var failure: String? = null
+    private fun longCapsuleTitle(density: Float, scale: Float): Case {
+        var case = Case("", false)
         runDesktopComposeUiTest(px(W, density), px(H, density)) {
             setContent { CloseBar(density, scale, capsule = true, title = LONG) }
             waitForIdle()
             val layout = titleLayout()
-            if (layout.lineCount != 1) failure = "long title in the capsule: ${seen(layout, density, scale)}"
+            case = Case(seen(layout, density, scale), layout.lineCount == 1)
         }
-        return failure
+        return case
     }
 
     /** The draw-on-picture editor's bar: the picture's name, its line under it, and Close; no actions. */
     @Composable
-    private fun CloseBar(density: Float, scale: Float, capsule: Boolean, title: String) {
+    private fun CloseBar(density: Float, scale: Float, capsule: Boolean, title: String, tappable: Boolean = false) {
         CompositionLocalProvider(LocalDensity provides Density(density, scale)) {
             KitTheme(KitAppearance(motion = MotionLevel.Off), FakeKitPlatform(), "en", stillFrame = true) {
                 InWindow(W, H) {
@@ -99,6 +130,8 @@ class KitTopBarCloseTitleWidthTest {
                             exit = KitTopBarExit.Close,
                             exitLabel = "Close",
                             onExit = {},
+                            onTitleTap = if (tappable) ({}) else null,
+                            titleTapLabel = if (tappable) "Switch picture" else null,
                         )
                     }
                     if (capsule) KitHeaderCapsule { bar() } else bar()
@@ -117,20 +150,17 @@ class KitTopBarCloseTitleWidthTest {
     private fun ComposeUiTest.bounds(tag: String): Rect =
         onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
-    /** What the title's layout shows, for a failure: the case, its lines and its width against its room. */
-    private fun seen(layout: TextLayoutResult, density: Float, scale: Float): String {
-        val widthDp = layout.size.width / density
-        val roomDp = layout.layoutInput.constraints.maxWidth / density
-        return "density $density, scale $scale: ${layout.lineCount} line(s), cut ${cut(layout)}, " +
-            "overflow ${layout.hasVisualOverflow}, title width $widthDp dp of a $roomDp dp room (${words(layout)})"
-    }
+    /** One whole line: no second line, no "…", nothing past the layout's width. */
+    private fun whole(layout: TextLayoutResult): Boolean =
+        layout.lineCount == 1 && !cut(layout) && !layout.hasVisualOverflow
 
-    /** How the words were sized: their one-line width as the layout measured it, the size and the tracking. */
-    private fun words(layout: TextLayoutResult): String {
-        val style = layout.layoutInput.style
-        val lines = (0 until layout.lineCount).joinToString { layout.getLineRight(it).toString() }
-        return "max intrinsic ${layout.multiParagraph.intrinsics.maxIntrinsicWidth} px, line ends $lines px, " +
-            "size ${style.fontSize}, tracking ${style.letterSpacing}, ${layout.layoutInput.text.length} chars"
+    /** A case's measures in short: density, scale, lines, cut, the title's width of its room, its measured words. */
+    private fun seen(layout: TextLayoutResult, density: Float, scale: Float): String {
+        val width = dp(layout.size.width / density)
+        val room = dp(layout.layoutInput.constraints.maxWidth / density)
+        val words = dp(layout.multiParagraph.intrinsics.maxIntrinsicWidth / density)
+        val marks = (if (cut(layout)) " cut" else "") + (if (layout.hasVisualOverflow) " overflow" else "")
+        return "d$density s$scale L${layout.lineCount}$marks w$width/$room words $words dp"
     }
 
     /** A line ends in "…" or runs past the layout's width (desktop cuts a too-long last word with no flag). */
@@ -139,13 +169,18 @@ class KitTopBarCloseTitleWidthTest {
             layout.isLineEllipsized(it) || layout.getLineRight(it) - layout.getLineLeft(it) > layout.size.width
         }
 
+    private fun dp(value: Float): String = "%.1f".format(Locale.ROOT, value)
+
     private fun px(dp: Int, density: Float): Int = ceil(dp * density).toInt()
 
     private companion object {
+        val OUT = File("build/renders/kit-topbar-title")
         const val W = 360
         const val H = 240
         const val TITLE_TAG = "kit-top-bar-title"
         const val EXIT_TAG = "kit-top-bar-exit"
+        const val CHEVRON_TAG = "kit-top-bar-chevron"
+        const val STEP_DP = 4f
         const val MAX_GAP_DP = 16f
         const val HALF_PX = 0.5f
         const val SHORT = "Port 5173"
