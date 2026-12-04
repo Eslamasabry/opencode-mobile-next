@@ -1,5 +1,7 @@
 package io.github.eslamasabry.oc.feature.chat
 
+import androidx.compose.foundation.ComposeFoundationFlags
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -272,12 +274,31 @@ class InlineTextSelectTest {
         waitForIdle()
     }
 
+    /**
+     * Runs [block] with Compose's text menu built from its parts (the one a phone shows, where Copy and Quote are added
+     * items); a desktop window otherwise shows its older menu, which knows only its own items.
+     */
+    @OptIn(ExperimentalFoundationApi::class)
+    private fun withPartsMenu(block: () -> Unit) {
+        val was = ComposeFoundationFlags.isNewContextMenuEnabled
+        ComposeFoundationFlags.isNewContextMenuEnabled = true
+        try {
+            block()
+        } finally {
+            ComposeFoundationFlags.isNewContextMenuEnabled = was
+        }
+    }
+
     @Test
     fun `B-CHAT-163-06 Copy on held words sends the chosen words through the chat's masked copy`() =
+        withPartsMenu { copyChosen() }
+
+    private fun copyChosen() =
         kitUiTest(WIDTH, HEIGHT) {
             val outside = Outside()
             show(*settled(), outside = outside)
             holdAndChoose("docs")
+            picture("06-held-words-menu")
             onNodeWithText("Copy").performClick()
             waitForIdle()
             val copied = outside.calls.filter { it.startsWith("mask ") || it.startsWith("copy ") }
@@ -286,6 +307,9 @@ class InlineTextSelectTest {
 
     @Test
     fun `B-CHAT-163-07 Quote on held words puts the chosen words in the message box's quote`() =
+        withPartsMenu { quoteChosen() }
+
+    private fun quoteChosen() =
         kitUiTest(WIDTH, HEIGHT) {
             val p = show(*settled())
             holdAndChoose("docs")
