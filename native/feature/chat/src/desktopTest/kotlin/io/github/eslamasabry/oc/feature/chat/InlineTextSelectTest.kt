@@ -296,7 +296,8 @@ class InlineTextSelectTest {
     private fun copyChosen() =
         kitUiTest(WIDTH, HEIGHT) {
             val outside = Outside()
-            show(*settled(), outside = outside)
+            // No footer: its Copy button and the menu's Copy would be one word shown twice to the recorder.
+            show(prompt("u1", PROMPT), block("u1", "a1", "p", 0, REPLY), outside = outside)
             holdAndChoose("docs")
             picture("06-held-words-menu")
             onNodeWithText("Copy").performClick()
