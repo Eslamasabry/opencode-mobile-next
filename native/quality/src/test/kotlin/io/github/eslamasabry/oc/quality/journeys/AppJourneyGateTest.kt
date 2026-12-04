@@ -41,7 +41,7 @@ class AppJourneyGateTest {
     @Test
     fun `B-JRN-001 J1 Update all on mobile data drains OpenCode, the helper and two agents in one batch`() =
         journey(updatedWorld(AgentUpdateNetwork.Metered)) { world ->
-            awaitWords(SHEET_TITLE)
+            awaitSheet(world)
             listOf("Agent helper", "Claude Code", "Codex").forEach { awaitWords(it) }
             // The sheet says mobile data; the person lets this one answer use it.
             tap("Wi-Fi only")
@@ -52,7 +52,7 @@ class AppJourneyGateTest {
     @Test
     fun `B-JRN-002 J1 Update all on Wi-Fi drains OpenCode, the helper and two agents in one batch`() =
         journey(updatedWorld(AgentUpdateNetwork.Unmetered)) { world ->
-            awaitWords(SHEET_TITLE)
+            awaitSheet(world)
             tap("Update all")
             assertOneBatch(world)
         }
@@ -121,11 +121,11 @@ class AppJourneyGateTest {
     @Test
     fun `B-JRN-006 J6 Agents page and Home's update sheet lead to each other and a removal is confirmed`() =
         journey(updatedWorld(AgentUpdateNetwork.Unmetered)) { world ->
-            awaitWords(SHEET_TITLE)
+            awaitSheet(world)
             tap("Remove it in Agents")
             awaitWords("Review updates")
             tap("Review updates")
-            awaitWords(SHEET_TITLE)
+            awaitSheet(world)
             tap("Remove it in Agents")
             tap("Codex")
             awaitWords("Remove", "Codex")
@@ -135,6 +135,18 @@ class AppJourneyGateTest {
             awaitScreen("the removal reached the phone", WAIT) { world.phoneAgents.removed == listOf("codex") }
             awaitWords("Program removed")
         }
+
+    /** Home raises the update sheet by itself; a wait that runs out also says what the engine offered. */
+    private fun ComposeUiTest.awaitSheet(world: JourneyWorld) {
+        try {
+            awaitScreen("\"$SHEET_TITLE\" shows", SHEET_WAIT) { shown(SHEET_TITLE) }
+        } catch (missing: AssertionError) {
+            val offer = world.updates.engine.offer.value
+            val said = offer?.let { "due=${it.sheetDue} answered=${it.answered} rows=${it.items.size}" } ?: "no offer"
+            val line = shown("Agent updates ready")
+            throw AssertionError("no sheet; engine offer: $said; Home line: $line; ${missing.message}", missing)
+        }
+    }
 
     /** J1's one-batch proof: after the one answer, every row starts from it and nothing asks again. */
     private fun ComposeUiTest.assertOneBatch(world: JourneyWorld) {
@@ -200,6 +212,7 @@ class AppJourneyGateTest {
         const val HEIGHT = 915
         const val WAIT = 10_000L
         const val PERMISSION_WAIT = 15_000L
+        const val SHEET_WAIT = 30_000L
         const val START = 1_767_225_600_000L
         const val MINUTE = 60_000L
         const val HOUR = 3_600_000L
