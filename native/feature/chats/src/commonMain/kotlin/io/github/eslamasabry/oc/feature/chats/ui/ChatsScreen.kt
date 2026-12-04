@@ -1,5 +1,6 @@
 package io.github.eslamasabry.oc.feature.chats.ui
 
+import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.PerfDebug
 import io.github.eslamasabry.oc.ui.kit.frame.KitReportPageScroll
 import io.github.eslamasabry.oc.ui.kit.frame.kitScreenChromePadding
 import io.github.eslamasabry.oc.ui.kit.frame.KitScreenEdges
@@ -666,6 +667,8 @@ public fun ChatsScreen(
                     val recent = shownRecent.filterNot { it.key in briefKeys }
                     if (rightNow.isNotEmpty())
                         item(key = "right-now", contentType = "right-now") {
+                            // The developer recorder (oc.dev.perfDebug) counts this panel's compositions.
+                            PerfDebug.recomposed("chats.rightNow")
                             Box(kitItemMotion()) {
                                 // P69: the panel is built afresh when the last answers in it go, so it never keeps
                                 // their height (seen: a 55 dp empty band after Allow once).
@@ -683,6 +686,7 @@ public fun ChatsScreen(
                         }
                     if (recent.isNotEmpty())
                         item(key = "recent", contentType = "recent") {
+                            PerfDebug.recomposed("chats.recent")
                             Box(kitItemMotion()) {
                                 KitRowPanel(
                                     label = stringResource(Res.string.chatsHomeRecent),

@@ -16,6 +16,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.engine.diagnostics.perf.debug.PerfDebug
 import io.github.eslamasabry.oc.engine.transcript.ledger.StepState
 import io.github.eslamasabry.oc.engine.transcript.ledger.TurnStep
 import io.github.eslamasabry.oc.engine.transcript.ledger.TurnWork
@@ -205,6 +206,8 @@ internal fun TurnWorkLine(
     /** The person pressed Stop: the turn's steps no longer say they wait for the person (the tail says Stopping). */
     stopping: Boolean = false,
 ) {
+    // The developer recorder (oc.dev.perfDebug) counts this hot surface's compositions; off, one volatile read.
+    PerfDebug.recomposed("chat.turnWork")
     val foldKey = "work:${work.turnId}"
     val rows = remember(work, entries) { StepListRules.entries(work, entries) }
     // Owner 2026-11-14: a finished turn's work is ONE quiet row that opens in place; a turn that runs, failed or waits

@@ -9,6 +9,7 @@ kotlin {
         ) // ChatFeed and the return brief (17 §1.6, 07 §5 B15; S2-CHATS)
         implementation(project(":engine:attention"))
         implementation(project(":engine:settings"))
+        implementation(project(":engine:diagnostics")) // the developer recorder's recomposition counter
     }
 }
 
