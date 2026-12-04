@@ -139,7 +139,7 @@ class ServerDetailsDiagnosticsTest {
             openDetails()
             onNodeWithText("Not checked yet").assertExists()
             onNodeWithText("Check connection").assertExists()
-            saveRender("server-details-never-checked-360-text10")
+            saveRender("server-details-never-checked-after-360-text10")
             onNodeWithText("Check connection").performClick()
             waitForIdle()
             assertEquals(listOf(serverId), actions.checked)
@@ -174,7 +174,7 @@ class ServerDetailsDiagnosticsTest {
             assertTrue(
                 onAllNodesWithText(" ms", substring = true).fetchSemanticsNodes().isEmpty()
             )
-            saveRender("server-details-failed-tailscale-360-text10")
+            saveRender("server-details-after-360-text10")
         }
 
     @Test
@@ -203,7 +203,7 @@ class ServerDetailsDiagnosticsTest {
             openDetails()
             onNodeWithText("120 ms").assertExists()
             onNodeWithText("Just now").assertExists()
-            saveRender("server-details-healthy-360-text10")
+            saveRender("server-details-healthy-after-360-text10")
         }
 
     @Test
@@ -275,11 +275,16 @@ class ServerDetailsDiagnosticsTest {
         }
     }
 
-    private fun captureCheckSheetRender(ui: ServersUi, fontScale: Float, name: String) {
+    private fun captureCheckSheetRender(
+        ui: ServersUi,
+        fontScale: Float,
+        expectedText: String,
+        name: String,
+    ) {
         runDesktopComposeUiTest(WIDTH_PX, HEIGHT_PX) {
             setContent { Screen(ui, RecordingActions(), fontScale = fontScale) }
             waitForIdle()
-            onNodeWithText(TAILNET_UNREACHABLE_COPY).assertExists()
+            onNodeWithText(expectedText).assertExists()
             saveRender(name)
         }
     }
@@ -307,7 +312,16 @@ class ServerDetailsDiagnosticsTest {
                 latencyMs = 120L,
                 checkedAt = clock.markNow(),
             )
-        val checkLong =
+        val checkBefore =
+            ConnectionCheckUi(serverId, server.name, tailnet = false)
+                .finish(
+                    ConnectionCheckFacts(
+                        probe = Outcome.Failed(Failure.Network(NetworkWhy.Unknown)),
+                        stream = ConnectionCheckStream.NotConnected,
+                        elapsedMs = 0L,
+                    )
+                )
+        val checkAfter =
             ConnectionCheckUi(serverId, server.name, tailnet = true)
                 .finish(
                     ConnectionCheckFacts(
@@ -316,23 +330,34 @@ class ServerDetailsDiagnosticsTest {
                         elapsedMs = 0L,
                     )
                 )
+        val beforeDetails =
+            ServersUi(servers = persistentListOf(server), connectionCheckAvailable = false)
         val base = ServersUi(servers = persistentListOf(server), connectionCheckAvailable = true)
-        captureDetailsRender(base, SCALE_LARGE, "server-details-never-checked-360-text13")
+        captureDetailsRender(beforeDetails, 1f, "server-details-before-360-text10")
+        captureDetailsRender(beforeDetails, SCALE_LARGE, "server-details-before-360-text13")
+        captureDetailsRender(base, SCALE_LARGE, "server-details-never-checked-after-360-text13")
         captureDetailsRender(
             base.copy(lastChecks = mapOf(serverId to failed)),
             SCALE_LARGE,
-            "server-details-failed-tailscale-360-text13",
+            "server-details-after-360-text13",
         )
         captureDetailsRender(
             base.copy(lastChecks = mapOf(serverId to ok)),
             SCALE_LARGE,
-            "server-details-healthy-360-text13",
+            "server-details-healthy-after-360-text13",
         )
         for ((suffix, scale) in listOf("text10" to 1f, "text13" to SCALE_LARGE)) {
             captureCheckSheetRender(
-                base.copy(connectionCheck = checkLong),
+                base.copy(connectionCheck = checkBefore),
                 scale,
-                "connection-check-sheet-long-cause-360-$suffix",
+                UNREACHABLE_COPY,
+                "connection-check-sheet-before-360-$suffix",
+            )
+            captureCheckSheetRender(
+                base.copy(connectionCheck = checkAfter),
+                scale,
+                TAILNET_UNREACHABLE_COPY,
+                "connection-check-sheet-after-360-$suffix",
             )
         }
     }
@@ -342,6 +367,8 @@ class ServerDetailsDiagnosticsTest {
         const val WIDTH_PX = 945
         const val HEIGHT_PX = 2100
         const val SCALE_LARGE = 1.3f
+        const val UNREACHABLE_COPY =
+            "Could not reach the server. Check the address and that the server is running."
         const val TAILNET_NAME_COPY =
             "The Tailscale name was not found. Check that Tailscale is connected on this phone, " +
                 "then check again."
