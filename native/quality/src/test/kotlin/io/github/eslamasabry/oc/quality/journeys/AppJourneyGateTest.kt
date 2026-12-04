@@ -33,8 +33,8 @@ import kotlin.test.assertTrue
 /**
  * Level 1 user-journey gate: whole multi-screen walks through the real `App()`, Nav3, the Metro graph's real
  * ViewModels and the real engines ([JourneyTestGraph]), clicked like a person clicks, headless, with a virtual
- * clock and no network. Isolated unit tests let a split "Update all" (a second ask on Conversations) and a duplicate-key list
- * crash through; these walks hold the screens together.
+ * clock and no network. Isolated unit tests let a split "Update all" (a second ask on Conversations) and a
+ * duplicate-key list crash through; these walks hold the screens together.
  */
 @OptIn(ExperimentalTestApi::class)
 class AppJourneyGateTest {
