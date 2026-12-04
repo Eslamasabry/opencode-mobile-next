@@ -1,0 +1,207 @@
+package io.github.eslamasabry.oc.feature.chat
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
+import io.github.eslamasabry.oc.engine.transcript.state.TranscriptRow
+import io.github.eslamasabry.oc.feature.chat.composer.ComposerChrome
+import io.github.eslamasabry.oc.feature.chat.composer.ComposerHost
+import io.github.eslamasabry.oc.feature.chat.composer.ComposerTarget
+import io.github.eslamasabry.oc.feature.chat.presentation.ChatOutside
+import io.github.eslamasabry.oc.feature.chat.presentation.ChatPresenter
+import io.github.eslamasabry.oc.feature.chat.presentation.LinkCheck
+import io.github.eslamasabry.oc.feature.chat.ui.ChatScreen
+import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
+import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
+import io.github.eslamasabry.oc.ui.gate.flicker.KitUiTest
+import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
+import io.github.eslamasabry.oc.ui.kit.KitText
+import io.github.eslamasabry.oc.ui.kit.KitTheme
+import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
+import io.github.eslamasabry.oc.ui.kitchat.code.KitStandaloneRedaction
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/**
+ * Issue 163 (no catalog row yet: B-CHAT-163-01 to -05): a long-press on a message's words selects them where they
+ * stand, instead of opening the message menu; a tap and the reply's More still open the menu; a link still opens
+ * through the link check; each chunk of a long reply is its own selection region.
+ */
+@OptIn(ExperimentalTestApi::class)
+class InlineTextSelectTest {
+    private class Outside : ChatOutside {
+        val calls = mutableListOf<String>()
+
+        override fun mask(text: String): String = text
+
+        override fun copy(text: String): Boolean = true.also { calls += "copy $text" }
+
+        override fun share(text: String): Boolean = true.also { calls += "share $text" }
+
+        override fun checkLink(url: String): LinkCheck = LinkCheck.Ask("example.com").also { calls += "check $url" }
+
+        override fun openLink(url: String): Boolean = true.also { calls += "open $url" }
+    }
+
+    private val composer =
+        object : ComposerHost {
+            @Composable
+            override fun Composer(target: ComposerTarget, chrome: ComposerChrome, modifier: Modifier) {
+                KitText("Composer slot", modifier)
+            }
+        }
+
+    /** The real chat page over [rows] (oldest first); the presenter answers what a person does. */
+    private fun KitUiTest.show(vararg rows: TranscriptRow, outside: Outside = Outside()): ChatPresenter {
+        val world = FakeChatWorld()
+        world.transcript.value = stateOf(*rows)
+        val p = ChatPresenter(world, RecordingNavigator(), Immediate, outside = outside)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
+        setContent {
+            val state by states.collectAsState()
+            KitTheme(
+                platform = DesktopKitPlatform(),
+                appearance = KitAppearance(motion = MotionLevel.Off),
+                stillFrame = true,
+                localeTag = "en",
+            ) {
+                KitStandaloneRedaction { ChatScreen(state, p, composer) }
+            }
+        }
+        waitForIdle()
+        return p
+    }
+
+    private fun settled(): Array<TranscriptRow> =
+        arrayOf(prompt("u1", PROMPT), block("u1", "a1", "p", 0, REPLY), footer("u1"))
+
+    /** The selection regions that hold [words]. */
+    private fun KitUiTest.regionsHolding(words: String): List<SemanticsNode> =
+        onAllNodes(
+            hasTestTag(SELECTION_REGION) and hasAnyDescendant(hasText(words, substring = true)),
+            useUnmergedTree = true,
+        ).fetchSemanticsNodes()
+
+    /** The message rows whose tap opens the message menu. */
+    private val opensMenu =
+        SemanticsMatcher("its tap opens the message menu") {
+            it.config.getOrNull(SemanticsActions.OnClick)?.label == "Message actions"
+        }
+
+    @Test
+    fun `B-CHAT-163-01 a long-press on a reply's words selects them and opens no menu`() =
+        kitUiTest {
+            val p = show(*settled())
+            onNodeWithText(REPLY, useUnmergedTree = true).performTouchInput { longClick() }
+            waitForIdle()
+            assertEquals(null, p.current().menu, "a hold on the words is for selecting them, not the menu")
+            onAllNodesWithText("Copy message text").assertCountEquals(0)
+        }
+
+    @Test
+    fun `B-CHAT-163-02 a tap on a link in selectable words reaches the link check and selects nothing`() =
+        kitUiTest {
+            val outside = Outside()
+            val p = show(prompt("u1", PROMPT), block("u1", "a1", "p", 0, LINKED), footer("u1"), outside = outside)
+            assertEquals(1, regionsHolding(LINKED_SHOWN).size, "the link's words sit in the reply's selection region")
+            val words = onNodeWithText(LINKED_SHOWN, useUnmergedTree = true)
+            val layouts = mutableListOf<TextLayoutResult>()
+            words.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            val link = layouts.first().getBoundingBox(LINKED_SHOWN.indexOf("the docs") + 2)
+            words.performTouchInput { click(link.center) }
+            waitForIdle()
+            assertTrue("check $LINK" in outside.calls, "the link goes through the link check: ${outside.calls}")
+            assertEquals(null, p.current().menu, "a link tap opens no menu")
+            onAllNodesWithText("Copy").assertCountEquals(0)
+        }
+
+    @Test
+    fun `B-CHAT-163-03 a settled reply and its prompt each have a selection region`() =
+        kitUiTest {
+            show(*settled())
+            assertEquals(1, regionsHolding(REPLY).size, "the reply's words can be selected where they stand")
+            assertEquals(1, regionsHolding(PROMPT).size, "the prompt's words can be selected where they stand")
+        }
+
+    @Test
+    fun `B-CHAT-163-04 a tap and More still open the menu, and a hold is no longer the menu's`() =
+        kitUiTest {
+            val p = show(*settled())
+            val rows = onAllNodes(opensMenu, useUnmergedTree = true).fetchSemanticsNodes()
+            assertTrue(rows.isNotEmpty(), "a tap on a message still opens its menu")
+            assertTrue(
+                rows.none { it.config.getOrNull(SemanticsActions.OnLongClick) != null },
+                "a hold on a message's words belongs to the selection, not to the menu",
+            )
+            onNodeWithContentDescription("More for this reply").performClick()
+            waitForIdle()
+            assertNotNull(p.current().menu, "the reply's More opens the menu")
+            p.closeMessageMenu()
+            waitForIdle()
+            onNodeWithText(PROMPT, useUnmergedTree = true).performClick()
+            waitForIdle()
+            assertNotNull(p.current().menu, "a tap on the prompt opens the menu")
+        }
+
+    @Test
+    fun `B-CHAT-163-05 each chunk of a long reply keeps its own selection region`() =
+        kitUiTest {
+            val chunks =
+                arrayOf(
+                    block("u1", "a1", "p", 0, CHUNKS[0]).copy(continues = true),
+                    block("u1", "a1", "p", 100, CHUNKS[1]).copy(continued = true, continues = true),
+                    block("u1", "a1", "p", 200, CHUNKS[2]).copy(continued = true),
+                )
+            show(prompt("u1", PROMPT), *chunks, footer("u1"))
+            for (chunk in CHUNKS) {
+                val regions = regionsHolding(chunk)
+                assertEquals(1, regions.size, "\"$chunk\" has one selection region")
+                val others = CHUNKS.filter { it != chunk }
+                assertTrue(
+                    regions.none { region -> others.any { other -> region.holds(other) } },
+                    "no selection region runs from \"$chunk\" into another chunk",
+                )
+            }
+        }
+
+    private fun SemanticsNode.holds(words: String): Boolean =
+        children.any { child ->
+            child.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)
+                ?.any { words in it.text } == true || child.holds(words)
+        }
+
+    private companion object {
+        const val SELECTION_REGION = "kit-selection-region"
+        const val PROMPT = "Show me the docs"
+        const val REPLY = "The guide lives in the docs folder."
+        const val LINK = "https://example.com/docs"
+        const val LINKED = "Read **the guide** at [the docs]($LINK)."
+        const val LINKED_SHOWN = "Read the guide at the docs."
+        val CHUNKS = listOf("First chunk of a long answer", "Second chunk keeps going", "Third chunk ends it")
+    }
+}
