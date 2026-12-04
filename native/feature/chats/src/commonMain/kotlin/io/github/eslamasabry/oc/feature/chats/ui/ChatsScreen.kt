@@ -157,6 +157,8 @@ import io.github.eslamasabry.oc.ui.kit.wait.KitWaitMarkHere
 import io.github.eslamasabry.oc.feature.chats.presentation.HomeDownloadSizes
 import io.github.eslamasabry.oc.feature.chats.presentation.HomeHeldAgents
 import io.github.eslamasabry.oc.ui.kit.status.KitStatusKind
+import io.github.eslamasabry.oc.ui.kit.status.KitStatusLine
+import io.github.eslamasabry.oc.ui.kit.state.kitGroundBackdrop
 import io.github.eslamasabry.oc.ui.words.res.agentUpdatesButtonUpdate
 import io.github.eslamasabry.oc.ui.words.res.commonRetry
 import io.github.eslamasabry.oc.ui.words.res.phoneDownloadAgentsMore
@@ -317,8 +319,8 @@ public fun ChatsScreen(
     // The foot bar's + and the wide screen's lone + glow alike.
     val newLight =
         state.newWaiting && !state.newBlocked && state.home.opening?.phase != ChatsOpeningPhase.Failed
-    // A New conversation tap while the server still opens is answered in the one status line under the bar, never as
-    // a list item: there it scrolled away with the list. The failure card stays in the list.
+    // A New conversation tap while the server still opens is answered over the top of the list (below), never as a
+    // list item: there it scrolled away with the list. The failure card stays in the list.
     val newStatus =
         state.home.opening
             ?.takeIf { (state.newBlocked || state.newWaiting) && it.phase != ChatsOpeningPhase.Failed }
@@ -425,8 +427,7 @@ public fun ChatsScreen(
                 )
             }),
         status =
-            newStatus
-                ?: backExit
+            backExit
                 ?: appStatus.takeIf { shownNotice == HomeNoticeKind.AppCondition }
                 ?: downloadStatus.takeIf { !downloadInList },
         // F: lib/ui/screens/chats/chats_home_screen.dart:536: pull the list down to read it again; not while the server
@@ -740,6 +741,12 @@ public fun ChatsScreen(
         }
         // Rings are retired on Home; keep the parameter for callers without mounting edgeDock.
         edgeDock.let { Unit }
+        // The answer to a + tapped while the server still opens lies over the top of the list, on the page's own
+        // ground: it stays in sight however far the list is scrolled, and it moves nothing (the title and chips above,
+        // the rows under it), so it never jumps the page as a status line folding in would at reduced motion.
+        newStatus?.let {
+            KitStatusLine(it, Modifier.align(Alignment.TopCenter).fillMaxWidth().kitGroundBackdrop())
+        }
       }
         ChatsHomeSheets(state, actions)
         ConversationRenameDialog(state.renaming, actions::finishRename)
