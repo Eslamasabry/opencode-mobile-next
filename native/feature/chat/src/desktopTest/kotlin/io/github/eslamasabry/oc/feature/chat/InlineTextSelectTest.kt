@@ -1,9 +1,13 @@
 package io.github.eslamasabry.oc.feature.chat
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.getOrNull
@@ -26,27 +30,34 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.text.TextLayoutResult
 import java.io.File
 import javax.imageio.ImageIO
+import io.github.eslamasabry.oc.core.security.Redactor
 import io.github.eslamasabry.oc.engine.transcript.state.TranscriptRow
+import io.github.eslamasabry.oc.feature.chat.composer.BasicComposer
 import io.github.eslamasabry.oc.feature.chat.composer.ComposerChrome
 import io.github.eslamasabry.oc.feature.chat.composer.ComposerHost
 import io.github.eslamasabry.oc.feature.chat.composer.ComposerTarget
+import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerActions
+import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerUi
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatOutside
+import io.github.eslamasabry.oc.feature.chat.presentation.ChatPhase
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatPresenter
+import io.github.eslamasabry.oc.feature.chat.presentation.ChatUi
 import io.github.eslamasabry.oc.feature.chat.presentation.LinkCheck
 import io.github.eslamasabry.oc.feature.chat.ui.ChatScreen
+import io.github.eslamasabry.oc.feature.chat.world.ComposerModel
+import io.github.eslamasabry.oc.feature.chat.world.ComposerModels
+import io.github.eslamasabry.oc.ui.design.effects.AppearanceMode
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
+import io.github.eslamasabry.oc.ui.design.style.Style
 import io.github.eslamasabry.oc.ui.gate.flicker.KitUiTest
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
-import io.github.eslamasabry.oc.ui.kit.KitText
 import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
-import io.github.eslamasabry.oc.ui.kitchat.code.KitStandaloneRedaction
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
+import io.github.eslamasabry.oc.ui.kitchat.LocalKitRedactor
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectionRegion
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.collections.immutable.toPersistentList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -73,30 +84,64 @@ class InlineTextSelectTest {
         override fun openLink(url: String): Boolean = true.also { calls += "open $url" }
     }
 
+    private val composerActions =
+        object : BasicComposerActions {
+            override fun draftChanged(text: String) = Unit
+
+            override suspend fun send(text: String) = true
+
+            override suspend fun selectModel(choice: ComposerModel?, variant: String) = true
+        }
+
     private val composer =
         object : ComposerHost {
             @Composable
             override fun Composer(target: ComposerTarget, chrome: ComposerChrome, modifier: Modifier) {
-                KitText("Composer slot", modifier)
+                BasicComposer(
+                    BasicComposerUi(
+                        available = true,
+                        sending = false,
+                        steers = true,
+                        targetKey = "select",
+                        models = ComposerModels(usesDefault = true),
+                        filesAvailable = true,
+                    ),
+                    composerActions,
+                    chrome,
+                    modifier,
+                )
             }
         }
 
-    /** The real chat page over [rows] (oldest first); the presenter answers what a person does. */
+    /**
+     * The real chat page over [rows] (oldest first), on a 360 dp phone, already holding them on its first frame; the
+     * presenter answers what a person does ([ChatPresenter.current] reads its menu and its link check).
+     */
     private fun KitUiTest.show(vararg rows: TranscriptRow, outside: Outside = Outside()): ChatPresenter {
         val world = FakeChatWorld()
         world.transcript.value = stateOf(*rows)
         val p = ChatPresenter(world, RecordingNavigator(), Immediate, outside = outside)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
+        val state =
+            ChatUi.loading(Ref).copy(
+                title = "Inline selection",
+                phase = ChatPhase.Live,
+                rows = rows.toList().asReversed().toPersistentList(),
+            )
         setContent {
-            val state by states.collectAsState()
-            KitTheme(
-                platform = DesktopKitPlatform(),
-                appearance = KitAppearance(motion = MotionLevel.Off),
-                stillFrame = true,
-                localeTag = "en",
-            ) {
-                KitStandaloneRedaction { ChatScreen(state, p, composer) }
+            CompositionLocalProvider(LocalDensity provides Density(DENSITY)) {
+                KitTheme(
+                    appearance =
+                        KitAppearance(mode = AppearanceMode.Dark, style = Style.Solid, motion = MotionLevel.Off),
+                    platform = DesktopKitPlatform(),
+                    localeTag = "en",
+                    stillFrame = true,
+                ) {
+                    CompositionLocalProvider(LocalKitRedactor provides Redactor()) {
+                        Box(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
+                            ChatScreen(state, p, composer, facts = completedReplyFacts)
+                        }
+                    }
+                }
             }
         }
         waitForIdle()
@@ -128,7 +173,7 @@ class InlineTextSelectTest {
 
     @Test
     fun `B-CHAT-163-01 a long-press on a reply's words selects them and opens no menu`() =
-        kitUiTest {
+        kitUiTest(WIDTH, HEIGHT) {
             val p = show(*settled())
             picture("01-before-hold")
             onNodeWithText(REPLY, useUnmergedTree = true).performTouchInput { longClick() }
@@ -140,7 +185,7 @@ class InlineTextSelectTest {
 
     @Test
     fun `B-CHAT-163-02 a tap on a link in selectable words reaches the link check and selects nothing`() =
-        kitUiTest {
+        kitUiTest(WIDTH, HEIGHT) {
             val outside = Outside()
             val p = show(prompt("u1", PROMPT), block("u1", "a1", "p", 0, LINKED), footer("u1"), outside = outside)
             assertEquals(1, regionsHolding(LINKED_SHOWN).size, "the link's words sit in the reply's selection region")
@@ -158,7 +203,7 @@ class InlineTextSelectTest {
 
     @Test
     fun `B-CHAT-163-03 a settled reply and its prompt each have a selection region`() =
-        kitUiTest {
+        kitUiTest(WIDTH, HEIGHT) {
             show(*settled())
             assertEquals(1, regionsHolding(REPLY).size, "the reply's words can be selected where they stand")
             assertEquals(1, regionsHolding(PROMPT).size, "the prompt's words can be selected where they stand")
@@ -166,7 +211,7 @@ class InlineTextSelectTest {
 
     @Test
     fun `B-CHAT-163-04 a tap and More still open the menu, and a hold is no longer the menu's`() =
-        kitUiTest {
+        kitUiTest(WIDTH, HEIGHT) {
             val p = show(*settled())
             val rows = onAllNodes(opensMenu, useUnmergedTree = true).fetchSemanticsNodes()
             assertTrue(rows.isNotEmpty(), "a tap on a message still opens its menu")
@@ -176,7 +221,6 @@ class InlineTextSelectTest {
             )
             onNodeWithText(PROMPT, useUnmergedTree = true).performClick()
             waitForIdle()
-            picture("04-after-prompt-tap")
             assertNotNull(p.current().menu, "a tap on the prompt opens the menu")
             p.closeMessageMenu()
             waitForIdle()
@@ -187,7 +231,7 @@ class InlineTextSelectTest {
 
     @Test
     fun `B-CHAT-163-05 each chunk of a long reply keeps its own selection region`() =
-        kitUiTest {
+        kitUiTest(WIDTH, HEIGHT) {
             val chunks =
                 arrayOf(
                     block("u1", "a1", "p", 0, CHUNKS[0]).copy(continues = true),
@@ -215,6 +259,9 @@ class InlineTextSelectTest {
     private val out: File = File("build/renders/inline-text-select").also(File::mkdirs)
 
     private companion object {
+        const val WIDTH = 945 // 360 dp
+        const val HEIGHT = 2100 // 800 dp
+        const val DENSITY = 2.625f
         const val PROMPT = "Show me the docs"
         const val REPLY = "The guide lives in the docs folder."
         const val LINK = "https://example.com/docs"
