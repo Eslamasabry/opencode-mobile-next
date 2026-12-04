@@ -9,12 +9,9 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.AnnotatedString
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.engine.agents.AgentId
@@ -108,14 +105,13 @@ class HomeUxPolishTest {
         val state = base.copy(home = base.home.copy(opening = opening))
         setContent { Themed { ChatsScreen(state, RecordingChatsActions()) } }
         waitForIdle()
-        onAllNodes(hasScrollToIndexAction() and hasAnyDescendant(hasText("Row 0", substring = true)))
-            .onLast()
-            .performScrollToNode(hasText("Row 29", substring = true))
+        // Right now is one list item holding every row; a row's words sit under its merged spoken label.
+        onNode(hasText("Row 29", substring = true), useUnmergedTree = true).performScrollTo()
         waitForIdle()
         val notice = hasText("opens as soon as", substring = true)
-        val shown = onAllNodes(notice).fetchSemanticsNodes().isNotEmpty()
+        val shown = onAllNodes(notice, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         savePicture("01-wait-after-scroll-" + if (shown) "after" else "before")
-        onNode(notice).assertIsDisplayed()
+        onNode(notice, useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
