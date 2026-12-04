@@ -16,7 +16,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -358,34 +358,34 @@ class PreviewScreensTest {
                 )
             setContent { PhoneThemed(scale = 1.0f) { DevPreviewScreen(drawing, actions, FakeWebView, egress) } }
             waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithTag("kit-markup-undo").fetchSemanticsNodes().isNotEmpty()
+                onAllNodesWithContentDescription("Undo").fetchSemanticsNodes().isNotEmpty()
             }
-            onNodeWithTag("kit-markup-undo").assertIsNotEnabled()
+            onNodeWithContentDescription("Undo").assertIsNotEnabled()
             onNodeWithTag("kit-markup-canvas").performTouchInput {
                 down(center)
                 moveBy(Offset(20f, 10f))
                 up()
             }
             waitForIdle()
-            onNodeWithTag("kit-markup-undo").assertIsEnabled().performClick()
+            onNodeWithContentDescription("Undo").assertIsEnabled().performClick()
             waitForIdle()
-            onNodeWithTag("kit-markup-undo").assertIsNotEnabled()
+            onNodeWithContentDescription("Undo").assertIsNotEnabled()
             onNodeWithTag("kit-markup-canvas").performTouchInput {
                 down(center)
                 moveBy(Offset(20f, 10f))
                 up()
             }
             waitForIdle()
-            onNodeWithTag("kit-markup-clear").assertIsEnabled().performClick()
+            onNodeWithContentDescription("Clear").assertIsEnabled().performClick()
             waitForIdle()
-            onNodeWithTag("kit-markup-clear").assertIsNotEnabled()
+            onNodeWithContentDescription("Clear").assertIsNotEnabled()
             onNodeWithTag("kit-markup-canvas").performTouchInput {
                 down(center)
                 moveBy(Offset(20f, 10f))
                 up()
             }
             waitForIdle()
-            onNodeWithTag("kit-markup-done").performClick()
+            onNodeWithText("Done").performClick()
             waitUntil(timeoutMillis = 5_000) {
                 actions.calls.contains("drawn:${FakeWebView.capturedBytes.size}")
             }
