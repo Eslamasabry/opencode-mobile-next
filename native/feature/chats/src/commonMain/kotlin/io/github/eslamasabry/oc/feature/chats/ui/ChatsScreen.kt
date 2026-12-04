@@ -157,6 +157,7 @@ import io.github.eslamasabry.oc.ui.kit.wait.KitWaitMarkHere
 import io.github.eslamasabry.oc.feature.chats.presentation.HomeDownloadSizes
 import io.github.eslamasabry.oc.feature.chats.presentation.HomeHeldAgents
 import io.github.eslamasabry.oc.ui.kit.status.KitStatusKind
+import io.github.eslamasabry.oc.ui.words.res.agentUpdatesButtonUpdate
 import io.github.eslamasabry.oc.ui.words.res.commonRetry
 import io.github.eslamasabry.oc.ui.words.res.phoneDownloadAgentsMore
 import io.github.eslamasabry.oc.ui.words.res.phoneDownloadAgentsMore__eq1
@@ -1587,12 +1588,17 @@ private fun homeMegabytes(mb: Int): String = "$mb\u00A0MB"
 @Composable
 private fun HomeDownloadAsk(kind: HomeDownloadKind?, shown: HomeDownloadFact?, actions: ChatsActions) {
     val fact = shown?.takeIf { it.kind == kind }
+    val agents = fact?.moreAgents?.let { held ->
+        pluralStringResource(Res.plurals.agentUpdatesButtonUpdate, held.count, held.count)
+    }
     KitConfirm(
         spec =
             kind?.let {
                 KitConfirmSpec(
                     title =
-                        stringResource(Res.string.phoneDownloadAskTitle, fact?.megabytes ?: HomeDownloadSizes.of(it)),
+                        stringResource(
+                            Res.string.phoneDownloadAskTitle, fact?.consentMegabytes ?: HomeDownloadSizes.of(it),
+                        ),
                     body =
                         stringResource(
                             when {
@@ -1601,7 +1607,7 @@ private fun HomeDownloadAsk(kind: HomeDownloadKind?, shown: HomeDownloadFact?, a
                                 it == HomeDownloadKind.OpenCode -> Res.string.phoneDownloadAskBodyOpenCode
                                 else -> Res.string.phoneDownloadAskBodyHelper
                             }
-                        ),
+                        ) + agents?.let { "\n\n$it" }.orEmpty(),
                     confirmLabel = stringResource(Res.string.phoneDownloadAskNow),
                     kind = KitConfirmKind.Neutral,
                     cancelLabel = stringResource(Res.string.phoneDownloadAskWait),

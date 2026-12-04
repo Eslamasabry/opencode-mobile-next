@@ -39,6 +39,7 @@ import io.github.eslamasabry.oc.engine.agents.removal.RemovalResult
 import io.github.eslamasabry.oc.engine.agents.store.AgentPrefs
 import io.github.eslamasabry.oc.engine.agents.store.AgentPrefsEdit
 import io.github.eslamasabry.oc.feature.chats.presentation.AgentUpdateSheetModel
+import io.github.eslamasabry.oc.feature.chats.presentation.AgentUpdateSubmit
 import io.github.eslamasabry.oc.feature.chats.presentation.AgentUpdatesViewModel
 import io.github.eslamasabry.oc.feature.chats.presentation.ChatsPhase
 import io.github.eslamasabry.oc.feature.chats.presentation.ChatsUi
@@ -234,6 +235,32 @@ class AgentUpdateChainTest {
         explicitSheet.applyChoices()
         runCurrent()
         assertTrue(explicitEngine.mobile.covers(codex), "explicit mobile-data opt-in must grant consent")
+    }
+
+    @Test
+    fun `B-UPD-029 Update all honors mobile choice when visible and waits when hidden`() = runTest {
+        val base = FakeAgentUpdateChoices.dueOffer().copy(network = AgentUpdateNetwork.Metered)
+        val codex = base.items.single()
+        val claude = codex.copy(id = AgentId.CLAUDE, name = "Claude Code")
+        val visiblePort = FakeAgentUpdateChoices(base.copy(items = listOf(codex, claude)))
+        val visibleSheet = AgentUpdateSheetModel(visiblePort, backgroundScope)
+        visibleSheet.chooseWifiOnly(false)
+        visibleSheet.choose(codex.id, AgentUpdateChoice.Keep)
+        visibleSheet.applyChoices(AgentUpdateSubmit.UpdateAll)
+        runCurrent()
+
+        assertTrue(visiblePort.current.items.all { it.choice == AgentUpdateChoice.Update })
+        assertEquals(listOf(false), visiblePort.waitForWifiCalls)
+
+        val hiddenPort = FakeAgentUpdateChoices(base)
+        val hiddenSheet = AgentUpdateSheetModel(hiddenPort, backgroundScope)
+        hiddenSheet.chooseWifiOnly(false)
+        hiddenSheet.choose(codex.id, AgentUpdateChoice.Keep)
+        hiddenSheet.applyChoices(AgentUpdateSubmit.UpdateAll)
+        runCurrent()
+
+        assertEquals(AgentUpdateChoice.Update, hiddenPort.current.items.single().choice)
+        assertEquals(listOf(true), hiddenPort.waitForWifiCalls)
     }
 
     private fun chainHost(network: () -> AgentUpdateNetwork): AgentChoiceHost =

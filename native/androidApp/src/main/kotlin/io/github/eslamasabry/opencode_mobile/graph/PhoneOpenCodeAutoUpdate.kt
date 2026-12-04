@@ -53,13 +53,9 @@ class PhoneOpenCodeAutoUpdate(
     private val wakeLock = Any()
     private var wakeJob: kotlinx.coroutines.Job? = null
 
-    /**
-     * The person chose Download now on mobile data (Home's ask): the pending refresh runs on this network, once, and
-     * is looked at now rather than at the next 30 s look.
-     */
-    fun allowMeteredOnce() {
+    /** Looks at the batch's mobile-data approval immediately. */
+    fun lookNow() {
         val updater = updaterRef ?: return
-        updater.allowMeteredOnce()
         appScope.launch { updater.changed() }
     }
     private val log = AppLog.tagged("OcAutoUpdate")
@@ -90,6 +86,8 @@ class PhoneOpenCodeAutoUpdate(
                 // About 126 MB: never over data that is paid for, unless the person said Download now on Home's ask;
                 // only an unmetered network is free (unknown and offline count as paid, as the voice download).
                 override val metered: Boolean get() = downloads.metered
+                override val meteredYes: Boolean get() = choices.mobile.covers(AgentId.OPENCODE)
+                override fun spendMeteredYes() = choices.mobile.spend(AgentId.OPENCODE)
             }
         val jobs =
             object : OpenCodeUpdateJobs {

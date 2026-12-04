@@ -74,6 +74,12 @@ public interface OpenCodeHostFacts {
      * for an unmetered one. Read at every look, so it runs at the first look after the phone is on unmetered data.
      */
     public val metered: Boolean get() = false
+
+    /** The person approved the current OpenCode update on mobile data. */
+    public val meteredYes: Boolean get() = false
+
+    /** The update job started and uses that approval. */
+    public fun spendMeteredYes(): Unit = Unit
 }
 
 /** The setup engine's face the auto-updater uses: the same job as the "Update OpenCode" row. */
@@ -244,6 +250,7 @@ public class OpenCodeAutoUpdater(
                 finishing.value = false
                 busyStreak = 0
                 meteredAllowed = false
+                host.spendMeteredYes()
                 waiting.value = false
             } else {
                 // Busy (work running, or another install job holds the one gate): the try is kept, and nothing spins:
@@ -320,7 +327,7 @@ public class OpenCodeAutoUpdater(
         val problem = (host.installProblem || jobs.failed) && !retryArmed
         val tried = key in attempted
         val networkMetered = host.metered
-        val metered = networkMetered && !meteredAllowed
+        val metered = networkMetered && !meteredAllowed && !host.meteredYes
         val inst = installed?.trim()?.removePrefix("v")
         waiting.value = !inst.isNullOrEmpty() && inst != host.pinnedVersion && !tried && metered
         val go =

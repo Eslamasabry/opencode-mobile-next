@@ -3,6 +3,7 @@ package io.github.eslamasabry.oc.feature.chats
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
@@ -28,14 +29,24 @@ import io.github.eslamasabry.oc.feature.chats.presentation.ChatsUi
 import io.github.eslamasabry.oc.feature.chats.presentation.HomeDownloadFact
 import io.github.eslamasabry.oc.feature.chats.presentation.HomeDownloadKind
 import io.github.eslamasabry.oc.feature.chats.presentation.HomeDownloadPhase
+import io.github.eslamasabry.oc.feature.chats.presentation.HomeHeldAgents
 import io.github.eslamasabry.oc.feature.chats.ui.ChatsScreen
 import io.github.eslamasabry.oc.ui.design.effects.AppearanceMode
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
 import io.github.eslamasabry.oc.ui.kit.KitTheme
+import io.github.eslamasabry.oc.ui.kit.modal.KitConfirm
+import io.github.eslamasabry.oc.ui.kit.modal.KitConfirmKind
+import io.github.eslamasabry.oc.ui.kit.modal.KitConfirmSpec
+import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHost
 import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
+import io.github.eslamasabry.oc.ui.words.res.Res
+import io.github.eslamasabry.oc.ui.words.res.phoneDownloadAskBodyOpenCodeHelper
+import io.github.eslamasabry.oc.ui.words.res.phoneDownloadAskNow
+import io.github.eslamasabry.oc.ui.words.res.phoneDownloadAskTitle
+import io.github.eslamasabry.oc.ui.words.res.phoneDownloadAskWait
 import java.io.File
 import java.util.Locale
 import javax.imageio.ImageIO
@@ -44,6 +55,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * Pictures, nothing asserted: Home at 360 dp with an agent's update running (its own status line: the mark at 40 %, the
@@ -54,7 +66,10 @@ import kotlinx.coroutines.flow.StateFlow
 class AgentUpdateHomeRenders {
     private val out = File("build/agent-update-home").also { it.mkdirs() }
 
-    private fun shoot(name: String, state: ChatsUi, dark: Boolean) {
+    private fun shoot(name: String, state: ChatsUi, dark: Boolean) =
+        shootContent(name, dark) { ChatsScreen(state, RecordingChatsActions()) }
+
+    private fun shootContent(name: String, dark: Boolean, content: @Composable () -> Unit) {
         Locale.setDefault(Locale.forLanguageTag("en"))
         val mode = if (dark) AppearanceMode.Dark else AppearanceMode.Light
         kitUiTest(900, 2000) {
@@ -68,7 +83,7 @@ class AgentUpdateHomeRenders {
                             stillFrame = true,
                         ) {
                             Box(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
-                                ChatsScreen(state, RecordingChatsActions())
+                                content()
                             }
                         }
                     }
@@ -170,6 +185,38 @@ class AgentUpdateHomeRenders {
             )
         for ((name, state) in scenes)
             for (dark in listOf(false, true)) shoot("$name-${if (dark) "dark" else "light"}", state, dark)
+    }
+
+    @Test
+    fun `B-DL-434 renders before and after grouped mobile data confirmation on Home`() {
+        val waiting = HomeDownloadFact(
+            HomeDownloadKind.OpenCode, HomeDownloadPhase.Waiting, megabytes = 460,
+            moreAgents = HomeHeldAgents(2, 540), withHelper = true,
+        )
+        val after = mixed().copy(download = waiting, downloadAsk = HomeDownloadKind.OpenCode)
+        val base = mixed().copy(download = waiting, downloadAsk = null)
+        for (dark in listOf(false, true)) {
+            val suffix = if (dark) "-dark" else ""
+            shootContent("home-grouped-update-ask$suffix-before", dark) {
+                // The old ask, drawn by the kit outside the screen: it needs the host the screen's frame then reuses.
+                KitSheetHost(Modifier.fillMaxSize()) {
+                    ChatsScreen(base, RecordingChatsActions())
+                    KitConfirm(
+                        spec = KitConfirmSpec(
+                            title = stringResource(Res.string.phoneDownloadAskTitle, waiting.megabytes),
+                            body = stringResource(Res.string.phoneDownloadAskBodyOpenCodeHelper),
+                            confirmLabel = stringResource(Res.string.phoneDownloadAskNow),
+                            kind = KitConfirmKind.Neutral,
+                            cancelLabel = stringResource(Res.string.phoneDownloadAskWait),
+                        ),
+                        onConfirm = {},
+                        onCancel = {},
+                    )
+                }
+            }
+            shoot("home-grouped-update-ask$suffix-after", after, dark)
+        }
+        shoot("home-grouped-update-ask", after, dark = false)
     }
 
     private companion object {

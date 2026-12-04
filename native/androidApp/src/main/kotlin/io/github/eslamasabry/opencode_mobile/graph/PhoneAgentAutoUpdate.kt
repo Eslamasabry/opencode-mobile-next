@@ -79,31 +79,13 @@ class PhoneAgentAutoUpdate(
     }
     private val postUpdate by lazy { HelperPostUpdate(app, phones, helper, runtime) { log.i(it) } }
 
-    /**
-     * The person chose Download now on mobile data (Home's ask): the pending install runs on this network, once, and
-     * is looked at now rather than at the next 30 s look.
-     */
-    fun allowMeteredOnce(sharedOnly: Boolean = false) {
-        if (sharedOnly) {
-            // OpenCode's yes covers the shared parts it waits for (Node.js, the helper) and nothing else: the
-            // agents the person chose keep waiting for Wi-Fi.
-            appScope.launch(dispatchers.io) {
-                safely { sharedUpdates.start(meteredAllowed = true, alongsideAgents = true) }
-            }
-            return
-        }
+    /** Looks at Home's approval now. A mandatory helper can also be approved on its own. */
+    fun lookNow(standaloneHelperApproved: Boolean = false) {
         val updater = updaterRef ?: return
-        if (choices.offer.value?.neededGoesAhead == true) {
-            appScope.launch(dispatchers.io) { safely { sharedUpdates.start(meteredAllowed = true) } }
+        appScope.launch(dispatchers.io) {
+            safely { sharedUpdates.start(meteredAllowed = standaloneHelperApproved) }
+            safely { updater.changed() }
         }
-        updater.allowMeteredOnce()
-        appScope.launch(dispatchers.io) { safely { updater.changed() } }
-    }
-
-    /** A yes was given on Home's agents line: the updater looks now, not at the next 30 s look. */
-    fun lookNow() {
-        val updater = updaterRef ?: return
-        appScope.launch(dispatchers.io) { safely { updater.changed() } }
     }
 
     @Volatile private var updaterRef: AgentAutoUpdater? = null
@@ -547,9 +529,9 @@ private class SharedUpdateJobs(
 ) {
     private val sharedWatch = Mutex()
 
-    suspend fun start(meteredAllowed: Boolean, alongsideAgents: Boolean = false) {
+    suspend fun start(meteredAllowed: Boolean) {
         val parts = choices.offer.value?.items.orEmpty().filter { it.neededWhen != null }
-        if (!choices.updateShared(meteredAllowed, alongsideAgents)) return
+        if (!choices.updateShared(meteredAllowed)) return
         val runner = SetupRunner.get(app)
         // A shared job ends with Paseo. Ordinary agent installs append the anchor agent's payload.
         val first = SetupJobRecord.parse(runner.status())

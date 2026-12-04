@@ -42,9 +42,8 @@ internal class PhoneChoiceInventory(
     @Volatile var openCodeOnDisk: String? = null
         private set
 
-    suspend fun read(): AgentUpdateInventory {
-        val versions = phones.choiceVersions()
-        sharedAnchor = versions.keys.firstOrNull()
+    suspend fun read(): AgentUpdateInventory? {
+        val versions = phones.choiceVersions() ?: return null
         val changed = recordBehind(app, versions.keys.toList())
         val items = buildList {
             if (versions.isNotEmpty()) addAll(sharedItems())
@@ -59,6 +58,7 @@ internal class PhoneChoiceInventory(
             SetupNetwork.Metered -> AgentUpdateNetwork.Metered
             else -> AgentUpdateNetwork.Unknown
         }
+        sharedAnchor = versions.keys.firstOrNull()
         return AgentUpdateInventory(items, connection, app.filesDir.usableSpace)
     }
 

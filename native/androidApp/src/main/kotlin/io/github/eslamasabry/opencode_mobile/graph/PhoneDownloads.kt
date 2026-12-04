@@ -71,6 +71,7 @@ class PhoneDownloads(
 ) : HomeDownloads {
     private val scope = CoroutineScope(appScope.coroutineContext)
     private val network = AndroidSetupNetwork(app)
+    private val choices get() = agentStatus.choices
     private val log = AppLog.tagged("DownloadsLine")
     @Volatile private var lastSaid = ""
 
@@ -208,64 +209,63 @@ class PhoneDownloads(
                 )
             }
             .combine(sharedRunning) { rows, shared -> if (shared == null) rows else listOf(shared) }
-            .combine(agentStatus.choices.offer) { rows, read -> rows to read }
+            .combine(choices.offer) { rows, read -> rows to read }
             .combine(liveNetwork) { (rows, read), live ->
-                // The offer keeps the network of its last read; the line says the live one.
-                val offer = if (read != null && live != null) read.copy(network = live.asOfferNetwork()) else read
-                val withHelper =
-                    if (offer?.neededGoesAhead == true && offer.network != AgentUpdateNetwork.Unmetered &&
-                        rows.none { it.kind == HomeDownloadKind.Helper }) {
-                        rows + HomeDownloadFact(HomeDownloadKind.Helper, HomeDownloadPhase.Waiting)
-                    } else rows
-                // The agent that downloads now is not waiting for Wi-Fi, whatever the offer still lists for it.
-                val running =
-                    phones.state.value.installation
-                        ?.takeIf { it.phase == PhoneAgentInstallPhase.Installing }
-                        ?.id
-                        ?.let { AgentId(it) }
-                // Every item the person said yes to is named: OpenCode too, from the offer, not one updater's flag.
-                val named = withChosenOpenCode(withHelper, offer)
-                // Agents chosen on the sheet that wait for Wi-Fi join this row (a second sentence, or the line).
-                HomeDownloadMapping.withHeldAgents(
-                    HomeDownloadMapping.openCodeWithHelper(named, openCodeWithHelperMb(offer)),
-                    heldAgentsOf(offer, running, consented = agentStatus.choices.mobile::covers),
-                )
+                rows to read.onNetwork(live)
+            }
+            .combine(choices.mobile.changes) { (rows, offer), _ ->
+                batchFacts(rows, offer)
             }
             .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    private fun batchFacts(rows: List<HomeDownloadFact>, offer: AgentUpdateOffer?): List<HomeDownloadFact> {
+        val mobile = choices.mobile
+        val openCodeApproved = mobile.acknowledged(AgentId.OPENCODE)
+        val sharedApproved = offer?.items.orEmpty().any { mobile.acknowledged(it.id) }
+        val waiting = rows.filterNot { fact ->
+            fact.phase == HomeDownloadPhase.Waiting &&
+                if (fact.kind == HomeDownloadKind.OpenCode) openCodeApproved else sharedApproved
+        }
+        val withHelper = withWaitingHelper(waiting, offer, sharedApproved)
+        val named = withChosenOpenCode(withHelper, offer, openCodeApproved)
+        return HomeDownloadMapping.withHeldAgents(
+            HomeDownloadMapping.openCodeWithHelper(named, openCodeWithHelperMb(offer)),
+            heldAgentsOf(offer, runningAgent(), consented = mobile::acknowledged),
+        )
+    }
+
     override fun downloadNow(kind: HomeDownloadKind) {
-        val fact = facts.value.firstOrNull { it.kind == kind } ?: return
-        val phase = fact.phase
-        if (phase != HomeDownloadPhase.Waiting && phase != HomeDownloadPhase.Failed) return
-        scope.launch(dispatchers.io) {
-            if (phase == HomeDownloadPhase.Failed) {
-                run(kind)
-            } else {
-                when (kind) {
-                    HomeDownloadKind.OpenCode -> {
-                        openCode?.allowMeteredOnce()
-                        // OpenCode waits for the shared parts the offer lists: the same yes releases them.
-                        if (fact.withHelper) agents?.allowMeteredOnce(sharedOnly = true)
-                    }
-                    HomeDownloadKind.Helper -> agents?.allowMeteredOnce()
-                }
-            }
+        when (facts.value.firstOrNull { it.kind == kind }?.phase) {
+            HomeDownloadPhase.Failed -> scope.launch(dispatchers.io) { run(kind) }
+            HomeDownloadPhase.Waiting -> approveBatch(kind)
+            else -> Unit
         }
     }
 
+    private fun approveBatch(kind: HomeDownloadKind) {
+        val offer = choices.offer.value.onNetwork(liveNetwork.value)
+        val mobile = choices.mobile
+        val named = heldAgentVersionsOf(offer, runningAgent(), mobile::acknowledged)
+        val server = offer?.takeIf { it.answered && it.network != AgentUpdateNetwork.Unmetered }
+            ?.items?.firstOrNull {
+                it.id == AgentId.OPENCODE && it.choice == AgentUpdateChoice.Update && !mobile.acknowledged(it.id)
+            }
+        mobile.grant(if (server == null) named else named + (server.id to server.toVersion))
+        agents?.lookNow(standaloneHelperApproved = kind == HomeDownloadKind.Helper && named.isEmpty() && server == null)
+        openCode?.lookNow()
+    }
+
     override fun downloadHeldAgents() {
-        val offer = agentStatus.choices.offer.value
-        val live = liveNetwork.value?.asOfferNetwork()
-        val shown = if (offer != null && live != null) offer.copy(network = live) else offer
-        val running =
-            phones.state.value.installation?.takeIf { it.phase == PhoneAgentInstallPhase.Installing }?.id
-                ?.let { AgentId(it) }
         // Exactly the agents (and versions) the line names; nothing else gains the yes.
-        val named = heldAgentVersionsOf(shown, running, agentStatus.choices.mobile::covers)
+        val shown = choices.offer.value.onNetwork(liveNetwork.value)
+        val named = heldAgentVersionsOf(shown, runningAgent(), choices.mobile::acknowledged)
         if (named.isEmpty()) return
-        agentStatus.choices.mobile.grant(named)
+        choices.mobile.grant(named)
         agents?.lookNow()
     }
+
+    private fun runningAgent(): AgentId? =
+        phones.state.value.installation?.takeIf { it.phase == PhoneAgentInstallPhase.Installing }?.id?.let(::AgentId)
 
     override fun tryAgain(kind: HomeDownloadKind): Boolean {
         if (metered) return false
@@ -289,6 +289,33 @@ class PhoneDownloads(
                     }
                 }
         }
+    }
+}
+
+/** The offer keeps its last reading; Home uses the live network. */
+private fun AgentUpdateOffer?.onNetwork(live: SetupNetwork?): AgentUpdateOffer? =
+    if (this != null && live != null) copy(network = live.asOfferNetwork()) else this
+
+private fun withWaitingHelper(
+    rows: List<HomeDownloadFact>,
+    offer: AgentUpdateOffer?,
+    approved: Boolean,
+): List<HomeDownloadFact> {
+    val waiting = offer?.takeIf { !approved && it.network != AgentUpdateNetwork.Unmetered }
+    val hasUpdate = waiting?.answered == true && waiting.items.any { it.choice == AgentUpdateChoice.Update }
+    val shared = if (waiting != null && (waiting.neededGoesAhead || hasUpdate)) {
+        waiting.items.filter { it.neededWhen != null }
+    } else {
+        emptyList()
+    }
+    if (shared.isEmpty()) return rows
+    val size = HomeDownloadSizes.roundedMb(shared.sumOf { it.downloadBytes ?: 0L })
+    val existing = rows.firstOrNull { it.kind == HomeDownloadKind.Helper }
+    return when {
+        existing == null -> rows + HomeDownloadFact(HomeDownloadKind.Helper, HomeDownloadPhase.Waiting, size)
+        existing.phase == HomeDownloadPhase.Waiting ->
+            rows.map { if (it === existing) it.copy(megabytes = size) else it }
+        else -> rows
     }
 }
 
@@ -324,7 +351,11 @@ internal fun helperStepOf(step: AgentUpdateStep, installing: Boolean, networkRea
     }
 
 /** OpenCode, chosen for update on a paid network, is named even before its own updater says it waits. */
-internal fun withChosenOpenCode(rows: List<HomeDownloadFact>, offer: AgentUpdateOffer?): List<HomeDownloadFact> {
+internal fun withChosenOpenCode(
+    rows: List<HomeDownloadFact>,
+    offer: AgentUpdateOffer?,
+    approved: Boolean = false,
+): List<HomeDownloadFact> {
     val chosen =
         offer?.takeIf { it.answered && it.network != AgentUpdateNetwork.Unmetered }?.items.orEmpty().any {
             it.id == AgentId.OPENCODE && it.choice == AgentUpdateChoice.Update
@@ -334,7 +365,7 @@ internal fun withChosenOpenCode(rows: List<HomeDownloadFact>, offer: AgentUpdate
     val named = if (optionalOnly) {
         rows.filterNot { it.kind == HomeDownloadKind.Helper && it.phase == HomeDownloadPhase.Waiting }
     } else rows
-    return if (!chosen || named.any { it.kind == HomeDownloadKind.OpenCode }) {
+    return if (!chosen || approved || named.any { it.kind == HomeDownloadKind.OpenCode }) {
         named
     } else {
         listOf(HomeDownloadFact(HomeDownloadKind.OpenCode, HomeDownloadPhase.Waiting)) + named
