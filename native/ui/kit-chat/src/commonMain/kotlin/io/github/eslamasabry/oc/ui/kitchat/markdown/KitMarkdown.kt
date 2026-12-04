@@ -85,6 +85,17 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.TextRange
+import io.github.eslamasabry.oc.ui.kitchat.header.rememberKitMask
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -197,32 +208,126 @@ public fun KitMarkdownSelection(modifier: Modifier = Modifier, content: @Composa
     )
 }
 
+/** One action on a held message's chosen words (Copy, Quote): its label and what it does with them. */
+@Immutable
+public class KitSelectionAction(public val label: String, public val run: (String) -> Unit)
+
+/** Copy for a held message's chosen words: the chat's one masked copy. Null: no Copy item. */
+public val LocalKitSelectionCopy: ProvidableCompositionLocal<KitSelectionAction?> = staticCompositionLocalOf { null }
+
+/** Quote for a held message's chosen words: the message box's quote. Null: no Quote item. */
+public val LocalKitSelectionQuote: ProvidableCompositionLocal<KitSelectionAction?> = staticCompositionLocalOf { null }
+
+private object CopyChosenKey
+
+private object QuoteChosenKey
+
 /**
- * One message row's words, selectable where they stand (issue 163): a hold starts the selection. Each row is its own
- * region, so a selection never runs from one chunk of a long reply into the next; a block still streaming stays out
- * of it ([KitLiveSelectionScope]). Nothing selected here reaches the clipboard: the chat copies only through its masked
- * copy, and a selection cannot hand its words to it, so the menu keeps Select all alone (no Copy, and no system "Open"
- * or "Call" that would bypass the link policy, R17) and a copy shortcut is swallowed. Copy stays in the message menu
- * and the Select text sheet. A link tap still reaches its listener.
+ * One held message row's words, selectable where they stand (issue 163): the read-only field the Select text sheet
+ * uses ([KitSelectableText]), one state per row, so a selection never runs from one chunk of a long reply into the
+ * next. It opens with the word under the hold ([at], in window px) chosen and ends ([onDone]) when the choice is gone
+ * or an action ran. Its menu holds Copy ([LocalKitSelectionCopy]) and Quote ([LocalKitSelectionQuote]), which take
+ * the chosen words, or the whole row when nothing is chosen, and Select all; no system "Copy", "Open" or "Call" (R17).
+ * A copy shortcut goes through Copy too. The words are masked ([rememberKitMask]) before they are shown.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-public fun KitMessageSelection(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    androidx.compose.foundation.text.selection.SelectionContainer(
-        modifier
-            .semantics { this[KitSelectionRegion] = Unit }
-            .onPreviewKeyEvent { it.isCopyShortcut() }
-            .filterTextContextMenuComponents { it.key == TextContextMenuKeys.SelectAllKey },
-        content = content,
+public fun KitMessageSelection(words: String, at: Offset?, onDone: () -> Unit, modifier: Modifier = Modifier) {
+    val mask = rememberKitMask()
+    val state = remember(words, mask) { TextFieldState(mask(words)) }
+    val held = remember(state) { HeldField() }
+    val done by rememberUpdatedState(onDone)
+    val copy = LocalKitSelectionCopy.current
+    val quote = LocalKitSelectionQuote.current
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(held.layout) { held.chooseHeldWord(state, at, focus) }
+    LaunchedEffect(state) {
+        snapshotFlow { held.chose && state.selection.collapsed }.first { it }
+        done()
+    }
+    val chosen = { chosenWords(state) }
+    BasicTextField(
+        state = state,
+        modifier =
+            modifier
+                .semantics { this[KitSelectionRegion] = Unit }
+                .focusRequester(focus)
+                .onGloballyPositioned { held.coordinates = it }
+                .onPreviewKeyEvent { event ->
+                    val action = copy
+                    val copies = action != null && event.type == KeyEventType.KeyDown && event.isCopyShortcut()
+                    if (copies) {
+                        action?.run?.invoke(chosen())
+                        done()
+                    }
+                    copies
+                }
+                .appendTextContextMenuComponents {
+                    copy?.let { a -> item(key = CopyChosenKey, label = a.label) { a.run(chosen()); close(); done() } }
+                    quote?.let { a -> item(key = QuoteChosenKey, label = a.label) { a.run(chosen()); close(); done() } }
+                }
+                .filterTextContextMenuComponents {
+                    it.key == TextContextMenuKeys.SelectAllKey || it.key == CopyChosenKey || it.key == QuoteChosenKey
+                },
+        readOnly = true,
+        textStyle = readingStyle(TypeRole.Body),
+        lineLimits = TextFieldLineLimits.MultiLine(),
+        cursorBrush = SolidColor(Color.Transparent),
+        onTextLayout = { result -> held.layout = result() },
     )
 }
 
-/** Ctrl or Cmd with C or Insert, or the Copy key: what would copy a selection past the masked copy. */
+/** Where a held row's field was laid out, and whether its held word was chosen yet. */
+private class HeldField {
+    var layout: TextLayoutResult? by mutableStateOf(null)
+    var coordinates: LayoutCoordinates? = null
+    var chose: Boolean by mutableStateOf(false)
+
+    /** Chooses the word under the hold (the whole row when the hold is not over a word) and takes focus, once. */
+    fun chooseHeldWord(state: TextFieldState, at: Offset?, focus: FocusRequester) {
+        val laid = layout ?: return
+        if (chose) return
+        val local = coordinates?.takeIf { it.isAttached }?.let { c -> at?.let(c::windowToLocal) }
+        val word = local?.let { laid.getWordBoundary(laid.getOffsetForPosition(it)) }
+        val range = word?.takeIf { !it.collapsed } ?: TextRange(0, state.text.length)
+        state.edit { selection = range }
+        focus.requestFocus()
+        chose = true
+    }
+}
+
+/** The chosen words of [state], or all of them when nothing is chosen (as the Select text sheet takes them). */
+private fun chosenWords(state: TextFieldState): String {
+    val range = state.selection
+    val start = range.min.coerceIn(0, state.text.length)
+    val end = range.max.coerceIn(start, state.text.length)
+    return if (end > start) state.text.subSequence(start, end).toString() else state.text.toString()
+}
+
+/** Ctrl or Cmd with C or Insert, or the Copy key: a copy that must go through the masked Copy. */
 private fun KeyEvent.isCopyShortcut(): Boolean =
     ((isCtrlPressed || isMetaPressed) && (key == Key.C || key == Key.Insert)) || key == Key.Copy
 
+/** The plain words of [blocks], one block per line, as a held reply row shows them for selection. */
+public fun kitMdPlainWords(blocks: List<KitMdBlock>): String = blocks.mapNotNull(::plainWordsOf).joinToString("\n")
+
+private fun plainWordsOf(block: KitMdBlock): String? =
+    when (block) {
+        is KitMdBlock.Prose -> block.inlines.text
+        is KitMdBlock.Heading -> block.inlines.text
+        is KitMdBlock.ListItem ->
+            (listOf("${kitMdMarker(block)} ${block.inlines.text}") + block.children.mapNotNull(::plainWordsOf))
+                .joinToString("\n")
+        is KitMdBlock.Quote -> block.children.mapNotNull(::plainWordsOf).joinToString("\n")
+        is KitMdBlock.Code -> block.text
+        is KitMdBlock.Table ->
+            (listOf(block.header) + block.rows).joinToString("\n") { row -> row.joinToString("\t") { it.text } }
+        else -> null
+    }
+
 /**
- * Marks a message row's selection region ([KitMessageSelection]) for tests. A key, not a test tag: the region moves
- * with its row, and a tag would make the flicker recorder track it as a part of its own.
+ * Marks a message row's selection region (its words, and [KitMessageSelection] while held) for tests. A key, not a
+ * test tag: the region moves with its row, and a tag would make the flicker recorder track it as a part of its own.
  */
 public val KitSelectionRegion: SemanticsPropertyKey<Unit> = SemanticsPropertyKey("KitSelectionRegion")
 

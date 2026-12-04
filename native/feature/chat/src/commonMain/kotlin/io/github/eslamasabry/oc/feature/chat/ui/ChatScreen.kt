@@ -133,6 +133,9 @@ import io.github.eslamasabry.oc.ui.kitchat.image.KitPictureView
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMarkdownActions
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMdBlock
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectableText
+import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectionAction
+import io.github.eslamasabry.oc.ui.kitchat.markdown.LocalKitSelectionCopy
+import io.github.eslamasabry.oc.ui.kitchat.markdown.LocalKitSelectionQuote
 import io.github.eslamasabry.oc.ui.kitchat.stream.KitMotionLevel
 import io.github.eslamasabry.oc.ui.kitchat.stream.KitPromptLiftHost
 import io.github.eslamasabry.oc.ui.kitchat.stream.rememberRevealRegistry
@@ -1207,6 +1210,22 @@ public fun ChatScreen(
                                                 }
                                             },
                                         LocalInPlaceRequests provides inPlaceRequests,
+                                        // Issue 163: a held message's words, Copy through the chat's one masked copy
+                                        // and Quote into the message box's quote.
+                                        LocalKitSelectionCopy provides
+                                            run {
+                                                val label = stringResource(Res.string.kitCopy)
+                                                remember(label, actions) {
+                                                    KitSelectionAction(label, actions::copyText)
+                                                }
+                                            },
+                                        LocalKitSelectionQuote provides
+                                            run {
+                                                val label = stringResource(Res.string.chatFeelQuote)
+                                                remember(label, actions) {
+                                                    KitSelectionAction(label, actions::quoteSelection)
+                                                }
+                                            },
                                         // A send refused while an undo waits: its row opens the undo's review, as
                                         // the staged line does (that line hides while the keyboard is up).
                                         LocalUndoReview provides

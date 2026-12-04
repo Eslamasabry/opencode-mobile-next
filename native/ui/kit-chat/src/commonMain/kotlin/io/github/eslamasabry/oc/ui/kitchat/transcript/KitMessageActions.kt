@@ -31,14 +31,30 @@ import io.github.eslamasabry.oc.ui.kit.foundation.kitMessageContent
 import io.github.eslamasabry.oc.ui.kit.foundation.shape
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTokens
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMessageSelection
+import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectionRegion
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.semantics
+import io.github.eslamasabry.oc.ui.design.tokens.Space
+import io.github.eslamasabry.oc.ui.kit.foundation.kitConversationCap
 import kotlin.math.roundToInt
 
 /**
  * Reading content keeps its natural height and its own link/code interactions. A tap opens the message menu; the
- * reply's visible More button remains the discoverable twin. A hold selects the words where they stand (issue 163):
- * the content is its own selection region ([KitMessageSelection]), so each message row, and each chunk of a long
- * reply, selects on its own. No control surface or minimum button height is added to every streamed paragraph. The
- * tap is recorded for the menu, so the menu opens at this message, beside the finger (cut audit 2, finding 13).
+ * reply's visible More button remains the discoverable twin. A hold on a row that has [words] (a settled prompt or
+ * reply chunk; null while it streams) selects them where they stand (issue 163): while held the row shows its words in
+ * [KitMessageSelection], its own selection, with the held word chosen and Copy and Quote in its menu; otherwise the
+ * content draws as it is, links and all. Each row, and each chunk of a long reply, selects on its own. No control
+ * surface or minimum button height is added to every streamed paragraph. The tap is recorded for the menu, so the
+ * menu opens at this message, beside the finger (cut audit 2, finding 13).
  *
  * The press area is the message's row: it runs the list's width (declared [KitEdge.Bleed], like every list row, so the
  * guard does not read it as a control touching the window edge and two stacked messages are not "tight"), and it is at
@@ -53,6 +69,7 @@ public fun KitMessageActions(
     label: String,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    words: String? = null,
     content: @Composable () -> Unit,
 ) {
     val minTarget = LocalKitTokens.current.minTarget.dp
@@ -60,12 +77,56 @@ public fun KitMessageActions(
     // this full-width row, and the page dims around that face.
     val face = remember { KitMessageFace() }
     val tile = KitShapeId.Tile.shape()
+    val placed = remember { TapPlace() }
+    var heldAt by remember { mutableStateOf<Offset?>(null) }
+    var holding by remember { mutableStateOf(false) }
+    val hold =
+        if (words == null) Modifier
+        else Modifier.messageHold { at ->
+            heldAt = placed.window(at)
+            holding = true
+        }
     Box(
-        modifier.heightIn(min = minTarget).kitEdge(KitEdge.Bleed).messageTap(label, onOpen, face),
+        modifier
+            .heightIn(min = minTarget)
+            .kitEdge(KitEdge.Bleed)
+            .messageTap(label, { holding = false; onOpen() }, face, placed)
+            .then(hold),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Box(Modifier.kitMessageContent(face, tile)) {
-            CompositionLocalProvider(LocalKitMessageFace provides face) { KitMessageSelection(content = content) }
+        val region = if (words == null) Modifier else Modifier.semantics { this[KitSelectionRegion] = Unit }
+        Box(Modifier.kitMessageContent(face, tile).then(region)) {
+            if (holding && words != null) {
+                KitMessageSelection(words, heldAt, onDone = { holding = false }, Modifier.heldWordsFrame())
+            } else {
+                CompositionLocalProvider(LocalKitMessageFace provides face, content = content)
+            }
+        }
+    }
+}
+
+/** A held row's words sit where a reply's words do: the page gutter, the reading cap and a reply row's gap. */
+@Composable
+private fun Modifier.heldWordsFrame(): Modifier =
+    fillMaxWidth().widthIn(max = kitConversationCap()).padding(horizontal = Space.S4.dp, vertical = Space.S1.dp)
+
+/**
+ * A hold on the row: [onHold] gets where it landed (the row's own px) and the rest of that touch is the hold's, so the
+ * row's tap does not also open the menu. No semantics action: the menu's Select text is the hold's twin.
+ */
+@Composable
+private fun Modifier.messageHold(onHold: (Offset) -> Unit): Modifier {
+    val latest by rememberUpdatedState(onHold)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+            latest(held.position)
+            held.consume()
+            do {
+                val event = awaitPointerEvent()
+                event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
         }
     }
 }
@@ -75,10 +136,9 @@ public fun KitMessageActions(
  * menu opens on that face, then opens it. No hold: a hold belongs to the words' selection.
  */
 @Composable
-private fun Modifier.messageTap(label: String, onOpen: () -> Unit, face: KitMessageFace): Modifier {
+private fun Modifier.messageTap(label: String, onOpen: () -> Unit, face: KitMessageFace, placed: TapPlace): Modifier {
     val origin = LocalKitPressOrigin.current
     val observer = LocalKitTapObserver.current
-    val placed = remember { TapPlace() }
     return this
         .onPlaced { placed.coordinates = it }
         .pointerInput(placed) {
@@ -106,6 +166,9 @@ private fun Modifier.messageTap(label: String, onOpen: () -> Unit, face: KitMess
 private class TapPlace {
     var coordinates: LayoutCoordinates? = null
     var down: Offset? = null
+
+    /** [local] (the row's own px) in window px, as the held field reads the hold. */
+    fun window(local: Offset): Offset? = coordinates?.takeIf { it.isAttached }?.localToWindow(local)
 
     fun press(face: KitMessageFace): KitPress? {
         val c = coordinates?.takeIf { it.isAttached } ?: return null

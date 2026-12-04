@@ -147,6 +147,7 @@ import io.github.eslamasabry.oc.ui.kitchat.markdown.LocalKitFindMarks
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMdBlock
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMdReveal
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMdSource
+import io.github.eslamasabry.oc.ui.kitchat.markdown.kitMdPlainWords
 import io.github.eslamasabry.oc.ui.kitchat.transcript.KitSentFile
 import io.github.eslamasabry.oc.ui.kitchat.transcript.rememberKitSentFiles
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMdNest
@@ -1417,9 +1418,12 @@ private fun ChatRow(
             }
             val body: @Composable () -> Unit = {
                 if (onOpenMenu != null && listWords != null) {
+                    // Issue 163: a settled chunk's own words, selectable on a hold; none while it streams.
+                    val words = remember(row.key, row.text, row.live, row.kind) { heldWordsOf(row) }
                     KitMessageActions(
                         label = listWords.messageActions,
                         onOpen = { onOpenMenu(row.key) },
+                        words = words,
                     ) {
                         content()
                     }
@@ -1441,6 +1445,7 @@ private fun ChatRow(
                     KitMessageActions(
                         label = listWords.messageActions,
                         onOpen = { onOpenMenu(row.key) },
+                        words = remember(row.text) { CardAnswerDisplay.text(row.text) },
                     ) {
                         SentPromptBubble(row)
                     }
@@ -2165,6 +2170,14 @@ private fun RichBlock(
         }
     }
 }
+
+/** Issue 163: the words a held reply chunk offers for selection, as shown (no marks, no fences); null while live. */
+private fun heldWordsOf(row: BlockRow): String? =
+    when {
+        row.live -> null
+        row.kind == RowKind.Code -> FenceText.body(row.text)
+        else -> kitMdPlainWords(KitMdSource.blocks(row.key, row.text, false))
+    }
 
 private fun RowKind.toKit(): KitBlockKind =
     when (this) {
