@@ -2,6 +2,7 @@ package io.github.eslamasabry.oc.feature.preview.ui
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import io.github.eslamasabry.oc.feature.preview.presentation.DevPreviewActions
@@ -9,6 +10,7 @@ import io.github.eslamasabry.oc.feature.preview.presentation.DevPreviewUi
 import io.github.eslamasabry.oc.feature.preview.presentation.PagePhase
 import io.github.eslamasabry.oc.ui.kit.content.image.KitImageMarkup
 import io.github.eslamasabry.oc.ui.kit.foundation.KitLineAction
+import io.github.eslamasabry.oc.ui.kit.frame.LocalKitHeaderCapsule
 import io.github.eslamasabry.oc.ui.kit.modal.KitBackGuard
 import io.github.eslamasabry.oc.ui.kit.modal.KitMenuItem
 import io.github.eslamasabry.oc.ui.kit.state.KitNotice
@@ -75,13 +77,15 @@ internal fun PreviewMarkupOverlay(
     val active = picture != null && encoder != null
     KitBackGuard(enabled = active) { actions.pictureDrawn(null) }
     if (active) {
-        KitImageMarkup(
-            bytes = picture.bytes,
-            name = stringResource(Res.string.devPreviewPortTitle, state.port.toString()),
-            onResult = { actions.pictureDrawn(it?.bytes) },
-            encodePng = encoder,
-            modifier = Modifier.fillMaxSize(),
-            canSend = false,
-        )
+        CompositionLocalProvider(LocalKitHeaderCapsule provides true) {
+            KitImageMarkup(
+                bytes = picture.bytes,
+                name = stringResource(Res.string.devPreviewPortTitle, state.port.toString()),
+                onResult = { actions.pictureDrawn(it?.bytes) },
+                encodePng = encoder,
+                modifier = Modifier.fillMaxSize(),
+                canSend = false,
+            )
+        }
     }
 }
