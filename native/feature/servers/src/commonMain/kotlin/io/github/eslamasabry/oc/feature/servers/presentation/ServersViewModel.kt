@@ -516,6 +516,9 @@ public class ServersViewModel(
     private fun needsHttps(address: String): Boolean =
         (AddressRules.normalize(address) as? Outcome.Ok)?.value?.let(AddressRules::cleartextNeedsHttps) == true
 
+    private fun isTailnetAddress(address: String): Boolean =
+        (AddressRules.normalize(address) as? Outcome.Ok)?.value?.host?.let(AddressRules::isTailnet) == true
+
     @AssistedFactory
     @ManualViewModelAssistedFactoryKey
     @ContributesIntoMap(AppScope::class)

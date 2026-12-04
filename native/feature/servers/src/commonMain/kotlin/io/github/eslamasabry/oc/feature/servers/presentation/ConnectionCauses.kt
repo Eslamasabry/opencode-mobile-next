@@ -6,7 +6,6 @@ import io.github.eslamasabry.oc.core.common.NetworkWhy
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.RefusalReason
 import io.github.eslamasabry.oc.core.common.SignInWhy
-import io.github.eslamasabry.oc.core.security.AddressRules
 import kotlin.time.TimeMark
 
 /**
@@ -23,10 +22,6 @@ public data class ServerLastCheck(
     override fun toString(): String =
         "ServerLastCheck(step=$step, result=$result, latencyMs=$latencyMs)"
 }
-
-internal fun isTailnetAddress(address: String): Boolean =
-    (AddressRules.normalize(address) as? Outcome.Ok)?.value?.host?.let(AddressRules::isTailnet) ==
-        true
 
 internal fun networkCheckReason(why: NetworkWhy, tailnet: Boolean): ConnectionCheckReason =
     when (why) {

@@ -57,7 +57,6 @@ import io.github.eslamasabry.oc.ui.words.res.connectionCheckVersion
 import io.github.eslamasabry.oc.ui.words.res.connectionCheckVersionValue
 import io.github.eslamasabry.oc.ui.words.res.connectionCheckWaiting
 import io.github.eslamasabry.oc.ui.words.res.kitSheetClose
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -75,7 +74,7 @@ internal fun ConnectionCheckSheet(state: ConnectionCheckUi?, actions: ServersAct
                 for (step in ConnectionCheckStep.entries) {
                     val result = state.results.getValue(step)
                     KitRow(
-                        title = stringResource(stepTitleResource(step)),
+                        title = stepTitle(step),
                         supporting = checkWords(result, step),
                         supportingMaxLines = SUPPORTING_MAX_LINES,
                     )
@@ -92,14 +91,17 @@ internal fun ConnectionCheckSheet(state: ConnectionCheckUi?, actions: ServersAct
     }
 }
 
-private fun stepTitleResource(step: ConnectionCheckStep): StringResource =
-    when (step) {
-        ConnectionCheckStep.Address -> Res.string.connectionCheckAddress
-        ConnectionCheckStep.SignIn -> Res.string.connectionCheckSignIn
-        ConnectionCheckStep.Version -> Res.string.connectionCheckVersion
-        ConnectionCheckStep.LiveUpdates -> Res.string.connectionCheckLive
-        ConnectionCheckStep.Speed -> Res.string.connectionCheckSpeed
-    }
+@Composable
+private fun stepTitle(step: ConnectionCheckStep): String =
+    stringResource(
+        when (step) {
+            ConnectionCheckStep.Address -> Res.string.connectionCheckAddress
+            ConnectionCheckStep.SignIn -> Res.string.connectionCheckSignIn
+            ConnectionCheckStep.Version -> Res.string.connectionCheckVersion
+            ConnectionCheckStep.LiveUpdates -> Res.string.connectionCheckLive
+            ConnectionCheckStep.Speed -> Res.string.connectionCheckSpeed
+        }
+    )
 
 @Composable
 internal fun checkWords(result: ConnectionCheckResult, step: ConnectionCheckStep): String =
@@ -116,15 +118,12 @@ internal fun checkWords(result: ConnectionCheckResult, step: ConnectionCheckStep
             step == ConnectionCheckStep.Version &&
             !result.value.isNullOrBlank() ->
             stringResource(Res.string.connectionCheckVersionValue, result.value)
-        else -> stringResource(reasonResource(result.reason))
+        else -> stringResource(REASON_RESOURCES.getValue(result.reason))
     }
-
-private fun reasonResource(reason: ConnectionCheckReason): StringResource =
-    REASON_RESOURCES.getValue(reason)
 
 private const val SUPPORTING_MAX_LINES: Int = 6
 
-private val REASON_RESOURCES: Map<ConnectionCheckReason, StringResource> =
+private val REASON_RESOURCES =
     mapOf(
         ConnectionCheckReason.Ok to Res.string.connectionCheckPassed,
         ConnectionCheckReason.Unreachable to Res.string.connectionCheckUnreachable,
