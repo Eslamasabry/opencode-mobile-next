@@ -302,6 +302,6 @@ class ChatTipWordingTest {
         const val PROMPT = "Show me the docs"
         const val REPLY = "The guide lives in the docs folder."
         const val START_TIP = "Type / for commands. Tap a message for its menu. Hold text to select it."
-        const val DETAILS_TIP = "Tap a reply or More, then Details. Hold text to select it."
+        const val DETAILS_TIP = "Tap a message, then Details, to see its model and timing. Hold text to select it."
     }
 }
