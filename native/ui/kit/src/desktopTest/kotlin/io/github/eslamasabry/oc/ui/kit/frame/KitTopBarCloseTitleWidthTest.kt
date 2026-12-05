@@ -10,6 +10,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.Density
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
@@ -53,12 +54,20 @@ class KitTopBarCloseTitleWidthTest {
     fun `B-KIT-029 a long title beside Close stays one line in the header capsule`() =
         everyCase("width-long-capsule") { density, scale -> longCapsuleTitle(density, scale) }
 
+    @Test
+    fun `B-KIT-029 an English title that fits in an Arabic Close bar keeps its first letter where it was`() =
+        everyCase("mixed-english-in-arabic", listOf(1f)) { density, _ -> mixedTitle(density, "ar", ENGLISH) }
+
+    @Test
+    fun `B-KIT-029 an Arabic title that fits in an English Close bar keeps its first letter where it was`() =
+        everyCase("mixed-arabic-in-english", listOf(1f)) { density, _ -> mixedTitle(density, "en", ARABIC) }
+
     /** One case's measures, and whether it held. */
     private class Case(val line: String, val ok: Boolean)
 
     /** Runs [check] at every density and text scale, writes each case's measures, and fails on any that broke. */
-    private fun everyCase(name: String, check: (Float, Float) -> Case) {
-        val cases = DENSITIES.flatMap { density -> SCALES.map { scale -> check(density, scale) } }
+    private fun everyCase(name: String, scales: List<Float> = SCALES, check: (Float, Float) -> Case) {
+        val cases = DENSITIES.flatMap { density -> scales.map { scale -> check(density, scale) } }
         File(OUT.also(File::mkdirs), "$name.txt").writeText(cases.joinToString("") { "${it.line}\n" })
         val failed = cases.filterNot { it.ok }
         assertTrue(failed.isEmpty(), "$name: " + failed.joinToString("; ") { it.line })
@@ -93,6 +102,41 @@ class KitTopBarCloseTitleWidthTest {
         return case
     }
 
+    /**
+     * A tappable title in the other direction than its bar, as written (no isolates), at text 1.0 where it fits. Its
+     * first letter, in window coordinates, sits as far from the chevron as the bar's 4 dp step plus the letter's own
+     * offset from its paragraph's starting edge: where the original title box put it.
+     */
+    private fun mixedTitle(density: Float, locale: String, title: String): Case {
+        var case = Case("", false)
+        runDesktopComposeUiTest(px(W, density), px(H, density)) {
+            setContent {
+                CloseBar(density, 1f, capsule = false, title = title, tappable = true, mixedIn = locale)
+            }
+            waitForIdle()
+            val layout = titleLayout()
+            val words = bounds(TITLE_TAG)
+            val chevron = bounds(CHEVRON_TAG)
+            val letter = layout.getBoundingBox(0)
+            val rtlWords = layout.getParagraphDirection(0) == ResolvedTextDirection.Rtl
+            // The letter's own offset from its paragraph's starting edge (left for LTR words, right for RTL ones).
+            val offset = if (rtlWords) layout.size.width - letter.right else letter.left
+            // An RTL bar puts the chevron left of the title, an LTR bar right of it.
+            val distance =
+                if (locale == "ar") words.left + letter.left - chevron.right
+                else chevron.left - (words.left + letter.right)
+            val step = (STEP_DP * density).roundToInt()
+            val held = whole(layout) && abs(distance - (step + offset)) <= 1f
+            val first = dp((if (rtlWords) words.left + letter.right else words.left + letter.left) / density)
+            case = Case(
+                "${seen(layout, density, 1f)} first letter at x $first dp, ${dp(distance / density)} dp from the " +
+                    "chevron (original ${dp((step + offset) / density)} dp)",
+                held,
+            )
+        }
+        return case
+    }
+
     private fun longPlainTitle(density: Float, scale: Float): Case {
         var case = Case("", false)
         runDesktopComposeUiTest(px(W, density), px(H, density)) {
@@ -119,13 +163,21 @@ class KitTopBarCloseTitleWidthTest {
 
     /** The draw-on-picture editor's bar: the picture's name, its line under it, and Close; no actions. */
     @Composable
-    private fun CloseBar(density: Float, scale: Float, capsule: Boolean, title: String, tappable: Boolean = false) {
+    private fun CloseBar(
+        density: Float,
+        scale: Float,
+        capsule: Boolean,
+        title: String,
+        tappable: Boolean = false,
+        // A mixed-direction scene: the bar's locale, and the title exactly as written (no isolates).
+        mixedIn: String? = null,
+    ) {
         CompositionLocalProvider(LocalDensity provides Density(density, scale)) {
-            KitTheme(KitAppearance(motion = MotionLevel.Off), FakeKitPlatform(), "en", stillFrame = true) {
+            KitTheme(KitAppearance(motion = MotionLevel.Off), FakeKitPlatform(), mixedIn ?: "en", stillFrame = true) {
                 InWindow(W, H) {
                     val bar: @Composable () -> Unit = {
                         KitTopBar(
-                            KitBidi.auto(title),
+                            if (mixedIn == null) KitBidi.auto(title) else title,
                             subtitle = "Draw on the picture",
                             exit = KitTopBarExit.Close,
                             exitLabel = "Close",
@@ -184,6 +236,8 @@ class KitTopBarCloseTitleWidthTest {
         const val MAX_GAP_DP = 16f
         const val HALF_PX = 0.5f
         const val SHORT = "Port 5173"
+        const val ENGLISH = "Port 5173"
+        const val ARABIC = "المنفذ 5173"
         const val LONG =
             "Port 5173 is the local development server of the web app that runs on this phone, with a picture to " +
                 "draw on"
