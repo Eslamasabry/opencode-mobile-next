@@ -16,8 +16,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|path| OpenOptions::new().create(true).append(true).open(path)).transpose()?;
     let hold_final = trace_path.as_ref().map(|path| path.with_file_name("hold-final"));
     if let Some(file) = &mut trace {
+        let configured_arg = args.next().and_then(|arg| arg.into_string().ok());
         writeln!(file, "{}", json!({"event": "spawn", "pid": std::process::id(),
-            "cwd": std::env::current_dir()?, "arg": args.next()}))?;
+            "cwd": std::env::current_dir()?, "arg": configured_arg}))?;
     }
     let mut output = io::stdout().lock();
     let mut turn = None;
