@@ -76,7 +76,7 @@ class KitTopBarCloseTitleWidthTest {
     private fun shortTitle(density: Float, scale: Float, capsule: Boolean): Case {
         var case = Case("", false)
         runDesktopComposeUiTest(px(W, density), px(H, density)) {
-            setContent { CloseBar(density, scale, capsule, SHORT) }
+            setContent { CloseBar(density, scale, SHORT, Look(capsule = capsule)) }
             waitForIdle()
             val layout = titleLayout()
             case = Case(seen(layout, density, scale), whole(layout))
@@ -87,7 +87,7 @@ class KitTopBarCloseTitleWidthTest {
     private fun chevronTitle(density: Float, scale: Float): Case {
         var case = Case("", false)
         runDesktopComposeUiTest(px(W, density), px(H, density)) {
-            setContent { CloseBar(density, scale, capsule = false, title = SHORT, tappable = true) }
+            setContent { CloseBar(density, scale, SHORT, Look(tappable = true)) }
             waitForIdle()
             val layout = titleLayout()
             // Where the chevron always sat: the row's 4 dp step after the title's box, as wide as its measured words.
@@ -111,7 +111,7 @@ class KitTopBarCloseTitleWidthTest {
         var case = Case("", false)
         runDesktopComposeUiTest(px(W, density), px(H, density)) {
             setContent {
-                CloseBar(density, 1f, capsule = false, title = title, tappable = true, mixedIn = locale)
+                CloseBar(density, 1f, title, Look(tappable = true, mixedIn = locale))
             }
             waitForIdle()
             val layout = titleLayout()
@@ -140,7 +140,7 @@ class KitTopBarCloseTitleWidthTest {
     private fun longPlainTitle(density: Float, scale: Float): Case {
         var case = Case("", false)
         runDesktopComposeUiTest(px(W, density), px(H, density)) {
-            setContent { CloseBar(density, scale, capsule = false, title = LONG) }
+            setContent { CloseBar(density, scale, LONG) }
             waitForIdle()
             val layout = titleLayout()
             val gapDp = (bounds(EXIT_TAG).left - bounds(TITLE_TAG).right) / density
@@ -153,7 +153,7 @@ class KitTopBarCloseTitleWidthTest {
     private fun longCapsuleTitle(density: Float, scale: Float): Case {
         var case = Case("", false)
         runDesktopComposeUiTest(px(W, density), px(H, density)) {
-            setContent { CloseBar(density, scale, capsule = true, title = LONG) }
+            setContent { CloseBar(density, scale, LONG, Look(capsule = true)) }
             waitForIdle()
             val layout = titleLayout()
             case = Case(seen(layout, density, scale), layout.lineCount == 1)
@@ -161,17 +161,18 @@ class KitTopBarCloseTitleWidthTest {
         return case
     }
 
+    /**
+     * How a scene's bar differs from the plain one: in the header capsule, a tappable (switcher) title, or a
+     * mixed-direction scene ([mixedIn]: the bar's locale, the title exactly as written, without isolates).
+     */
+    private data class Look(val capsule: Boolean = false, val tappable: Boolean = false, val mixedIn: String? = null)
+
     /** The draw-on-picture editor's bar: the picture's name, its line under it, and Close; no actions. */
     @Composable
-    private fun CloseBar(
-        density: Float,
-        scale: Float,
-        capsule: Boolean,
-        title: String,
-        tappable: Boolean = false,
-        // A mixed-direction scene: the bar's locale, and the title exactly as written (no isolates).
-        mixedIn: String? = null,
-    ) {
+    private fun CloseBar(density: Float, scale: Float, title: String, look: Look = Look()) {
+        val capsule = look.capsule
+        val tappable = look.tappable
+        val mixedIn = look.mixedIn
         CompositionLocalProvider(LocalDensity provides Density(density, scale)) {
             KitTheme(KitAppearance(motion = MotionLevel.Off), FakeKitPlatform(), mixedIn ?: "en", stillFrame = true) {
                 InWindow(W, H) {
