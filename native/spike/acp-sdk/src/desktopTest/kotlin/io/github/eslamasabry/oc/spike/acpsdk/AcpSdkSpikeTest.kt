@@ -19,19 +19,31 @@ class AcpSdkSpikeTest {
     }
 
     @Test
-    fun `SDK resolves the app library pins and both POMs declare Apache 2_0`() {
-        val versions = System.getProperty("acp.spike.versions").orEmpty()
+    fun `SDK resolves the app Kotlin and serialization pins`() {
+        assertResolvedVersion("kotlin-stdlib", "2.4.21")
+        assertResolvedVersion("kotlinx-serialization", "1.12.0")
+    }
+
+    @Test
+    fun `SDK resolves the app Ktor pin`() {
+        val model = sdkClasses().firstOrNull { it.endsWith(".SessionUpdate") }
+        assertResolvedVersion("ktor-", "3.6.1", "model=$model")
+    }
+
+    @Test
+    fun `Both SDK Maven POMs declare Apache 2_0`() {
         val licences = sdkLicences()
-        val modelType = sdkClasses().firstOrNull { it.endsWith(".SessionUpdate") }
-        val libraryPins = mapOf("kotlin-stdlib" to "2.4.21", "kotlinx-serialization" to "1.12.0", "ktor-" to "3.6.1")
-        val matchingVersions = libraryPins.all { (library, pin) ->
-            val edges = versions.split(',').filter { it.substringAfter(" -> ").startsWith(library) }
-            edges.isNotEmpty() && edges.all { it.endsWith(" -> $pin") }
-        }
         val apachePoms = licences.size == 2 && licences.values.all { tags ->
             tags.any { it.contains("apache.org/licenses/LICENSE-2.0") || it.contains("Apache-2.0") }
         }
-        assertTrue(matchingVersions && apachePoms, "versions=$versions; licence=$licences; model=$modelType")
+        assertTrue(apachePoms, "POM licences: $licences")
+    }
+
+    private fun assertResolvedVersion(library: String, pin: String, context: String = "") {
+        val edges = System.getProperty("acp.spike.versions").orEmpty().split(',')
+            .filter { it.substringAfter(" -> ").startsWith(library) }
+        val versions = edges.map { it.substringAfter(" -> ").substringAfter(' ') }.toSortedSet()
+        assertTrue(edges.isNotEmpty() && edges.all { it.endsWith(" -> $pin") }, "$library $versions $context")
     }
 
     @Test
