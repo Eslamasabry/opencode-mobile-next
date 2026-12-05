@@ -149,7 +149,7 @@
     <string name="chatStartChangeCount__eq2">%1$d件の変更</string>
     <string name="chatStartLooking">フォルダを確認しています…</string>
     <string name="chatStartServerFolder">サーバーのフォルダ</string>
-    <string name="chatStartTip">/ を入力するとコマンド · メッセージを長押しすると操作</string>
+    <string name="chatStartTip">コマンドは / を入力。メッセージはタップでメニューを開き、テキストは長押しで選択できます。</string>
     <string name="chatLoadFailedBody">失われたものはありません。OpenCodeが応答したら、もう一度お試しください。</string>
     <string name="chatSendFailed">メッセージを送信できませんでした</string>
     <string name="chatSendFailedKept">入力欄に戻してあります。</string>
