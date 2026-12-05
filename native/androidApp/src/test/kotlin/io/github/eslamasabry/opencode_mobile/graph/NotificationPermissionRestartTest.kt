@@ -7,6 +7,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.res.Resources
 import android.os.Looper
 import dev.zacsweers.metro.createGraphFactory
 import io.github.eslamasabry.oc.android.notifications.AlertKeys
@@ -52,7 +53,9 @@ import io.github.eslamasabry.oc.feature.background.presentation.PauseFacts
 import io.github.eslamasabry.oc.feature.background.presentation.PauseReason
 import io.github.eslamasabry.oc.feature.chat.world.ChatGraphAccessors
 import io.github.eslamasabry.opencode_mobile.BackgroundConnectionService
+import io.github.eslamasabry.opencode_mobile.release.RepoFiles
 import java.util.concurrent.CopyOnWriteArrayList
+import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 import kotlin.test.Test
@@ -85,9 +88,127 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.shadows.ShadowResources
+import org.robolectric.util.reflector.Direct
+import org.robolectric.util.reflector.ForType
+import org.robolectric.util.reflector.Reflector.reflector
+import org.w3c.dom.Element
+
+/**
+ * The app's unit tests run without Android resources, so this class reads the shade's English copy from the
+ * checked-in values XML (notifications, widgets, background). Every Resources instance gets it, the configuration
+ * contexts of NotifyWords and the service included; an id it does not hold goes to the real lookup and fails visibly.
+ */
+@Implements(Resources::class)
+class EnglishCopyResources : ShadowResources() {
+    @RealObject private lateinit var real: Resources
+
+    @Implementation
+    protected fun getText(id: Int): CharSequence =
+        EnglishCopy.strings[id] ?: reflector(DirectResources::class.java, real).getText(id)
+
+    @Implementation
+    protected fun getQuantityText(id: Int, quantity: Int): CharSequence =
+        EnglishCopy.plurals[id]?.let { it[if (quantity == 1) "one" else "other"] ?: it["other"] }
+            ?: reflector(DirectResources::class.java, real).getQuantityText(id, quantity)
+}
+
+@ForType(Resources::class)
+interface DirectResources {
+    @Direct
+    fun getText(id: Int): CharSequence
+
+    @Direct
+    fun getQuantityText(id: Int, quantity: Int): CharSequence
+}
+
+private object EnglishCopy {
+    private val modules =
+        listOf(
+            "android/notifications" to "io.github.eslamasabry.oc.android.notifications.R",
+            "android/widgets" to "io.github.eslamasabry.oc.android.widgets.R",
+            "android/background" to "io.github.eslamasabry.oc.android.background.R",
+        )
+    val strings = mutableMapOf<Int, String>()
+    val plurals = mutableMapOf<Int, Map<String, String>>()
+
+    init {
+        val parser = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+        for ((folder, rClass) in modules) {
+            val texts = mutableMapOf<String, String>()
+            val quantities = mutableMapOf<String, Map<String, String>>()
+            val files = RepoFiles.native("$folder/src/main/res/values").listFiles().orEmpty()
+            for (file in files.filter { it.name.endsWith(".xml") }) {
+                val nodes = parser.parse(file).documentElement.childNodes
+                for (index in 0 until nodes.length) {
+                    val node = nodes.item(index) as? Element ?: continue
+                    val name = node.getAttribute("name")
+                    when (node.tagName) {
+                        "string" -> texts[name] = unescape(node.textContent)
+                        "plurals" -> quantities[name] = items(node)
+                    }
+                }
+            }
+            ids(rClass, "string").forEach { (name, id) -> texts[name]?.let { strings[id] = it } }
+            ids(rClass, "plurals").forEach { (name, id) -> quantities[name]?.let { plurals[id] = it } }
+        }
+    }
+
+    private fun items(node: Element): Map<String, String> {
+        val items = node.getElementsByTagName("item")
+        return (0 until items.length).associate {
+            val item = items.item(it) as Element
+            item.getAttribute("quantity") to unescape(item.textContent)
+        }
+    }
+
+    private fun ids(rClass: String, type: String): List<Pair<String, Int>> =
+        try {
+            Class.forName("$rClass\$$type").fields.map { it.name to it.getInt(null) }
+        } catch (_: ClassNotFoundException) {
+            emptyList()
+        }
+
+    /** Android's own reading of a values string: outer quotes keep spaces, a backslash escapes one character. */
+    private fun unescape(raw: String): String {
+        val trimmed = raw.trim()
+        val text =
+            if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+                trimmed.substring(1, trimmed.length - 1)
+            } else {
+                trimmed.replace(Regex("\\s+"), " ")
+            }
+        val out = StringBuilder()
+        var index = 0
+        while (index < text.length) {
+            val char = text[index]
+            if (char == '\\' && index + 1 < text.length) {
+                out.append(
+                    when (val next = text[index + 1]) {
+                        'n' -> '\n'
+                        't' -> '\t'
+                        else -> next
+                    }
+                )
+                index += 2
+            } else {
+                out.append(char)
+                index++
+            }
+        }
+        return out.toString()
+    }
+}
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [30], application = NotificationPermissionRestartTest.TestApplication::class)
+@Config(
+    sdk = [30],
+    application = NotificationPermissionRestartTest.TestApplication::class,
+    shadows = [EnglishCopyResources::class],
+)
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class NotificationPermissionRestartTest {
     class TestApplication : Application(), GraphOwner {
