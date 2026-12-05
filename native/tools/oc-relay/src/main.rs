@@ -22,7 +22,7 @@ fn run() -> Result<(), &'static str> {
         println!("{USAGE}");
         return Ok(());
     };
-    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()
         .map_err(|_| "Cannot start the relay runtime")?;
     runtime.block_on(relay::run(options))
 }

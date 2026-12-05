@@ -94,7 +94,7 @@ async fn read_stdout(stdout: ChildStdout, session: Arc<Session>) -> io::Result<(
             return Ok(());
         }
         if line.len() as u64 == limit && !line.ends_with(b"\n") {
-            reader.skip_until(b'\n').await?;
+            discard_line(&mut reader).await?;
             eprintln!("oc-relay discarded an oversized line from agent stdout");
             continue;
         }
@@ -106,6 +106,18 @@ async fn read_stdout(stdout: ChildStdout, session: Arc<Session>) -> io::Result<(
             session.publish(raw, &json);
         } else {
             eprintln!("oc-relay discarded a non-JSON line from agent stdout");
+        }
+    }
+}
+
+async fn discard_line(reader: &mut BufReader<ChildStdout>) -> io::Result<()> {
+    loop {
+        let buffer = reader.fill_buf().await?;
+        let newline = buffer.iter().position(|byte| *byte == b'\n');
+        let count = newline.map_or(buffer.len(), |index| index + 1);
+        reader.consume(count);
+        if newline.is_some() || count == 0 {
+            return Ok(());
         }
     }
 }

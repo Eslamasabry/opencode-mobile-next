@@ -32,8 +32,7 @@ pub async fn serve(mut socket: WebSocket, mut attachment: Attachment) {
                     break;
                 }
             }
-            changed = exit.wait_for(Option::is_some) => {
-                let code = changed.ok().and_then(|value| *value);
+            code = async { exit.wait_for(Option::is_some).await.ok().and_then(|value| *value) } => {
                 if let Some(code) = code {
                     finish(&mut socket, &mut attachment, code).await;
                 }
