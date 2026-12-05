@@ -7,6 +7,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Resources
 import android.os.Looper
 import dev.zacsweers.metro.createGraphFactory
@@ -53,6 +54,7 @@ import io.github.eslamasabry.oc.feature.background.presentation.PauseFacts
 import io.github.eslamasabry.oc.feature.background.presentation.PauseReason
 import io.github.eslamasabry.oc.feature.chat.world.ChatGraphAccessors
 import io.github.eslamasabry.opencode_mobile.BackgroundConnectionService
+import io.github.eslamasabry.opencode_mobile.CodingActionReceiver
 import io.github.eslamasabry.opencode_mobile.release.RepoFiles
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.xml.parsers.DocumentBuilderFactory
@@ -507,6 +509,17 @@ class NotificationPermissionRestartTest {
     private class Phone {
         private val app = RuntimeEnvironment.getApplication() as TestApplication
         private val manager = app.getSystemService(NotificationManager::class.java)
+
+        init {
+            // App unit tests run without the merged manifest: the system's delivery of a decision button reaches the
+            // real manifest receiver through the same action and `opencode:` data the manifest entry matches.
+            val decisions =
+                IntentFilter().apply {
+                    for (decision in listOf("allow", "deny")) addAction("${FrozenExtras.ACTION_CODING_ALERT}.$decision")
+                    addDataScheme("opencode")
+                }
+            app.registerReceiver(CodingActionReceiver(), decisions)
+        }
         private var graph: AndroidAppGraph? = null
         private var serviceInstance: BackgroundConnectionService? = null
         private val service: BackgroundConnectionService
