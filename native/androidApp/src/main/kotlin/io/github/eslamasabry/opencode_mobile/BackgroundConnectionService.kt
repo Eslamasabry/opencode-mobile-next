@@ -287,10 +287,8 @@ class BackgroundConnectionService : Service() {
          * receiver; false leaves any other tap (and a refused start) to the receiver's own path.
          */
         fun startShadePermission(context: Context, intent: Intent): Boolean {
-            val tap = ShadeTap.read(intent) ?: return false
-            if (tap.kind != AlertKind.Permission) return false
-            if (tap.decision != ShadeDecision.Allow && tap.decision != ShadeDecision.Deny) return false
-            if (tap.actionToken.isBlank() || tap.profileId.isBlank() || tap.requestId.isBlank()) return false
+            val tap = ShadeTap.read(intent)
+            if (tap == null || !answerable(tap)) return false
             val start =
                 Intent(context, BackgroundConnectionService::class.java)
                     .setAction(ACTION_SHADE_PERMISSION)
@@ -304,6 +302,14 @@ class BackgroundConnectionService : Service() {
                 false
             }
         }
+
+        /** Only a permission's own Allow once or Deny that names its post, profile and request. */
+        private fun answerable(tap: ShadeTap): Boolean =
+            tap.kind == AlertKind.Permission &&
+                (tap.decision == ShadeDecision.Allow || tap.decision == ShadeDecision.Deny) &&
+                tap.actionToken.isNotBlank() &&
+                tap.profileId.isNotBlank() &&
+                tap.requestId.isNotBlank()
     }
 
     private fun hasLiveOwner(): Boolean =

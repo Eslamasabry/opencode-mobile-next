@@ -192,15 +192,14 @@ class NotificationPermissionTaps(private val stores: PreviewStores) {
             val decisions = list?.let { (0 until it.length()).map { index -> it.opt(index) as? String } }
             val values = REQUIRED.map(::field)
             if (decisions == null || decisions.any { it == null } || values.any { it == null }) return null
-            val (key, token, profile, fingerprint, session) = values.filterNotNull()
             return PermissionTapRecord(
-                    key = key,
-                    token = token,
-                    profile = profile,
-                    fingerprint = fingerprint,
+                    key = values[0].orEmpty(),
+                    token = values[1].orEmpty(),
+                    profile = values[2].orEmpty(),
+                    fingerprint = values[3].orEmpty(),
                     directory = field("directory"),
                     workspace = field("workspace"),
-                    session = session,
+                    session = values[4].orEmpty(),
                     request = values[5].orEmpty(),
                     digest = values[6].orEmpty(),
                     decisions = decisions.filterNotNull().toSet(),
