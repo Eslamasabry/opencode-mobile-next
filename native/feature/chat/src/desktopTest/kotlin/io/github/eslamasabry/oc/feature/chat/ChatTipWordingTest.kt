@@ -17,10 +17,15 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.eslamasabry.oc.core.data.kv.FlutterPrefsCodec
 import io.github.eslamasabry.oc.core.data.kv.InMemoryPrefsBackend
 import io.github.eslamasabry.oc.core.data.kv.JavaListDecoder
@@ -29,6 +34,7 @@ import io.github.eslamasabry.oc.core.data.lane.DefaultWriterLanes
 import io.github.eslamasabry.oc.core.data.migration.StateMigrationGate
 import io.github.eslamasabry.oc.core.security.Redactor
 import io.github.eslamasabry.oc.engine.composer.phrases.StarterKind
+import io.github.eslamasabry.oc.engine.settings.teaching.TeachingIds
 import io.github.eslamasabry.oc.engine.settings.teaching.TeachingSource
 import io.github.eslamasabry.oc.engine.settings.teaching.TipController
 import io.github.eslamasabry.oc.engine.transcript.state.TranscriptRow
@@ -163,27 +169,38 @@ class ChatTipWordingTest {
                 phase = ChatPhase.Live,
                 rows = rows.toList().asReversed().toPersistentList(),
             )
-        val source = teaching()
+        val controller = teachingController()
+        val source = TeachingSource { controller }
+        val lifecycle = ResumedLifecycleOwner()
+        mainClock.autoAdvance = false
         setContent {
             Scene(scale) {
-                MessageTeachingScope(source = source, eligible = true, blocked = false) {
-                    KitSheetHost {
-                        ChatScreen(state, actions, composer, facts = completedReplyFacts)
+                CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+                    MessageTeachingScope(source = source, eligible = true, blocked = false) {
+                        KitSheetHost {
+                            ChatScreen(state, actions, composer, facts = completedReplyFacts)
+                        }
                     }
                 }
             }
         }
+        // Let the teaching scope and the footer settle within the tip's four-second display window.
+        mainClock.advanceTimeBy(500)
         waitForIdle()
+        onNodeWithTag("chat-turn-footer", useUnmergedTree = true).assertIsDisplayed()
+        assertTrue(controller.isActive(TeachingIds.MessageDetails), "the Details teaching slot is active")
     }
 
     /** Captures the page, then proves the tip's visible words and that nothing of them is cut. */
     private fun KitUiTest.prove(tag: String, expected: String, picture: String) {
+        val matching = onAllNodes(hasTestTag(tag), useUnmergedTree = true)
+        waitUntil("the $picture tip is present", 2_000) { matching.fetchSemanticsNodes().size == 1 }
         val tip = onNodeWithTag(tag, useUnmergedTree = true)
         tip.assertIsDisplayed()
         val node = tip.fetchSemanticsNode()
         val shown = node.words()
         shoot(picture)
-        assertEquals(expected, shown, "$picture: the tip's visible words")
+        assertEquals(expected, shown, "Visible tip: $shown")
         whole(tip, node, picture)
     }
 
@@ -210,6 +227,7 @@ class ChatTipWordingTest {
         }
         val bounds = tip.getUnclippedBoundsInRoot()
         assertTrue(bounds.left.value >= 0 && bounds.right.value <= WIDTH, "$what: inside the 360 dp screen")
+        assertTrue(bounds.top.value >= 0 && bounds.bottom.value <= HEIGHT, "$what: inside the 800 dp screen")
     }
 
     /** Every node under this one that lays its own words out. */
@@ -223,7 +241,7 @@ class ChatTipWordingTest {
         wordNodes().flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.joinToString("") { it.text }
 
     /** A fresh teaching controller over preferences held in memory. */
-    private fun teaching(): TeachingSource {
+    private fun teachingController(): TipController {
         val store =
             PrefsKeyValueStore(
                 InMemoryPrefsBackend(),
@@ -232,8 +250,12 @@ class ChatTipWordingTest {
                 Dispatchers.Unconfined,
             )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val controller = TipController(store, DefaultWriterLanes(), FixedClock, scope)
-        return TeachingSource { controller }
+        return TipController(store, DefaultWriterLanes(), FixedClock, scope)
+    }
+
+    private class ResumedLifecycleOwner : LifecycleOwner {
+        override val lifecycle: Lifecycle =
+            LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
     }
 
     private object FixedClock : Clock {
