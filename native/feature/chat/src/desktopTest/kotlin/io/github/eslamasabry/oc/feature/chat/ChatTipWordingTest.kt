@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.LocalDensity
@@ -172,11 +175,11 @@ class ChatTipWordingTest {
         val controller = teachingController()
         val source = TeachingSource { controller }
         val lifecycle = ResumedLifecycleOwner()
-        mainClock.autoAdvance = false
+        var eligible by mutableStateOf(false)
         setContent {
             Scene(scale) {
                 CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
-                    MessageTeachingScope(source = source, eligible = true, blocked = false) {
+                    MessageTeachingScope(source = source, eligible = eligible, blocked = false) {
                         KitSheetHost {
                             ChatScreen(state, actions, composer, facts = completedReplyFacts)
                         }
@@ -184,11 +187,14 @@ class ChatTipWordingTest {
                 }
             }
         }
-        // Let the teaching scope and the footer settle within the tip's four-second display window.
-        mainClock.advanceTimeBy(500)
         waitForIdle()
         onNodeWithTag("chat-turn-footer", useUnmergedTree = true).assertIsDisplayed()
-        assertTrue(controller.isActive(TeachingIds.MessageDetails), "the Details teaching slot is active")
+        // Let the scope load its controller before the completed reply becomes eligible for teaching.
+        mainClock.autoAdvance = false
+        runOnUiThread { eligible = true }
+        mainClock.advanceTimeUntil(1_000) { controller.isActive(TeachingIds.MessageDetails) }
+        // Draw the in-window bubble within its four-second display window.
+        mainClock.advanceTimeBy(250)
     }
 
     /** Captures the page, then proves the tip's visible words and that nothing of them is cut. */
