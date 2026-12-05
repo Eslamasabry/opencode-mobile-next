@@ -631,13 +631,13 @@ internal class TranscriptModel(
         }
         val hasFooter = finished && lastAssistant != null
         if (hasFooter) rows += buildFooterRow(turnId, lastAssistant!!)
-        val fileAnchor = fileAnchorOf(turnId, hasFooter, rows)
+        val fileAnchor = TurnPatchOps.fileAnchorOf(turnId, hasFooter, rows)
         return TurnEntry(
             turnId,
             members,
             LongArray(members.size) { members[it].version },
             rows,
-            resolveSearch(rawSearch, fileAnchor),
+            TurnPatchOps.resolveSearch(rawSearch, fileAnchor),
         )
     }
 
@@ -898,7 +898,8 @@ internal class TranscriptModel(
             footerRow = footer
             if (work != null && firstToolMsgIdx >= 0) {
                 val slot = slots[firstToolMsgIdx]
-                slot.publishedRows = composeWithWork(slot.built.rows, slot.built.tools.firstRowOffset, work)
+                slot.publishedRows =
+                    TurnPatchOps.composeWithWork(slot.built.rows, slot.built.tools.firstRowOffset, work)
             }
             val listB = prefix.list.builder()
             val posB = prefix.positions.builder()
@@ -926,7 +927,7 @@ internal class TranscriptModel(
             val searchB = prefix.search.builder()
             var anySearch = false
             for (i in slots.indices) {
-                val resolved = resolveSearch(slots[i].built.rawSearch, fileAnchor)
+                val resolved = TurnPatchOps.resolveSearch(slots[i].built.rawSearch, fileAnchor)
                 slots[i].search = resolved
                 searchCounts.append(resolved.size)
                 if (resolved.isNotEmpty()) {
@@ -950,8 +951,8 @@ internal class TranscriptModel(
             if (!runChanged && !msgsChanged) return
             cachedFinished = finished
             cachedInterrupted = interrupted
-            val dirtySet = collectExistingDirty(dirty, oldCount, finishedChanged, liveMsgIndices)
-            val existingDirty = sortedIndices(dirtySet)
+            val dirtySet = TurnPatchOps.collectExistingDirty(dirty, oldCount, finishedChanged, liveMsgIndices)
+            val existingDirty = TurnPatchOps.sortedIndices(dirtySet)
             val oldFirstTool = firstToolMsgIdx
             val oldWork = workRow
             var rescanFirstTool = false
@@ -1028,8 +1029,8 @@ internal class TranscriptModel(
             }
             val workOwnerMoved = edges.oldFirstTool != firstToolMsgIdx
             val workChanged = edges.oldWork !== edges.newWork
-            val workOwnerDirty = isWorkOwnerDirty(firstToolMsgIdx, edges.oldCount, dirtySet)
-            val workInPlace = canReplaceWorkInPlace(workOwnerMoved, workChanged, workOwnerDirty, edges)
+            val workOwnerDirty = TurnPatchOps.isWorkOwnerDirty(firstToolMsgIdx, edges.oldCount, dirtySet)
+            val workInPlace = TurnPatchOps.canReplaceWorkInPlace(workOwnerMoved, workChanged, workOwnerDirty, edges)
             val skipOldOwner =
                 if (workOwnerMoved && edges.oldFirstTool >= 0) {
                     // Remove old WorkLineRow before inserting the new one so pos["work:$turnId"] never collides.
@@ -1040,7 +1041,7 @@ internal class TranscriptModel(
                 }
             val workNeedsSlot = workOwnerMoved || (workChanged && !workInPlace)
             val extraWork = if (workNeedsSlot && firstToolMsgIdx >= 0) firstToolMsgIdx else -1
-            val toPatch = collectRowPatchIndices(existingDirty, edges.oldCount, slots.size, extraWork)
+            val toPatch = TurnPatchOps.collectRowPatchIndices(existingDirty, edges.oldCount, slots.size, extraWork)
             for (i in toPatch) {
                 if (i == skipOldOwner) continue
                 spliceSlot(buf, i, publishedRowsFor(i, edges.newWork))
@@ -1060,7 +1061,7 @@ internal class TranscriptModel(
         private fun publishedRowsFor(i: Int, newWork: WorkLineRow?): List<TranscriptRow> {
             val slot = slots[i]
             return if (i == firstToolMsgIdx && newWork != null) {
-                composeWithWork(slot.built.rows, slot.built.tools.firstRowOffset, newWork)
+                TurnPatchOps.composeWithWork(slot.built.rows, slot.built.tools.firstRowOffset, newWork)
             } else {
                 slot.built.rows
             }
@@ -1079,16 +1080,16 @@ internal class TranscriptModel(
             val anchorChanged = newAnchor != fileAnchor
             fileAnchor = newAnchor
             val extra = if (anchorChanged) fileMsgIndices else emptySet()
-            val indices = collectSearchPatchIndices(existingDirty, oldCount, slots.size, extra)
+            val indices = TurnPatchOps.collectSearchPatchIndices(existingDirty, oldCount, slots.size, extra)
             if (indices.isEmpty()) return
             var searchB: PersistentList.Builder<SearchText>? = null
             for (i in indices) {
                 val slot = slots[i]
-                val resolved = resolveSearch(slot.built.rawSearch, fileAnchor)
+                val resolved = TurnPatchOps.resolveSearch(slot.built.rawSearch, fileAnchor)
                 if (slot.search != resolved) {
                     val builder = searchB ?: fullSearch.builder().also { searchB = it }
                     val at = prefix.search.size + searchCounts.sumBefore(i)
-                    spliceSearch(builder, at, slot.search, resolved)
+                    TurnPatchOps.spliceSearch(builder, at, slot.search, resolved)
                     slot.search = resolved
                     searchCounts.set(i, resolved.size)
                 }
@@ -1480,122 +1481,124 @@ private class PrefixCounts {
     }
 }
 
-private fun fileAnchorOf(turnId: String, hasFooter: Boolean, rows: List<TranscriptRow>): String? {
-    val promptKey = "prompt:$turnId"
-    return when {
-        hasFooter -> "footer:$turnId"
-        rows.any { it.key == promptKey } -> promptKey
-        else -> rows.firstOrNull()?.key
-    }
-}
-
-private fun sortedIndices(set: Set<Int>): List<Int> =
-    if (set.size <= 1) set.toList() else set.sorted()
-
-private fun collectExistingDirty(
-    dirty: Set<Int>,
-    oldCount: Int,
-    finishedChanged: Boolean,
-    liveMsgIndices: Set<Int>,
-): Set<Int> {
-    if (!finishedChanged && dirty.all { it < oldCount }) return dirty
-    val out = HashSet<Int>(dirty.size + liveMsgIndices.size)
-    for (idx in dirty) if (idx < oldCount) out.add(idx)
-    if (finishedChanged) out.addAll(liveMsgIndices)
-    return out
-}
-
-private fun isWorkOwnerDirty(firstToolMsgIdx: Int, oldCount: Int, dirtySet: Set<Int>): Boolean {
-    val touched = firstToolMsgIdx >= oldCount || firstToolMsgIdx in dirtySet
-    return firstToolMsgIdx >= 0 && touched
-}
-
-private fun canReplaceWorkInPlace(
-    workOwnerMoved: Boolean,
-    workChanged: Boolean,
-    workOwnerDirty: Boolean,
-    edges: RowPatchEdges,
-): Boolean {
-    val bothPresent = edges.oldWork != null && edges.newWork != null
-    val sameCleanOwner = !workOwnerMoved && !workOwnerDirty
-    return sameCleanOwner && workChanged && bothPresent
-}
-
-private fun collectRowPatchIndices(
-    existingDirty: List<Int>,
-    oldCount: Int,
-    slotCount: Int,
-    extraWorkIdx: Int,
-): List<Int> {
-    if (oldCount == slotCount && extraWorkIdx < 0) return existingDirty
-    val set = HashSet<Int>(existingDirty.size + (slotCount - oldCount) + 1)
-    set.addAll(existingDirty)
-    for (i in oldCount until slotCount) set.add(i)
-    if (extraWorkIdx >= 0) set.add(extraWorkIdx)
-    return sortedIndices(set)
-}
-
-private fun collectSearchPatchIndices(
-    existingDirty: List<Int>,
-    oldCount: Int,
-    slotCount: Int,
-    extra: Set<Int>,
-): List<Int> {
-    if (oldCount == slotCount && extra.isEmpty()) return existingDirty
-    val set = HashSet<Int>(existingDirty.size + (slotCount - oldCount) + extra.size)
-    set.addAll(existingDirty)
-    for (i in oldCount until slotCount) set.add(i)
-    set.addAll(extra)
-    return sortedIndices(set)
-}
-
-private fun resolveSearch(raw: List<RawSearch>, fileAnchor: String?): List<SearchText> {
-    if (raw.isEmpty()) return emptyList()
-    val out = ArrayList<SearchText>(raw.size)
-    for (item in raw) {
-        val key = item.rowKey ?: fileAnchor ?: continue
-        out += SearchText(key, item.sourceId, item.text)
-    }
-    return out
-}
-
-private fun composeWithWork(
-    rows: List<TranscriptRow>,
-    split: Int,
-    work: WorkLineRow,
-): ArrayList<TranscriptRow> {
-    val out = ArrayList<TranscriptRow>(rows.size + 1)
-    for (i in 0 until split) out += rows[i]
-    out += work
-    for (i in split until rows.size) out += rows[i]
-    return out
-}
-
-private fun spliceSearch(
-    list: PersistentList.Builder<SearchText>,
-    at: Int,
-    oldSearch: List<SearchText>,
-    newSearch: List<SearchText>,
-) {
-    var lead = 0
-    while (lead < oldSearch.size && lead < newSearch.size && oldSearch[lead] == newSearch[lead]) {
-        lead++
-    }
-    if (lead == oldSearch.size && lead == newSearch.size) return
-    val oldRem = oldSearch.size - lead
-    val newRem = newSearch.size - lead
-    val start = at + lead
-    if (oldRem == newRem) {
-        for (k in 0 until oldRem) {
-            val n = newSearch[lead + k]
-            if (oldSearch[lead + k] != n) list[start + k] = n
+private object TurnPatchOps {
+    fun fileAnchorOf(turnId: String, hasFooter: Boolean, rows: List<TranscriptRow>): String? {
+        val promptKey = "prompt:$turnId"
+        return when {
+            hasFooter -> "footer:$turnId"
+            rows.any { it.key == promptKey } -> promptKey
+            else -> rows.firstOrNull()?.key
         }
-        return
     }
-    val tailStart = start + oldRem
-    val tail =
-        if (tailStart < list.size) ArrayList(list.subList(tailStart, list.size)) else emptyList()
-    for (i in list.lastIndex downTo start) list.removeAt(i)
-    for (i in lead until newSearch.size) list.add(newSearch[i])
-    for (item in tail) list.add(item)
+
+    fun sortedIndices(set: Set<Int>): List<Int> =
+        if (set.size <= 1) set.toList() else set.sorted()
+
+    fun collectExistingDirty(
+        dirty: Set<Int>,
+        oldCount: Int,
+        finishedChanged: Boolean,
+        liveMsgIndices: Set<Int>,
+    ): Set<Int> {
+        if (!finishedChanged && dirty.all { it < oldCount }) return dirty
+        val out = HashSet<Int>(dirty.size + liveMsgIndices.size)
+        for (idx in dirty) if (idx < oldCount) out.add(idx)
+        if (finishedChanged) out.addAll(liveMsgIndices)
+        return out
+    }
+
+    fun isWorkOwnerDirty(firstToolMsgIdx: Int, oldCount: Int, dirtySet: Set<Int>): Boolean {
+        val touched = firstToolMsgIdx >= oldCount || firstToolMsgIdx in dirtySet
+        return firstToolMsgIdx >= 0 && touched
+    }
+
+    fun canReplaceWorkInPlace(
+        workOwnerMoved: Boolean,
+        workChanged: Boolean,
+        workOwnerDirty: Boolean,
+        edges: RowPatchEdges,
+    ): Boolean {
+        val bothPresent = edges.oldWork != null && edges.newWork != null
+        val sameCleanOwner = !workOwnerMoved && !workOwnerDirty
+        return sameCleanOwner && workChanged && bothPresent
+    }
+
+    fun collectRowPatchIndices(
+        existingDirty: List<Int>,
+        oldCount: Int,
+        slotCount: Int,
+        extraWorkIdx: Int,
+    ): List<Int> {
+        if (oldCount == slotCount && extraWorkIdx < 0) return existingDirty
+        val set = HashSet<Int>(existingDirty.size + (slotCount - oldCount) + 1)
+        set.addAll(existingDirty)
+        for (i in oldCount until slotCount) set.add(i)
+        if (extraWorkIdx >= 0) set.add(extraWorkIdx)
+        return sortedIndices(set)
+    }
+
+    fun collectSearchPatchIndices(
+        existingDirty: List<Int>,
+        oldCount: Int,
+        slotCount: Int,
+        extra: Set<Int>,
+    ): List<Int> {
+        if (oldCount == slotCount && extra.isEmpty()) return existingDirty
+        val set = HashSet<Int>(existingDirty.size + (slotCount - oldCount) + extra.size)
+        set.addAll(existingDirty)
+        for (i in oldCount until slotCount) set.add(i)
+        set.addAll(extra)
+        return sortedIndices(set)
+    }
+
+    fun resolveSearch(raw: List<RawSearch>, fileAnchor: String?): List<SearchText> {
+        if (raw.isEmpty()) return emptyList()
+        val out = ArrayList<SearchText>(raw.size)
+        for (item in raw) {
+            val key = item.rowKey ?: fileAnchor ?: continue
+            out += SearchText(key, item.sourceId, item.text)
+        }
+        return out
+    }
+
+    fun composeWithWork(
+        rows: List<TranscriptRow>,
+        split: Int,
+        work: WorkLineRow,
+    ): ArrayList<TranscriptRow> {
+        val out = ArrayList<TranscriptRow>(rows.size + 1)
+        for (i in 0 until split) out += rows[i]
+        out += work
+        for (i in split until rows.size) out += rows[i]
+        return out
+    }
+
+    fun spliceSearch(
+        list: PersistentList.Builder<SearchText>,
+        at: Int,
+        oldSearch: List<SearchText>,
+        newSearch: List<SearchText>,
+    ) {
+        var lead = 0
+        while (lead < oldSearch.size && lead < newSearch.size && oldSearch[lead] == newSearch[lead]) {
+            lead++
+        }
+        if (lead == oldSearch.size && lead == newSearch.size) return
+        val oldRem = oldSearch.size - lead
+        val newRem = newSearch.size - lead
+        val start = at + lead
+        if (oldRem == newRem) {
+            for (k in 0 until oldRem) {
+                val n = newSearch[lead + k]
+                if (oldSearch[lead + k] != n) list[start + k] = n
+            }
+            return
+        }
+        val tailStart = start + oldRem
+        val tail =
+            if (tailStart < list.size) ArrayList(list.subList(tailStart, list.size)) else emptyList()
+        for (i in list.lastIndex downTo start) list.removeAt(i)
+        for (i in lead until newSearch.size) list.add(newSearch[i])
+        for (item in tail) list.add(item)
+    }
 }
