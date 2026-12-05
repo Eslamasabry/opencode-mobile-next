@@ -24,6 +24,7 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import io.github.eslamasabry.oc.ui.kit.modal.KitModalOpen
 import io.github.eslamasabry.oc.ui.kitchat.ChatTestTheme
 import io.github.eslamasabry.oc.ui.kitchat.transcript.KitMessageActions
 import kotlinx.collections.immutable.ImmutableList
@@ -203,14 +204,18 @@ class KitMarkdownTest {
                     }
                 }
             }
+            runOnIdle { assertFalse(KitModalOpen.isOpen, "no modal report before the hold") }
             onNodeWithText(chunk, useUnmergedTree = true).performTouchInput { longClick() }
             waitForIdle()
+            runOnIdle { assertTrue(KitModalOpen.isOpen, "the selection toolbar reports while visible") }
             onNode(SemanticsMatcher.keyIsDefined(KitSelectionRegion), useUnmergedTree = true)
                 .performTextInputSelection(TextRange(0, 0))
             waitForIdle()
             onNodeWithText("Quote").assertExists("Quote remains visible when selection is empty")
+            runOnIdle { assertTrue(KitModalOpen.isOpen, "the toolbar of a collapsed selection still reports") }
             onNodeWithText("Quote").performClick()
             waitForIdle()
+            runOnIdle { assertFalse(KitModalOpen.isOpen, "the report clears once Quote closes the toolbar") }
             assertEquals(listOf(chunk), quoted, "empty selection quotes the whole chunk")
         }
 }
