@@ -3,9 +3,11 @@ import org.gradle.api.artifacts.result.ResolvedDependencyResult
 
 plugins { id("oc.kmp.library") }
 
-kotlin.sourceSets.commonMain.dependencies {
-    implementation("com.agentclientprotocol:acp-model:0.35.0")
-    implementation("com.agentclientprotocol:acp-ktor-client:0.35.0")
+kotlin {
+    sourceSets.commonMain.dependencies {
+        implementation("com.agentclientprotocol:acp-model:0.35.0")
+        implementation("com.agentclientprotocol:acp-ktor-client:0.35.0")
+    }
 }
 
 abstract class AcpComponentArguments : CommandLineArgumentProvider {
