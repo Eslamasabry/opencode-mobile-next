@@ -113,6 +113,7 @@ for (layer in layerFolders) {
 listOf("androidApp", "desktopApp", "quality", "benchmark")
     .filter { settingsDir.resolve("$it/build.gradle.kts").isFile }
     .forEach { include(":$it") }
+include(":spike:acp-sdk")
 
 // Vendored forks of published libraries (third_party/<name>/README.md: what changed and why, the upstream licence). Each
 // takes the place of the artifact it forks wherever that artifact resolves, so the modules allowed to declare it

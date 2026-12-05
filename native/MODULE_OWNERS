@@ -17,6 +17,7 @@
 :androidApp	S	coordinator	slice-0
 :desktopApp	S	kit-owner	slice-0
 :quality	S	coordinator	slice-0
+:spike:acp-sdk	S	lead	ACP SDK spike
 :core:data	S	core-owner	slice-1
 :core:net	S	backend-owner	slice-1
 :protocol:oc2	F	backend-owner (S1-OC2)	slice-1
