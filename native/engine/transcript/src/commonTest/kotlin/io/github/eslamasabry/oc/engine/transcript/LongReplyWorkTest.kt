@@ -73,6 +73,30 @@ class LongReplyWorkTest {
         assertTrue(lastState.rows.last() is PromptRow)
     }
 
+    @Test
+    fun `B-CHAT-096 a regroup in a later turn still refreshes an earlier dirty turn`() {
+        val model = TranscriptModel(S, TranscriptCounters())
+        var revision = 0L
+        val setup =
+            Ev.prompt("u0", "First") +
+                listOf(Ev.assistant("a0"), Ev.text("a0", "t0", "Initial")) +
+                Ev.prompt("u1", "Second") +
+                listOf(Ev.assistant("a1"), Ev.text("a1", "t1", "Middle")) +
+                Ev.prompt("u2", "Third") +
+                listOf(Ev.assistant("a2"), Ev.text("a2", "t2", "Latest"), Ev.user("u3"))
+        setup.forEach { model.apply(it) }
+        model.derive(++revision)
+
+        // One batch touches settled turn 0 and flips a non-prompt in turn 2 into turn 3's prompt.
+        model.apply(Ev.delta("a0", "t0", " updated"))
+        model.apply(Ev.text("u3", "u3-t", "Fourth", ended = true))
+        val state = model.derive(++revision)
+
+        val block = state.rows.filterIsInstance<BlockRow>().first { it.turnId == "u0" }
+        assertTrue("updated" in block.text, "turn 0 row missed delta after regroup: ${block.text}")
+        assertEquals("Initial updated", block.text)
+    }
+
     private fun buildEvents(words: List<String>): List<GatewayEvent> {
         val events = ArrayList<GatewayEvent>()
         events += Ev.prompt("u", "List every file, then explain.")
