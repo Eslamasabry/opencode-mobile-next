@@ -537,6 +537,7 @@ internal class TranscriptModel(
             }
             regroupFrom != NOTHING_CHANGED -> {
                 val from = (regroupFrom - 1).coerceAtLeast(0)
+                val dirty = dirtyTurnFrom
                 val tail = ArrayList<MsgEntry>()
                 for (i in from until turns.size) tail.addAll(turns[i].second)
                 tail.addAll(joined)
@@ -547,7 +548,7 @@ internal class TranscriptModel(
                 regroupFrom = NOTHING_CHANGED
                 dirtyTurnFrom = NOTHING_CHANGED
                 groupMessages(tail)
-                from
+                minOf(from, dirty).coerceAtLeast(0)
             }
             else -> {
                 val oldTurnCount = turns.size
