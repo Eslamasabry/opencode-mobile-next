@@ -34,6 +34,7 @@ class AcpSdkSpikeTest {
     fun `Desktop runtime carries one Ktor version, the app pin`() {
         val ktor = System.getProperty("acp.spike.ktor").orEmpty().split(',').filter(String::isNotBlank)
         val mixed = ktor.filterNot { it.endsWith(":$KTOR_PIN") }
+        evidence("ktor-graph", "runtime=$ktor\nsdk-edges=${System.getProperty("acp.spike.versions")}")
         assertTrue(ktor.isNotEmpty() && mixed.isEmpty(), "off-pin=$mixed; all=$ktor")
     }
 
@@ -54,6 +55,7 @@ class AcpSdkSpikeTest {
                 "$name: ${e.javaClass.simpleName} ${e.message}"
             }
         }
+        evidence("linkage", "jars=${client.map { it.name }}\nclasses=${names.size}\nbroken=$broken")
         assertTrue(names.isNotEmpty() && broken.isEmpty(), "jars=${client.map { it.name }}; broken=$broken")
     }
 
@@ -70,7 +72,14 @@ class AcpSdkSpikeTest {
         val console = refs.filter { ref -> CONSOLE.any { ref.endsWith("=$it") } }
         val facades = refs.map { it.substringAfter('=') }.filter { it in FACADES }.toSortedSet()
         val deps = System.getProperty("acp.spike.sdkDeps")
+        evidence("logging", "console=$console\nfacades=$facades\nrefs=$refs\ndeps=$deps")
         assertTrue(console.isEmpty(), "console=$console; facades=$facades; deps=$deps")
+    }
+
+    // A passing check prints nothing, so each probe also leaves its evidence where the render pull collects it.
+    private fun evidence(name: String, text: String) {
+        val folder = File("build/renders/acp-spike").apply { mkdirs() }
+        File(folder, "$name.txt").writeText(text + "\n")
     }
 
     @Test

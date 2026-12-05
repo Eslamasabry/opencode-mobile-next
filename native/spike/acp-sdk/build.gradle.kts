@@ -14,9 +14,12 @@ kotlin {
 // A constraint adds no dependency edge: it only selects the app's Ktor pin for the Ktor the SDK already brings.
 dependencies {
     constraints {
-        add("commonMainImplementation", "io.ktor:ktor-client-core") {
-            version { strictly(libs.versions.ktor.get()) }
-            because("The spike resolves the SDK on the app's Ktor pin.")
+        // :core:net pins both modules the SDK brings; constraining only core left websockets at the SDK's 3.1.3.
+        listOf("io.ktor:ktor-client-core", "io.ktor:ktor-client-websockets").forEach { module ->
+            add("commonMainImplementation", module) {
+                version { strictly(libs.versions.ktor.get()) }
+                because("The spike resolves the SDK on the app's Ktor pin.")
+            }
         }
     }
 }
