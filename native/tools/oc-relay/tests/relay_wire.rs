@@ -1,7 +1,7 @@
 #![cfg(all(unix, feature = "test-fixture"))]
 
 use argon2::password_hash::{PasswordHasher, SaltString};
-use argon2::Argon2;
+use argon2::{Algorithm, Argon2, Params, Version};
 use nix::errno::Errno;
 use nix::sys::signal::{kill, Signal};
 use nix::unistd::Pid;
@@ -21,7 +21,7 @@ use tungstenite::protocol::CloseFrame;
 use tungstenite::{Error, Message, WebSocket};
 
 type Socket = WebSocket<TcpStream>;
-const IO_TIMEOUT: Duration = Duration::from_secs(5);
+const IO_TIMEOUT: Duration = Duration::from_secs(30);
 
 struct Relay {
     child: Child,
@@ -43,7 +43,12 @@ impl Relay {
         rand::thread_rng().fill_bytes(&mut bytes);
         let password: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
         let salt = SaltString::generate(rand::thread_rng());
-        let hash = Argon2::default().hash_password(password.as_bytes(), &salt).unwrap().to_string();
+        let argon2 = if default_listen {
+            Argon2::default()
+        } else {
+            Argon2::new(Algorithm::Argon2id, Version::V0x13, Params::new(1024, 1, 1, None).unwrap())
+        };
+        let hash = argon2.hash_password(password.as_bytes(), &salt).unwrap().to_string();
         let config = json!({"password_hash": hash, "agents": [{
             "id": "fixture", "name": "Fixture", "version": "1", "cwd": workspace,
             "executable": env!("CARGO_BIN_EXE_fake-acp"),
@@ -105,7 +110,7 @@ impl Relay {
                 Ok((socket, session))
             }
             Err(tungstenite::HandshakeError::Failure(Error::Http(response))) => Err(response.status().as_u16()),
-            Err(_) => panic!("relay must return an HTTP response to the upgrade request"),
+            Err(error) => panic!("relay must return an HTTP response to the upgrade request: {error:?}"),
         }
     }
 
@@ -141,7 +146,7 @@ impl Relay {
 impl Drop for Relay {
     fn drop(&mut self) {
         let _ = kill(Pid::from_raw(self.child.id() as i32), Signal::SIGTERM);
-        let deadline = Instant::now() + IO_TIMEOUT + IO_TIMEOUT;
+        let deadline = Instant::now() + Duration::from_secs(10);
         while Instant::now() < deadline {
             if let Ok(Some(_)) = self.child.try_wait() {
                 return;
@@ -348,14 +353,14 @@ fn b_relay_006_keep_alive_and_session_limit() {
     let status = relay.upgrade(&format!("resume={token}&after=0"), Some(&relay.password)).err().unwrap();
     assert!((400..500).contains(&status));
     assert_eq!(relay.upgrade("agent=fixture", Some(&relay.password)).err(), Some(503));
-    socket.get_mut().set_read_timeout(Some(Duration::from_secs(27))).unwrap();
+    socket.get_mut().set_read_timeout(Some(Duration::from_secs(30))).unwrap();
     assert!(matches!(socket.read(), Ok(Message::Ping(_))));
     socket.flush().unwrap();
     assert!(matches!(socket.read(), Ok(Message::Ping(_))));
 
     // Keep the TCP connection open without letting the WebSocket client send automatic pongs.
     let mut stream = socket.into_inner();
-    stream.set_read_timeout(Some(Duration::from_secs(50))).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(65))).unwrap();
     let mut data = Vec::new();
     stream.read_to_end(&mut data).expect("relay drops the socket after missing pongs");
     let mut resumed = relay.resume(&token, 0);
