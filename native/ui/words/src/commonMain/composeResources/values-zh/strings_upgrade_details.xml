@@ -2,6 +2,6 @@
 <!-- Translated with native/tools/strings/translate; English is the source. -->
 <resources>
     <string name="tipMessageDetailsTitle">消息详情</string>
-    <string name="tipMessageDetails">轻点回复或“更多”，再选“详情”。长按文本即可选中。</string>
+    <string name="tipMessageDetails">轻点消息，再选“详情”，即可查看模型和耗时。长按文本即可选中。</string>
     <string name="tipBackReturnsTo">返回会回到 %1$s，也就是你离开的地方。</string>
 </resources>

@@ -1,5 +1,6 @@
 <resources>
     <string name="tipMessageDetailsTitle">تفاصيل الرسالة</string>
-    <string name="tipMessageDetails">اضغط على الرد أو المزيد ثم التفاصيل. اضغط مطولًا على النص لتحديده.</string>
+    <string name="tipMessageDetails"
+    >اضغط على رسالة ثم التفاصيل لرؤية النموذج والوقت المستغرق. اضغط مطولًا على النص لتحديده.</string>
     <string name="tipBackReturnsTo">يعيدك زر الرجوع إلى %1$s، حيث تركتها.</string>
 </resources>

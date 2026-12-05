@@ -3,6 +3,6 @@
 <resources>
     <string name="tipMessageDetailsTitle">Подробности сообщения</string>
     <string name="tipMessageDetails"
-    >Нажмите на ответ или «Ещё», затем «Подробности». Нажмите и удерживайте текст для выделения.</string>
+    >Нажмите на сообщение, затем «Подробности» — там модель и время. Нажмите и удерживайте текст для выделения.</string>
     <string name="tipBackReturnsTo">Кнопка «Назад» вернёт вас в «%1$s», где вы остановились.</string>
 </resources>

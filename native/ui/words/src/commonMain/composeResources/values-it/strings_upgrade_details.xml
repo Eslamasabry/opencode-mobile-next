@@ -3,6 +3,6 @@
 <resources>
     <string name="tipMessageDetailsTitle">Dettagli del messaggio</string>
     <string name="tipMessageDetails"
-    >Tocca una risposta o Altro, poi Dettagli. Tieni premuto il testo per selezionarlo.</string>
+    >Tocca un messaggio, poi Dettagli, per vedere modello e tempi. Tieni premuto il testo per selezionarlo.</string>
     <string name="tipBackReturnsTo">Indietro riporta a %1$s, dove l'avevi lasciata.</string>
 </resources>
