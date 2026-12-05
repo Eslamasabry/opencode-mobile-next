@@ -11,11 +11,15 @@ public enum class PagePhase {
     Failed,
 }
 
+/** Encoded PNG bytes of a preview capture or drawing; identity-compared to avoid deep array churn. */
+public class PreviewPicture(public val bytes: ByteArray)
+
 /** One-shot words for the screen after an act. */
 public enum class PreviewNotice {
     OpenFailed,
     LinkBlocked,
     AskFailed,
+    CaptureFailed,
     Sent,
     Joined,
     AfterReply,
@@ -40,6 +44,9 @@ public data class DevPreviewUi(
     val menu: Boolean = false,
     val notice: PreviewNotice? = null,
     val canAsk: Boolean = false,
+    val canDraw: Boolean = false,
+    val markup: PreviewPicture? = null,
+    val attached: PreviewPicture? = null,
     val delivery: PreviewSent = PreviewSent.Now,
     val asking: Boolean = false,
     val askClear: Long = 0,
@@ -97,6 +104,12 @@ public interface DevPreviewActions {
     public fun showLogs(open: Boolean) {}
 
     public fun refreshLogs() {}
+
+    public fun pictureTaken(png: ByteArray?)
+
+    public fun pictureDrawn(png: ByteArray?)
+
+    public fun removePicture()
 }
 
 /** One mentioned port, with where it opens. [host] null = on this phone. */

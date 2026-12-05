@@ -154,6 +154,7 @@ public fun DevPreviewScreen(
     )
     val reload = stringResource(Res.string.devPreviewReload)
     val browser = stringResource(Res.string.devPreviewOpenInBrowser)
+    val drawItem = previewDrawMenuItem(showing, state, slot, handle, actions)
     // The frame, its sheet and its confirmation share one modal layer (as the chat screen does).
     KitSheetHost(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {
@@ -185,6 +186,7 @@ public fun DevPreviewScreen(
                                                             onSelect = { handle.reload() },
                                                         )
                                                     )
+                                                drawItem?.let(::add)
                                                 add(
                                                     KitMenuItem(
                                                         label = browser,
@@ -211,6 +213,7 @@ public fun DevPreviewScreen(
                     if (state.canAsk)
                         ({
                             Column(verticalArrangement = Arrangement.spacedBy(Space.S1.dp)) {
+                                PreviewAttachedNotice(state, actions)
                                 KitField(
                                     ask,
                                     stringResource(Res.string.devPreviewAskHint),
@@ -313,6 +316,8 @@ public fun DevPreviewScreen(
                                         PreviewNotice.LinkBlocked ->
                                             Res.string.externalLinkBlockedBody
                                         PreviewNotice.AskFailed -> Res.string.devPreviewAskNotSent
+                                        PreviewNotice.CaptureFailed ->
+                                            Res.string.devPreviewDrawFailed
                                         PreviewNotice.Sent -> Res.string.devPreviewAskSent
                                         PreviewNotice.Joined -> Res.string.devPreviewAskSentJoins
                                         PreviewNotice.AfterReply ->
@@ -420,6 +425,7 @@ public fun DevPreviewScreen(
                 onConfirm = actions::confirmLeave,
                 onCancel = actions::cancelLeave,
             )
+            PreviewMarkupOverlay(state, actions, slot)
         }
     }
 }

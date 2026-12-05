@@ -1039,4 +1039,8 @@
     <string name="gitMoreTools">أدوات أخرى</string>
     <string name="gitMoreToolsHint">إلى أين تُرسل عمليات الحفظ، نسخ مشروع، إصلاح سجل تالف</string>
     <string name="devPreviewAskNeedsText">اكتب أولًا ما تريد تغييره.</string>
+    <string name="devPreviewDraw">ارسم على هذه الصفحة</string>
+    <string name="devPreviewDrawAttached">ستُرسل صورتك المُعلَّمة مع كلماتك</string>
+    <string name="devPreviewDrawRemove">إزالة الصورة</string>
+    <string name="devPreviewDrawFailed">تعذّر التقاط صورة للصفحة. حاول مرة أخرى.</string>
 </resources>

@@ -11,7 +11,6 @@ ui/kit-chat/src/commonMain/kotlin/io/github/eslamasabry/oc/ui/kitchat/tool/KitTo
 ui/kit-chat/src/commonMain/kotlin/io/github/eslamasabry/oc/ui/kitchat/request/KitRequestTargets.kt | the request's code grounds inside its card (the card's face is KitRequestFrame's)
 ui/kit-chat/src/commonMain/kotlin/io/github/eslamasabry/oc/ui/kitchat/request/KitPermissionCard.kt | the subject's code ground inside the card (the card's face is KitRequestFrame's)
 ui/kit-chat/src/commonMain/kotlin/io/github/eslamasabry/oc/ui/kitchat/markdown/KitPictureTiles.kt | a file tile inside a reply: content in the reading flow
-ui/kit-chat/src/commonMain/kotlin/io/github/eslamasabry/oc/ui/kitchat/markdown/KitMarkdown.kt | a table's cell rules inside a reply (A12)
 
 # State layers and engine primitives
 ui/kit/src/commonMain/kotlin/io/github/eslamasabry/oc/ui/kit/row/KitOpenSwitchRow.kt | the highlighted row's wash, a state layer on its group's pane

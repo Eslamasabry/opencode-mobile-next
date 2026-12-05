@@ -933,4 +933,8 @@
     <string name="gitMoreTools">Công cụ khác</string>
     <string name="gitMoreToolsHint">Nơi các lần lưu được gửi đến, sao chép dự án, sửa lịch sử bị hỏng</string>
     <string name="devPreviewAskNeedsText">Hãy viết điều cần thay đổi trước.</string>
+    <string name="devPreviewDraw">Vẽ lên trang này</string>
+    <string name="devPreviewDrawAttached">Ảnh đã đánh dấu sẽ gửi kèm lời nhắn của bạn</string>
+    <string name="devPreviewDrawRemove">Bỏ ảnh</string>
+    <string name="devPreviewDrawFailed">Không chụp được ảnh trang này. Thử lại.</string>
 </resources>
