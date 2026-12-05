@@ -1,6 +1,5 @@
 package io.github.eslamasabry.oc.protocol.paseo.requests
 
-import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.ids.RequestId
 import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.core.domain.events.GatewayEvent
@@ -153,15 +152,6 @@ public fun PermissionReply.toPaseo(): PaseoPermissionAnswer =
 public data class PaseoPermissionSnapshot(val permission: PermissionRequest, val revision: Any)
 
 public data class PaseoQuestionSnapshot(val question: PendingQuestion, val revision: Any)
-
-/**
- * B-SEC-115: the canonical revision of one waiting ask (the daemon's request, key-sorted, and its provider). A tap
- * answered after the process died must carry the revision it was shown; a same-id change makes it a new ask.
- */
-public interface PermissionRevisionGateway {
-    /** Null when this gateway holds no such ask now. Read on the gateway's own lane. */
-    public suspend fun permissionRevision(session: SessionId, request: RequestId): Outcome<String?>
-}
 
 public class PaseoRequestBook(
     private val host: PaseoRequestHost,
@@ -414,15 +404,17 @@ public class PaseoRequestBook(
      * still wait: a missing, malformed, truncated or unreadable entry proves nothing (B-SEC-115).
      */
     private fun snapshotComplete(appId: String, pending: JsonArray): Boolean {
-        if (pending.size > MAX_PENDING) return false
         val ids = pending.map { (it as? JsonObject)?.str("id")?.takeIf(String::isNotEmpty) }
-        if (ids.any { it == null } || ids.toSet().size != ids.size) return false
-        return ids.filterNotNull().all { id ->
-            id in answered ||
-                permissions[id]?.permission?.sessionId?.raw == appId ||
-                questions[id]?.question?.sessionId?.raw == appId
-        }
+        return pending.size <= MAX_PENDING &&
+            ids.none { it == null } &&
+            ids.toSet().size == ids.size &&
+            ids.filterNotNull().all { id -> heldOrAnswered(appId, id) }
     }
+
+    private fun heldOrAnswered(appId: String, id: String): Boolean =
+        id in answered ||
+            permissions[id]?.permission?.sessionId?.raw == appId ||
+            questions[id]?.question?.sessionId?.raw == appId
 
     /**
      * The asks [appId] waits on, read from its last agent snapshot; null when that snapshot did not list them

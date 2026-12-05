@@ -40,7 +40,6 @@ import io.github.eslamasabry.oc.android.notifications.ShadeAnswerer
 import io.github.eslamasabry.oc.android.notifications.ShadeOutcome
 import io.github.eslamasabry.oc.android.notifications.StopObserver
 import io.github.eslamasabry.oc.android.notifications.ShadeReply
-import io.github.eslamasabry.oc.android.notifications.AlertCopy
 import io.github.eslamasabry.oc.android.notifications.ShadeDecision
 import io.github.eslamasabry.oc.android.notifications.ShadeTap
 import io.github.eslamasabry.oc.core.model.PermissionReply
@@ -341,6 +340,9 @@ private data class ReviewedShadeRequest(
 
 private data class PostedShadeRequest(val key: String, val reviewed: ReviewedShadeRequest)
 
+/** A permission post's token whose answer record is acknowledged on disk (B-AGENT-031). */
+private data class PreparedTap(val token: String, val reviewed: ReviewedShadeRequest)
+
 @SingleIn(AppScope::class)
 @Inject
 class PlatformHub(
@@ -371,12 +373,18 @@ class PlatformHub(
     private val teamAlerts: TeamAlertsWatcher,
     // Plan 11 §9.3 (D11-2): a reply watch is a watch, as live mode is (AlertFacts.replyWatchActive).
     private val replyWatch: ReplyWatchFlag,
-    // B-AGENT-031: what a posted permission alert may answer after Android closed the app.
-    private val permissionTaps: NotificationPermissionTaps,
 ) {
     private val mainDispatcher = dispatchers.main
+
     /** One alert pass at a time: a pass waits for its answer records to be acknowledged before posting. */
     private val alertsLane = kotlinx.coroutines.sync.Mutex()
+
+    /** B-AGENT-031: what a posted permission alert may answer after Android closed the app. */
+    private val permissionTaps: NotificationPermissionTaps
+        get() = (application.appGraph as NotificationPermissionTapAccessors).permissionTaps
+
+    /** Answer records acknowledged for the next alert pass, by alert key: the token their buttons carry. */
+    private val preparedTaps = mutableMapOf<String, PreparedTap>()
     private val appScope = CoroutineScope(appScope.coroutineContext + mainDispatcher)
     private val log = AppLog.tagged("Platform")
     private val prefs = application.getSharedPreferences("oc_platform", Context.MODE_PRIVATE)
@@ -487,7 +495,10 @@ class PlatformHub(
                             )
                         }
                     },
-                    delegate = ShadeAnswerer { answer -> answer(answer) },
+                    delegate =
+                        ShadeAnswerer { answer ->
+                            if (answer.kind == AlertKind.Permission) answerPermission(answer) else answer(answer)
+                        },
                 ),
             stopper =
                 ReplyStopper { ref ->
@@ -815,7 +826,7 @@ class PlatformHub(
             .collect { (feed, waiting, appVisible) ->
                 publishTile(waiting)
                 publishPins(feed)
-                alerts(feed, waiting, appVisible)
+                postAlerts(feed, waiting, appVisible)
                 // Last: its bounded detail reads (up to four) must never hold back an alert.
                 publishWidgets(feed, waiting)
             }
@@ -894,7 +905,7 @@ class PlatformHub(
                                         io.github.eslamasabry.oc.core.domain.events.RunOutcome.Failed
                                 if (failed != null)
                                     endedReasons[ref] = StoppedAlertRules.stopReason(failed)
-                                alerts(runtime.snapshot.value, lastWaiting, visible.value > 0)
+                                postAlerts(runtime.snapshot.value, lastWaiting, visible.value > 0)
                             }
                             else -> Unit
                         }
@@ -1467,10 +1478,64 @@ class PlatformHub(
         if (PinnedShortcuts.publish(application, profile.raw, pins)) publishedPins = next
     }
 
-    private suspend fun alerts(feed: ChatFeedSnapshot, waiting: List<Waiting>, appVisible: Boolean) =
-        alertsLane.withLock { alertPass(feed, waiting, appVisible) }
+    /**
+     * One alert pass (B-AGENT-031): the answer records of the permission alerts it will post are acknowledged on disk
+     * first, so their buttons still answer after Android closed the app; records of alerts it took down retire.
+     */
+    private suspend fun postAlerts(feed: ChatFeedSnapshot, waiting: List<Waiting>, appVisible: Boolean) =
+        alertsLane.withLock {
+            // Nothing is posted while the app shows (B-ANDR-011): no record to write.
+            if (!appVisible) prepareTapRecords(waiting)
+            val before = alerted.mapValues { it.value.owner.id.raw }
+            alerts(feed, waiting, appVisible)
+            preparedTaps.clear()
+            for ((key, profile) in before) if (key !in alerted) permissionTaps.retire(profile, key)
+        }
 
-    private suspend fun alertPass(feed: ChatFeedSnapshot, waiting: List<Waiting>, appVisible: Boolean) {
+    private suspend fun prepareTapRecords(waiting: List<Waiting>) {
+        preparedTaps.clear()
+        for (w in waiting) {
+            val key = AlertKeys.input(w.profile.raw, w.request.sessionId.raw)
+            val reviewed = reviewedRequest(w)?.takeIf { it.request is PendingRequest.Permission }
+            if (reviewed == null || alerted[key]?.sameAs(reviewed) == true || key in preparedTaps) continue
+            val token = UUID.randomUUID().toString().replace("-", "")
+            val record = tapRecord(key, token, reviewed)
+            if (record != null && permissionTaps.remember(record)) preparedTaps[key] = PreparedTap(token, reviewed)
+        }
+    }
+
+    /** Null when the backend's revision of the request cannot be read: the alert then offers Open only. */
+    private suspend fun tapRecord(key: String, token: String, reviewed: ReviewedShadeRequest): PermissionTapRecord? {
+        val request = (reviewed.request as? PendingRequest.Permission)?.request
+        val gateway = reviewed.graph.session.server
+        val revision = request?.let { permissionTapRevision(gateway, it) as? Outcome.Ok }
+        if (request == null || revision == null) return null
+        val location = gateway.location.value
+        return PermissionTapRecord(
+            key = key,
+            token = token,
+            profile = reviewed.owner.id.raw,
+            fingerprint = widgetFingerprint(reviewed.owner),
+            directory = location.directory,
+            workspace = location.workspace,
+            session = request.sessionId.raw,
+            request = request.id.raw,
+            digest = permissionTapDigest(request, revision.value),
+            decisions = PermissionTapRecord.DECISIONS,
+        )
+    }
+
+    /**
+     * The token a new request post carries and whether its buttons may show: a permission's buttons need its answer
+     * record acknowledged for this exact reviewed request, else the alert offers Open only.
+     */
+    private fun postToken(key: String, reviewed: ReviewedShadeRequest): Pair<String, Boolean> {
+        val prepared = preparedTaps.remove(key)?.takeIf { it.reviewed.sameAs(reviewed) }
+        val permission = reviewed.request is PendingRequest.Permission
+        return (prepared?.token ?: UUID.randomUUID().toString().replace("-", "")) to (!permission || prepared != null)
+    }
+
+    private fun alerts(feed: ChatFeedSnapshot, waiting: List<Waiting>, appVisible: Boolean) {
         lastWaiting = waiting
         // Back in the app (launcher, list or a tap): what the alerts said is on screen now (Flutter
         // clears them on
@@ -1513,8 +1578,11 @@ class PlatformHub(
             if (alerted.containsKey(key)) shade.dismiss(key)
             if (reviewed == null) continue
             val item = items[ConversationRef(w.profile, w.request.sessionId)]
-            val token = UUID.randomUUID().toString().replace("-", "")
-            val alert = requestAlert(key, w, item, names[w.profile]).copy(actionToken = token)
+            val (token, buttons) = postToken(key, reviewed)
+            val alert =
+                requestAlert(key, w, item, names[w.profile]).let {
+                    it.copy(actionToken = token, allowActions = it.allowActions && buttons)
+                }
             val allowed =
                 facts.copy(
                     serverAlertsOn = PlatformRules.choiceAllows(alert.kind, requestsOn, finishedOn)
@@ -1522,8 +1590,7 @@ class PlatformHub(
             when (val route = AlertPolicy.route(alert, allowed)) {
                 is AlertRoute.Post -> {
                     if (rememberRequestToken(token, key, reviewed)) {
-                        val shown = withTapRecord(alert, reviewed)
-                        if (shade.show(shown, route) == AlertShown.Shown) alerted[key] = reviewed
+                        if (shade.show(alert, route) == AlertShown.Shown) alerted[key] = reviewed
                         else retireRequestTokens(key)
                     }
                 }
@@ -1533,7 +1600,6 @@ class PlatformHub(
         // Answered here or elsewhere: its alert goes.
         for (key in alerted.keys.filter { it.startsWith("input:") && it !in current }) {
             retireRequestTokens(key)
-            alerted[key]?.let { permissionTaps.retire(it.owner.id.raw, key) }
             shade.dismiss(key)
             alerted.remove(key)
         }
@@ -1810,86 +1876,59 @@ class PlatformHub(
     }
 
     /**
-     * B-AGENT-031: a permission alert's two buttons are shown only after its answer record is acknowledged, so a tap
-     * still answers after Android closed the app. A refused write leaves the alert with Open only.
-     */
-    private suspend fun withTapRecord(alert: CodingAlert, reviewed: ReviewedShadeRequest): CodingAlert {
-        if (!AlertCopy.answerable(alert)) return alert
-        val request = (reviewed.request as? PendingRequest.Permission)?.request ?: return alert
-        val gateway = reviewed.graph.session.server
-        val revision =
-            permissionTapRevision(gateway, request) as? Outcome.Ok ?: return alert.copy(allowActions = false)
-        val location = gateway.location.value
-        val record =
-            PermissionTapRecord(
-                key = alert.key,
-                token = alert.actionToken,
-                profile = reviewed.owner.id.raw,
-                fingerprint = widgetFingerprint(reviewed.owner),
-                directory = location.directory,
-                workspace = location.workspace,
-                session = request.sessionId.raw,
-                request = request.id.raw,
-                digest = permissionTapDigest(request, revision.value),
-                decisions = PermissionTapRecord.DECISIONS,
-            )
-        return if (permissionTaps.remember(record)) alert else alert.copy(allowActions = false)
-    }
-
-    private suspend fun answer(answer: ShadeAnswer): Outcome<Unit> {
-        if (answer.kind == AlertKind.Permission) return answerPermission(answer)
-        // A nonce authorizes exactly one attempt. Process-dead, legacy and replaced posts have no
-        // capability.
-        val posted =
-            synchronized(requestTokenLock) { requestTokens.remove(answer.actionToken) }
-                ?: return Outcome.Failed(Failure.Refused(RefusalReason.StaleScope))
-        return answerPosted(posted, answer)
-    }
-
-    /**
      * B-AGENT-031, B-CHAT-074: a permission tap first claims its persisted record, one decision per post, after the
      * process died too. While this process still holds the post, the live engine answers with the expected request,
      * so an in-app answer can win the race; otherwise the widget's private connection reads the exact request again
      * and answers it once. The alert must still be the tapped post before the claim and right before the send.
      */
     private suspend fun answerPermission(answer: ShadeAnswer): Outcome<Unit> {
-        val stale = Outcome.Failed(Failure.Refused(RefusalReason.StaleScope))
-        val allow =
-            when (answer.reply) {
-                ShadeReply.AllowOnce -> true
-                ShadeReply.Reject -> false
-                else -> return stale
-            }
-        val key = AlertKeys.input(answer.profile.raw, answer.session.raw)
-        val decision = if (allow) ShadeDecision.Allow else ShadeDecision.Deny
-        val tap =
+        val tap = permissionTap(answer)
+        val record = tap?.takeIf(shade::isCurrent)?.let { claimTap(answer, it) }
+        if (tap == null || record == null) return Outcome.Failed(Failure.Refused(RefusalReason.StaleScope))
+        val live = synchronized(requestTokenLock) { requestTokens.containsKey(answer.actionToken) }
+        return if (live) answer(answer) else answerCold(record, tap)
+    }
+
+    private fun permissionTap(answer: ShadeAnswer): ShadeTap? =
+        when (answer.reply) {
+            ShadeReply.AllowOnce -> ShadeDecision.Allow
+            ShadeReply.Reject -> ShadeDecision.Deny
+            else -> null
+        }?.let { decision ->
             ShadeTap(
                 AlertKind.Permission,
                 answer.session.raw,
-                key,
+                AlertKeys.input(answer.profile.raw, answer.session.raw),
                 decision,
                 answer.request.raw,
                 answer.profile.raw,
                 null,
                 answer.actionToken,
             )
-        if (!shade.isCurrent(tap)) return stale
-        val record = permissionTaps.claim(answer.profile.raw, answer.actionToken, decision.wire) ?: return stale
-        if (record.key != key || record.session != answer.session.raw || record.request != answer.request.raw)
-            return stale
-        val posted = synchronized(requestTokenLock) { requestTokens.remove(answer.actionToken) }
-        if (posted != null) return answerPosted(posted, answer)
+        }
+
+    private suspend fun claimTap(answer: ShadeAnswer, tap: ShadeTap): PermissionTapRecord? =
+        permissionTaps.claim(answer.profile.raw, answer.actionToken, tap.decision.wire)?.takeIf {
+            it.key == tap.key && it.session == tap.sessionId && it.request == tap.requestId
+        }
+
+    private suspend fun answerCold(record: PermissionTapRecord, tap: ShadeTap): Outcome<Unit> {
         val widgets = (application.appGraph as AgentWidgetAccessors).agentWidgets
-        val reply = if (allow) PermissionReply.Once else PermissionReply.Reject
+        val reply = if (tap.decision == ShadeDecision.Allow) PermissionReply.Once else PermissionReply.Reject
         val result =
-            withApprovalSurface(answer.request.raw, "notification") {
+            withApprovalSurface(tap.requestId, "notification") {
                 widgets.answerShadePermission(record, reply) { shade.isCurrent(tap) }
             }
         log.i { "shade answer after restart ${if (result is Outcome.Ok) "sent" else "not sent"}" }
         return result
     }
 
-    private suspend fun answerPosted(posted: PostedShadeRequest, answer: ShadeAnswer): Outcome<Unit> {
+    private suspend fun answer(answer: ShadeAnswer): Outcome<Unit> {
+        // A nonce authorizes exactly one attempt. Process-dead, legacy and replaced posts have no
+        // capability.
+        val posted =
+            synchronized(requestTokenLock) { requestTokens.remove(answer.actionToken) }
+                ?: return Outcome.Failed(Failure.Refused(RefusalReason.StaleScope))
         val reviewed = posted.reviewed
         val request = reviewed.request
         val kind =

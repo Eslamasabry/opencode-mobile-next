@@ -99,7 +99,6 @@ import io.github.eslamasabry.oc.protocol.paseo.requests.HostAgentCatalog
 import io.github.eslamasabry.oc.protocol.paseo.requests.HostAgentContinuation
 import io.github.eslamasabry.oc.protocol.paseo.requests.HostAgentPermissionRequest
 import io.github.eslamasabry.oc.protocol.paseo.requests.PaseoPermissionAnswer
-import io.github.eslamasabry.oc.protocol.paseo.requests.PermissionRevisionGateway
 import io.github.eslamasabry.oc.protocol.paseo.requests.PaseoQuestionSignal
 import io.github.eslamasabry.oc.protocol.paseo.requests.PaseoRequestBook
 import io.github.eslamasabry.oc.protocol.paseo.requests.PaseoRequestHost
@@ -219,7 +218,6 @@ public class PaseoGateway(
     BoundedCardHistoryGateway,
     FencedNewSessionPromptGateway,
     PromptRunIdentityGateway,
-    PermissionRevisionGateway,
     io.github.eslamasabry.oc.core.domain.HistoryOpenGateway {
     private val payloadGeneration = MutableStateFlow(0)
     private val job = SupervisorJob(scope.coroutineContext[Job])
@@ -2148,7 +2146,12 @@ public class PaseoGateway(
         requests.sessionPermissions(session.raw) ?: paseoFail(PaseoFailureKind.InvalidResponse)
     }
 
-    override suspend fun permissionRevision(session: SessionId, request: RequestId): Outcome<String?> =
+    /**
+     * B-SEC-115: the canonical revision of one waiting ask on this connection (the daemon's request, key-sorted, and
+     * its provider); null when it is not held. A tap answered after the process died must carry the revision it was
+     * shown; a same-id change makes it a new ask.
+     */
+    public suspend fun permissionRevision(session: SessionId, request: RequestId): Outcome<String?> =
         call {
             requests.permissionRevision(session.raw, request.raw)
         }
@@ -2872,3 +2875,10 @@ internal fun paseoUuid(random: Random): String {
     val h = b.joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
     return "${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}"
 }
+
+/**
+ * B-SEC-115: the Paseo revision of one waiting ask when this gateway is a Paseo connection; null for any other
+ * backend (it keeps no revision beyond the ask itself).
+ */
+public suspend fun ServerGateway.paseoPermissionRevision(session: SessionId, request: RequestId): Outcome<String?>? =
+    (this as? PaseoGateway)?.permissionRevision(session, request)

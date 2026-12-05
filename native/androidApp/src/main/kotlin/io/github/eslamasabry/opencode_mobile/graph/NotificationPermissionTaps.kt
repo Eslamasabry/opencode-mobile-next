@@ -1,15 +1,15 @@
 package io.github.eslamasabry.opencode_mobile.graph
 
 import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.core.data.kv.PrefValue
 import io.github.eslamasabry.oc.core.domain.ServerGateway
-import io.github.eslamasabry.oc.core.domain.facet
 import io.github.eslamasabry.oc.core.model.PermissionRequest
-import io.github.eslamasabry.oc.protocol.paseo.requests.PermissionRevisionGateway
+import io.github.eslamasabry.oc.protocol.paseo.gateway.paseoPermissionRevision
 import kotlinx.serialization.json.JsonObject
 import org.json.JSONArray
 import org.json.JSONException
@@ -42,9 +42,7 @@ internal data class PermissionTapRecord(
 
     companion object {
         const val MAX_FIELD = 512
-        const val ALLOW = "allow"
-        const val DENY = "deny"
-        val DECISIONS = setOf(ALLOW, DENY)
+        val DECISIONS = setOf("allow", "deny")
     }
 }
 
@@ -71,12 +69,18 @@ internal fun permissionTapDigest(request: PermissionRequest, revision: String?):
 
 /** The backend's revision of [request] on [gateway] now; null where the backend keeps none (OpenCode 2). */
 internal suspend fun permissionTapRevision(gateway: ServerGateway, request: PermissionRequest): Outcome<String?> =
-    gateway.facet<PermissionRevisionGateway>()?.permissionRevision(request.sessionId, request.id) ?: Outcome.Ok(null)
+    gateway.paseoPermissionRevision(request.sessionId, request.id) ?: Outcome.Ok(null)
+
+/** OS components and the alert hub reach the records through the graph. */
+@ContributesTo(AppScope::class)
+interface NotificationPermissionTapAccessors {
+    val permissionTaps: NotificationPermissionTaps
+}
 
 /**
  * The persisted answer records of the permission alerts now in the shade, one key per profile
  * (`oc.notificationPermissionTaps.<profileId>`, registered with ProfileScope, so a profile deletion sweeps it).
- * Writes go through the profile's writer lane as one atomic compare-and-set.
+ * Every write is one atomic compare-and-set in the profile's writer lane.
  */
 @SingleIn(AppScope::class)
 @Inject
@@ -87,70 +91,88 @@ class NotificationPermissionTaps(private val stores: PreviewStores) {
      * Written and acknowledged before the buttons are shown; false leaves the alert with Open only. A new post for the
      * same alert key or token retires the record it supersedes; at most [MAX_POSTS] records stay per profile.
      */
-    internal suspend fun remember(record: PermissionTapRecord): Boolean {
-        if (!record.valid || !writable(record.profile)) return false
-        repeat(ATTEMPTS) {
-            val current = raw(record.profile)
-            val kept =
-                (decode(current).filterNot { it.key == record.key || it.token == record.token } + record)
-                    .takeLast(MAX_POSTS)
-            when (val done = cas(record.profile, current, encode(kept))) {
-                is Outcome.Failed -> return false
-                is Outcome.Ok -> if (done.value) return true
-            }
-        }
-        return false
-    }
+    internal suspend fun remember(record: PermissionTapRecord): Boolean =
+        record.valid &&
+            writable(record.profile) &&
+            update(record.profile) { records ->
+                (records.filterNot { it.key == record.key || it.token == record.token } + record).takeLast(MAX_POSTS)
+            } != null
 
     /**
      * Claims the one decision this tap names: the record leaves the store in the same compare-and-set, so racing taps
      * send at most one decision and a consumed, blank, tampered or legacy record authorizes nothing.
      */
     internal suspend fun claim(profile: String, token: String, decision: String): PermissionTapRecord? {
-        if (profile.isBlank() || token.isBlank() || decision !in PermissionTapRecord.DECISIONS) return null
-        if (!writable(profile)) return null
-        repeat(ATTEMPTS) {
-            val current = raw(profile)
-            val records = decode(current)
-            val record = records.singleOrNull { it.token == token } ?: return null
-            if (record.profile != profile || decision !in record.decisions) return null
-            val kept = records.filterNot { it.token == token }
-            when (val done = cas(profile, current, if (kept.isEmpty()) null else encode(kept))) {
-                is Outcome.Failed -> return null
-                is Outcome.Ok -> if (done.value) return record
+        if (token.isBlank() || decision !in PermissionTapRecord.DECISIONS || !writable(profile)) return null
+        val before =
+            update(profile) { records ->
+                records
+                    .singleOrNull { it.token == token }
+                    ?.takeIf { it.profile == profile && decision in it.decisions }
+                    ?.let { found -> records.filterNot { it.token == found.token } }
             }
-        }
-        return null
+        return before?.singleOrNull { it.token == token }
     }
 
     /** Retires the record of an alert that left the shade (answered in the app or elsewhere). */
     internal suspend fun retire(profile: String, key: String) {
         if (!writable(profile)) return
-        repeat(ATTEMPTS) {
-            val current = raw(profile) ?: return
-            val records = decode(current)
-            if (records.none { it.key == key }) return
-            val kept = records.filterNot { it.key == key }
-            when (val done = cas(profile, current, if (kept.isEmpty()) null else encode(kept))) {
-                is Outcome.Failed -> return
-                is Outcome.Ok -> if (done.value) return
-            }
-        }
+        update(profile) { records -> records.filterNot { it.key == key }.takeIf { it.size != records.size } }
     }
 
     private suspend fun writable(profile: String): Boolean {
+        if (profile.isBlank() || stores.warm() !is Outcome.Ok) return false
         val id = ProfileId(profile)
-        if (stores.warm() !is Outcome.Ok) return false
         return stores.lanes.forProfile(id).isAdmitting && stores.profiles.profile(id) != null
     }
 
-    private suspend fun cas(profile: String, expected: String?, next: String?): Outcome<Boolean> =
-        stores.prefs.compareAndSet(stores.lanes.forProfile(ProfileId(profile)), PREFIX + profile, expected, next)
+    /**
+     * One atomic read-modify-write of [profile]'s records: [change] null changes nothing. The records before the
+     * write when it was acknowledged; null when nothing changed, the store refused or it kept changing underneath.
+     */
+    private suspend fun update(
+        profile: String,
+        change: (List<PermissionTapRecord>) -> List<PermissionTapRecord>?,
+    ): List<PermissionTapRecord>? {
+        var result: Attempt = Attempt.Retry
+        var attempts = 0
+        while (result == Attempt.Retry && attempts < ATTEMPTS) {
+            attempts++
+            result = attempt(profile, change)
+        }
+        return (result as? Attempt.Done)?.before
+    }
+
+    private suspend fun attempt(
+        profile: String,
+        change: (List<PermissionTapRecord>) -> List<PermissionTapRecord>?,
+    ): Attempt {
+        val current = raw(profile)
+        val before = decode(current)
+        val after = change(before) ?: return Attempt.Stop
+        val lane = stores.lanes.forProfile(ProfileId(profile))
+        val next = if (after.isEmpty()) null else encode(after)
+        val done = stores.prefs.compareAndSet(lane, PREFIX + profile, current, next)
+        return when {
+            done !is Outcome.Ok -> Attempt.Stop
+            done.value -> Attempt.Done(before)
+            else -> Attempt.Retry
+        }
+    }
+
+    private sealed interface Attempt {
+        data object Retry : Attempt
+
+        data object Stop : Attempt
+
+        data class Done(val before: List<PermissionTapRecord>) : Attempt
+    }
 
     companion object {
         const val PREFIX: String = "oc.notificationPermissionTaps."
         private const val MAX_POSTS = 16
         private const val ATTEMPTS = 3
+        private val REQUIRED = listOf("key", "token", "profile", "fingerprint", "session", "request", "digest")
 
         private fun decode(raw: String?): List<PermissionTapRecord> {
             val array =
@@ -158,49 +180,50 @@ class NotificationPermissionTaps(private val stores: PreviewStores) {
                     raw?.let(::JSONArray)
                 } catch (_: JSONException) {
                     null
-                } ?: return emptyList()
-            return (0 until array.length()).mapNotNull { array.optJSONObject(it)?.let(::record) }
+                }
+            return if (array == null) emptyList()
+            else (0 until array.length()).mapNotNull { array.optJSONObject(it)?.let(::record) }
         }
 
         /** Anything that does not read back exactly authorizes nothing (a tampered or truncated store). */
         private fun record(row: JSONObject): PermissionTapRecord? {
             fun field(name: String): String? = (row.opt(name) as? String)?.takeIf { it.isNotBlank() }
-            val list = row.optJSONArray("decisions") ?: return null
-            val decisions = (0 until list.length()).map { list.opt(it) as? String ?: return null }.toSet()
+            val list = row.optJSONArray("decisions")
+            val decisions = list?.let { (0 until it.length()).map { index -> it.opt(index) as? String } }
+            val values = REQUIRED.map(::field)
+            if (decisions == null || decisions.any { it == null } || values.any { it == null }) return null
+            val (key, token, profile, fingerprint, session) = values.filterNotNull()
             return PermissionTapRecord(
-                    key = field("key") ?: return null,
-                    token = field("token") ?: return null,
-                    profile = field("profile") ?: return null,
-                    fingerprint = field("fingerprint") ?: return null,
+                    key = key,
+                    token = token,
+                    profile = profile,
+                    fingerprint = fingerprint,
                     directory = field("directory"),
                     workspace = field("workspace"),
-                    session = field("session") ?: return null,
-                    request = field("request") ?: return null,
-                    digest = field("digest") ?: return null,
-                    decisions = decisions,
+                    session = session,
+                    request = values[5].orEmpty(),
+                    digest = values[6].orEmpty(),
+                    decisions = decisions.filterNotNull().toSet(),
                 )
                 .takeIf { it.valid }
         }
 
         private fun encode(records: List<PermissionTapRecord>): String =
-            JSONArray()
-                .apply {
-                    for (record in records) {
-                        put(
-                            JSONObject()
-                                .put("key", record.key)
-                                .put("token", record.token)
-                                .put("profile", record.profile)
-                                .put("fingerprint", record.fingerprint)
-                                .put("directory", record.directory ?: JSONObject.NULL)
-                                .put("workspace", record.workspace ?: JSONObject.NULL)
-                                .put("session", record.session)
-                                .put("request", record.request)
-                                .put("digest", record.digest)
-                                .put("decisions", JSONArray(record.decisions.toList()))
-                        )
+            JSONArray(
+                    records.map { record ->
+                        JSONObject()
+                            .put("key", record.key)
+                            .put("token", record.token)
+                            .put("profile", record.profile)
+                            .put("fingerprint", record.fingerprint)
+                            .put("directory", record.directory ?: JSONObject.NULL)
+                            .put("workspace", record.workspace ?: JSONObject.NULL)
+                            .put("session", record.session)
+                            .put("request", record.request)
+                            .put("digest", record.digest)
+                            .put("decisions", JSONArray(record.decisions.toList()))
                     }
-                }
+                )
                 .toString()
     }
 }

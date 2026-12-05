@@ -803,42 +803,37 @@ class AgentWidgetWiring(
         reply: PermissionReply,
         current: () -> Boolean,
     ): Outcome<Unit> {
-        val id = ProfileId(record.profile)
-        val loaded = stores.profiles.profile(id) ?: return shadeStale()
-        val server = shadeTarget(loaded, record) ?: return shadeStale()
-        val credentials = savedCredentials(server) ?: return shadeUnavailable()
-        val factory = factories.singleOrNull { it.backend == server.backend } ?: return shadeStale()
+        val loaded = stores.profiles.profile(ProfileId(record.profile))
+        val server = loaded?.let { shadeTarget(it, record) }
+        val factory = server?.let { target -> factories.singleOrNull { it.backend == target.backend } }
+        val credentials = server?.let { savedCredentials(it) }
+        return when {
+            loaded == null || server == null || factory == null -> shadeStale()
+            credentials == null -> shadeUnavailable()
+            else ->
+                withPrivateGateway(factory, server, credentials, ServerLocation(record.directory, record.workspace)) {
+                    answerExact(it, record, loaded, reply, current)
+                }
+        }
+    }
+
+    /** Opens the one private connection, runs [block] on it and always closes it; no connection is no answer. */
+    private suspend fun withPrivateGateway(
+        factory: GatewayFactory,
+        server: ServerProfile,
+        credentials: ConnectionCredentials,
+        location: ServerLocation,
+        block: suspend (ServerGateway) -> Outcome<Unit>,
+    ): Outcome<Unit> {
         val scope = privateScope("shade-private")
         var owned: ServerGateway? = null
         try {
-            val location = ServerLocation(record.directory, record.workspace)
-            val gateway =
-                when (val pair = connectPrivate(factory, server, credentials, scope, location)) {
-                    is Outcome.Ok -> pair.value.live.also { owned = it }
-                    is Outcome.Failed -> return shadeUnavailable()
-                }
-            val session = SessionId(record.session)
-            val listed =
-                when (val read = gateway.sessionPermissions(session)) {
-                    is Outcome.Ok -> read.value.filter { it.id.raw == record.request && it.sessionId == session }
-                    is Outcome.Failed -> return shadeUnavailable()
-                }
-            if (listed.isEmpty()) return Outcome.Failed(Failure.NotFound())
-            val request = listed.singleOrNull() ?: return shadeUnavailable()
-            val revision = (permissionTapRevision(gateway, request) as? Outcome.Ok)?.value
-            if (permissionTapDigest(request, revision) != record.digest) return shadeStale()
-            // Revalidated immediately before the one write; never a newer request, another session or a rule.
-            if (
-                stores.profiles.profile(id) !== loaded ||
-                    !stores.lanes.forProfile(id).isAdmitting ||
-                    !current()
-            )
-                return shadeStale()
-            return gateway.replyPermission(session, request.id, reply)
+            owned = (connectPrivate(factory, server, credentials, scope, location) as? Outcome.Ok)?.value?.live
+            return owned?.let { block(it) } ?: shadeUnavailable()
         } finally {
             withContext(NonCancellable) {
                 try {
-                    withTimeoutOrNull(1_000) { owned?.close() }
+                    withTimeoutOrNull(CLOSE_TIMEOUT_MS) { owned?.close() }
                 } catch (_: Exception) {
                     /* A failed close never turns a sent answer into a retry. */
                 } finally {
@@ -848,20 +843,53 @@ class AgentWidgetWiring(
         }
     }
 
-    /** The saved server [record] was posted for, unchanged and readable without re-entry, on a route that re-reads. */
-    private fun shadeTarget(loaded: LoadedProfile, record: PermissionTapRecord): ServerProfile? {
-        if (widgetFingerprint(loaded) != record.fingerprint) return null
-        if (!stores.lanes.forProfile(loaded.id).isAdmitting) return null
-        if (
-            loaded.profile.transientTransport ||
-                loaded.profile.requiresOpenCode2Migration ||
-                loaded.reentry.password ||
-                loaded.reentry.agentToken ||
-                loaded.cleartextUnconfirmed
-        )
-            return null
-        return loaded.toServerProfile()?.takeIf { it.backend in COLD_PERMISSION_ROUTES }
+    /**
+     * Reads the session's asks on [gateway] and answers [record]'s exact request once: a failed or ambiguous read
+     * proves nothing, a complete read without it means gone, another revision or a changed target answers nothing.
+     */
+    private suspend fun answerExact(
+        gateway: ServerGateway,
+        record: PermissionTapRecord,
+        loaded: LoadedProfile,
+        reply: PermissionReply,
+        current: () -> Boolean,
+    ): Outcome<Unit> {
+        val session = SessionId(record.session)
+        val listed =
+            (gateway.sessionPermissions(session) as? Outcome.Ok)?.value?.filter {
+                it.id.raw == record.request && it.sessionId == session
+            }
+        val request = listed?.singleOrNull()
+        val reviewed =
+            request != null &&
+                permissionTapDigest(request, (permissionTapRevision(gateway, request) as? Outcome.Ok)?.value) ==
+                    record.digest
+        return when {
+            listed == null || listed.size > 1 -> shadeUnavailable()
+            request == null -> Outcome.Failed(Failure.NotFound())
+            !reviewed || !stillTarget(loaded) || !current() -> shadeStale()
+            // Revalidated immediately before the one write; never a newer request, another session or a rule.
+            else -> gateway.replyPermission(session, request.id, reply)
+        }
     }
+
+    private fun stillTarget(loaded: LoadedProfile): Boolean =
+        stores.profiles.profile(loaded.id) === loaded && stores.lanes.forProfile(loaded.id).isAdmitting
+
+    /** The saved server [record] was posted for, unchanged and readable without re-entry, on a route that re-reads. */
+    private fun shadeTarget(loaded: LoadedProfile, record: PermissionTapRecord): ServerProfile? =
+        loaded.toServerProfile()?.takeIf {
+            it.backend in COLD_PERMISSION_ROUTES &&
+                widgetFingerprint(loaded) == record.fingerprint &&
+                stillTarget(loaded) &&
+                savedReadable(loaded)
+        }
+
+    private fun savedReadable(loaded: LoadedProfile): Boolean =
+        !loaded.profile.transientTransport &&
+            !loaded.profile.requiresOpenCode2Migration &&
+            !loaded.cleartextUnconfirmed &&
+            !(loaded.reentry.password || loaded.reentry.agentToken)
 
     private fun shadeStale(): Outcome<Unit> = Outcome.Failed(Failure.Refused(RefusalReason.StaleScope))
 
@@ -932,6 +960,7 @@ class AgentWidgetWiring(
         const val BACKGROUND_BUDGET_MS = 29_000L
         const val PUBLISH_BUDGET_MS = 2_000L
         const val HISTORY_LIMIT = 50
+        const val CLOSE_TIMEOUT_MS = 1_000L
 
         /**
          * Routes whose waiting asks a fresh connection can read again. Direct Codex approvals live only on their

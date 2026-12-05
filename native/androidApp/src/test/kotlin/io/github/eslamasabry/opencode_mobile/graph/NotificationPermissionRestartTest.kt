@@ -105,7 +105,7 @@ import org.w3c.dom.Element
  * contexts of NotifyWords and the service included; an id it does not hold goes to the real lookup and fails visibly.
  */
 @Implements(Resources::class)
-class EnglishCopyResources : ShadowResources() {
+open class EnglishCopyResources : ShadowResources() {
     @RealObject private lateinit var real: Resources
 
     @Implementation
@@ -734,7 +734,7 @@ class NotificationPermissionRestartTest {
             actions.orEmpty().single { it.title.toString() == label }.actionIntent
 
         suspend fun PlatformHub.publishWaiting(waiting: List<Waiting>) {
-            invokeSuspend("alerts", ChatFeedSnapshot(), waiting, false)
+            invokeSuspend("postAlerts", ChatFeedSnapshot(), waiting, false)
         }
 
         suspend fun PlatformHub.invokeSuspend(name: String, vararg arguments: Any) {

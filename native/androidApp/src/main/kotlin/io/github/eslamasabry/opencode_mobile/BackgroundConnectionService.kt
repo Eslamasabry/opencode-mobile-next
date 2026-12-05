@@ -101,9 +101,10 @@ class BackgroundConnectionService : Service() {
             }
             return START_NOT_STICKY
         }
-        if (intent?.action == ACTION_SHADE_PERMISSION) return answerShadePermission(intent, startId)
-        // Reply watch (plan 11 §9.3): the body keeps the dataSync promise first and owns its own end.
-        if (intent?.action == ReplyWatchHub.ACTION_REPLY_WATCH) return replyWatch.onServiceStart(this)
+        // A reply watch or a shade permission answer: each keeps its own promise and its own end.
+        ownStarts.start(intent, startId)?.let {
+            return it
+        }
         val hub = backgroundHub
         val promised =
             try {
@@ -141,37 +142,52 @@ class BackgroundConnectionService : Service() {
         return START_NOT_STICKY
     }
 
-    /**
-     * A permission alert's Allow once or Deny (B-AGENT-031): the widget's short foreground promise and bounded job
-     * carry one answer through the shade's own body (unlock rule, duplicate claim, deadline, dismissal, Open), then
-     * an accepted answer hands its conversation to the reply watch before the job ends.
-     */
-    private fun answerShadePermission(intent: Intent, startId: Int): Int {
-        widgetStartId = startId
-        widgetRuns++
-        backgroundHub.launchOnMain {
-            val job = currentCoroutineContext()[Job]!!
-            widgetJobs += job
-            val ticket = (widgetForeground.begin(ForegroundKind.WidgetAction) as? Outcome.Ok)?.value
-            try {
-                val tap = ShadeTap.read(intent)
-                if (platformHub.actionBody.onCodingAction(intent) == ShadeOutcome.Answered && tap != null)
-                    replyWatch.handoffAfterShadeAnswer(ProfileId(tap.profileId))
-            } finally {
-                ticket?.let { widgetForeground.end(it) }
-                widgetJobs -= job
-                widgetRuns--
-                if (widgetRuns == 0 && !hasLiveOwner()) {
-                    ServiceCompat.stopForeground(
-                        this@BackgroundConnectionService,
-                        ServiceCompat.STOP_FOREGROUND_REMOVE,
-                    )
-                    stopSelfResult(widgetStartId)
+    /** This app's own starts besides live mode and the widget: a reply watch and a shade permission answer. */
+    private inner class OwnStarts {
+        fun start(intent: Intent?, startId: Int): Int? =
+            when {
+                // Reply watch (plan 11 §9.3): the body keeps the dataSync promise first and owns its own end.
+                intent?.action == ReplyWatchHub.ACTION_REPLY_WATCH ->
+                    replyWatch.onServiceStart(this@BackgroundConnectionService)
+                intent != null && intent.action == ACTION_SHADE_PERMISSION -> answerShadePermission(intent, startId)
+                else -> null
+            }
+
+        /**
+         * A permission alert's Allow once or Deny (B-AGENT-031): the widget's short foreground promise and bounded
+         * job carry one answer through the shade's own body (unlock rule, duplicate claim, deadline, dismissal,
+         * Open), then an accepted answer hands its conversation to the reply watch before the job ends.
+         */
+        private fun answerShadePermission(intent: Intent, startId: Int): Int {
+            widgetStartId = startId
+            widgetRuns++
+            backgroundHub.launchOnMain {
+                val job = currentCoroutineContext()[Job]!!
+                widgetJobs += job
+                val ticket = (widgetForeground.begin(ForegroundKind.WidgetAction) as? Outcome.Ok)?.value
+                try {
+                    val tap = ShadeTap.read(intent)
+                    if (platformHub.actionBody.onCodingAction(intent) == ShadeOutcome.Answered && tap != null)
+                        replyWatch.handoffAfterShadeAnswer(ProfileId(tap.profileId))
+                } finally {
+                    ticket?.let { widgetForeground.end(it) }
+                    finishRun(job)
                 }
             }
+            return START_NOT_STICKY
         }
-        return START_NOT_STICKY
+
+        private fun finishRun(job: Job) {
+            widgetJobs -= job
+            widgetRuns--
+            if (widgetRuns == 0 && !hasLiveOwner()) {
+                ServiceCompat.stopForeground(this@BackgroundConnectionService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelfResult(widgetStartId)
+            }
+        }
     }
+
+    private val ownStarts = OwnStarts()
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         if (
