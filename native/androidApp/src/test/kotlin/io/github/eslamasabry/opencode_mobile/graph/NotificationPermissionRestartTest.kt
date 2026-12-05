@@ -82,6 +82,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.runner.RunWith
@@ -439,7 +441,7 @@ class NotificationPermissionRestartTest {
         startWatchFromHandoff()
         assertNull(nextWatchStart())
         finishReply()
-        val finished = assertNotNull(finishedNotification())
+        val finished = assertNotNull(awaitFinishedNotification())
         assertEquals(AlertKind.Complete.wire, finished.extras.getString(FrozenExtras.EXTRA_CODING_ALERT_KIND))
     }
 
@@ -708,12 +710,29 @@ class NotificationPermissionRestartTest {
             return manager.activeNotifications.singleOrNull { it.id == id }?.notification
         }
 
+        /**
+         * The finished alert is posted after its bounded excerpt read (up to 5 s), so a slow machine sees it late:
+         * it is awaited for a little longer than that bound instead of sampled once.
+         */
+        suspend fun awaitFinishedNotification(): Notification? =
+            withTimeoutOrNull(FINISHED_WAIT_MS) {
+                var posted = finishedNotification()
+                while (posted == null) {
+                    delay(POLL_MS)
+                    shadowOf(Looper.getMainLooper()).idle()
+                    posted = finishedNotification()
+                }
+                posted
+            }
+
         suspend fun close() {
             graph?.appScope?.coroutineContext?.get(Job)?.cancelAndJoin()
         }
     }
 
     private companion object {
+        const val FINISHED_WAIT_MS = 8_000L
+        const val POLL_MS = 50L
         val PROFILE = ProfileId("reviewed-server")
         val SECOND = ProfileId("other-server")
         val CODEX = ProfileId("codex-server")
