@@ -107,7 +107,7 @@ class TeachingScreenTest {
         val fake = Fake()
         show(fake)
         val tip = tips.first()
-        val words = "Hold a message"
+        val words = "Tap a message"
         // Closed: only the name, and the button says Show me.
         onAllNodesWithText(words, substring = true, useUnmergedTree = true).assertCountEquals(0)
         showMe(tip.id)
