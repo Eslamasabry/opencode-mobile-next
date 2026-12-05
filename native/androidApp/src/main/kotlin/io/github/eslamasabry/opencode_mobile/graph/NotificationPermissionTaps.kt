@@ -22,7 +22,8 @@ import org.json.JSONObject
  */
 internal data class PermissionTapRecord(
     val key: String,
-    val token: String,
+    /** The post's one-use action nonce (stored as `token`); it names a post, it is no credential. */
+    val nonce: String,
     val profile: String,
     val fingerprint: String,
     val directory: String?,
@@ -34,7 +35,7 @@ internal data class PermissionTapRecord(
 ) {
     val valid: Boolean
         get() =
-            listOf(key, token, profile, fingerprint, session, request, digest).all {
+            listOf(key, nonce, profile, fingerprint, session, request, digest).all {
                 it.isNotBlank() && it.length <= MAX_FIELD
             } &&
                 decisions.isNotEmpty() &&
@@ -95,7 +96,7 @@ class NotificationPermissionTaps(private val stores: PreviewStores) {
         record.valid &&
             writable(record.profile) &&
             update(record.profile) { records ->
-                (records.filterNot { it.key == record.key || it.token == record.token } + record).takeLast(MAX_POSTS)
+                (records.filterNot { it.key == record.key || it.nonce == record.nonce } + record).takeLast(MAX_POSTS)
             } != null
 
     /**
@@ -107,11 +108,11 @@ class NotificationPermissionTaps(private val stores: PreviewStores) {
         val before =
             update(profile) { records ->
                 records
-                    .singleOrNull { it.token == token }
+                    .singleOrNull { it.nonce == token }
                     ?.takeIf { it.profile == profile && decision in it.decisions }
-                    ?.let { found -> records.filterNot { it.token == found.token } }
+                    ?.let { found -> records.filterNot { it.nonce == found.nonce } }
             }
-        return before?.singleOrNull { it.token == token }
+        return before?.singleOrNull { it.nonce == token }
     }
 
     /** Retires the record of an alert that left the shade (answered in the app or elsewhere). */
@@ -194,7 +195,7 @@ class NotificationPermissionTaps(private val stores: PreviewStores) {
             if (decisions == null || decisions.any { it == null } || values.any { it == null }) return null
             return PermissionTapRecord(
                     key = values[0].orEmpty(),
-                    token = values[1].orEmpty(),
+                    nonce = values[1].orEmpty(),
                     profile = values[2].orEmpty(),
                     fingerprint = values[3].orEmpty(),
                     directory = field("directory"),
@@ -212,7 +213,7 @@ class NotificationPermissionTaps(private val stores: PreviewStores) {
                     records.map { record ->
                         JSONObject()
                             .put("key", record.key)
-                            .put("token", record.token)
+                            .put("token", record.nonce)
                             .put("profile", record.profile)
                             .put("fingerprint", record.fingerprint)
                             .put("directory", record.directory ?: JSONObject.NULL)

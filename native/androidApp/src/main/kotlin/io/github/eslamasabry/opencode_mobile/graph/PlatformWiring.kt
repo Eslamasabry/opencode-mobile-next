@@ -341,7 +341,7 @@ private data class ReviewedShadeRequest(
 private data class PostedShadeRequest(val key: String, val reviewed: ReviewedShadeRequest)
 
 /** A permission post's token whose answer record is acknowledged on disk (B-AGENT-031). */
-private data class PreparedTap(val token: String, val reviewed: ReviewedShadeRequest)
+private data class PreparedTap(val nonce: String, val reviewed: ReviewedShadeRequest)
 
 @SingleIn(AppScope::class)
 @Inject
@@ -1513,7 +1513,7 @@ class PlatformHub(
         val location = gateway.location.value
         return PermissionTapRecord(
             key = key,
-            token = token,
+            nonce = token,
             profile = reviewed.owner.id.raw,
             fingerprint = widgetFingerprint(reviewed.owner),
             directory = location.directory,
@@ -1532,7 +1532,7 @@ class PlatformHub(
     private fun postToken(key: String, reviewed: ReviewedShadeRequest): Pair<String, Boolean> {
         val prepared = preparedTaps.remove(key)?.takeIf { it.reviewed.sameAs(reviewed) }
         val permission = reviewed.request is PendingRequest.Permission
-        return (prepared?.token ?: UUID.randomUUID().toString().replace("-", "")) to (!permission || prepared != null)
+        return (prepared?.nonce ?: UUID.randomUUID().toString().replace("-", "")) to (!permission || prepared != null)
     }
 
     private fun alerts(feed: ChatFeedSnapshot, waiting: List<Waiting>, appVisible: Boolean) {
