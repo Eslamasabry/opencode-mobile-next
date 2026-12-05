@@ -6,11 +6,18 @@ plugins { id("oc.kmp.library") }
 
 kotlin {
     sourceSets.commonMain.dependencies {
-        // The app's Ktor pin, spelled as :core:net spells it (the module rules forbid depending on :core:net);
-        // without it the SDK's own Ktor request wins.
-        implementation("io.ktor:ktor-client-core:${libs.versions.ktor.get()}")
         implementation("com.agentclientprotocol:acp-model:0.35.0")
         implementation("com.agentclientprotocol:acp-ktor-client:0.35.0")
+    }
+}
+
+// A constraint adds no dependency edge: it only selects the app's Ktor pin for the Ktor the SDK already brings.
+dependencies {
+    constraints {
+        add("commonMainImplementation", "io.ktor:ktor-client-core") {
+            version { strictly(libs.versions.ktor.get()) }
+            because("The spike resolves the SDK on the app's Ktor pin.")
+        }
     }
 }
 
@@ -20,6 +27,12 @@ abstract class AcpComponentArguments : CommandLineArgumentProvider {
 
     @get:Input
     abstract val dependencyVersions: ListProperty<String>
+
+    @get:Input
+    abstract val ktorRuntime: ListProperty<String>
+
+    @get:Input
+    abstract val sdkDependencies: ListProperty<String>
 
     @get:Classpath
     abstract val sdkJars: ConfigurableFileCollection
@@ -31,6 +44,8 @@ abstract class AcpComponentArguments : CommandLineArgumentProvider {
     override fun asArguments() = listOf(
         "-Dacp.spike.components=${coordinates.get().joinToString(",")}",
         "-Dacp.spike.versions=${dependencyVersions.get().joinToString(",")}",
+        "-Dacp.spike.ktor=${ktorRuntime.get().joinToString(",")}",
+        "-Dacp.spike.sdkDeps=${sdkDependencies.get().joinToString(",")}",
         "-Dacp.spike.jars=${sdkJars.asPath}",
         "-Dacp.spike.poms=${poms.asPath}",
     )
@@ -65,6 +80,31 @@ val acpDependencyVersions = desktopRuntime.incoming.resolutionResult.rootCompone
     }
     versions.toList()
 }
+val ktorRuntimeComponents = desktopRuntime.incoming.resolutionResult.rootComponent.map { root ->
+    val visited = mutableSetOf(root.id)
+    val pending = ArrayDeque(listOf(root))
+    val ktor = sortedSetOf<String>()
+    while (pending.isNotEmpty()) {
+        val component = pending.removeFirst()
+        val id = component.id as? ModuleComponentIdentifier
+        if (id?.group == "io.ktor") ktor.add("${id.module}:${id.version}")
+        component.dependencies.filterIsInstance<ResolvedDependencyResult>()
+            .filter { visited.add(it.selected.id) }
+            .forEach { pending.add(it.selected) }
+    }
+    ktor.toList()
+}
+val sdkDirectDependencies = desktopRuntime.incoming.resolutionResult.rootComponent.map { root ->
+    val sdk = root.dependencies.filterIsInstance<ResolvedDependencyResult>()
+        .map { it.selected }
+        .filter { (it.id as? ModuleComponentIdentifier)?.group == "com.agentclientprotocol" }
+    sdk.flatMap { component ->
+        val from = (component.id as ModuleComponentIdentifier).module
+        component.dependencies.filterIsInstance<ResolvedDependencyResult>()
+            .mapNotNull { it.selected.id as? ModuleComponentIdentifier }
+            .map { "$from -> ${it.group}:${it.module}:${it.version}" }
+    }.sorted()
+}
 val acpJars = desktopRuntime.incoming.artifactView {
     componentFilter { it is ModuleComponentIdentifier && it.group == "com.agentclientprotocol" }
 }.files
@@ -77,6 +117,8 @@ tasks.named<Test>("desktopTest") {
     jvmArgumentProviders.add(objects.newInstance<AcpComponentArguments>().apply {
         coordinates.set(acpComponents)
         dependencyVersions.set(acpDependencyVersions)
+        ktorRuntime.set(ktorRuntimeComponents)
+        sdkDependencies.set(sdkDirectDependencies)
         sdkJars.from(acpJars)
         poms.from(sdkPoms.incoming.artifactView { isLenient = true }.files)
     })

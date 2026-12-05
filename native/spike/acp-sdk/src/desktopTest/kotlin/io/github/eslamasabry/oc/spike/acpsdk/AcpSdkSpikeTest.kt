@@ -27,7 +27,50 @@ class AcpSdkSpikeTest {
     @Test
     fun `SDK resolves the app Ktor pin`() {
         val model = sdkClasses().firstOrNull { it.endsWith(".SessionUpdate") }
-        assertResolvedVersion("ktor-", "3.6.1", "model=$model")
+        assertResolvedVersion("ktor-", KTOR_PIN, "model=$model")
+    }
+
+    @Test
+    fun `Desktop runtime carries one Ktor version, the app pin`() {
+        val ktor = System.getProperty("acp.spike.ktor").orEmpty().split(',').filter(String::isNotBlank)
+        val mixed = ktor.filterNot { it.endsWith(":$KTOR_PIN") }
+        assertTrue(ktor.isNotEmpty() && mixed.isEmpty(), "off-pin=$mixed; all=$ktor")
+    }
+
+    @Test
+    fun `SDK Ktor client classes link against the resolved Ktor`() {
+        val client = sdkFiles("jars").filter { it.name.startsWith("acp-ktor-client") }
+        val names = client.flatMap(::classNames)
+        val broken = names.mapNotNull { name ->
+            try {
+                val type = Class.forName(name, false, javaClass.classLoader)
+                type.declaredMethods
+                type.declaredFields
+                type.declaredConstructors
+                null
+            } catch (e: LinkageError) {
+                "$name: ${e.javaClass.simpleName} ${e.message}"
+            } catch (e: TypeNotPresentException) {
+                "$name: ${e.javaClass.simpleName} ${e.message}"
+            }
+        }
+        assertTrue(names.isNotEmpty() && broken.isEmpty(), "jars=${client.map { it.name }}; broken=$broken")
+    }
+
+    @Test
+    fun `SDK writes nothing to the console and logs only through a facade`() {
+        val refs = sdkFiles("jars").flatMap { file ->
+            JarFile(file).use { jar ->
+                jar.entries().asSequence().filter { it.name.endsWith(".class") }.flatMap { entry ->
+                    val text = jar.getInputStream(entry).readBytes().toString(Charsets.ISO_8859_1)
+                    (CONSOLE + FACADES).filter { text.contains(it) }.map { "${entry.name.substringAfterLast('/')}=$it" }
+                }.toList()
+            }
+        }
+        val console = refs.filter { ref -> CONSOLE.any { ref.endsWith("=$it") } }
+        val facades = refs.map { it.substringAfter('=') }.filter { it in FACADES }.toSortedSet()
+        val deps = System.getProperty("acp.spike.sdkDeps")
+        assertTrue(console.isEmpty(), "console=$console; facades=$facades; deps=$deps")
     }
 
     @Test
@@ -63,15 +106,15 @@ class AcpSdkSpikeTest {
         assertTrue(results.any { it.futureRetained && it.nextKnownDecoded }, "$results; $evidence")
     }
 
-    private fun sdkClasses() = sdkFiles("jars").flatMap { file ->
-        JarFile(file).use { jar ->
-            jar.entries().asSequence()
-                .map { it.name }
-                .filter { it.endsWith(".class") && !it.startsWith("META-INF/") }
-                .map { it.removeSuffix(".class").replace('/', '.') }
-                .toList()
-        }
-    }.distinct()
+    private fun sdkClasses() = sdkFiles("jars").flatMap(::classNames).distinct()
+
+    private fun classNames(file: File) = JarFile(file).use { jar ->
+        jar.entries().asSequence()
+            .map { it.name }
+            .filter { it.endsWith(".class") && !it.startsWith("META-INF/") }
+            .map { it.removeSuffix(".class").replace('/', '.') }
+            .toList()
+    }
 
     private fun sdkLicences() = sdkFiles("poms").associate { file ->
         val factory = DocumentBuilderFactory.newDefaultInstance()
@@ -127,5 +170,8 @@ class AcpSdkSpikeTest {
 
     private companion object {
         val WHITESPACE = Regex("\\s+")
+        const val KTOR_PIN = "3.6.1"
+        val CONSOLE = listOf("kotlin/io/ConsoleKt", "java/io/PrintStream", "printStackTrace", "android/util/Log")
+        val FACADES = listOf("io/github/oshai/kotlinlogging", "org/slf4j", "co/touchlab/kermit", "java/util/logging")
     }
 }
