@@ -16,6 +16,7 @@ import io.github.eslamasabry.oc.core.model.transcript.MessageWithParts
 import io.github.eslamasabry.oc.core.model.transcript.Role
 import io.github.eslamasabry.oc.core.security.Redactor
 import io.github.eslamasabry.oc.engine.connection.*
+import io.github.eslamasabry.oc.engine.profiles.LoadedProfile
 import java.util.UUID
 import kotlin.time.Clock
 import kotlinx.coroutines.*
@@ -564,38 +565,17 @@ class AgentWidgetWiring(
             val server = loaded.toServerProfile() ?: throw Refused("unsupported")
             if (loaded.profile.usesAgentSocket || loaded.reentry.agentToken)
                 throw Refused("unsupported")
-            val credentials =
-                when (val found = credentialSources.singleOrNull()?.resolve(server)) {
-                    is Outcome.Ok -> found.value
-                    else -> throw Refused("unavailable")
-                }
+            val credentials = savedCredentials(server) ?: throw Refused("unavailable")
             guard()
             val factory =
                 factories.singleOrNull { it.backend == server.backend }
                     ?: throw Refused("unsupported")
-            val connectionScope =
-                ConnectionCoroutineScope(
-                    supervisedContext(
-                        appScope.coroutineContext[Job],
-                        dispatchers.default,
-                        "widget-private",
-                    )
-                )
+            val connectionScope = privateScope("widget-private")
             ownedScope = connectionScope
             val pair = read {
-                factory
-                    .connect(
-                        GatewaySpec(
-                            server,
-                            credentials,
-                            connectionScope,
-                            location!!,
-                            reconnectAllowed = MutableStateFlow(false),
-                        )
-                    )
-                    .also {
-                        if (it is Outcome.Ok) owned = it.value.live
-                    }
+                connectPrivate(factory, server, credentials, connectionScope, location!!).also {
+                    if (it is Outcome.Ok) owned = it.value.live
+                }
             }
             return pair.live
         }
@@ -792,6 +772,101 @@ class AgentWidgetWiring(
 
     private class Refused(val code: String) : Exception()
 
+    /** The saved profile's own credentials, through the one existing resolver; null when they cannot be read. */
+    private suspend fun savedCredentials(server: ServerProfile): ConnectionCredentials? =
+        (credentialSources.singleOrNull()?.resolve(server) as? Outcome.Ok)?.value
+
+    private fun privateScope(name: String): ConnectionCoroutineScope =
+        ConnectionCoroutineScope(supervisedContext(appScope.coroutineContext[Job], dispatchers.default, name))
+
+    /** The widget's and the shade's one private, non-reconnecting connection to a saved server. */
+    private suspend fun connectPrivate(
+        factory: GatewayFactory,
+        server: ServerProfile,
+        credentials: ConnectionCredentials,
+        scope: ConnectionCoroutineScope,
+        location: ServerLocation,
+    ): Outcome<GatewayPair> =
+        factory.connect(
+            GatewaySpec(server, credentials, scope, location, reconnectAllowed = MutableStateFlow(false))
+        )
+
+    /**
+     * A permission alert's Allow once or Deny after Android killed the app (B-AGENT-031): a private connection to
+     * the server [record] names, with the saved profile's own credentials, reads that session's asks again and
+     * answers the exact reviewed request at most once. A read that fails proves nothing (Open); a complete read
+     * without it means it is gone (dismissed); a changed revision, a changed profile, a closed lane, a replaced
+     * alert ([current] false) or a route that cannot re-read (direct Codex: socket-epoch bound) answers nothing.
+     */
+    internal suspend fun answerShadePermission(
+        record: PermissionTapRecord,
+        reply: PermissionReply,
+        current: () -> Boolean,
+    ): Outcome<Unit> {
+        val id = ProfileId(record.profile)
+        val loaded = stores.profiles.profile(id) ?: return shadeStale()
+        val server = shadeTarget(loaded, record) ?: return shadeStale()
+        val credentials = savedCredentials(server) ?: return shadeUnavailable()
+        val factory = factories.singleOrNull { it.backend == server.backend } ?: return shadeStale()
+        val scope = privateScope("shade-private")
+        var owned: ServerGateway? = null
+        try {
+            val location = ServerLocation(record.directory, record.workspace)
+            val gateway =
+                when (val pair = connectPrivate(factory, server, credentials, scope, location)) {
+                    is Outcome.Ok -> pair.value.live.also { owned = it }
+                    is Outcome.Failed -> return shadeUnavailable()
+                }
+            val session = SessionId(record.session)
+            val listed =
+                when (val read = gateway.sessionPermissions(session)) {
+                    is Outcome.Ok -> read.value.filter { it.id.raw == record.request && it.sessionId == session }
+                    is Outcome.Failed -> return shadeUnavailable()
+                }
+            if (listed.isEmpty()) return Outcome.Failed(Failure.NotFound())
+            val request = listed.singleOrNull() ?: return shadeUnavailable()
+            val revision = (permissionTapRevision(gateway, request) as? Outcome.Ok)?.value
+            if (permissionTapDigest(request, revision) != record.digest) return shadeStale()
+            // Revalidated immediately before the one write; never a newer request, another session or a rule.
+            if (
+                stores.profiles.profile(id) !== loaded ||
+                    !stores.lanes.forProfile(id).isAdmitting ||
+                    !current()
+            )
+                return shadeStale()
+            return gateway.replyPermission(session, request.id, reply)
+        } finally {
+            withContext(NonCancellable) {
+                try {
+                    withTimeoutOrNull(1_000) { owned?.close() }
+                } catch (_: Exception) {
+                    /* A failed close never turns a sent answer into a retry. */
+                } finally {
+                    scope.coroutineContext[Job]?.cancel()
+                }
+            }
+        }
+    }
+
+    /** The saved server [record] was posted for, unchanged and readable without re-entry, on a route that re-reads. */
+    private fun shadeTarget(loaded: LoadedProfile, record: PermissionTapRecord): ServerProfile? {
+        if (widgetFingerprint(loaded) != record.fingerprint) return null
+        if (!stores.lanes.forProfile(loaded.id).isAdmitting) return null
+        if (
+            loaded.profile.transientTransport ||
+                loaded.profile.requiresOpenCode2Migration ||
+                loaded.reentry.password ||
+                loaded.reentry.agentToken ||
+                loaded.cleartextUnconfirmed
+        )
+            return null
+        return loaded.toServerProfile()?.takeIf { it.backend in COLD_PERMISSION_ROUTES }
+    }
+
+    private fun shadeStale(): Outcome<Unit> = Outcome.Failed(Failure.Refused(RefusalReason.StaleScope))
+
+    private fun shadeUnavailable(): Outcome<Unit> = Outcome.Failed(Failure.Network())
+
     private fun steerMode(gateway: ServerGateway, session: SessionId): String {
         if (gateway.capabilities.value.promptSteering) return "steer"
         val facet = gateway.facet<MidTurnPromptGateway>() ?: return "afterReply"
@@ -857,5 +932,11 @@ class AgentWidgetWiring(
         const val BACKGROUND_BUDGET_MS = 29_000L
         const val PUBLISH_BUDGET_MS = 2_000L
         const val HISTORY_LIMIT = 50
+
+        /**
+         * Routes whose waiting asks a fresh connection can read again. Direct Codex approvals live only on their
+         * original socket epoch, so a cold tap there fails closed to Open.
+         */
+        val COLD_PERMISSION_ROUTES = setOf(BackendKind.OpenCode2, BackendKind.Paseo)
     }
 }

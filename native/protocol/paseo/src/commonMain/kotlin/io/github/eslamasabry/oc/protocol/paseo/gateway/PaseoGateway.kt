@@ -99,6 +99,7 @@ import io.github.eslamasabry.oc.protocol.paseo.requests.HostAgentCatalog
 import io.github.eslamasabry.oc.protocol.paseo.requests.HostAgentContinuation
 import io.github.eslamasabry.oc.protocol.paseo.requests.HostAgentPermissionRequest
 import io.github.eslamasabry.oc.protocol.paseo.requests.PaseoPermissionAnswer
+import io.github.eslamasabry.oc.protocol.paseo.requests.PermissionRevisionGateway
 import io.github.eslamasabry.oc.protocol.paseo.requests.PaseoQuestionSignal
 import io.github.eslamasabry.oc.protocol.paseo.requests.PaseoRequestBook
 import io.github.eslamasabry.oc.protocol.paseo.requests.PaseoRequestHost
@@ -218,6 +219,7 @@ public class PaseoGateway(
     BoundedCardHistoryGateway,
     FencedNewSessionPromptGateway,
     PromptRunIdentityGateway,
+    PermissionRevisionGateway,
     io.github.eslamasabry.oc.core.domain.HistoryOpenGateway {
     private val payloadGeneration = MutableStateFlow(0)
     private val job = SupervisorJob(scope.coroutineContext[Job])
@@ -2133,6 +2135,23 @@ public class PaseoGateway(
     override suspend fun pendingPermissions(): Outcome<ImmutableList<PermissionRequest>> = call {
         requests.pendingPermissions()
     }
+
+    /**
+     * B-SEC-115: the daemon's own list for one session, never this client's memory. The agent snapshot is read
+     * first (`fetch_agent_request`); a snapshot without an explicit, complete list fails, so it can never prove an
+     * ask has gone.
+     */
+    override suspend fun sessionPermissions(
+        session: SessionId,
+    ): Outcome<ImmutableList<PermissionRequest>> = call {
+        fetchAgent(session.raw)
+        requests.sessionPermissions(session.raw) ?: paseoFail(PaseoFailureKind.InvalidResponse)
+    }
+
+    override suspend fun permissionRevision(session: SessionId, request: RequestId): Outcome<String?> =
+        call {
+            requests.permissionRevision(session.raw, request.raw)
+        }
 
     override suspend fun replyPermission(
         session: SessionId,

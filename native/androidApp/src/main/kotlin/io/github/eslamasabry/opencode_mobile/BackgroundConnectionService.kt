@@ -3,13 +3,20 @@ package io.github.eslamasabry.opencode_mobile
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import io.github.eslamasabry.oc.android.notifications.AlertKind
 import io.github.eslamasabry.oc.android.notifications.ChannelRegistry
+import io.github.eslamasabry.oc.android.notifications.ShadeDecision
+import io.github.eslamasabry.oc.android.notifications.ShadeOutcome
+import io.github.eslamasabry.oc.android.notifications.ShadeTap
+import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.android.notifications.NotificationIds
 import io.github.eslamasabry.oc.android.notifications.NotifyChannel
 import io.github.eslamasabry.oc.android.notifications.NotifyWords
@@ -94,6 +101,7 @@ class BackgroundConnectionService : Service() {
             }
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_SHADE_PERMISSION) return answerShadePermission(intent, startId)
         // Reply watch (plan 11 §9.3): the body keeps the dataSync promise first and owns its own end.
         if (intent?.action == ReplyWatchHub.ACTION_REPLY_WATCH) return replyWatch.onServiceStart(this)
         val hub = backgroundHub
@@ -128,6 +136,38 @@ class BackgroundConnectionService : Service() {
                 }
             } else {
                 appGraph.previewRuntime.restoreSavedConnection()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    /**
+     * A permission alert's Allow once or Deny (B-AGENT-031): the widget's short foreground promise and bounded job
+     * carry one answer through the shade's own body (unlock rule, duplicate claim, deadline, dismissal, Open), then
+     * an accepted answer hands its conversation to the reply watch before the job ends.
+     */
+    private fun answerShadePermission(intent: Intent, startId: Int): Int {
+        widgetStartId = startId
+        widgetRuns++
+        backgroundHub.launchOnMain {
+            val job = currentCoroutineContext()[Job]!!
+            widgetJobs += job
+            val ticket = (widgetForeground.begin(ForegroundKind.WidgetAction) as? Outcome.Ok)?.value
+            try {
+                val tap = ShadeTap.read(intent)
+                if (platformHub.actionBody.onCodingAction(intent) == ShadeOutcome.Answered && tap != null)
+                    replyWatch.handoffAfterShadeAnswer(ProfileId(tap.profileId))
+            } finally {
+                ticket?.let { widgetForeground.end(it) }
+                widgetJobs -= job
+                widgetRuns--
+                if (widgetRuns == 0 && !hasLiveOwner()) {
+                    ServiceCompat.stopForeground(
+                        this@BackgroundConnectionService,
+                        ServiceCompat.STOP_FOREGROUND_REMOVE,
+                    )
+                    stopSelfResult(widgetStartId)
+                }
             }
         }
         return START_NOT_STICKY
@@ -220,6 +260,34 @@ class BackgroundConnectionService : Service() {
             .setContentIntent(open)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
+    }
+
+    companion object {
+        /** Not a frozen name: only this app's own receiver starts the service with it. */
+        const val ACTION_SHADE_PERMISSION: String = "io.github.eslamasabry.opencode_mobile.action.SHADE_PERMISSION"
+
+        /**
+         * Routes a permission alert's Allow once or Deny to this service, whose short foreground job outlives the
+         * receiver; false leaves any other tap (and a refused start) to the receiver's own path.
+         */
+        fun startShadePermission(context: Context, intent: Intent): Boolean {
+            val tap = ShadeTap.read(intent) ?: return false
+            if (tap.kind != AlertKind.Permission) return false
+            if (tap.decision != ShadeDecision.Allow && tap.decision != ShadeDecision.Deny) return false
+            if (tap.actionToken.isBlank() || tap.profileId.isBlank() || tap.requestId.isBlank()) return false
+            val start =
+                Intent(context, BackgroundConnectionService::class.java)
+                    .setAction(ACTION_SHADE_PERMISSION)
+                    .putExtras(intent)
+            return try {
+                ContextCompat.startForegroundService(context, start)
+                true
+            } catch (_: IllegalStateException) {
+                false // ForegroundServiceStartNotAllowedException: the receiver answers in place.
+            } catch (_: SecurityException) {
+                false
+            }
+        }
     }
 
     private fun hasLiveOwner(): Boolean =
