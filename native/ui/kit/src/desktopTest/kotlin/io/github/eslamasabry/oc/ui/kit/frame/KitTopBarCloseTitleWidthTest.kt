@@ -62,6 +62,14 @@ class KitTopBarCloseTitleWidthTest {
     fun `B-KIT-029 an Arabic title that fits in an English Close bar keeps its first letter where it was`() =
         everyCase("mixed-arabic-in-english", listOf(1f)) { density, _ -> mixedTitle(density, "en", ARABIC) }
 
+    @Test
+    fun `B-KIT-029 a long Arabic title in a wide English Close bar keeps its first letter at the reading cap`() =
+        everyCase("capped-arabic-in-english") { density, scale -> cappedTitle(density, scale, "en", LONG_ARABIC) }
+
+    @Test
+    fun `B-KIT-029 a long English title in a wide Arabic Close bar keeps its first letter at the reading cap`() =
+        everyCase("capped-english-in-arabic") { density, scale -> cappedTitle(density, scale, "ar", LONG) }
+
     /** One case's measures, and whether it held. */
     private class Case(val line: String, val ok: Boolean)
 
@@ -137,6 +145,37 @@ class KitTopBarCloseTitleWidthTest {
         return case
     }
 
+    /**
+     * A title wider than the 720 dp reading cap, in the other direction than its bar, in a window wide enough for the
+     * title's room to pass the cap. Its first letter, in window coordinates, sits where the same title row puts it
+     * without this change's Close-bar measure (the same bar with no Close): the position before the change.
+     */
+    private fun cappedTitle(density: Float, scale: Float, locale: String, title: String): Case {
+        val close = firstLetterX(density, scale, title, Look(mixedIn = locale, wide = true))
+        val before = firstLetterX(density, scale, title, Look(mixedIn = locale, wide = true, close = false))
+        val held = abs(close - before) <= 1f
+        val seen = "first letter at x ${dp(close / density)} dp, before the change ${dp(before / density)} dp"
+        return Case("d$density s$scale $seen", held)
+    }
+
+    /** The window x of the title's first letter's starting edge (its left for LTR words, its right for RTL ones). */
+    private fun firstLetterX(density: Float, scale: Float, title: String, look: Look): Float {
+        var x = 0f
+        runDesktopComposeUiTest(px(W_WIDE, density), px(H, density)) {
+            setContent { CloseBar(density, scale, title, look) }
+            waitForIdle()
+            val layout = titleLayout()
+            val box = bounds(TITLE_TAG)
+            val window = bounds("window").left
+            // The words sit at the box's start inside it (the reading cap's start alignment, in the bar's direction).
+            val words = box.left + if (look.mixedIn == "ar") box.width - layout.size.width else 0f
+            val letter = layout.getBoundingBox(0)
+            val rtlWords = layout.getParagraphDirection(0) == ResolvedTextDirection.Rtl
+            x = words + (if (rtlWords) letter.right else letter.left) - window
+        }
+        return x
+    }
+
     private fun longPlainTitle(density: Float, scale: Float): Case {
         var case = Case("", false)
         runDesktopComposeUiTest(px(W, density), px(H, density)) {
@@ -162,10 +201,18 @@ class KitTopBarCloseTitleWidthTest {
     }
 
     /**
-     * How a scene's bar differs from the plain one: in the header capsule, a tappable (switcher) title, or a
-     * mixed-direction scene ([mixedIn]: the bar's locale, the title exactly as written, without isolates).
+     * How a scene's bar differs from the plain one: in the header capsule, a tappable (switcher) title, a
+     * mixed-direction scene ([mixedIn]: the bar's locale, the title exactly as written, without isolates), a window
+     * [wide] enough for the title's room to pass the 720 dp reading cap, or no Close at all ([close] false: the same
+     * title row without this change's Close-bar measure, so the title sits where the Close bar put it before).
      */
-    private data class Look(val capsule: Boolean = false, val tappable: Boolean = false, val mixedIn: String? = null)
+    private data class Look(
+        val capsule: Boolean = false,
+        val tappable: Boolean = false,
+        val mixedIn: String? = null,
+        val wide: Boolean = false,
+        val close: Boolean = true,
+    )
 
     /** The draw-on-picture editor's bar: the picture's name, its line under it, and Close; no actions. */
     @Composable
@@ -175,14 +222,14 @@ class KitTopBarCloseTitleWidthTest {
         val mixedIn = look.mixedIn
         CompositionLocalProvider(LocalDensity provides Density(density, scale)) {
             KitTheme(KitAppearance(motion = MotionLevel.Off), FakeKitPlatform(), mixedIn ?: "en", stillFrame = true) {
-                InWindow(W, H) {
+                InWindow(if (look.wide) W_WIDE else W, H) {
                     val bar: @Composable () -> Unit = {
                         KitTopBar(
                             if (mixedIn == null) KitBidi.auto(title) else title,
                             subtitle = "Draw on the picture",
-                            exit = KitTopBarExit.Close,
-                            exitLabel = "Close",
-                            onExit = {},
+                            exit = if (look.close) KitTopBarExit.Close else KitTopBarExit.None,
+                            exitLabel = if (look.close) "Close" else null,
+                            onExit = if (look.close) ({}) else null,
                             onTitleTap = if (tappable) ({}) else null,
                             titleTapLabel = if (tappable) "Switch picture" else null,
                         )
@@ -229,6 +276,7 @@ class KitTopBarCloseTitleWidthTest {
     private companion object {
         val OUT = File("build/renders/kit-topbar-title")
         const val W = 360
+        const val W_WIDE = 1000
         const val H = 240
         const val TITLE_TAG = "kit-top-bar-title"
         const val EXIT_TAG = "kit-top-bar-exit"
@@ -239,6 +287,9 @@ class KitTopBarCloseTitleWidthTest {
         const val SHORT = "Port 5173"
         const val ENGLISH = "Port 5173"
         const val ARABIC = "المنفذ 5173"
+        const val LONG_ARABIC =
+            "المنفذ 5173 هو خادم التطوير المحلي لتطبيق الويب الذي يعمل على هذا الهاتف، ومعه صورة يرسم عليها الشخص " +
+                "ثم يرسلها إلى الوكيل مع كلماته ليصلح ما يراه في المعاينة"
         const val LONG =
             "Port 5173 is the local development server of the web app that runs on this phone, with a picture to " +
                 "draw on"
