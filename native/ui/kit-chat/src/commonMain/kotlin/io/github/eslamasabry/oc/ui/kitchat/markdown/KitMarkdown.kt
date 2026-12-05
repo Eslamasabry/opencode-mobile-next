@@ -73,6 +73,9 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -81,6 +84,41 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import io.github.eslamasabry.oc.ui.design.type.TextTone
+import io.github.eslamasabry.oc.ui.kit.KitText
+import io.github.eslamasabry.oc.ui.kit.KitTextKind
+import io.github.eslamasabry.oc.ui.kit.foundation.KitSurfaceInput
+import io.github.eslamasabry.oc.ui.kit.foundation.KitTappable
+import io.github.eslamasabry.oc.ui.kit.foundation.kitFloating
+import io.github.eslamasabry.oc.ui.kit.foundation.kitFloatingFill
+import io.github.eslamasabry.oc.ui.kit.foundation.kitFloatingLevel
+import io.github.eslamasabry.oc.ui.kit.foundation.kitHairline
+import io.github.eslamasabry.oc.ui.kit.foundation.kitHairlineBorder
+import io.github.eslamasabry.oc.ui.kit.foundation.kitSurface
+import io.github.eslamasabry.oc.ui.kit.foundation.kitSurfaceLook
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTokens
+import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -192,6 +230,435 @@ public fun KitMarkdownSelection(modifier: Modifier = Modifier, content: @Composa
         content = content,
     )
 }
+
+/** One action on a held message's chosen words (Copy, Quote): its label and what it does with them. */
+@Immutable
+public class KitSelectionAction(public val label: String, public val run: (String) -> Unit)
+
+/** Copy for a held message's chosen words: the chat's one masked copy. Null: no Copy item. */
+public val LocalKitSelectionCopy: ProvidableCompositionLocal<KitSelectionAction?> = staticCompositionLocalOf { null }
+
+/** Quote for a held message's chosen words: the message box's quote. Null: no Quote item. */
+public val LocalKitSelectionQuote: ProvidableCompositionLocal<KitSelectionAction?> = staticCompositionLocalOf { null }
+
+/** One laid-out text run inside a selectable message row: its original layout and window placement. */
+internal class InlineTextSlot(
+    var text: String = "",
+    var layout: TextLayoutResult? = null,
+    var coordinates: LayoutCoordinates? = null,
+)
+
+/** Per-row registry of laid-out text runs so a hold resolves against the original layout without moving anything. */
+internal class InlineTextRegistry {
+    private val slots = mutableListOf<InlineTextSlot>()
+
+    fun register(slot: InlineTextSlot) {
+        if (slot !in slots) slots += slot
+    }
+
+    fun unregister(slot: InlineTextSlot) {
+        slots -= slot
+    }
+
+    fun firstPlaced(): InlineTextSlot? =
+        slots.firstOrNull { it.layout != null && it.coordinates?.isAttached == true }
+
+    /** The placed slot whose bounds hold [window] (window px), else the nearest placed slot. */
+    fun hit(window: Offset): InlineTextSlot? {
+        val placed = slots.filter { it.layout != null && it.coordinates?.isAttached == true }
+        if (placed.isEmpty()) return null
+        return placed.firstOrNull { it.coordinates?.boundsInWindow()?.contains(window) == true }
+            ?: placed.minByOrNull { slot -> distanceSquared(slot.coordinates!!.boundsInWindow(), window) }
+    }
+}
+
+private fun distanceSquared(bounds: Rect, point: Offset): Float {
+    val dx = when {
+        point.x < bounds.left -> bounds.left - point.x
+        point.x > bounds.right -> point.x - bounds.right
+        else -> 0f
+    }
+    val dy = when {
+        point.y < bounds.top -> bounds.top - point.y
+        point.y > bounds.bottom -> point.y - bounds.bottom
+        else -> 0f
+    }
+    return dx * dx + dy * dy
+}
+
+/** Per-row text-layout registry provided by [io.github.eslamasabry.oc.ui.kitchat.transcript.KitMessageActions]. */
+internal val LocalKitInlineTexts: ProvidableCompositionLocal<InlineTextRegistry?> = staticCompositionLocalOf { null }
+
+/** Active in-place selection on one message row (issue 163), drawn over the untouched original layout. */
+internal data class InlineSelection(
+    val text: String,
+    val layout: TextLayoutResult,
+    val slot: InlineTextSlot?,
+    val fallbackOrigin: Offset,
+    val range: TextRange,
+    val showToolbar: Boolean = true,
+) {
+    /** Current window-px origin of this text run, tracking live placement when attached. */
+    fun origin(faceOrigin: () -> Offset?): Offset =
+        slot?.coordinates?.takeIf { it.isAttached }?.localToWindow(Offset.Zero)
+            ?: faceOrigin()
+            ?: fallbackOrigin
+}
+
+/** Coordinates inline selection across rows so starting one selection clears any previous row's selection. */
+public class KitSelectionHost {
+    private var activeClear: (() -> Unit)? = null
+
+    /** Dismisses whichever message row currently holds an inline selection, if any. */
+    public fun clear() {
+        val prev = activeClear
+        activeClear = null
+        prev?.invoke()
+    }
+
+    internal fun claim(clearMine: () -> Unit) {
+        if (activeClear !== clearMine) {
+            activeClear?.invoke()
+            activeClear = clearMine
+        }
+    }
+
+    internal fun release(clearMine: () -> Unit) {
+        if (activeClear === clearMine) activeClear = null
+    }
+}
+
+/** Optional transcript-level host for clearing an active inline selection when another row is held or tapped. */
+public val LocalKitSelectionHost: ProvidableCompositionLocal<KitSelectionHost?> = staticCompositionLocalOf { null }
+
+/** Registers a settled [InlineTextSlot] with [LocalKitInlineTexts] while [active] is true; null otherwise. */
+@Composable
+internal fun rememberInlineTextSlot(active: Boolean = true, key: Any = Unit): InlineTextSlot? {
+    val registry = LocalKitInlineTexts.current
+    val slot = remember(key) { InlineTextSlot() }
+    DisposableEffect(registry, active, slot) {
+        if (active && registry != null) {
+            registry.register(slot)
+            onDispose { registry.unregister(slot) }
+        } else onDispose {}
+    }
+    return if (active && registry != null) slot else null
+}
+
+/** Word range under [local] (text-local px) in [layout]; trims spaces and falls back to an adjacent word or all. */
+internal fun wordRangeAt(text: String, layout: TextLayoutResult, local: Offset): TextRange {
+    if (text.isEmpty()) return TextRange.Zero
+    val raw = layout.getOffsetForPosition(local).coerceIn(0, text.length)
+    val probe = if (raw == text.length) text.length - 1 else raw
+    val hit =
+        trimmedWord(text, layout, probe)
+            ?: (if (probe > 0) trimmedWord(text, layout, probe - 1) else null)
+            ?: (if (probe + 1 < text.length) trimmedWord(text, layout, probe + 1) else null)
+    return hit ?: TextRange(0, text.length)
+}
+
+private fun trimmedWord(text: String, layout: TextLayoutResult, offset: Int): TextRange? {
+    val boundary = layout.getWordBoundary(offset)
+    var s = boundary.min.coerceIn(0, text.length)
+    var e = boundary.max.coerceIn(s, text.length)
+    while (s < e && text[s].isWhitespace()) s++
+    while (e > s && text[e - 1].isWhitespace()) e--
+    return if (e > s) TextRange(s, e) else null
+}
+
+/** Selected substring of [selection], or [fallback] (the whole chunk) when selection is empty. */
+internal fun chosenInlineWords(selection: InlineSelection, fallback: String): String {
+    val start = selection.range.min.coerceIn(0, selection.text.length)
+    val end = selection.range.max.coerceIn(start, selection.text.length)
+    return if (end > start) selection.text.substring(start, end) else fallback
+}
+
+/** Ctrl or Cmd with C or Insert, or the Copy key: a copy that must go through the masked Copy. */
+internal fun KeyEvent.isInlineCopyShortcut(): Boolean =
+    ((isCtrlPressed || isMetaPressed) && (key == Key.C || key == Key.Insert)) || key == Key.Copy
+
+/** Callbacks from [InlineSelectionOverlay] back to the row owning the active inline selection. */
+internal class InlineOverlayCallbacks(
+    val onRange: (TextRange) -> Unit,
+    val onDragging: (Boolean) -> Unit,
+    val onDone: () -> Unit,
+)
+
+/**
+ * Floating Copy/Quote toolbar and draggable start/end handles for an in-place message selection (issue 163).
+ * Lives in non-focusable [Popup]s so nothing in the message row or transcript moves, and the bubble, attachments
+ * and links remain untouched.
+ */
+@Composable
+internal fun InlineSelectionOverlay(
+    selection: InlineSelection,
+    faceOrigin: () -> Offset?,
+    fullWords: String,
+    callbacks: InlineOverlayCallbacks,
+) {
+    val origin = selection.origin(faceOrigin)
+    val copy = LocalKitSelectionCopy.current
+    val quote = LocalKitSelectionQuote.current
+    if (selection.showToolbar && (copy != null || quote != null)) {
+        val anchor = selectionAnchorRect(selection, origin)
+        val gap = with(LocalDensity.current) { Space.S2.dp.roundToPx() }
+        val margin = with(LocalDensity.current) { Space.S3.dp.roundToPx() }
+        // Below the words the toolbar clears the handles hanging under them, so it never covers one.
+        val handles = with(LocalDensity.current) { HANDLE_HIT_DP.dp.roundToPx() }
+        val position =
+            remember(anchor, gap, margin, handles) { ToolbarPositionProvider(anchor, gap, margin, handles) }
+        Popup(
+            popupPositionProvider = position,
+            onDismissRequest = callbacks.onDone,
+            properties = PopupProperties(focusable = false, dismissOnClickOutside = false),
+        ) {
+            SelectionToolbarPill(
+                copy = copy,
+                quote = quote,
+                chosen = { chosenInlineWords(selection, fullWords) },
+                onDone = callbacks.onDone,
+            )
+        }
+    }
+    if (!selection.range.collapsed) {
+        SelectionHandlePopup(selection, faceOrigin, isStart = true, callbacks = callbacks)
+        SelectionHandlePopup(selection, faceOrigin, isStart = false, callbacks = callbacks)
+    }
+}
+
+private fun selectionAnchorRect(selection: InlineSelection, origin: Offset): IntRect {
+    val start = selection.range.min.coerceIn(0, selection.text.length)
+    val end = selection.range.max.coerceIn(start, selection.text.length)
+    val layout = selection.layout
+    if (end <= start) {
+        val c = layout.getCursorRect(start)
+        return IntRect(
+            (origin.x + c.left).roundToInt(),
+            (origin.y + c.top).roundToInt(),
+            (origin.x + c.right).roundToInt(),
+            (origin.y + c.bottom).roundToInt(),
+        )
+    }
+    val firstLine = layout.getLineForOffset(start)
+    val lastLine = layout.getLineForOffset((end - 1).coerceAtLeast(start))
+    val top = origin.y + layout.getLineTop(firstLine)
+    val bottom = origin.y + layout.getLineBottom(lastLine)
+    val left: Float
+    val right: Float
+    if (firstLine == lastLine) {
+        val a = layout.getHorizontalPosition(start, usePrimaryDirection = true)
+        val b = layout.getHorizontalPosition(end, usePrimaryDirection = true)
+        left = origin.x + minOf(a, b)
+        right = origin.x + maxOf(a, b)
+    } else {
+        left = origin.x + layout.getLineLeft(firstLine)
+        right = origin.x + layout.getLineRight(firstLine)
+    }
+    return IntRect(left.roundToInt(), top.roundToInt(), right.roundToInt(), bottom.roundToInt())
+}
+
+private class ToolbarPositionProvider(
+    private val anchor: IntRect,
+    private val gap: Int,
+    private val margin: Int,
+    private val handles: Int,
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val maxX = (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin)
+        val x = (anchor.left + (anchor.width - popupContentSize.width) / 2).coerceIn(margin, maxX)
+        val above = anchor.top - gap - popupContentSize.height
+        val below = anchor.bottom + handles + gap
+        val maxY = (windowSize.height - popupContentSize.height - margin).coerceAtLeast(margin)
+        val y = (if (above >= margin) above else below).coerceIn(margin, maxY)
+        return IntOffset(x, y)
+    }
+}
+
+@Composable
+private fun SelectionToolbarPill(
+    copy: KitSelectionAction?,
+    quote: KitSelectionAction?,
+    chosen: () -> String,
+    onDone: () -> Unit,
+) {
+    val colors = LocalKitColors.current
+    val minTarget = LocalKitTokens.current.minTarget.dp
+    val look =
+        kitSurfaceLook(
+            KitSurfaceInput(
+                role = SurfaceRole.Floating,
+                shape = KitShapeId.Pill,
+                level = kitFloatingLevel(colors),
+                ownFill = kitFloatingFill(colors),
+            )
+        )
+    Row(
+        Modifier
+            .kitFloating("selection-toolbar")
+            .kitHairlineBorder(kitHairline(), colors.hairline, look.shape)
+            .kitSurface(look)
+            .heightIn(min = minTarget),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (copy != null) {
+            SelectionToolbarButton(copy.label, minTarget) {
+                copy.run(chosen())
+                onDone()
+            }
+        }
+        if (copy != null && quote != null) {
+            Box(Modifier.width(kitHairline()).height(Space.S5.dp).background(colors.hairline))
+        }
+        if (quote != null) {
+            SelectionToolbarButton(quote.label, minTarget) {
+                quote.run(chosen())
+                onDone()
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectionToolbarButton(label: String, minTarget: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    KitTappable(onClick = onClick, shape = KitShapeId.Pill) {
+        Box(
+            Modifier.heightIn(min = minTarget).padding(horizontal = Space.S4.dp, vertical = Space.S2.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            KitText(label, role = TypeRole.Button, tone = TextTone.Primary, kind = KitTextKind.Frame, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun SelectionHandlePopup(
+    selection: InlineSelection,
+    faceOrigin: () -> Offset?,
+    isStart: Boolean,
+    callbacks: InlineOverlayCallbacks,
+) {
+    val origin = selection.origin(faceOrigin)
+    val offset = if (isStart) selection.range.min else selection.range.max
+    val cursor = selection.layout.getCursorRect(offset.coerceIn(0, selection.text.length))
+    val anchor = Offset(origin.x + cursor.left, origin.y + cursor.bottom)
+    val lineMid = cursor.height / 2f
+    val colors = LocalKitColors.current
+    val latestSelection by rememberUpdatedState(selection)
+    val latestOrigin by rememberUpdatedState(faceOrigin)
+    val latestAnchor by rememberUpdatedState(anchor)
+    val latestCallbacks by rememberUpdatedState(callbacks)
+    var handleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val position = remember(anchor) { HandlePositionProvider(anchor) }
+    val key = if (isStart) KitSelectionStartHandle else KitSelectionEndHandle
+    Popup(
+        popupPositionProvider = position,
+        properties = PopupProperties(focusable = false, dismissOnClickOutside = false),
+    ) {
+        Box(
+            Modifier
+                .size(HANDLE_HIT_DP.dp)
+                .onGloballyPositioned { handleCoords = it }
+                .semantics { this[key] = Unit }
+                .pointerInput(isStart) {
+                    var yGrabOffset = 0f
+                    var fallbackFinger = Offset.Zero
+                    detectDragGestures(
+                        onDragStart = { startLocal ->
+                            val startWin = handleCoords?.takeIf { it.isAttached }?.localToWindow(startLocal)
+                            val targetY = latestAnchor.y - lineMid
+                            yGrabOffset = if (startWin != null) startWin.y - targetY else 0f
+                            fallbackFinger = Offset(latestAnchor.x, targetY)
+                            latestCallbacks.onDragging(true)
+                        },
+                        onDragEnd = { latestCallbacks.onDragging(false) },
+                        onDragCancel = { latestCallbacks.onDragging(false) },
+                        onDrag = { change, amount ->
+                            change.consume()
+                            fallbackFinger += amount
+                            val win = handleCoords?.takeIf { it.isAttached }?.localToWindow(change.position)
+                            val finger =
+                                if (win != null) Offset(win.x, win.y - yGrabOffset) else fallbackFinger
+                            val cur = latestSelection
+                            latestCallbacks.onRange(updatedHandleRange(cur, finger, cur.origin(latestOrigin), isStart))
+                        },
+                    )
+                },
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            HandlePin(colors)
+        }
+    }
+}
+
+private fun updatedHandleRange(cur: InlineSelection, finger: Offset, origin: Offset, isStart: Boolean): TextRange {
+    val idx = cur.layout.getOffsetForPosition(finger - origin).coerceIn(0, cur.text.length)
+    val anchor = if (isStart) cur.range.max else cur.range.min
+    return TextRange(minOf(idx, anchor), maxOf(idx, anchor))
+}
+
+@Composable
+private fun HandlePin(colors: KitColors) {
+    Canvas(Modifier.size(HANDLE_DRAW_DP.dp)) {
+        val cx = size.width / 2f
+        val stem = 3.dp.toPx()
+        val radius = 5.5.dp.toPx()
+        drawRect(colors.accent, Offset(cx - 1.dp.toPx(), 0f), Size(2.dp.toPx(), stem + radius))
+        drawCircle(colors.ground, radius + 1.5.dp.toPx(), Offset(cx, stem + radius))
+        drawCircle(colors.accent, radius, Offset(cx, stem + radius))
+    }
+}
+
+private class HandlePositionProvider(private val anchor: Offset) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val maxX = (windowSize.width - popupContentSize.width).coerceAtLeast(0)
+        val maxY = (windowSize.height - popupContentSize.height).coerceAtLeast(0)
+        val x = (anchor.x - popupContentSize.width / 2f).roundToInt().coerceIn(0, maxX)
+        val y = anchor.y.roundToInt().coerceIn(0, maxY)
+        return IntOffset(x, y)
+    }
+}
+
+private const val HANDLE_HIT_DP = 28
+private const val HANDLE_DRAW_DP = 16
+
+/** Marks the draggable start handle of an active inline selection for tests. */
+public val KitSelectionStartHandle: SemanticsPropertyKey<Unit> = SemanticsPropertyKey("KitSelectionStartHandle")
+
+/** Marks the draggable end handle of an active inline selection for tests. */
+public val KitSelectionEndHandle: SemanticsPropertyKey<Unit> = SemanticsPropertyKey("KitSelectionEndHandle")
+
+/** The plain words of [blocks], one block per line, as a held reply row shows them for selection. */
+public fun kitMdPlainWords(blocks: List<KitMdBlock>): String = blocks.mapNotNull(::plainWordsOf).joinToString("\n")
+
+private fun plainWordsOf(block: KitMdBlock): String? =
+    when (block) {
+        is KitMdBlock.Prose -> block.inlines.text
+        is KitMdBlock.Heading -> block.inlines.text
+        is KitMdBlock.ListItem ->
+            (listOf("${kitMdMarker(block)} ${block.inlines.text}") + block.children.mapNotNull(::plainWordsOf))
+                .joinToString("\n")
+        is KitMdBlock.Quote -> block.children.mapNotNull(::plainWordsOf).joinToString("\n")
+        is KitMdBlock.Code -> block.text
+        is KitMdBlock.Table ->
+            (listOf(block.header) + block.rows).joinToString("\n") { row -> row.joinToString("\t") { it.text } }
+        else -> null
+    }
+
+/**
+ * Marks a message row's selection region (its words, selectable in place on a hold) for tests. A key, not a
+ * test tag: the region moves with its row, and a tag would make the flicker recorder track it as a part of its own.
+ */
+public val KitSelectionRegion: SemanticsPropertyKey<Unit> = SemanticsPropertyKey("KitSelectionRegion")
 
 private object QuoteContextMenuKey
 
@@ -739,6 +1206,7 @@ public fun KitMarkdownTable(
                                     KitAlign.End -> TextAlign.End
                                     else -> TextAlign.Start
                                 }
+                            val cellSlot = rememberInlineTextSlot(key = r to c)
                             BasicText(
                                 shownCells[r][c],
                                 Modifier.then(
@@ -750,11 +1218,19 @@ public fun KitMarkdownTable(
                                         // after the header; the frame draws the outer edges.
                                         if (r > 0) drawRect(colors.hairline, Offset.Zero, Size(size.width, 1f))
                                     }
-                                    .padding(horizontal = Space.S3.dp, vertical = Space.S2.dp),
+                                    .padding(horizontal = Space.S3.dp, vertical = Space.S2.dp)
+                                    .then(
+                                        if (cellSlot != null) Modifier.onGloballyPositioned { cellSlot.coordinates = it }
+                                        else Modifier
+                                    ),
                                 style =
                                     (if (r == 0) style.copy(fontWeight = FontWeight.SemiBold)
                                         else style)
                                         .copy(textAlign = align),
+                                onTextLayout = {
+                                    cellSlot?.layout = it
+                                    cellSlot?.text = shownCells[r][c].text
+                                },
                             )
                         }
                     }
@@ -1047,12 +1523,18 @@ private fun MdText(
             LayoutDirection.Ltr -> style.copy(textDirection = TextDirection.Ltr)
             null -> style
         }
+    val inlineSlot = rememberInlineTextSlot(active = !live)
+    val placed = if (inlineSlot != null) Modifier.onGloballyPositioned { inlineSlot.coordinates = it } else Modifier
     Box(m) {
         BasicText(
             text = visible,
             style = directed,
-            onTextLayout = { holder.layout = it },
-            modifier = Modifier.fillMaxWidth().then(textModifier),
+            onTextLayout = {
+                holder.layout = it
+                inlineSlot?.layout = it
+                inlineSlot?.text = visible.text
+            },
+            modifier = Modifier.fillMaxWidth().then(placed).then(textModifier),
         )
     }
 }
