@@ -26,30 +26,8 @@ class LongReplyWorkTest {
         val counters = TranscriptCounters()
         val model = TranscriptModel(S, counters)
         var revision = 0L
-        val events = ArrayList<GatewayEvent>()
-        events += Ev.prompt("u", "List every file, then explain.")
-        events += GatewayEvent.RunStarted(S)
-        val last = "a${STEPS - 1}"
-        repeat(STEPS) { i ->
-            val step = "a$i"
-            events += Ev.assistant(step)
-            events +=
-                GatewayEvent.PartUpserted(
-                    Part(
-                        "tool-0",
-                        step,
-                        S,
-                        PartType.Tool,
-                        toolName = "read",
-                        toolStatus = ToolStatus.Completed,
-                        ended = true,
-                        searchText = "read src/File$i.kt",
-                    )
-                )
-        }
-        events += Ev.text(last, "t")
         val words = (0 until DELTAS).map { "word$it " }
-        events += words.map { Ev.delta(last, "t", it) }
+        val events = buildEvents(words)
         val tailFrom = events.size - TAIL
 
         var passed = 0L
@@ -77,12 +55,7 @@ class LongReplyWorkTest {
         // The words the person scrolls back to are all there, as chunks that join back into the text.
         val lastState = tail.last()
         val blocks = lastState.rows.filterIsInstance<BlockRow>().reversed()
-        val shown = StringBuilder()
-        blocks.forEachIndexed { i, b ->
-            shown.append(b.text)
-            if (i + 1 < blocks.size) shown.append(b.joinTo(blocks[i + 1]))
-        }
-        assertEquals(words.joinToString(""), shown.toString())
+        assertEquals(words.joinToString(""), joinBlocks(blocks))
         val kept = model.kept(KeptTranscript.MAX_MESSAGES)
         assertEquals(words.joinToString(""), kept.last().parts.first { it.type == PartType.Text }.text)
 
@@ -98,6 +71,42 @@ class LongReplyWorkTest {
             assertSame(work, state.rows.filterIsInstance<WorkLineRow>().single(), "the work line keeps its instance")
         }
         assertTrue(lastState.rows.last() is PromptRow)
+    }
+
+    private fun buildEvents(words: List<String>): List<GatewayEvent> {
+        val events = ArrayList<GatewayEvent>()
+        events += Ev.prompt("u", "List every file, then explain.")
+        events += GatewayEvent.RunStarted(S)
+        val last = "a${STEPS - 1}"
+        repeat(STEPS) { i ->
+            val step = "a$i"
+            events += Ev.assistant(step)
+            events +=
+                GatewayEvent.PartUpserted(
+                    Part(
+                        "tool-0",
+                        step,
+                        S,
+                        PartType.Tool,
+                        toolName = "read",
+                        toolStatus = ToolStatus.Completed,
+                        ended = true,
+                        searchText = "read src/File$i.kt",
+                    )
+                )
+        }
+        events += Ev.text(last, "t")
+        events += words.map { Ev.delta(last, "t", it) }
+        return events
+    }
+
+    private fun joinBlocks(blocks: List<BlockRow>): String {
+        val shown = StringBuilder()
+        blocks.forEachIndexed { i, b ->
+            shown.append(b.text)
+            if (i + 1 < blocks.size) shown.append(b.joinTo(blocks[i + 1]))
+        }
+        return shown.toString()
     }
 
     private companion object {
