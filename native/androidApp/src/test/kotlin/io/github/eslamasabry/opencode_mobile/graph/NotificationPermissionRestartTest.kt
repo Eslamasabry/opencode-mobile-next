@@ -119,7 +119,7 @@ class NotificationPermissionRestartTest {
             lookup = { Outcome.Ok(persistentListOf(OTHER)) }
             tap(original)
 
-            assertEquals(listOf(Read(PROFILE, LOCATION, SESSION)), trace)
+            assertEquals(listOf<Call>(Read(PROFILE, LOCATION, SESSION)), trace)
             assertNull(notification())
         }
 
@@ -133,7 +133,7 @@ class NotificationPermissionRestartTest {
         }
         tap(original)
 
-        assertEquals(listOf(Read(PROFILE, LOCATION, SESSION)), trace)
+        assertEquals(listOf<Call>(Read(PROFILE, LOCATION, SESSION)), trace)
         val current = assertNotNull(notification())
         assertEquals(OTHER.id.raw, current.extras.getString(FrozenExtras.EXTRA_CODING_ALERT_REQUEST_ID))
         assertEquals(listOf("Allow once", "Deny"), current.actions.map { it.title.toString() })
@@ -159,7 +159,7 @@ class NotificationPermissionRestartTest {
         assertOpenOnly()
         tap(denied)
 
-        assertEquals(listOf(Read(PROFILE, LOCATION, SESSION)), trace)
+        assertEquals(listOf<Call>(Read(PROFILE, LOCATION, SESSION)), trace)
     }
 
     @Test
@@ -219,7 +219,7 @@ class NotificationPermissionRestartTest {
         lookup = { Outcome.Ok(persistentListOf(changed)) }
         tap(original)
 
-        assertEquals(listOf(Read(PROFILE, LOCATION, SESSION)), trace)
+        assertEquals(listOf<Call>(Read(PROFILE, LOCATION, SESSION)), trace)
         assertOpenOnly()
     }
 
@@ -289,7 +289,7 @@ class NotificationPermissionRestartTest {
             tap(original)
             restart()
 
-            assertEquals(listOf(Read(PROFILE, LOCATION, SESSION)), trace)
+            assertEquals(listOf<Call>(Read(PROFILE, LOCATION, SESSION)), trace)
             assertNull(stores.profiles.profile(PROFILE))
             assertNull(stores.prefs.string(tapKey(PROFILE)))
         }
