@@ -241,28 +241,28 @@ class ChatTipWordingTest {
     }
 
     @Test
-    fun `B-L10N-020 the chat start tip teaches the tap and the hold at text 1.0`() =
+    fun `B-L10N-020 the chat start tip teaches the tap and the hold at text 1_0`() =
         kitUiTest(WIDTH, HEIGHT) {
             showStart(1.0f)
             prove("chat-start-tip", START_TIP, "chat-tip-start-360dp-1.0")
         }
 
     @Test
-    fun `B-L10N-020 the chat start tip teaches the tap and the hold at text 1.3`() =
+    fun `B-L10N-020 the chat start tip teaches the tap and the hold at text 1_3`() =
         kitUiTest(WIDTH, HEIGHT) {
             showStart(1.3f)
             prove("chat-start-tip", START_TIP, "chat-tip-start-360dp-1.3")
         }
 
     @Test
-    fun `B-L10N-020 the message details tip teaches the tap and the hold at text 1.0`() =
+    fun `B-L10N-020 the message details tip teaches the tap and the hold at text 1_0`() =
         kitUiTest(WIDTH, HEIGHT) {
             showDetails(1.0f)
             prove("kit-tip", DETAILS_TIP, "chat-tip-details-360dp-1.0")
         }
 
     @Test
-    fun `B-L10N-020 the message details tip teaches the tap and the hold at text 1.3`() =
+    fun `B-L10N-020 the message details tip teaches the tap and the hold at text 1_3`() =
         kitUiTest(WIDTH, HEIGHT) {
             showDetails(1.3f)
             prove("kit-tip", DETAILS_TIP, "chat-tip-details-360dp-1.3")
