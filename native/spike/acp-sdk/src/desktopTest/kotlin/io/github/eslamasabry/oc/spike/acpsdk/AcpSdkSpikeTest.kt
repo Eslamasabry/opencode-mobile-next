@@ -19,6 +19,22 @@ class AcpSdkSpikeTest {
     }
 
     @Test
+    fun `SDK resolves the app library pins and both POMs declare Apache 2_0`() {
+        val versions = System.getProperty("acp.spike.versions").orEmpty()
+        val licences = sdkLicences()
+        val modelType = sdkClasses().firstOrNull { it.endsWith(".SessionUpdate") }
+        val libraryPins = mapOf("kotlin-stdlib" to "2.4.21", "kotlinx-serialization" to "1.12.0", "ktor-" to "3.6.1")
+        val matchingVersions = libraryPins.all { (library, pin) ->
+            val edges = versions.split(',').filter { it.substringAfter(" -> ").startsWith(library) }
+            edges.isNotEmpty() && edges.all { it.endsWith(" -> $pin") }
+        }
+        val apachePoms = licences.size == 2 && licences.values.all { tags ->
+            tags.any { it.contains("apache.org/licenses/LICENSE-2.0") || it.contains("Apache-2.0") }
+        }
+        assertTrue(matchingVersions && apachePoms, "versions=$versions; licence=$licences; model=$modelType")
+    }
+
+    @Test
     fun `SDK model retains a future update and still decodes the next known update`() {
         val classes = sdkClasses()
         val metadata = "versions=${System.getProperty("acp.spike.versions")}; licence=${sdkLicences()}"
