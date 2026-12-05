@@ -50,11 +50,12 @@ val acpDependencyVersions = desktopRuntime.incoming.resolutionResult.rootCompone
         val from = component.id as? ModuleComponentIdentifier
         for (edge in component.dependencies.filterIsInstance<ResolvedDependencyResult>()) {
             if (visited.add(edge.selected.id)) pending.add(edge.selected)
-            val requested = edge.requested as? ModuleComponentSelector ?: continue
-            val chosen = edge.selected.id as? ModuleComponentIdentifier ?: continue
+            val requested = edge.requested as? ModuleComponentSelector
+            if (from?.group != "com.agentclientprotocol" || requested == null) continue
+            val chosen = edge.selected.id as? ModuleComponentIdentifier
             val relevant = requested.group == "io.ktor" ||
                 requested.module.startsWith("kotlinx-serialization") || requested.module == "kotlin-stdlib"
-            if (relevant && from?.group == "com.agentclientprotocol") {
+            if (relevant && chosen != null) {
                 versions.add("${from.module} -> ${requested.module} ${requested.version} -> ${chosen.version}")
             }
         }
