@@ -1,4 +1,4 @@
-use agent_client_protocol::ProtocolVersion;
+use agent_client_protocol::schema::ProtocolVersion;
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
 
