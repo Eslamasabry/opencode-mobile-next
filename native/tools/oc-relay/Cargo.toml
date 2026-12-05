@@ -12,6 +12,13 @@ test-fixture = ["dep:agent-client-protocol", "dep:serde_json"]
 agent-client-protocol = { version = "=5.6.1", optional = true }
 serde_json = { version = "1", optional = true }
 
+[dev-dependencies]
+argon2 = "0.5"
+nix = { version = "0.30", features = ["process", "signal"] }
+rand = "0.8"
+tempfile = "3"
+tungstenite = "0.28"
+
 [[bin]]
 name = "fake-acp"
 path = "tests/fixtures/fake_acp.rs"
