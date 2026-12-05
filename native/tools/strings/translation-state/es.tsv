@@ -1823,7 +1823,7 @@ chatStartPythonScript	46093abbc3
 chatStartReadme	6e571686bf
 chatStartServerFolder	d20e4591b2
 chatStartSuggestionsLabel	1648da7efe
-chatStartTip	9f12a1ebf3
+chatStartTip	5eb79292af
 chatStartWhatChanged	7b5a76e7ab
 chatSteerAgentFallback	55b61beab9
 chatSteerHint	f2ed60bce8
@@ -13972,7 +13972,7 @@ tiles:tile_need_you	6c11921941
 tipBackReturnsTo	07b4cf04d8
 tipHoldMic	87c9c52107
 tipHoldMicTitle	de0dd77606
-tipMessageDetails	2255da09ad
+tipMessageDetails	399096ba18
 tipMessageDetailsTitle	f0e30a6376
 tipSendLater	c953be2d5c
 tipSendLaterTitle	bdaec976a4

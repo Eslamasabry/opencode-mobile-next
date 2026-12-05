@@ -1,5 +1,6 @@
 <resources>
     <string name="tipMessageDetailsTitle">Message details</string>
-    <string name="tipMessageDetails">Hold a message for Details, or use its More button, to see the model and timing.</string>
+    <string name="tipMessageDetails"
+    >Tap a message, then Details, to see its model and timing. Hold text to select it.</string>
     <string name="tipBackReturnsTo">Back returns to %1$s, where you left it.</string>
 </resources>

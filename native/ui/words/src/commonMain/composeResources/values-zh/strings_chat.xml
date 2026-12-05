@@ -556,7 +556,7 @@
     <string name="chatStartChangeCount__eq2">%1$d 处更改</string>
     <string name="chatStartLooking">正在查看文件夹…</string>
     <string name="chatStartServerFolder">服务器文件夹</string>
-    <string name="chatStartTip">输入 / 使用命令 · 长按消息查看操作</string>
+    <string name="chatStartTip">输入 / 使用命令。轻点消息打开菜单。长按文本即可选中。</string>
     <string name="chatLoadingConversation">正在加载对话</string>
     <string name="chatLoadFailedBody">没有丢失任何内容。OpenCode 恢复响应后请重试。</string>
     <string name="chatSendFailed">你的消息没有发送出去</string>

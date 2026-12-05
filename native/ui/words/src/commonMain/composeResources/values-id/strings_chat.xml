@@ -560,7 +560,8 @@
     <string name="chatStartChangeCount__eq2">%1$d perubahan</string>
     <string name="chatStartLooking">Melihat isi folder…</string>
     <string name="chatStartServerFolder">Folder server</string>
-    <string name="chatStartTip">Ketik / untuk perintah · tekan lama pesan untuk aksinya</string>
+    <string name="chatStartTip"
+    >Ketik / untuk perintah. Ketuk pesan untuk membuka menunya. Tekan lama teks untuk memilihnya.</string>
     <string name="chatLoadingConversation">Memuat percakapan</string>
     <string name="chatLoadFailedBody">Tidak ada yang hilang. Coba lagi saat OpenCode menjawab.</string>
     <string name="chatSendFailed">Pesan Anda tidak terkirim</string>

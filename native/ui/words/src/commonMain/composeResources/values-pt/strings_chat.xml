@@ -161,7 +161,8 @@
     <string name="chatStartChangeCount__eq2">%1$d alterações</string>
     <string name="chatStartLooking">Olhando a pasta…</string>
     <string name="chatStartServerFolder">Pasta do servidor</string>
-    <string name="chatStartTip">Digite / para ver os comandos · toque e segure uma mensagem para ver as ações</string>
+    <string name="chatStartTip"
+    >Digite / para ver os comandos. Toque na mensagem para abrir o menu. Segure o texto para selecioná-lo.</string>
     <string name="chatLoadFailedBody">Nada foi perdido. Tente novamente quando o OpenCode responder.</string>
     <string name="chatSendFailed">Sua mensagem não foi enviada</string>
     <string name="chatSendFailedKept">Ela voltou para o campo de mensagem.</string>
