@@ -968,7 +968,10 @@ private fun Modifier.wholeLineRoom(wordsRtl: Boolean): Modifier =
         } else {
             val words = measurable.maxIntrinsicWidth(Constraints.Infinity)
             val box = words.coerceIn(constraints.minWidth, constraints.maxWidth)
-            val line = (words + TITLE_LINE_SLACK.roundToPx()).coerceIn(constraints.minWidth, constraints.maxWidth)
+            // The extra room stops where the words can use it: never past the reading cap KitText keeps them in, so
+            // where that cap binds (a long title in a wide bar) the words' box is exactly the title box, as before.
+            val usable = maxOf(box, minOf(constraints.maxWidth, TITLE_WORDS_CAP.roundToPx()))
+            val line = (words + TITLE_LINE_SLACK.roundToPx()).coerceIn(box, usable)
             val p = measurable.measure(constraints.copy(minWidth = line))
             // Placed in absolute terms: LTR words start on the box's left edge, RTL words end on its right one.
             layout(box, p.height) { p.place(if (wordsRtl) box - p.width else 0, 0) }
@@ -997,6 +1000,9 @@ private fun titleReadsRtl(title: String): Boolean {
 
 /** How far past its measured line a title's words may run: more than rounding and tracking fall short by. */
 private val TITLE_LINE_SLACK = 2.dp
+
+/** The widest a title's words are laid out: KitText's reading cap (CapRole.Reading, start-aligned). */
+private val TITLE_WORDS_CAP = io.github.eslamasabry.oc.ui.design.layout.Layout.READING_WIDTH.dp
 
 /** [by] of room before the content, only where the content takes a width: an empty row takes none of it. */
 private fun Modifier.stepWhereDrawn(by: androidx.compose.ui.unit.Dp): Modifier =
