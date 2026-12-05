@@ -36,13 +36,18 @@ abstract class InstallGoogleServicesJson : DefaultTask() {
 // google-services-<applicationId>.json. Which files exist is decided here (the configuration cache tracks these file
 // checks); the copy next to each flavor (git-ignored) is made by installGoogleServices<Flavor> before that flavor's
 // process*GoogleServices task. Without any config the build works and the app reports through the no-op sink.
+// -PocNoFirebase points the lookup at a folder that never exists, so a build can prove the no-config path.
 run {
     val dir =
-        File(
-            providers.gradleProperty("OC_GOOGLE_SERVICES_DIR").orNull
-                ?: System.getenv("OC_GOOGLE_SERVICES_DIR")
-                ?: "${System.getProperty("user.home")}/.config/oc-app/firebase"
-        )
+        if (providers.gradleProperty("ocNoFirebase").isPresent) {
+            layout.projectDirectory.dir("absent-firebase-dir").asFile
+        } else {
+            File(
+                providers.gradleProperty("OC_GOOGLE_SERVICES_DIR").orNull
+                    ?: System.getenv("OC_GOOGLE_SERVICES_DIR")
+                    ?: "${System.getProperty("user.home")}/.config/oc-app/firebase"
+            )
+        }
     val flavorIds =
         mapOf(
             "preview" to "io.github.eslamasabry.opencode_mobile.native",
@@ -69,6 +74,17 @@ run {
         apply(plugin = "com.google.firebase.crashlytics")
     } else {
         logger.lifecycle("No Firebase config in $dir: telemetry is a no-op in this build.")
+    }
+    val configFound = found
+    val copies = flavorIds.keys.map { layout.projectDirectory.file("src/$it/google-services.json").asFile }
+    tasks.register("proveFirebaseAbsent") {
+        description = "Fails unless this build found no Firebase config and left no copy next to a flavor."
+        dependsOn("installGoogleServicesSwitch", "installGoogleServicesPreview")
+        doLast {
+            check(!configFound) { "A Firebase config was found; the plugins are applied in this build." }
+            val left = copies.filter { it.exists() }.map { it.parentFile.name }
+            check(left.isEmpty()) { "google-services.json is still present for: $left" }
+        }
     }
 }
 
