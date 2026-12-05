@@ -2,8 +2,15 @@
 
 package io.github.eslamasabry.oc.ui.kit.content
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -46,6 +53,26 @@ class KitImageMarkupTopBarRenders {
         listOf(1f to "t10", 1.3f to "t13").forEach { (scale, size) ->
             shoot("editor", "kit-markup-canvas", scale, size) { Editor() }
             shoot("gallery", "kit-gallery-image", scale, size) { Gallery() }
+        }
+    }
+
+    /**
+     * The measured title tops behind KitImageMarkupTopBarTest's inset case, written as plain lines on a sheet: the
+     * render pull brings back pictures only, so the numbers travel as one.
+     */
+    @Test
+    fun `measures sheet of the editor's title top under a 40 dp inset`() {
+        val lines = listOf("Title top under a 40 dp inset, editor vs plain Close page (d = density, s = text scale)") +
+            KitImageMarkupTopBarTest().insetLines()
+        runDesktopComposeUiTest(SHEET_W, SHEET_H) {
+            setContent {
+                Column(Modifier.testTag("sheet").background(Color.White).padding(8.dp)) {
+                    lines.forEach { BasicText(it, style = TextStyle(color = Color.Black, fontSize = 14.sp)) }
+                }
+            }
+            waitForIdle()
+            val file = File(out, "$PHASE-measures-inset.png")
+            ImageIO.write(onNodeWithTag("sheet").captureToImage().toAwtImage(), "png", file)
         }
     }
 
@@ -95,7 +122,9 @@ class KitImageMarkupTopBarRenders {
 
     private companion object {
         /** Which side of the change these pictures show: "before" until the title keeps its line, then "after". */
-        const val PHASE = "after"
+        const val PHASE = "after-r2"
+        const val SHEET_W = 900
+        const val SHEET_H = 400
         const val W = 360
         const val H = 640
         const val D = 2.75f

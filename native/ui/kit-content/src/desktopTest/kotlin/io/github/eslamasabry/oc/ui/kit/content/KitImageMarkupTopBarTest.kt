@@ -55,6 +55,10 @@ class KitImageMarkupTopBarTest {
     fun `B-KIT-029 the draw-on-picture editor's heading keeps the top inset of a plain Close page`() =
         everyCase("editor-inset") { density, scale -> sameInset(density, scale) }
 
+    /** Every case's measured title tops, editor and plain Close page, for the renders' measures sheet. */
+    internal fun insetLines(): List<String> =
+        DENSITIES.flatMap { density -> SCALES.map { scale -> sameInset(density, scale).line } }
+
     /** One case's measures, and whether it held. */
     private class Case(val line: String, val ok: Boolean)
 
