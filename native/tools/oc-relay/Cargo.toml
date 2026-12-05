@@ -1,0 +1,19 @@
+[package]
+name = "oc-relay"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+autobins = false
+
+[features]
+test-fixture = ["dep:agent-client-protocol", "dep:serde_json"]
+
+[dependencies]
+agent-client-protocol = { version = "=5.6.1", optional = true }
+serde_json = { version = "1", optional = true }
+
+[[bin]]
+name = "fake-acp"
+path = "tests/fixtures/fake_acp.rs"
+required-features = ["test-fixture"]
+test = false
