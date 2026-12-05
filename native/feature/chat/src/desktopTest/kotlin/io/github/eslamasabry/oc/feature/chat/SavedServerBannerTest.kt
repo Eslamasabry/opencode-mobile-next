@@ -1,8 +1,18 @@
 package io.github.eslamasabry.oc.feature.chat
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import io.github.eslamasabry.oc.feature.chat.header.presentation.ChatHeaderUi
 import io.github.eslamasabry.oc.feature.chat.header.ui.ChatHeaderSlot
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatStatusKind
@@ -13,6 +23,8 @@ import io.github.eslamasabry.oc.feature.chat.ui.ChatScreen
 import io.github.eslamasabry.oc.feature.chat.world.ChatServerWait
 import io.github.eslamasabry.oc.ui.gate.flicker.KitUiTest
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
+import java.io.File
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -25,15 +37,32 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalTestApi::class)
 class SavedServerBannerTest {
-    /** The scene's chat with [status] and its header naming [agent] (null: not known yet), at text 1.0 and 1.3. */
-    private fun page(status: ChatStatusUi?, agent: String?, check: KitUiTest.(scale: Float) -> Unit) {
+    /**
+     * The scene's chat with [status] and its header naming [agent] (null: not known yet), at text 1.0 and 1.3. With a
+     * [picture] name, the page is saved before [check] runs, so a red run keeps the picture of what was wrong.
+     */
+    private fun page(
+        status: ChatStatusUi?,
+        agent: String?,
+        picture: String? = null,
+        open: KitUiTest.() -> Unit = {},
+        check: KitUiTest.(scale: Float) -> Unit,
+    ) {
         for (scale in listOf(1f, 1.3f))
             kitUiTest(360, 800) {
                 val scene = ChatScene()
                 setContent { E20Scene(scale = scale) { Page(scene, scene.live().copy(status = status), agent) } }
                 waitForIdle()
+                open()
+                if (picture != null) savePicture("$picture-360-text-$scale")
                 check(scale)
             }
+    }
+
+    /** The page as the test left it, for a person to look at (build/renders, pulled after the check run). */
+    private fun ComposeUiTest.savePicture(name: String) {
+        val file = File("build/renders/$name.png").apply { parentFile.mkdirs() }
+        ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", file)
     }
 
     private fun KitUiTest.shows(words: String): Boolean =
@@ -57,7 +86,7 @@ class SavedServerBannerTest {
 
     @Test
     fun `B-CHAT-440 a This phone chat last handled by Gemini names Gemini when not answering, never Claude Code`() =
-        page(ChatStatusUi("offline", ChatStatusKind.Offline, retryInSeconds = 5, canRestartAgent = true), GEMINI) {
+        page(DROPPED, GEMINI, picture = "gemini-not-answering") {
             assertTrue(shows("Gemini CLI on this phone isn't answering"), "the line names Gemini at $it")
             assertTrue(!shows("Claude Code"), "no Claude Code for a Gemini conversation at $it")
         }
@@ -83,7 +112,7 @@ class SavedServerBannerTest {
                 canRestartAgent = true,
                 serverWait = ChatServerWait.Connecting,
             )
-        page(helper, null) {
+        page(helper, null, picture = "this-phone-unnamed-wait") {
             assertTrue(shows("Opening the conversation…"), "the helper chat opens at $it")
             assertTrue(!shows(SAVED_SERVER), "no saved-server sentence on This phone at $it")
         }
@@ -99,7 +128,8 @@ class SavedServerBannerTest {
 
     @Test
     fun `B-CHAT-443 a saved computer's pending connection says the saved-server sentence and a ready chat none`() {
-        page(ChatStatusUi("connecting", ChatStatusKind.Connecting, serverWait = ChatServerWait.Connecting), null) {
+        val remote = ChatStatusUi("connecting", ChatStatusKind.Connecting, serverWait = ChatServerWait.Connecting)
+        page(remote, null, picture = "saved-computer-wait") {
             assertTrue(shows(SAVED_SERVER), "the saved computer's wait is said at $it")
         }
         page(null, "Gemini CLI") {
@@ -108,7 +138,25 @@ class SavedServerBannerTest {
         }
     }
 
+    @Test
+    fun `B-CHAT-444 the connection details of a Gemini chat offer the phone's agents restart, never Claude Code`() =
+        page(DROPPED, GEMINI, picture = "gemini-connection-details", open = ::openDetails) {
+            onNode(hasText(RESTART_AGENTS) and hasAnyAncestor(hasTestTag("kit-sheet")), useUnmergedTree = true)
+                .assertExists("the details sheet names the phone's agents at $it")
+            assertTrue(!shows("Claude Code"), "no Claude Code in the details of a Gemini conversation at $it")
+        }
+
+    /** The line's ⋯ and its Details, as a person opens the connection details. */
+    private fun openDetails(test: KitUiTest) {
+        test.onNodeWithTag("kit-status-more").performClick()
+        test.waitForIdle()
+        test.onNodeWithText("Details").performClick()
+        test.waitForIdle()
+    }
+
     private companion object {
+        val DROPPED = ChatStatusUi("offline", ChatStatusKind.Offline, retryInSeconds = 5, canRestartAgent = true)
+        const val RESTART_AGENTS = "Restart the phone’s agents"
         const val GEMINI = "Gemini CLI"
         const val SAVED_SERVER ="Connecting to the saved server. The conversation opens when it is ready."
     }
