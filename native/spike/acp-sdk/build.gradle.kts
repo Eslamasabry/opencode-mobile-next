@@ -6,6 +6,8 @@ plugins { id("oc.kmp.library") }
 
 kotlin {
     sourceSets.commonMain.dependencies {
+        // The app's network module carries the catalog Ktor pin; without it the SDK's own Ktor request wins.
+        implementation(project(":core:net"))
         implementation("com.agentclientprotocol:acp-model:0.35.0")
         implementation("com.agentclientprotocol:acp-ktor-client:0.35.0")
     }
