@@ -9,6 +9,7 @@ import dev.zacsweers.metro.binding
 import io.github.eslamasabry.oc.core.common.AppDispatchers
 import io.github.eslamasabry.oc.core.common.BusyKind
 import io.github.eslamasabry.oc.core.common.Failure
+import io.github.eslamasabry.oc.core.common.FeatureId
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.RuntimeProblem
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
@@ -152,6 +153,21 @@ class AppLocalAgentHostStarter(
         val owned = (stores.prefs.get("oc.phoneAgentOwner.${id.raw}") as? PrefValue.Str)?.value
         if (!PhoneAgentRules.isHelperProfile(id.raw, owned)) return Outcome.Ok(Unit)
         return when (val prepared = prepare(save = false, budgetMs = GATE_BUDGET_MS)) {
+            is Outcome.Failed -> prepared
+            is Outcome.Ok -> if (prepared.value == id) Outcome.Ok(Unit) else unavailable()
+        }
+    }
+
+    /**
+     * Stops and starts the helper behind the saved "Phone agents" server [id] again (refused with Busy while an agent
+     * works). Nothing is saved. Unavailable for any other server.
+     */
+    suspend fun restartHelper(id: ProfileId): Outcome<Unit> {
+        val owned = (stores.prefs.get("oc.phoneAgentOwner.${id.raw}") as? PrefValue.Str)?.value
+        if (!PhoneAgentRules.isHelperProfile(id.raw, owned)) {
+            return Outcome.Failed(Failure.Unavailable(FeatureId("restartAgentHelper")))
+        }
+        return when (val prepared = prepare(save = false, budgetMs = GATE_BUDGET_MS, forceRestart = true)) {
             is Outcome.Failed -> prepared
             is Outcome.Ok -> if (prepared.value == id) Outcome.Ok(Unit) else unavailable()
         }

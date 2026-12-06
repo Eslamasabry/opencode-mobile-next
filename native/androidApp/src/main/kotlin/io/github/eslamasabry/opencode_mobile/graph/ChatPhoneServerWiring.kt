@@ -78,6 +78,11 @@ class AndroidChatPhoneServer(
         if (isAgentHelper(profile)) agentHost.value.ensureHelper(profile)
         else Outcome.Ok(Unit)
 
+    /** Stops and starts the phone agents' helper again ([AppLocalAgentHostStarter.restartHelper]). */
+    override suspend fun restartAgentHelper(profile: ProfileId): Outcome<Unit> =
+        if (isAgentHelper(profile)) agentHost.value.restartHelper(profile)
+        else Outcome.Failed(Failure.Unavailable(FeatureId("restartAgentHelper")))
+
     override fun wantAgentHelper(profile: ProfileId) {
         if (isAgentHelper(profile)) runtime.value.wantHelper(profile, evenHidden = true)
     }
