@@ -340,7 +340,8 @@
     <string name="chatStartChangeCount__eq2">%1$d cambios</string>
     <string name="chatStartLooking">Mirando la carpeta…</string>
     <string name="chatStartServerFolder">Carpeta del servidor</string>
-    <string name="chatStartTip">Escribe / para ver los comandos · mantén pulsado un mensaje para ver sus acciones</string>
+    <string name="chatStartTip"
+    >Escribe / para comandos. Toca un mensaje para abrir su menú. Mantén pulsado el texto para seleccionarlo.</string>
     <string name="chatLoadingConversation">Cargando la conversación</string>
     <string name="chatLoadFailedBody">No se perdió nada. Inténtalo de nuevo cuando OpenCode responda.</string>
     <string name="chatSendFailed">Tu mensaje no se envió</string>

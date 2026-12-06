@@ -2,6 +2,7 @@
 <!-- Translated with native/tools/strings/translate; English is the source. -->
 <resources>
     <string name="tipMessageDetailsTitle">Detail pesan</string>
-    <string name="tipMessageDetails">Tahan pesan untuk melihat Detail, atau gunakan tombol Lainnya, untuk melihat model dan waktunya.</string>
+    <string name="tipMessageDetails"
+    >Ketuk pesan, lalu Detail, untuk melihat model dan waktunya. Tekan lama teks untuk memilihnya.</string>
     <string name="tipBackReturnsTo">Kembali membawa Anda ke %1$s, tempat Anda tadi berhenti.</string>
 </resources>
