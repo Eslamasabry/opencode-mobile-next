@@ -207,11 +207,13 @@ public object TranscriptFind {
      * Which match of its own text the hit at [cursor] is: how many hits of the same row and text come before it
      * (0 for the first). The transcript marks that match, counted the same way in what it draws.
      */
-    public fun ordinalOf(hits: List<FindHit>, cursor: Int): Int {
-        if (hits is IndexedFindHits) return hits.ordinalAt(cursor)
-        val hit = hits.getOrNull(cursor) ?: return 0
-        return hits.subList(0, cursor).count { it.rowKey == hit.rowKey && it.sourceId == hit.sourceId }
-    }
+    public fun ordinalOf(hits: List<FindHit>, cursor: Int): Int =
+        if (hits is IndexedFindHits) hits.ordinalAt(cursor)
+        else {
+            val hit = hits.getOrNull(cursor)
+            if (hit == null) 0
+            else hits.subList(0, cursor).count { it.rowKey == hit.rowKey && it.sourceId == hit.sourceId }
+        }
 
     /** Next (+1) or previous (-1), wrapping (Flutter `_navigateFind`). */
     public fun step(size: Int, cursor: Int, by: Int): Int =
@@ -287,12 +289,17 @@ internal class IndexedFindHits(
     override fun subList(fromIndex: Int, toIndex: Int): ImmutableList<FindHit> =
         all.subList(fromIndex, toIndex)
 
-    fun indexOfHit(key: FindHit): Int {
-        settled.index[key]?.let { return it }
+    fun indexOfHit(key: FindHit): Int = settled.index[key] ?: liveIndexOf(key)
+
+    private fun liveIndexOf(key: FindHit): Int {
+        var found = -1
         for (i in settled.hits.size until all.size) {
-            if (all[i] == key) return i
+            if (all[i] == key) {
+                found = i
+                break
+            }
         }
-        return -1
+        return found
     }
 
     fun ordinalAt(cursor: Int): Int =

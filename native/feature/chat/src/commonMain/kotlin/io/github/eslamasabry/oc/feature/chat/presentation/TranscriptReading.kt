@@ -345,7 +345,7 @@ internal object TranscriptReadingBuilder {
                 contrib.endNote,
             )
         val nowModel = contrib.lastModel ?: settled.lastModel
-        val liveMeta = ReadingEndNotes.withOtherModel(contrib.metadata, nowModel)
+        val liveMeta = ReadingMetadata.withOtherModel(contrib.metadata, nowModel)
         val metadata = OverlayMetadataMap(settled.maps.metadata, newestTurn.turnId, liveMeta, nowModel)
         return TranscriptReadingUi(details, hidden, work, metadata, endNotes, switches, thoughtWork, stretches)
     }
@@ -397,10 +397,10 @@ internal object TranscriptReadingBuilder {
     private fun readTurn(turn: LedgerTurn, ctx: TurnReadContext): TurnReadingContribution {
         val assistants = turn.messages.filter { it.info.role == Role.Assistant }
         val endNote = ReadingEndNotes.turnEndNote(turn, assistants, ctx)
-        val models = ReadingEndNotes.turnModels(assistants)
+        val models = ReadingMetadata.turnModels(assistants)
         val metadata =
             if (!ctx.live && assistants.isNotEmpty()) {
-                ReadingEndNotes.turnMetadata(turn, assistants, models, ctx.previousModel, ctx.isLast)
+                ReadingMetadata.turnMetadata(turn, assistants, models, ctx.previousModel, ctx.isLast)
             } else {
                 null
             }
@@ -542,7 +542,7 @@ private object ReadingEndNotes {
     ): PersistentMap<String, TurnEndNote> {
         var out = settled
         if (candidate != null) {
-            val sent = promptCreatedMs(newestTurn)
+            val sent = ReadingMetadata.promptCreatedMs(newestTurn)
             if (sent != null && candidate.lastRecordedMs <= sent) {
                 out = out.put(candidate.turnId, TurnEndNote.Declined)
             }
@@ -560,7 +560,7 @@ private object ReadingEndNotes {
                 endsOnRefusal(turn) &&
                 noWordsAfterLastStep(assistants) &&
                 isPlainPromptTurn(turn)
-        val last = if (eligible) lastRecordedMs(turn) else Long.MIN_VALUE
+        val last = if (eligible) ReadingMetadata.lastRecordedMs(turn) else Long.MIN_VALUE
         return if (last == Long.MIN_VALUE) null else RefusalCandidate(turn.turnId, last)
     }
 
@@ -570,7 +570,7 @@ private object ReadingEndNotes {
         nextTurn: LedgerTurn,
     ): TurnEndNote? {
         val candidate = refusalCandidateOf(turn, assistants)
-        val sent = if (candidate != null) promptCreatedMs(nextTurn) else null
+        val sent = if (candidate != null) ReadingMetadata.promptCreatedMs(nextTurn) else null
         return if (candidate != null && sent != null && candidate.lastRecordedMs <= sent) {
             TurnEndNote.Declined
         } else {
@@ -597,11 +597,9 @@ private object ReadingEndNotes {
     ): TurnEndNote? {
         if (!isPlainPromptTurn(turn)) return null
         val said = assistants.any { m -> m.parts.any { it.type == PartType.Text && it.text.isNotBlank() } }
-        val serverStop =
-            (outcome as? RunOutcome.Interrupted)?.let { stopNote(it.reason) }?.takeIf { it.isServerStop }
         val isCutOff = idleSaid && cutOff(turn, assistants, outcome)
-        val userStopped = outcome is RunOutcome.Interrupted && outcome.reason == InterruptReason.User
-        val declined = !isCutOff && !userStopped && endsOnRefusal(turn) && noWordsAfterLastStep(assistants)
+        val declined = !isCutOff && isDeclinedNewest(turn, assistants, outcome)
+        val serverStop = serverStopNote(outcome)
         return when {
             declined -> TurnEndNote.Declined
             isCutOff -> if (said) TurnEndNote.CutOff else TurnEndNote.CutOffBeforeReply
@@ -609,6 +607,18 @@ private object ReadingEndNotes {
             idleSaid && !said -> noWordsEndNote(assistants, outcome)
             else -> null
         }
+    }
+
+    private fun serverStopNote(outcome: RunOutcome?): TurnEndNote? =
+        (outcome as? RunOutcome.Interrupted)?.let { stopNote(it.reason) }?.takeIf { it.isServerStop }
+
+    private fun isDeclinedNewest(
+        turn: LedgerTurn,
+        assistants: List<MessageWithParts>,
+        outcome: RunOutcome?,
+    ): Boolean {
+        val userStopped = outcome is RunOutcome.Interrupted && outcome.reason == InterruptReason.User
+        return !userStopped && endsOnRefusal(turn) && noWordsAfterLastStep(assistants)
     }
 
     private fun noWordsEndNote(
@@ -627,6 +637,33 @@ private object ReadingEndNotes {
         }
     }
 
+}
+
+private object ReadingMetadata {
+    fun promptCreatedMs(turn: LedgerTurn): Long? =
+        turn.messages
+            .firstOrNull { m -> m.info.role == Role.User && m.parts.any { it.type == PartType.Text } }
+            ?.info
+            ?.time
+            ?.createdMs
+
+    fun lastRecordedMs(turn: LedgerTurn): Long {
+        var last = Long.MIN_VALUE
+        for (m in turn.messages) {
+            if (m.info.role != Role.Assistant) continue
+            last =
+                maxOf(
+                    last,
+                    m.info.time?.createdMs ?: Long.MIN_VALUE,
+                    m.info.time?.completedMs ?: Long.MIN_VALUE,
+                )
+            for (p in m.parts) {
+                val tool = p.tool ?: continue
+                last = maxOf(last, tool.startedAtMs ?: Long.MIN_VALUE, tool.completedAtMs ?: Long.MIN_VALUE)
+            }
+        }
+        return last
+    }
     fun turnModels(assistants: List<MessageWithParts>): List<String> =
         assistants
             .mapNotNull { m ->
@@ -670,37 +707,8 @@ private object ReadingEndNotes {
     }
 
     fun withOtherModel(meta: TurnMetadataUi?, nowModel: String?): TurnMetadataUi? {
-        val own = meta?.model
-        return if (meta != null && own != null && nowModel != null && own != nowModel) {
-            meta.copy(otherModel = ReplyModelNames.fromId(own))
-        } else {
-            meta
-        }
-    }
-
-    private fun promptCreatedMs(turn: LedgerTurn): Long? =
-        turn.messages
-            .firstOrNull { m -> m.info.role == Role.User && m.parts.any { it.type == PartType.Text } }
-            ?.info
-            ?.time
-            ?.createdMs
-
-    private fun lastRecordedMs(turn: LedgerTurn): Long {
-        var last = Long.MIN_VALUE
-        for (m in turn.messages) {
-            if (m.info.role != Role.Assistant) continue
-            last =
-                maxOf(
-                    last,
-                    m.info.time?.createdMs ?: Long.MIN_VALUE,
-                    m.info.time?.completedMs ?: Long.MIN_VALUE,
-                )
-            for (p in m.parts) {
-                val tool = p.tool ?: continue
-                last = maxOf(last, tool.startedAtMs ?: Long.MIN_VALUE, tool.completedAtMs ?: Long.MIN_VALUE)
-            }
-        }
-        return last
+        val own = meta?.model?.takeIf { nowModel != null && it != nowModel }
+        return if (meta != null && own != null) meta.copy(otherModel = ReplyModelNames.fromId(own)) else meta
     }
 }
 

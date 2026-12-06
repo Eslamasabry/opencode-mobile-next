@@ -123,12 +123,22 @@ internal class TimelineCache {
             } else {
                 null
             }
-        return if (cached != null && newestTurn != null && liveRows != null && sr != null) {
-            combineLive(cached, transcript, sr.size, newestTurn, liveRows)
+        return if (cached != null && newestTurn != null) {
+            combineIfAligned(cached, transcript, sr, newestTurn, liveRows)
         } else {
             null
         }
     }
+
+    private fun combineIfAligned(
+        cached: SettledTimeline,
+        transcript: TranscriptState,
+        sr: PersistentList<TranscriptRow>?,
+        newestTurn: LedgerTurn,
+        liveRows: List<TranscriptRow>?,
+    ): TimelineSplit? =
+        if (sr != null && liveRows != null) combineLive(cached, transcript, sr.size, newestTurn, liveRows)
+        else null
 
     private fun combineLive(
         cached: SettledTimeline,

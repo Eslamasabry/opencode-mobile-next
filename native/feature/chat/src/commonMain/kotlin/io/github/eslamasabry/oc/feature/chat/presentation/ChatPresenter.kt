@@ -217,17 +217,7 @@ public class ChatPresenter(
         work: CoroutineContext,
         started: SharingStarted,
     ): StateFlow<ChatUi> {
-        val flowFindCache = IncrementalFindCache()
-        val hits =
-            combine(world.transcript, local.map { it.findQuery }.distinctUntilChanged()) { t, q ->
-                    t to q
-                }
-                .conflate()
-                .map { (t, q) ->
-                    // Tagged with its query: the query changes at once, its hits arrive later (issue 147).
-                    FoundHits(q, if (q == null) persistentListOf() else flowFindCache.search(t, q))
-                }
-                .flowOn(work)
+        val hits = findHitsFlow(world.transcript, local, work)
         val inputs =
             combine(world.transcript, world.load, world.title, world.capabilities, world.link) {
                     t,
@@ -818,13 +808,14 @@ public class ChatPresenter(
         runtime: String?,
         setUp: Set<String>,
     ) {
-        // The conversation's own runtime decides when known: any other agent's conversation reads nothing more.
-        val known = runtime?.let { AgentSetUpRules.firstUseAgent(it) ?: return }
-        if (known != null && (known in setUp || known in answeredNoted)) return
-        val footer = answered ?: return
-        val agent = known ?: AgentSetUpRules.firstUseAgent(footer.providerId ?: return) ?: return
-        if (agent in setUp || !answeredNoted.add(agent)) return
-        port.agentAnswered(owner, agent)
+        val known = runtime?.let { AgentSetUpRules.firstUseAgent(it) }
+        val knownSkipped = runtime != null && (known == null || known in setUp || known in answeredNoted)
+        val agent =
+            if (knownSkipped || answered == null) null
+            else known ?: answered.providerId?.let(AgentSetUpRules::firstUseAgent)
+        if (agent != null && agent !in setUp && answeredNoted.add(agent)) {
+            port.agentAnswered(owner, agent)
+        }
     }
 
     /** The turns this chat already reported as a lapsed sign-in ([noteSignInLapsedFooter]). */
@@ -841,15 +832,14 @@ public class ChatPresenter(
         newest: FooterRow?,
         runtime: String?,
     ) {
-        val footer = newest ?: return
-        // signin-truth: a reply that was the plan's usage limit is said as a limit, never as a sign-in.
-        val limit = ChatSignInLapse.limit(footer)
-        if (!ChatSignInLapse.lapsed(footer) && limit == null) return
-        val provider = runtime ?: footer.providerId ?: return
-        if (!lapseNoted.add(footer.turnId)) return
-        val at = footer.createdMs ?: return
-        if (limit != null) port.agentLimitReached(owner, provider, at, limit)
-        else port.agentSignInLapsed(owner, provider, at)
+        val limit = newest?.let(ChatSignInLapse::limit)
+        val lapsed = newest != null && (ChatSignInLapse.lapsed(newest) || limit != null)
+        val provider = if (lapsed) runtime ?: newest?.providerId else null
+        val at = if (provider != null) newest?.createdMs else null
+        if (newest != null && provider != null && at != null && lapseNoted.add(newest.turnId)) {
+            if (limit != null) port.agentLimitReached(owner, provider, at, limit)
+            else port.agentSignInLapsed(owner, provider, at)
+        }
     }
 
     /**
@@ -984,7 +974,7 @@ public class ChatPresenter(
         if (!caps.promptModelChoice) return persistentMapOf()
         val now = clock?.now()?.toEpochMilliseconds()
         val slice = settledCache.rowSlice(t.rows) { rowVisits++ }
-        if (slice != null) {
+        return if (slice != null) {
             val key =
                 LimitCacheKey(
                     feed.value.settledLedger?.token,
@@ -992,17 +982,19 @@ public class ChatPresenter(
                     world.models.value.choices,
                     now,
                 )
-            return settledCache.limitOffers(slice, key, ::stoppedModelName)
+            settledCache.limitOffers(slice, key, ::stoppedModelName)
+        } else {
+            var out = persistentMapOf<String, LimitSwitchUi>()
+            for (failed in failedTurns(t.rows)) {
+                val row = failed.footer
+                val count = failed.prompt?.let { switches[LimitSwitchRules.promptKey(it.text)] } ?: 0
+                val offer = LimitSwitchRules.offer(row.reason, now, caps.promptModelChoice, count)
+                if (offer != LimitSwitchOffer.None) {
+                    out = out.put(row.turnId, LimitSwitchUi(offer, stoppedModelName(row.turnId)))
+                }
+            }
+            out
         }
-        var out = persistentMapOf<String, LimitSwitchUi>()
-        for (failed in failedTurns(t.rows)) {
-            val row = failed.footer
-            val count = failed.prompt?.let { switches[LimitSwitchRules.promptKey(it.text)] } ?: 0
-            val offer = LimitSwitchRules.offer(row.reason, now, caps.promptModelChoice, count)
-            if (offer != LimitSwitchOffer.None)
-                out = out.put(row.turnId, LimitSwitchUi(offer, stoppedModelName(row.turnId)))
-        }
-        return out
     }
 
     /**
@@ -2279,30 +2271,44 @@ private class SignInSettledCache(
     var newestPromptProvider: String? = null
 }
 
-private object SettledRowScanner {
-    fun scanOldestFirst(settled: PersistentList<TranscriptRow>, onVisit: () -> Unit): RowSummary {
-        var failed: ArrayList<SettledFailedTurn>? = null
-        var failedIds: HashSet<String>? = null
-        var firstFooter: String? = null
-        var newestFooter: FooterRow? = null
-        var newestAnswered: FooterRow? = null
-        var newestPrompt: String? = null
-        for (i in settled.size - 1 downTo 0) {
-            onVisit()
-            val row = settled[i]
-            if (row is PromptRow && newestPrompt == null) newestPrompt = row.turnId
-            if (row is FooterRow) {
-                if (newestFooter == null) newestFooter = row
-                if (!row.failed && !row.stopped && newestAnswered == null) newestAnswered = row
-                firstFooter = row.turnId
-                if (row.failed) {
-                    val prompt = findSettledPrompt(settled, i, row.turnId, onVisit)
-                    (failed ?: ArrayList<SettledFailedTurn>().also { failed = it }) += SettledFailedTurn(row, prompt)
-                    (failedIds ?: HashSet<String>().also { failedIds = it }) += row.turnId
-                }
-            }
+private fun findHitsFlow(
+    transcript: StateFlow<TranscriptState>,
+    local: StateFlow<ChatLocal>,
+    work: CoroutineContext,
+): Flow<FoundHits> {
+    val cache = IncrementalFindCache()
+    return combine(transcript, local.map { it.findQuery }.distinctUntilChanged()) { t, q -> t to q }
+        .conflate()
+        .map { (t, q) ->
+            // Tagged with its query: the query changes at once, its hits arrive later (issue 147).
+            FoundHits(q, if (q == null) persistentListOf() else cache.search(t, q))
         }
-        return RowSummary(
+        .flowOn(work)
+}
+
+private class RowScanAcc {
+    var failed: ArrayList<SettledFailedTurn>? = null
+    var failedIds: HashSet<String>? = null
+    var firstFooter: String? = null
+    var newestFooter: FooterRow? = null
+    var newestAnswered: FooterRow? = null
+    var newestPrompt: String? = null
+
+    fun observe(row: TranscriptRow, findPrompt: (FooterRow) -> PromptRow?) {
+        if (row is PromptRow && newestPrompt == null) newestPrompt = row.turnId
+        val footer = row as? FooterRow ?: return
+        if (newestFooter == null) newestFooter = footer
+        if (!footer.failed && !footer.stopped && newestAnswered == null) newestAnswered = footer
+        firstFooter = footer.turnId
+        if (footer.failed) {
+            val prompt = findPrompt(footer)
+            (failed ?: ArrayList<SettledFailedTurn>().also { failed = it }) += SettledFailedTurn(footer, prompt)
+            (failedIds ?: HashSet<String>().also { failedIds = it }) += footer.turnId
+        }
+    }
+
+    fun finish(): RowSummary =
+        RowSummary(
             failed ?: emptyList(),
             failedIds ?: emptySet(),
             firstFooter,
@@ -2310,6 +2316,16 @@ private object SettledRowScanner {
             newestAnswered,
             newestPrompt,
         )
+}
+
+private object SettledRowScanner {
+    fun scanOldestFirst(settled: PersistentList<TranscriptRow>, onVisit: () -> Unit): RowSummary {
+        val acc = RowScanAcc()
+        for (i in settled.size - 1 downTo 0) {
+            onVisit()
+            acc.observe(settled[i]) { footer -> findSettledPrompt(settled, i, footer.turnId, onVisit) }
+        }
+        return acc.finish()
     }
 
     private fun findSettledPrompt(
@@ -2320,49 +2336,23 @@ private object SettledRowScanner {
     ): PromptRow? {
         var j = footerIndex - 1
         var found: PromptRow? = null
-        while (j >= 0) {
+        while (j >= 0 && found == null) {
             onVisit()
             val row = settled[j]
             if (row.turnId != turnId) break
-            if (row is PromptRow) {
-                found = row
-                break
-            }
+            if (row is PromptRow) found = row
             j--
         }
         return found
     }
 
     fun scanNewestFirst(rows: ImmutableList<TranscriptRow>, liveCount: Int, onVisit: () -> Unit): RowSummary {
-        var failed: ArrayList<SettledFailedTurn>? = null
-        var failedIds: HashSet<String>? = null
-        var firstFooter: String? = null
-        var newestFooter: FooterRow? = null
-        var newestAnswered: FooterRow? = null
-        var newestPrompt: String? = null
+        val acc = RowScanAcc()
         for (i in 0 until liveCount) {
             onVisit()
-            val row = rows[i]
-            if (row is PromptRow && newestPrompt == null) newestPrompt = row.turnId
-            if (row is FooterRow) {
-                if (newestFooter == null) newestFooter = row
-                if (!row.failed && !row.stopped && newestAnswered == null) newestAnswered = row
-                firstFooter = row.turnId
-                if (row.failed) {
-                    val prompt = findLivePrompt(rows, i, row.turnId, onVisit)
-                    (failed ?: ArrayList<SettledFailedTurn>().also { failed = it }) += SettledFailedTurn(row, prompt)
-                    (failedIds ?: HashSet<String>().also { failedIds = it }) += row.turnId
-                }
-            }
+            acc.observe(rows[i]) { footer -> findLivePrompt(rows, i, footer.turnId, onVisit) }
         }
-        return RowSummary(
-            failed ?: emptyList(),
-            failedIds ?: emptySet(),
-            firstFooter,
-            newestFooter,
-            newestAnswered,
-            newestPrompt,
-        )
+        return acc.finish()
     }
 
     private fun findLivePrompt(
@@ -2373,14 +2363,11 @@ private object SettledRowScanner {
     ): PromptRow? {
         var j = footerIndex + 1
         var found: PromptRow? = null
-        while (j < rows.size) {
+        while (j < rows.size && found == null) {
             onVisit()
             val row = rows[j]
             if (row.turnId != turnId) break
-            if (row is PromptRow) {
-                found = row
-                break
-            }
+            if (row is PromptRow) found = row
             j++
         }
         return found
@@ -2423,8 +2410,7 @@ private class SignInSettledTracker {
         val settledPrompt = slice.settled.newestPromptTurnId
         for (failed in slice.settled.failed) {
             val footer = failed.footer
-            if (footer.reason?.let(AgentErrorText::signInExpired) != true) continue
-            val provider = runtime ?: footer.providerId ?: continue
+            val provider = expiredProviderOf(footer, runtime) ?: continue
             if (footer.turnId == settledPrompt) newestPromptProvider = provider
             val state =
                 when {
@@ -2447,6 +2433,10 @@ private class SignInSettledTracker {
             .also { it.newestPromptProvider = newestPromptProvider }
     }
 
+    private fun expiredProviderOf(footer: FooterRow, runtime: String?): String? =
+        if (footer.reason?.let(AgentErrorText::signInExpired) == true) runtime ?: footer.providerId
+        else null
+
     private fun overlayLive(
         base: PersistentMap<String, SignInTurn>,
         cached: SignInSettledCache,
@@ -2458,23 +2448,111 @@ private class SignInSettledTracker {
         var out = base
         for (failed in liveFailed) {
             val footer = failed.footer
-            if (footer.reason?.let(AgentErrorText::signInExpired) != true) continue
-            val provider = cached.runtime ?: footer.providerId ?: continue
+            val provider = expiredProviderOf(footer, cached.runtime) ?: continue
             val isLast = footer.turnId == newestPrompt && !waiting
-            val state =
-                when {
-                    cached.signInsNow[provider] == true -> if (isLast) SignInTurn.PastSendAgain else SignInTurn.Past
-                    liveOffered.add(provider) -> {
-                        cached.offeredByProvider[provider]?.let { demoted ->
-                            if (demoted != footer.turnId) out = out.put(demoted, SignInTurn.Past)
-                        }
-                        SignInTurn.Offer
-                    }
-                    else -> SignInTurn.Past
-                }
-            out = out.put(footer.turnId, state)
+            out = applyLiveSignIn(out, cached, footer.turnId, provider, isLast to liveOffered)
         }
         return out
+    }
+
+    private fun applyLiveSignIn(
+        current: PersistentMap<String, SignInTurn>,
+        cached: SignInSettledCache,
+        turnId: String,
+        provider: String,
+        lastAndOffered: Pair<Boolean, MutableSet<String>>,
+    ): PersistentMap<String, SignInTurn> {
+        val (isLast, liveOffered) = lastAndOffered
+        var out = current
+        val state =
+            when {
+                cached.signInsNow[provider] == true -> if (isLast) SignInTurn.PastSendAgain else SignInTurn.Past
+                liveOffered.add(provider) -> {
+                    val demoted = cached.offeredByProvider[provider]
+                    if (demoted != null && demoted != turnId) out = out.put(demoted, SignInTurn.Past)
+                    SignInTurn.Offer
+                }
+                else -> SignInTurn.Past
+            }
+        return out.put(turnId, state)
+    }
+}
+
+private class SetUpSettledTracker {
+    private var setUpSettled: PersistentList<TranscriptRow>? = null
+    private var setUpKey: SetUpCacheKey? = null
+    private var settledSetUpReplies: PersistentMap<String, AgentSetUpNeed> = persistentMapOf()
+    private var lastLiveSetUpIds: Set<String> = emptySet()
+
+    fun replies(
+        slice: SettledRowSlice,
+        key: SetUpCacheKey,
+        replySetUpAtFailure: MutableMap<String, Boolean>,
+    ): PersistentMap<String, AgentSetUpNeed> {
+        val liveWithReason = slice.live.failed.map { it.footer }.filter { !it.reason.isNullOrBlank() }
+        val liveIds = if (liveWithReason.isEmpty()) emptySet() else liveWithReason.mapTo(HashSet()) { it.turnId }
+        if (setUpSettled !== slice.settledRows || !key.sameAs(setUpKey)) {
+            rebuildSettled(slice, key, liveIds, replySetUpAtFailure)
+        } else if (lastLiveSetUpIds.isNotEmpty()) {
+            pruneVanishedLive(liveIds, slice.settled.failedIds, replySetUpAtFailure)
+        }
+        lastLiveSetUpIds = liveIds
+        var out = settledSetUpReplies
+        for (footer in liveWithReason) {
+            evalSetUpNeed(footer, key, replySetUpAtFailure)?.let { out = out.put(footer.turnId, it) }
+        }
+        return out
+    }
+
+    private fun rebuildSettled(
+        slice: SettledRowSlice,
+        key: SetUpCacheKey,
+        liveIds: Set<String>,
+        replySetUpAtFailure: MutableMap<String, Boolean>,
+    ) {
+        val settledWithReason = slice.settled.failed.map { it.footer }.filter { !it.reason.isNullOrBlank() }
+        val keepIds = HashSet<String>(settledWithReason.size + liveIds.size)
+        for (f in settledWithReason) keepIds += f.turnId
+        keepIds += liveIds
+        replySetUpAtFailure.keys.retainAll(keepIds)
+        val needs = HashMap<String, AgentSetUpNeed>()
+        for (footer in settledWithReason) {
+            evalSetUpNeed(footer, key, replySetUpAtFailure)?.let { needs[footer.turnId] = it }
+        }
+        settledSetUpReplies = needs.toPersistentMap()
+        setUpSettled = slice.settledRows
+        setUpKey = key
+    }
+
+    private fun pruneVanishedLive(
+        liveIds: Set<String>,
+        settledIds: Set<String>,
+        replySetUpAtFailure: MutableMap<String, Boolean>,
+    ) {
+        for (oldId in lastLiveSetUpIds) {
+            if (oldId !in liveIds && oldId !in settledIds) replySetUpAtFailure.remove(oldId)
+        }
+    }
+
+    private fun evalSetUpNeed(
+        footer: FooterRow,
+        key: SetUpCacheKey,
+        replySetUpAtFailure: MutableMap<String, Boolean>,
+    ): AgentSetUpNeed? {
+        val agentRuntime = key.runtime ?: footer.providerId
+        val done = agentRuntime?.let(AgentSetUpRules::agentId)?.let { it in key.setUp }
+        return if (agentRuntime != null && done != null) {
+            val before = replySetUpAtFailure.getOrPut(footer.turnId) { done }
+            AgentSetUpRules.replyNeed(
+                agentRuntime,
+                footer.reason,
+                firstAnswer = footer.turnId == key.firstTurn,
+                setUpDone = before,
+                setUpSinceFailure = done && !before,
+            )
+        } else {
+            null
+        }
     }
 }
 
@@ -2497,11 +2575,7 @@ private class ChatSettledCache {
     private var limitKey: LimitCacheKey? = null
     private var settledLimitOffers: PersistentMap<String, LimitSwitchUi> = persistentMapOf()
 
-    private var setUpSettled: PersistentList<TranscriptRow>? = null
-    private var setUpKey: SetUpCacheKey? = null
-    private var settledSetUpReplies: PersistentMap<String, AgentSetUpNeed> = persistentMapOf()
-    private var lastLiveSetUpIds: Set<String> = emptySet()
-
+    private val setUpTracker = SetUpSettledTracker()
     private val signInTracker = SignInSettledTracker()
 
     private var bgLedgerToken: Any? = null
@@ -2621,62 +2695,8 @@ private class ChatSettledCache {
         setUp: Set<String>,
         runtime: String?,
         replySetUpAtFailure: MutableMap<String, Boolean>,
-    ): PersistentMap<String, AgentSetUpNeed> {
-        val key = SetUpCacheKey(firstTurn, setUp, runtime)
-        val liveWithReason = slice.live.failed.map { it.footer }.filter { !it.reason.isNullOrBlank() }
-        val liveIds = if (liveWithReason.isEmpty()) emptySet() else liveWithReason.mapTo(HashSet()) { it.turnId }
-        if (setUpSettled !== slice.settledRows || !key.sameAs(setUpKey)) {
-            val settledWithReason = slice.settled.failed.map { it.footer }.filter { !it.reason.isNullOrBlank() }
-            val keepIds = HashSet<String>(settledWithReason.size + liveIds.size)
-            for (f in settledWithReason) keepIds += f.turnId
-            keepIds += liveIds
-            replySetUpAtFailure.keys.retainAll(keepIds)
-            settledSetUpReplies =
-                computeSetUpNeeds(settledWithReason, key, replySetUpAtFailure)
-            setUpSettled = slice.settledRows
-            setUpKey = key
-        } else if (lastLiveSetUpIds.isNotEmpty()) {
-            for (oldId in lastLiveSetUpIds) {
-                if (oldId !in liveIds && oldId !in slice.settled.failedIds) replySetUpAtFailure.remove(oldId)
-            }
-        }
-        lastLiveSetUpIds = liveIds
-        var out = settledSetUpReplies
-        for (footer in liveWithReason) {
-            val need = evalSetUpNeed(footer, key, replySetUpAtFailure)
-            if (need != null) out = out.put(footer.turnId, need)
-        }
-        return out
-    }
-
-    private fun computeSetUpNeeds(
-        footers: List<FooterRow>,
-        key: SetUpCacheKey,
-        replySetUpAtFailure: MutableMap<String, Boolean>,
-    ): PersistentMap<String, AgentSetUpNeed> {
-        val needs = HashMap<String, AgentSetUpNeed>()
-        for (footer in footers) {
-            evalSetUpNeed(footer, key, replySetUpAtFailure)?.let { needs[footer.turnId] = it }
-        }
-        return needs.toPersistentMap()
-    }
-
-    private fun evalSetUpNeed(
-        footer: FooterRow,
-        key: SetUpCacheKey,
-        replySetUpAtFailure: MutableMap<String, Boolean>,
-    ): AgentSetUpNeed? {
-        val agentRuntime = key.runtime ?: footer.providerId ?: return null
-        val done = AgentSetUpRules.agentId(agentRuntime)?.let { it in key.setUp } ?: return null
-        val before = replySetUpAtFailure.getOrPut(footer.turnId) { done }
-        return AgentSetUpRules.replyNeed(
-            agentRuntime,
-            footer.reason,
-            firstAnswer = footer.turnId == key.firstTurn,
-            setUpDone = before,
-            setUpSinceFailure = done && !before,
-        )
-    }
+    ): PersistentMap<String, AgentSetUpNeed> =
+        setUpTracker.replies(slice, SetUpCacheKey(firstTurn, setUp, runtime), replySetUpAtFailure)
 
     fun signInTurns(
         slice: SettledRowSlice,

@@ -79,119 +79,6 @@ class LongReplyWorkTest {
         override fun now(): Instant = Instant.fromEpochMilliseconds(1_762_600_000_000L)
     }
 
-    private class WorkCounter {
-        var ops: Long = 0L
-
-        fun reset() {
-            ops = 0L
-        }
-    }
-
-    private open class CountingList<T>(
-        private val inner: List<T>,
-        private val counter: WorkCounter,
-    ) : AbstractList<T>(), RandomAccess {
-        override val size: Int
-            get() = inner.size
-
-        override fun get(index: Int): T {
-            counter.ops++
-            return inner[index]
-        }
-
-        override fun iterator(): Iterator<T> = CountingIterator(inner.iterator(), counter)
-
-        override fun listIterator(): ListIterator<T> = CountingListIterator(inner.listIterator(), counter)
-
-        override fun listIterator(index: Int): ListIterator<T> =
-            CountingListIterator(inner.listIterator(index), counter)
-
-        override fun equals(other: Any?): Boolean = this === other || super.equals(other)
-
-        override fun hashCode(): Int = super.hashCode()
-    }
-
-    private class CountingImmutableList<T>(
-        private val inner: ImmutableList<T>,
-        private val counter: WorkCounter,
-    ) : CountingList<T>(inner, counter), ImmutableList<T> {
-        override fun subList(fromIndex: Int, toIndex: Int): ImmutableList<T> {
-            counter.ops += (toIndex - fromIndex).coerceAtLeast(0)
-            return inner.subList(fromIndex, toIndex)
-        }
-    }
-
-    private class CountingPersistentList<T>(
-        private val inner: PersistentList<T>,
-        private val counter: WorkCounter,
-    ) : CountingList<T>(inner, counter), PersistentList<T> {
-        override fun add(element: T): PersistentList<T> = inner.add(element)
-
-        override fun add(index: Int, element: T): PersistentList<T> = inner.add(index, element)
-
-        override fun addAll(elements: Collection<T>): PersistentList<T> = inner.addAll(elements)
-
-        override fun addAll(index: Int, c: Collection<T>): PersistentList<T> = inner.addAll(index, c)
-
-        override fun set(index: Int, element: T): PersistentList<T> = inner.set(index, element)
-
-        override fun remove(element: T): PersistentList<T> = inner.remove(element)
-
-        override fun removeAll(elements: Collection<T>): PersistentList<T> = inner.removeAll(elements)
-
-        override fun removeAll(predicate: (T) -> Boolean): PersistentList<T> = inner.removeAll(predicate)
-
-        override fun retainAll(elements: Collection<T>): PersistentList<T> = inner.retainAll(elements)
-
-        override fun removeAt(index: Int): PersistentList<T> = inner.removeAt(index)
-
-        override fun clear(): PersistentList<T> = inner.clear()
-
-        override fun builder(): PersistentList.Builder<T> = inner.builder()
-
-        override fun subList(fromIndex: Int, toIndex: Int): ImmutableList<T> {
-            counter.ops += (toIndex - fromIndex).coerceAtLeast(0)
-            return inner.subList(fromIndex, toIndex)
-        }
-    }
-
-    private class CountingIterator<T>(
-        private val inner: Iterator<T>,
-        private val counter: WorkCounter,
-    ) : Iterator<T> {
-        override fun hasNext(): Boolean = inner.hasNext()
-
-        override fun next(): T {
-            if (!inner.hasNext()) throw NoSuchElementException()
-            counter.ops++
-            return inner.next()
-        }
-    }
-
-    private class CountingListIterator<T>(
-        private val inner: ListIterator<T>,
-        private val counter: WorkCounter,
-    ) : ListIterator<T> {
-        override fun hasNext(): Boolean = inner.hasNext()
-
-        override fun hasPrevious(): Boolean = inner.hasPrevious()
-
-        override fun next(): T {
-            if (!inner.hasNext()) throw NoSuchElementException()
-            counter.ops++
-            return inner.next()
-        }
-
-        override fun nextIndex(): Int = inner.nextIndex()
-
-        override fun previous(): T {
-            counter.ops++
-            return inner.previous()
-        }
-
-        override fun previousIndex(): Int = inner.previousIndex()
-    }
-
     private class FeedChatWorld(
         override val turnFeed: MutableStateFlow<TurnFeed>,
         private val withdrawn: Set<String> = emptySet(),
@@ -776,39 +663,7 @@ class LongReplyWorkTest {
         val initialFacts = assertFactsParity(presenter, keeper.feed.value, LIVE_AT + 10)
 
         // Model switch in live turn + compaction retry transition + busy to idle to stop.
-        keeper.event(
-            GatewayEvent.PartUpserted(
-                Part(
-                    "cmp-1",
-                    "live-a2",
-                    sid,
-                    PartType.Compaction,
-                    "v2:compaction",
-                    toolName = "failed",
-                    noticeMetadata = persistentMapOf("kind" to "failed"),
-                    ended = true,
-                )
-            ),
-            LIVE_AT + 20,
-        )
-        assertFactsParity(presenter, keeper.feed.value, LIVE_AT + 20)
-        keeper.event(
-            GatewayEvent.MessageUpserted(
-                MessageInfo(
-                    "live-a2",
-                    sid,
-                    Role.Assistant,
-                    providerId = "anthropic",
-                    modelId = "opus-4",
-                    tokens = Tokens(input = 10_000, output = 1_000),
-                    time = MsgTime(LIVE_AT + 4, LIVE_AT + 25),
-                    finish = "stop",
-                )
-            ),
-            LIVE_AT + 25,
-        )
-        keeper.event(GatewayEvent.RunEnded(SessionId(sid), RunOutcome.Interrupted(InterruptReason.User)), LIVE_AT + 26)
-        keeper.stoppedByPerson(true)
+        appendFailedCompactionAndModelSwitch(keeper)
         assertFactsParity(presenter, keeper.feed.value, LIVE_AT + 26)
 
         // New prompt settles prior turn; older-page prepend changes history; cold path without settledLedger.
@@ -838,6 +693,41 @@ class LongReplyWorkTest {
         assertFactsParity(presenter, keeper.feed.value.copy(settledLedger = null), LIVE_AT + 36)
         // Earlier snapshot stayed immutable.
         assertEquals("Live0.kt", initialFacts.work["live"]?.steps?.single()?.facts?.subject)
+    }
+
+    private fun appendFailedCompactionAndModelSwitch(keeper: TurnFeedKeeper) {
+        keeper.event(
+            GatewayEvent.PartUpserted(
+                Part(
+                    "cmp-1",
+                    "live-a2",
+                    sid,
+                    PartType.Compaction,
+                    "v2:compaction",
+                    toolName = "failed",
+                    noticeMetadata = persistentMapOf("kind" to "failed"),
+                    ended = true,
+                )
+            ),
+            LIVE_AT + 20,
+        )
+        keeper.event(
+            GatewayEvent.MessageUpserted(
+                MessageInfo(
+                    "live-a2",
+                    sid,
+                    Role.Assistant,
+                    providerId = "anthropic",
+                    modelId = "opus-4",
+                    tokens = Tokens(input = 10_000, output = 1_000),
+                    time = MsgTime(LIVE_AT + 4, LIVE_AT + 25),
+                    finish = "stop",
+                )
+            ),
+            LIVE_AT + 25,
+        )
+        keeper.event(GatewayEvent.RunEnded(SessionId(sid), RunOutcome.Interrupted(InterruptReason.User)), LIVE_AT + 26)
+        keeper.stoppedByPerson(true)
     }
 
     @Test
@@ -964,4 +854,118 @@ class LongReplyWorkTest {
                 "requests per day. (429)"
         const val SIGN_IN_ERROR = "OAuth session expired and could not be refreshed"
     }
+}
+
+private class WorkCounter {
+    var ops: Long = 0L
+
+    fun reset() {
+        ops = 0L
+    }
+}
+
+private open class CountingList<T>(
+    private val inner: List<T>,
+    private val counter: WorkCounter,
+) : AbstractList<T>(), RandomAccess {
+    override val size: Int
+        get() = inner.size
+
+    override fun get(index: Int): T {
+        counter.ops++
+        return inner[index]
+    }
+
+    override fun iterator(): Iterator<T> = CountingIterator(inner.iterator(), counter)
+
+    override fun listIterator(): ListIterator<T> = CountingListIterator(inner.listIterator(), counter)
+
+    override fun listIterator(index: Int): ListIterator<T> =
+        CountingListIterator(inner.listIterator(index), counter)
+
+    override fun equals(other: Any?): Boolean = this === other || super.equals(other)
+
+    override fun hashCode(): Int = super.hashCode()
+}
+
+private class CountingImmutableList<T>(
+    private val inner: ImmutableList<T>,
+    private val counter: WorkCounter,
+) : CountingList<T>(inner, counter), ImmutableList<T> {
+    override fun subList(fromIndex: Int, toIndex: Int): ImmutableList<T> {
+        counter.ops += (toIndex - fromIndex).coerceAtLeast(0)
+        return inner.subList(fromIndex, toIndex)
+    }
+}
+
+private class CountingPersistentList<T>(
+    private val inner: PersistentList<T>,
+    private val counter: WorkCounter,
+) : CountingList<T>(inner, counter), PersistentList<T> {
+    override fun add(element: T): PersistentList<T> = inner.add(element)
+
+    override fun add(index: Int, element: T): PersistentList<T> = inner.add(index, element)
+
+    override fun addAll(elements: Collection<T>): PersistentList<T> = inner.addAll(elements)
+
+    override fun addAll(index: Int, c: Collection<T>): PersistentList<T> = inner.addAll(index, c)
+
+    override fun set(index: Int, element: T): PersistentList<T> = inner.set(index, element)
+
+    override fun remove(element: T): PersistentList<T> = inner.remove(element)
+
+    override fun removeAll(elements: Collection<T>): PersistentList<T> = inner.removeAll(elements)
+
+    override fun removeAll(predicate: (T) -> Boolean): PersistentList<T> = inner.removeAll(predicate)
+
+    override fun retainAll(elements: Collection<T>): PersistentList<T> = inner.retainAll(elements)
+
+    override fun removeAt(index: Int): PersistentList<T> = inner.removeAt(index)
+
+    override fun clear(): PersistentList<T> = inner.clear()
+
+    override fun builder(): PersistentList.Builder<T> = inner.builder()
+
+    override fun subList(fromIndex: Int, toIndex: Int): ImmutableList<T> {
+        counter.ops += (toIndex - fromIndex).coerceAtLeast(0)
+        return inner.subList(fromIndex, toIndex)
+    }
+}
+
+private class CountingIterator<T>(
+    private val inner: Iterator<T>,
+    private val counter: WorkCounter,
+) : Iterator<T> {
+    override fun hasNext(): Boolean = inner.hasNext()
+
+    override fun next(): T {
+        if (!inner.hasNext()) throw NoSuchElementException()
+        counter.ops++
+        return inner.next()
+    }
+}
+
+private class CountingListIterator<T>(
+    private val inner: ListIterator<T>,
+    private val counter: WorkCounter,
+) : ListIterator<T> {
+    override fun hasNext(): Boolean = inner.hasNext()
+
+    override fun hasPrevious(): Boolean = inner.hasPrevious()
+
+    override fun next(): T {
+        if (!inner.hasNext()) throw NoSuchElementException()
+        counter.ops++
+        return inner.next()
+    }
+
+    override fun nextIndex(): Int = inner.nextIndex()
+
+    override fun previous(): T {
+        if (!inner.hasPrevious()) throw NoSuchElementException()
+        counter.ops++
+        return inner.previous()
+    }
+
+    override fun previousIndex(): Int = inner.previousIndex()
 }
