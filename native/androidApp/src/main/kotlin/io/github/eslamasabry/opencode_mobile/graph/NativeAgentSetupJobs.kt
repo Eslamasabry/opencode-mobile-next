@@ -315,13 +315,13 @@ class NativeAgentSetupJobs(
             }
         }
 
-    internal companion object {
-        internal data class RunningAgentJob(
-            val state: String,
-            val agentOwner: String?,
-            val agentId: String?,
-        )
+    internal data class RunningAgentJob(
+        val state: String,
+        val agentOwner: String?,
+        val agentId: String?,
+    )
 
+    internal companion object {
         internal fun handOffAgentStart(
             owner: OwnerId,
             agent: AgentId,
