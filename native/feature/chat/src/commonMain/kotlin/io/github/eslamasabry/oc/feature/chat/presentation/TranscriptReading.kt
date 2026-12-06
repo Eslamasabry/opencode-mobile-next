@@ -284,7 +284,7 @@ internal object TranscriptReadingBuilder {
                 metadata[turn.turnId] = SettledTurnMeta(plain, withOther)
             }
             contrib.endNote?.let { endNotes[turn.turnId] = it }
-            if (turnIndex == settledCount - 1) lastCandidate = refusalCandidateOf(turn)
+            if (turnIndex == settledCount - 1) lastCandidate = ReadingEndNotes.refusalCandidateOf(turn)
             if (contrib.lastModel != null) previousModel = contrib.lastModel
             if (contrib.parts.lastCompaction != null) lastCompaction = contrib.parts.lastCompaction
         }
@@ -329,42 +329,37 @@ internal object TranscriptReadingBuilder {
                 RunReadFlags(busy, outcome, idleSaid, newestCompaction),
             )
         val contrib = readTurn(newestTurn, ctx)
-        val settledRetryKey =
-            if (!busy && liveCompaction == null && isFailedCompaction(settled.lastCompaction)) {
-                settled.lastCompaction?.let { "notice:${it.messageId}/${it.id}" }
-            } else {
-                null
-            }
+        val settledRetryKey = settledRetryKeyOf(busy, liveCompaction, settled.lastCompaction)
         val details =
             mergeDetails(settled.maps.details, contrib.parts.details, settledRetryKey, settled.lastCompaction)
-        val hidden =
-            if (contrib.parts.hidden.isEmpty()) settled.maps.hiddenPartKeys
-            else settled.maps.hiddenPartKeys.mutate { it.addAll(contrib.parts.hidden) }
-        val work =
-            contrib.parts.workEntries?.let { settled.maps.workEntries.put(newestTurn.turnId, it) }
-                ?: settled.maps.workEntries
-        val stretches =
-            contrib.parts.stretches?.let { settled.extras.stretches.put(newestTurn.turnId, it) }
-                ?: settled.extras.stretches
+        val hidden = mergeHidden(settled.maps.hiddenPartKeys, contrib.parts.hidden)
+        val work = putIfNonNull(settled.maps.workEntries, newestTurn.turnId, contrib.parts.workEntries)
+        val stretches = putIfNonNull(settled.extras.stretches, newestTurn.turnId, contrib.parts.stretches)
         val switches = settled.extras.switches.put(newestTurn.turnId, contrib.switches)
-        val thoughtWork =
-            contrib.parts.thoughtWork?.let { settled.extras.thoughtWork.put(newestTurn.turnId, it) }
-                ?: settled.extras.thoughtWork
+        val thoughtWork = putIfNonNull(settled.extras.thoughtWork, newestTurn.turnId, contrib.parts.thoughtWork)
         val endNotes =
-            mergeEndNotes(settled.maps.endNotes, settled.lastRefusalCandidate, newestTurn, contrib.endNote)
+            ReadingEndNotes.mergeEndNotes(
+                settled.maps.endNotes,
+                settled.lastRefusalCandidate,
+                newestTurn,
+                contrib.endNote,
+            )
         val nowModel = contrib.lastModel ?: settled.lastModel
-        val liveMeta =
-            contrib.metadata?.let { meta ->
-                val own = meta.model
-                if (own != null && nowModel != null && own != nowModel) {
-                    meta.copy(otherModel = ReplyModelNames.fromId(own))
-                } else {
-                    meta
-                }
-            }
+        val liveMeta = ReadingEndNotes.withOtherModel(contrib.metadata, nowModel)
         val metadata = OverlayMetadataMap(settled.maps.metadata, newestTurn.turnId, liveMeta, nowModel)
         return TranscriptReadingUi(details, hidden, work, metadata, endNotes, switches, thoughtWork, stretches)
     }
+
+    private fun settledRetryKeyOf(busy: Boolean, liveCompaction: Part?, settledCompaction: Part?): String? {
+        val eligible = !busy && liveCompaction == null && isFailedCompaction(settledCompaction)
+        return if (eligible) settledCompaction?.let { "notice:${it.messageId}/${it.id}" } else null
+    }
+
+    private fun mergeHidden(settled: PersistentSet<String>, live: List<String>): PersistentSet<String> =
+        if (live.isEmpty()) settled else settled.mutate { it.addAll(live) }
+
+    private fun <V> putIfNonNull(map: PersistentMap<String, V>, key: String, value: V?): PersistentMap<String, V> =
+        if (value != null) map.put(key, value) else map
 
     private fun mergeDetails(
         settled: PersistentMap<String, TranscriptDetailUi>,
@@ -384,48 +379,28 @@ internal object TranscriptReadingBuilder {
         }
     }
 
-    private fun mergeEndNotes(
-        settled: PersistentMap<String, TurnEndNote>,
-        candidate: RefusalCandidate?,
-        newestTurn: LedgerTurn,
-        liveEndNote: TurnEndNote?,
-    ): PersistentMap<String, TurnEndNote> {
-        var out = settled
-        if (candidate != null) {
-            val sent = promptCreatedMs(newestTurn)
-            if (sent != null && candidate.lastRecordedMs <= sent) {
-                out = out.put(candidate.turnId, TurnEndNote.Declined)
-            }
-        }
-        if (liveEndNote != null) out = out.put(newestTurn.turnId, liveEndNote)
-        return out
-    }
-
     private fun lastCompactionIn(turn: LedgerTurn): Part? {
+        var found: Part? = null
         for (m in turn.messages.asReversed()) {
-            for (p in m.parts.asReversed()) {
-                if (p.type == PartType.Compaction) return p
+            val hit = m.parts.asReversed().firstOrNull { it.type == PartType.Compaction }
+            if (hit != null) {
+                found = hit
+                break
             }
         }
-        return null
+        return found
     }
 
-    private fun isFailedCompaction(part: Part?): Boolean =
+    internal fun isFailedCompaction(part: Part?): Boolean =
         part != null && (part.noticeMetadata["kind"] ?: part.toolName) == "failed"
 
     private fun readTurn(turn: LedgerTurn, ctx: TurnReadContext): TurnReadingContribution {
         val assistants = turn.messages.filter { it.info.role == Role.Assistant }
-        val endNote =
-            when {
-                ctx.live -> null
-                ctx.isLast -> newestTurnEndNote(turn, assistants, ctx.run.outcome, ctx.run.idleSaid)
-                ctx.nextTurn != null -> olderTurnEndNote(turn, assistants, ctx.nextTurn)
-                else -> null
-            }
-        val models = turnModels(assistants)
+        val endNote = ReadingEndNotes.turnEndNote(turn, assistants, ctx)
+        val models = ReadingEndNotes.turnModels(assistants)
         val metadata =
             if (!ctx.live && assistants.isNotEmpty()) {
-                turnMetadata(turn, assistants, models, ctx.previousModel, ctx.isLast)
+                ReadingEndNotes.turnMetadata(turn, assistants, models, ctx.previousModel, ctx.isLast)
             } else {
                 null
             }
@@ -440,42 +415,54 @@ internal object TranscriptReadingBuilder {
             parts
                 .filter { it.type == PartType.Switch }
                 .map { TranscriptDetailUi("switch:${it.messageId}/${it.id}", it) }
-        val partsResult = readTurnParts(turn.turnId, parts, ctx)
+        val partsResult = ReadingPartsHelper.readTurnParts(turn.turnId, parts, ctx)
         return TurnReadingContribution(partsResult, switches, metadata, models.lastOrNull(), endNote)
     }
+}
 
-    private fun readTurnParts(
-        turnId: String,
-        parts: List<Part>,
-        ctx: TurnReadContext,
-    ): PartsReadResult {
+private object ReadingPartsHelper {
+    private val NOTICE_TYPES = setOf(PartType.Notice, PartType.Compaction, PartType.Switch)
+
+    fun readTurnParts(turnId: String, parts: List<Part>, ctx: TurnReadContext): PartsReadResult {
         val cutoff = foldCutoff(parts)
         val acc = PartsReadAcc(turnId, parts.any { it.type == PartType.Tool })
         for ((index, part) in parts.withIndex()) {
             if (part.type == PartType.Compaction) acc.lastCompaction = part
             val identity = "${part.messageId}/${part.id}"
-            val notice = part.type in setOf(PartType.Notice, PartType.Compaction, PartType.Switch)
-            if (part.type == PartType.Reasoning || notice) {
+            if (part.type == PartType.Reasoning || part.type in NOTICE_TYPES) {
                 recordDetail(part, identity, index == parts.lastIndex, ctx, acc)
             }
-            val foldedText = !ctx.live && index < cutoff && part.type == PartType.Text && passingWords(part.text)
-            val foldedNotice =
-                !ctx.live && part.type == PartType.Notice && BackgroundAgentResult.fromPart(part) == null
-            val foldedThought = acc.hasTools && part.type == PartType.Reasoning
-            if ((foldedText || foldedNotice || foldedThought) && acc.hasTools) {
+            classifyPart(part, identity, index < cutoff, ctx.live, acc)
+        }
+        return finishParts(parts, acc)
+    }
+
+    private fun classifyPart(
+        part: Part,
+        identity: String,
+        beforeCutoff: Boolean,
+        live: Boolean,
+        acc: PartsReadAcc,
+    ) {
+        val foldedText = !live && beforeCutoff && part.type == PartType.Text && passingWords(part.text)
+        val foldedNotice =
+            !live && part.type == PartType.Notice && BackgroundAgentResult.fromPart(part) == null
+        val foldedThought = acc.hasTools && part.type == PartType.Reasoning
+        val shouldFold = acc.hasTools && (foldedText || foldedNotice || foldedThought)
+        when {
+            shouldFold -> {
                 acc.hidden += identity
                 val entry = WorkEntryUi.Detail(TranscriptDetailUi("work-detail:$identity", part))
                 acc.entries += entry
                 acc.stretches?.addDetail(entry, identity)
-            } else if (part.type == PartType.Tool) {
+            }
+            part.type == PartType.Tool -> {
                 val entry = WorkEntryUi.Step(part.id)
                 acc.entries += entry
                 acc.stretches?.addStep(entry)
-            } else {
-                acc.stretches?.onOther(part, identity, foldedText, acc.hidden)
             }
+            else -> acc.stretches?.onOther(part, identity, foldedText, acc.hidden)
         }
-        return finishParts(parts, acc)
     }
 
     private fun foldCutoff(parts: List<Part>): Int {
@@ -496,17 +483,14 @@ internal object TranscriptReadingBuilder {
         acc: PartsReadAcc,
     ) {
         val key = if (part.type == PartType.Reasoning) "thought:$identity" else "notice:$identity"
-        val stale =
-            part.type == PartType.Compaction &&
-                (isCompactionLineLive(part) || part.toolName == "running") &&
-                (!ctx.live || !isLastPart)
-        if (stale) acc.hidden += identity
-        val detail =
-            TranscriptDetailUi(
-                key,
-                part,
-                retryCompaction = !ctx.run.busy && part === ctx.run.newestCompaction && isFailedCompaction(part),
-            )
+        val isRunningCompaction =
+            part.type == PartType.Compaction && (isCompactionLineLive(part) || part.toolName == "running")
+        if (isRunningCompaction && (!ctx.live || !isLastPart)) acc.hidden += identity
+        val retry =
+            !ctx.run.busy &&
+                part === ctx.run.newestCompaction &&
+                TranscriptReadingBuilder.isFailedCompaction(part)
+        val detail = TranscriptDetailUi(key, part, retryCompaction = retry)
         acc.details += key to detail
         acc.detailMap[key] = detail
     }
@@ -535,32 +519,74 @@ internal object TranscriptReadingBuilder {
             acc.lastCompaction,
         )
     }
+}
+
+private object ReadingEndNotes {
+    fun turnEndNote(
+        turn: LedgerTurn,
+        assistants: List<MessageWithParts>,
+        ctx: TurnReadContext,
+    ): TurnEndNote? =
+        when {
+            ctx.live -> null
+            ctx.isLast -> newestTurnEndNote(turn, assistants, ctx.run.outcome, ctx.run.idleSaid)
+            ctx.nextTurn != null -> olderTurnEndNote(turn, assistants, ctx.nextTurn)
+            else -> null
+        }
+
+    fun mergeEndNotes(
+        settled: PersistentMap<String, TurnEndNote>,
+        candidate: RefusalCandidate?,
+        newestTurn: LedgerTurn,
+        liveEndNote: TurnEndNote?,
+    ): PersistentMap<String, TurnEndNote> {
+        var out = settled
+        if (candidate != null) {
+            val sent = promptCreatedMs(newestTurn)
+            if (sent != null && candidate.lastRecordedMs <= sent) {
+                out = out.put(candidate.turnId, TurnEndNote.Declined)
+            }
+        }
+        if (liveEndNote != null) out = out.put(newestTurn.turnId, liveEndNote)
+        return out
+    }
+
+    fun refusalCandidateOf(
+        turn: LedgerTurn,
+        assistants: List<MessageWithParts> = turn.messages.filter { it.info.role == Role.Assistant },
+    ): RefusalCandidate? {
+        val eligible =
+            assistants.isNotEmpty() &&
+                endsOnRefusal(turn) &&
+                noWordsAfterLastStep(assistants) &&
+                isPlainPromptTurn(turn)
+        val last = if (eligible) lastRecordedMs(turn) else Long.MIN_VALUE
+        return if (last == Long.MIN_VALUE) null else RefusalCandidate(turn.turnId, last)
+    }
 
     private fun olderTurnEndNote(
         turn: LedgerTurn,
         assistants: List<MessageWithParts>,
         nextTurn: LedgerTurn,
     ): TurnEndNote? {
-        val candidate = refusalCandidateOf(turn, assistants) ?: return null
-        val sent = promptCreatedMs(nextTurn) ?: return null
-        return if (candidate.lastRecordedMs <= sent) TurnEndNote.Declined else null
+        val candidate = refusalCandidateOf(turn, assistants)
+        val sent = if (candidate != null) promptCreatedMs(nextTurn) else null
+        return if (candidate != null && sent != null && candidate.lastRecordedMs <= sent) {
+            TurnEndNote.Declined
+        } else {
+            null
+        }
     }
 
-    private fun refusalCandidateOf(
-        turn: LedgerTurn,
-        assistants: List<MessageWithParts> = turn.messages.filter { it.info.role == Role.Assistant },
-    ): RefusalCandidate? {
-        if (assistants.isEmpty() || !endsOnRefusal(turn) || !noWordsAfterLastStep(assistants)) return null
+    private fun isPlainPromptTurn(turn: LedgerTurn): Boolean {
         val prompt =
             turn.messages.firstOrNull { m ->
                 m.info.role == Role.User && m.parts.any { it.type == PartType.Text }
-            } ?: return null
-        val olderCommand =
-            prompt.parts.any { it.type == PartType.Text && it.text.trimStart().startsWith('/') }
+            }
+        val command =
+            prompt?.parts?.any { it.type == PartType.Text && it.text.trimStart().startsWith('/') } == true
         val compact = turn.messages.any { m -> m.parts.any { it.type == PartType.Compaction } }
-        if (olderCommand || compact) return null
-        val last = lastRecordedMs(turn)
-        return if (last == Long.MIN_VALUE) null else RefusalCandidate(turn.turnId, last)
+        return prompt != null && !command && !compact
     }
 
     private fun newestTurnEndNote(
@@ -569,41 +595,27 @@ internal object TranscriptReadingBuilder {
         outcome: RunOutcome?,
         idleSaid: Boolean,
     ): TurnEndNote? {
-        val prompt =
-            turn.messages.firstOrNull { m ->
-                m.info.role == Role.User && m.parts.any { it.type == PartType.Text }
-            }
-        val command =
-            prompt?.parts?.any { it.type == PartType.Text && it.text.trimStart().startsWith('/') } == true
+        if (!isPlainPromptTurn(turn)) return null
         val said = assistants.any { m -> m.parts.any { it.type == PartType.Text && it.text.isNotBlank() } }
-        val tools = assistants.any { m -> m.parts.any { it.type == PartType.Tool } }
-        val compact = turn.messages.any { m -> m.parts.any { it.type == PartType.Compaction } }
         val serverStop =
             (outcome as? RunOutcome.Interrupted)?.let { stopNote(it.reason) }?.takeIf { it.isServerStop }
-        val cutOff = prompt != null && !command && !compact && idleSaid && cutOff(turn, assistants, outcome)
-        val declined =
-            prompt != null &&
-                !command &&
-                !compact &&
-                !cutOff &&
-                !(outcome is RunOutcome.Interrupted && outcome.reason == InterruptReason.User) &&
-                endsOnRefusal(turn) &&
-                noWordsAfterLastStep(assistants)
+        val isCutOff = idleSaid && cutOff(turn, assistants, outcome)
+        val userStopped = outcome is RunOutcome.Interrupted && outcome.reason == InterruptReason.User
+        val declined = !isCutOff && !userStopped && endsOnRefusal(turn) && noWordsAfterLastStep(assistants)
         return when {
             declined -> TurnEndNote.Declined
-            cutOff -> if (said) TurnEndNote.CutOff else TurnEndNote.CutOffBeforeReply
-            prompt != null && !command && !compact && serverStop != null && said -> serverStop
-            idleSaid && !declined && !cutOff && prompt != null && !command && !compact && !said ->
-                noWordsEndNote(assistants, tools, outcome)
+            isCutOff -> if (said) TurnEndNote.CutOff else TurnEndNote.CutOffBeforeReply
+            serverStop != null && said -> serverStop
+            idleSaid && !said -> noWordsEndNote(assistants, outcome)
             else -> null
         }
     }
 
     private fun noWordsEndNote(
         assistants: List<MessageWithParts>,
-        tools: Boolean,
         outcome: RunOutcome?,
     ): TurnEndNote? {
+        val tools = assistants.any { m -> m.parts.any { it.type == PartType.Tool } }
         val last = assistants.lastOrNull()?.info
         return when {
             outcome is RunOutcome.Interrupted ->
@@ -615,7 +627,7 @@ internal object TranscriptReadingBuilder {
         }
     }
 
-    private fun turnModels(assistants: List<MessageWithParts>): List<String> =
+    fun turnModels(assistants: List<MessageWithParts>): List<String> =
         assistants
             .mapNotNull { m ->
                 m.info.modelId
@@ -630,7 +642,7 @@ internal object TranscriptReadingBuilder {
                 out
             }
 
-    private fun turnMetadata(
+    fun turnMetadata(
         turn: LedgerTurn,
         assistants: List<MessageWithParts>,
         models: List<String>,
@@ -655,6 +667,15 @@ internal object TranscriptReadingBuilder {
             tookMs = if (ended != null && sent != null && ended > sent) ended - sent else null,
             model = models.lastOrNull(),
         )
+    }
+
+    fun withOtherModel(meta: TurnMetadataUi?, nowModel: String?): TurnMetadataUi? {
+        val own = meta?.model
+        return if (meta != null && own != null && nowModel != null && own != nowModel) {
+            meta.copy(otherModel = ReplyModelNames.fromId(own))
+        } else {
+            meta
+        }
     }
 
     private fun promptCreatedMs(turn: LedgerTurn): Long? =
@@ -712,19 +733,15 @@ private class OverlayMetadataMap(
                     OverlayMetadataIterator(settled.entries.iterator(), liveTurnId, liveMeta, nowModel)
             }
 
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (
-            other is OverlayMetadataMap &&
-                settled === other.settled &&
-                nowModel == other.nowModel &&
-                liveTurnId == other.liveTurnId &&
-                liveMeta == other.liveMeta
-        ) {
-            return true
-        }
-        return super.equals(other)
+    private fun sameOverlay(other: OverlayMetadataMap): Boolean {
+        val sameSettled = settled === other.settled && nowModel == other.nowModel
+        return sameSettled && liveTurnId == other.liveTurnId && liveMeta == other.liveMeta
     }
+
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is OverlayMetadataMap && sameOverlay(other)) || super.equals(other)
+
+    override fun hashCode(): Int = super.hashCode()
 }
 
 private class OverlayMetadataIterator(

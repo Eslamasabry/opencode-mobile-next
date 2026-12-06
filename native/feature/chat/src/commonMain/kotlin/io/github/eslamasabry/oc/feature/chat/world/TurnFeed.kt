@@ -94,14 +94,24 @@ public data class TurnFeed(
 
 /** Validates that [TurnFeed.settledLedger] matches [TurnFeed.ledger] without reading settled entries. */
 internal fun TurnFeed.validSettledLedger(): SettledLedger? {
-    val s = settledLedger ?: return null
+    val s = settledLedger
     val snap = ledger
-    if (s.ledgerVersion != snap.version || snap.turns.isEmpty()) return null
-    if (s.settledTurnCount != snap.turns.size - 1 || s.settledMessageCount > snap.messages.size) return null
-    val newest = snap.turns[snap.turns.lastIndex]
-    if (newest.turnId != s.newestTurnId) return null
-    if (s.settledMessageCount + newest.messages.size != snap.messages.size) return null
-    return s
+    val shapeOk =
+        s != null &&
+            s.ledgerVersion == snap.version &&
+            snap.turns.isNotEmpty()
+    val countsOk =
+        shapeOk &&
+            s != null &&
+            s.settledTurnCount == snap.turns.size - 1 &&
+            s.settledMessageCount <= snap.messages.size
+    val newest = if (countsOk) snap.turns[snap.turns.lastIndex] else null
+    val tailOk =
+        s != null &&
+            newest != null &&
+            newest.turnId == s.newestTurnId &&
+            s.settledMessageCount + newest.messages.size == snap.messages.size
+    return if (tailOk) s else null
 }
 
 /** The newest turn, its reply count and newest reply (B8: what an idle the server said was said for). */
@@ -134,112 +144,18 @@ internal class TurnFeedKeeper(private val sessionId: String) {
      */
     private var known: LedgerSnapshot? = null
 
-    private var settledToken: Any = Any()
-    private var trackingLive: Boolean = false
-    private var settledTurnCount: Int = 0
-    private var settledMessageCount: Int = 0
-    private var newestTurnId: String? = null
-    private val newestMessageIds = HashSet<String>()
-    private val newestCreatedMs = HashMap<String, Long?>()
-    private var settledMaxCreatedMs: Long = Long.MIN_VALUE
-    private var settledDirtyBuffered: Boolean = false
+    private val settledTracker = SettledLedgerTracker()
 
     private fun shown(): LedgerSnapshot = if (live.messages.isNotEmpty()) live else known ?: live
 
-    private fun invalidateSettled(snapshot: LedgerSnapshot, isLive: Boolean): SettledLedger? {
-        settledToken = Any()
-        trackingLive = isLive
-        settledDirtyBuffered = false
-        newestMessageIds.clear()
-        newestCreatedMs.clear()
-        if (snapshot.turns.isEmpty()) {
-            settledTurnCount = 0
-            settledMessageCount = 0
-            newestTurnId = null
-            settledMaxCreatedMs = Long.MIN_VALUE
-            return null
-        }
-        val newest = snapshot.turns[snapshot.turns.lastIndex]
-        settledTurnCount = snapshot.turns.size - 1
-        settledMessageCount = snapshot.messages.size - newest.messages.size
-        newestTurnId = newest.turnId
-        var floor = Long.MIN_VALUE
-        for (i in 0 until settledMessageCount) {
-            val created = snapshot.messages[i].info.time?.createdMs ?: Long.MAX_VALUE
-            if (created > floor) floor = created
-        }
-        settledMaxCreatedMs = floor
-        for (m in newest.messages) {
-            newestMessageIds += m.info.id
-            newestCreatedMs[m.info.id] = m.info.time?.createdMs
-        }
-        return SettledLedger(settledToken, snapshot.version, settledTurnCount, settledMessageCount, newestTurnId)
-    }
+    private fun invalidateSettled(snapshot: LedgerSnapshot, isLive: Boolean): SettledLedger? =
+        settledTracker.invalidate(snapshot, isLive)
 
     private fun afterLiveEvent(
         event: GatewayEvent,
         before: LedgerSnapshot,
         after: LedgerSnapshot,
-    ): SettledLedger? {
-        if (!canReuseSettled(event, before, after)) return invalidateSettled(after, isLive = true)
-        val newest = after.turns[after.turns.lastIndex]
-        if (event is GatewayEvent.MessageUpserted) {
-            newestMessageIds += event.message.id
-            newestCreatedMs[event.message.id] =
-                newest.messages.firstOrNull { it.info.id == event.message.id }?.info?.time?.createdMs
-        }
-        return SettledLedger(settledToken, after.version, settledTurnCount, settledMessageCount, newestTurnId)
-    }
-
-    private fun canReuseSettled(
-        event: GatewayEvent,
-        before: LedgerSnapshot,
-        after: LedgerSnapshot,
-    ): Boolean {
-        if (!trackingLive || settledDirtyBuffered || before.turns.isEmpty() || after.turns.isEmpty()) return false
-        if (after.turns.size != before.turns.size) return false
-        val beforeNewest = before.turns[before.turns.lastIndex]
-        val afterNewest = after.turns[after.turns.lastIndex]
-        if (afterNewest.turnId != newestTurnId || beforeNewest.turnId != newestTurnId) return false
-        return when (event) {
-            is GatewayEvent.PartDelta ->
-                event.messageId.raw in newestMessageIds &&
-                    after.messages.size == before.messages.size &&
-                    afterNewest.messages.size == beforeNewest.messages.size
-            is GatewayEvent.PartUpserted ->
-                event.part.messageId in newestMessageIds &&
-                    after.messages.size == before.messages.size &&
-                    afterNewest.messages.size == beforeNewest.messages.size
-            is GatewayEvent.MessageUpserted ->
-                newestMessageUpsertSafe(event, before, after, beforeNewest, afterNewest)
-            else -> false
-        }
-    }
-
-    private fun newestMessageUpsertSafe(
-        event: GatewayEvent.MessageUpserted,
-        before: LedgerSnapshot,
-        after: LedgerSnapshot,
-        beforeNewest: LedgerTurn,
-        afterNewest: LedgerTurn,
-    ): Boolean {
-        val id = event.message.id
-        val updated = afterNewest.messages.firstOrNull { it.info.id == id } ?: return false
-        val created = updated.info.time?.createdMs
-        val sortKey = created ?: Long.MAX_VALUE
-        return if (id in newestMessageIds) {
-            val unchangedTime = created == newestCreatedMs[id]
-            val staysAfterSettled = settledTurnCount == 0 || sortKey > settledMaxCreatedMs
-            (unchangedTime || staysAfterSettled) &&
-                after.messages.size == before.messages.size &&
-                afterNewest.messages.size == beforeNewest.messages.size
-        } else {
-            event.message.role == Role.Assistant &&
-                (settledTurnCount == 0 || sortKey >= settledMaxCreatedMs) &&
-                after.messages.size == before.messages.size + 1 &&
-                afterNewest.messages.size == beforeNewest.messages.size + 1
-        }
-    }
+    ): SettledLedger? = settledTracker.afterLiveEvent(event, before, after)
 
     /** The live ledger's messages, oldest first (what a kept page records). */
     fun liveMessages(): List<MessageWithParts> = live.messages
@@ -418,34 +334,37 @@ internal class TurnFeedKeeper(private val sessionId: String) {
                                 else event.outcome,
                             idleSaid = true,
                         )
-            else ->
-                if (ledger.apply(event)) {
-                    val snapshot = ledger.snapshot()
-                    val before = live
-                    live = snapshot
-                    val next = shown()
-                    val settled =
-                        if (next === snapshot) afterLiveEvent(event, before, snapshot)
-                        else invalidateSettled(next, isLive = false)
-                    state.value =
-                        s.copy(
-                            ledger = next,
-                            lastProgressAtMs = atMs,
-                            // Real output means the retry worked; an empty reply opened for the next attempt does not.
-                            retry = if (isOutput(event)) null else s.retry,
-                            // B8: streamed words, a new turn or reply, a reply that opens or a step that runs mean the
-                            // conversation is active again: not idle as said. A durable event replayed unchanged after a
-                            // reconnect is not applied at all and keeps it.
-                            idleSaid =
-                                s.idleSaid &&
-                                    !active(event) &&
-                                    snapshot.newestMark() == before.newestMark(),
-                            settledLedger = settled,
-                        )
-                } else if (event is GatewayEvent.PartDelta && event.sessionId.raw == sessionId) {
-                    if (!trackingLive || event.messageId.raw !in newestMessageIds) settledDirtyBuffered = true
-                    state.value = s.copy(lastProgressAtMs = atMs, retry = null, idleSaid = false)
-                }
+            else -> applyLedgerEvent(event, atMs, s)
+        }
+    }
+
+    private fun applyLedgerEvent(event: GatewayEvent, atMs: Long, s: TurnFeed) {
+        if (ledger.apply(event)) {
+            val snapshot = ledger.snapshot()
+            val before = live
+            live = snapshot
+            val next = shown()
+            val settled =
+                if (next === snapshot) afterLiveEvent(event, before, snapshot)
+                else invalidateSettled(next, isLive = false)
+            state.value =
+                s.copy(
+                    ledger = next,
+                    lastProgressAtMs = atMs,
+                    // Real output means the retry worked; an empty reply opened for the next attempt does not.
+                    retry = if (isOutput(event)) null else s.retry,
+                    // B8: streamed words, a new turn or reply, a reply that opens or a step that runs mean the
+                    // conversation is active again: not idle as said. A durable event replayed unchanged after a
+                    // reconnect is not applied at all and keeps it.
+                    idleSaid =
+                        s.idleSaid &&
+                            !active(event) &&
+                            snapshot.newestMark() == before.newestMark(),
+                    settledLedger = settled,
+                )
+        } else if (event is GatewayEvent.PartDelta && event.sessionId.raw == sessionId) {
+            settledTracker.noteBufferedDelta(event.messageId.raw)
+            state.value = s.copy(lastProgressAtMs = atMs, retry = null, idleSaid = false)
         }
     }
 
@@ -530,5 +449,130 @@ internal class TurnFeedKeeper(private val sessionId: String) {
         val windows = HashMap<String, Long>()
         for (m in catalog.models) if (m.contextLimit > 0) windows[TurnFeed.windowKey(m.providerId, m.id)] = m.contextLimit.toLong()
         state.value = state.value.copy(windows = windows)
+    }
+}
+
+/** Tracks whether live events applied to [TurnFeedKeeper]'s ledger preserve the settled prefix unchanged. */
+private class SettledLedgerTracker {
+    private var token: Any = Any()
+    private var trackingLive: Boolean = false
+    private var settledTurnCount: Int = 0
+    private var settledMessageCount: Int = 0
+    private var newestTurnId: String? = null
+    private val newestMessageIds = HashSet<String>()
+    private val newestCreatedMs = HashMap<String, Long?>()
+    private var settledMaxCreatedMs: Long = Long.MIN_VALUE
+    private var settledDirtyBuffered: Boolean = false
+
+    fun noteBufferedDelta(messageId: String) {
+        if (!trackingLive || messageId !in newestMessageIds) settledDirtyBuffered = true
+    }
+
+    fun invalidate(snapshot: LedgerSnapshot, isLive: Boolean): SettledLedger? {
+        token = Any()
+        trackingLive = isLive
+        settledDirtyBuffered = false
+        newestMessageIds.clear()
+        newestCreatedMs.clear()
+        if (snapshot.turns.isEmpty()) {
+            settledTurnCount = 0
+            settledMessageCount = 0
+            newestTurnId = null
+            settledMaxCreatedMs = Long.MIN_VALUE
+            return null
+        }
+        val newest = snapshot.turns[snapshot.turns.lastIndex]
+        settledTurnCount = snapshot.turns.size - 1
+        settledMessageCount = snapshot.messages.size - newest.messages.size
+        newestTurnId = newest.turnId
+        settledMaxCreatedMs = maxSettledCreatedMs(snapshot, settledMessageCount)
+        for (m in newest.messages) {
+            newestMessageIds += m.info.id
+            newestCreatedMs[m.info.id] = m.info.time?.createdMs
+        }
+        return SettledLedger(token, snapshot.version, settledTurnCount, settledMessageCount, newestTurnId)
+    }
+
+    fun afterLiveEvent(
+        event: GatewayEvent,
+        before: LedgerSnapshot,
+        after: LedgerSnapshot,
+    ): SettledLedger? {
+        if (!canReuse(event, before, after)) return invalidate(after, isLive = true)
+        val newest = after.turns[after.turns.lastIndex]
+        if (event is GatewayEvent.MessageUpserted) {
+            newestMessageIds += event.message.id
+            newestCreatedMs[event.message.id] =
+                newest.messages.firstOrNull { it.info.id == event.message.id }?.info?.time?.createdMs
+        }
+        return SettledLedger(token, after.version, settledTurnCount, settledMessageCount, newestTurnId)
+    }
+
+    private fun canReuse(event: GatewayEvent, before: LedgerSnapshot, after: LedgerSnapshot): Boolean {
+        val stateReady = trackingLive && !settledDirtyBuffered
+        val hasTurns = before.turns.isNotEmpty() && after.turns.size == before.turns.size
+        if (!stateReady || !hasTurns) return false
+        val beforeNewest = before.turns[before.turns.lastIndex]
+        val afterNewest = after.turns[after.turns.lastIndex]
+        val sameTurn = beforeNewest.turnId == newestTurnId && afterNewest.turnId == newestTurnId
+        return sameTurn && eventKeepsSettled(event, before, after, beforeNewest, afterNewest)
+    }
+
+    private fun eventKeepsSettled(
+        event: GatewayEvent,
+        before: LedgerSnapshot,
+        after: LedgerSnapshot,
+        beforeNewest: LedgerTurn,
+        afterNewest: LedgerTurn,
+    ): Boolean =
+        when (event) {
+            is GatewayEvent.PartDelta ->
+                sameSizes(before, after, beforeNewest, afterNewest) && event.messageId.raw in newestMessageIds
+            is GatewayEvent.PartUpserted ->
+                sameSizes(before, after, beforeNewest, afterNewest) && event.part.messageId in newestMessageIds
+            is GatewayEvent.MessageUpserted ->
+                messageUpsertSafe(event, before, after, beforeNewest, afterNewest)
+            else -> false
+        }
+
+    private fun sameSizes(
+        before: LedgerSnapshot,
+        after: LedgerSnapshot,
+        beforeNewest: LedgerTurn,
+        afterNewest: LedgerTurn,
+    ): Boolean =
+        after.messages.size == before.messages.size &&
+            afterNewest.messages.size == beforeNewest.messages.size
+
+    private fun messageUpsertSafe(
+        event: GatewayEvent.MessageUpserted,
+        before: LedgerSnapshot,
+        after: LedgerSnapshot,
+        beforeNewest: LedgerTurn,
+        afterNewest: LedgerTurn,
+    ): Boolean {
+        val id = event.message.id
+        val updated = afterNewest.messages.firstOrNull { it.info.id == id } ?: return false
+        val created = updated.info.time?.createdMs
+        val sortKey = created ?: Long.MAX_VALUE
+        return if (id in newestMessageIds) {
+            val timeOk = created == newestCreatedMs[id] || settledTurnCount == 0 || sortKey > settledMaxCreatedMs
+            timeOk && sameSizes(before, after, beforeNewest, afterNewest)
+        } else {
+            val appended =
+                after.messages.size == before.messages.size + 1 &&
+                    afterNewest.messages.size == beforeNewest.messages.size + 1
+            val afterFloor = settledTurnCount == 0 || sortKey >= settledMaxCreatedMs
+            event.message.role == Role.Assistant && afterFloor && appended
+        }
+    }
+
+    private fun maxSettledCreatedMs(snapshot: LedgerSnapshot, count: Int): Long {
+        var floor = Long.MIN_VALUE
+        for (i in 0 until count) {
+            val created = snapshot.messages[i].info.time?.createdMs ?: Long.MAX_VALUE
+            if (created > floor) floor = created
+        }
+        return floor
     }
 }

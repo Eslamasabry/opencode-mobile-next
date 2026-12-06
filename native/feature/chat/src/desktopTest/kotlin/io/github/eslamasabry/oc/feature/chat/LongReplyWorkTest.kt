@@ -4,13 +4,20 @@ import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.core.domain.capabilities.ServerCapabilities
+import io.github.eslamasabry.oc.core.domain.events.DeltaField
 import io.github.eslamasabry.oc.core.domain.events.GatewayEvent
+import io.github.eslamasabry.oc.core.domain.events.InterruptReason
+import io.github.eslamasabry.oc.core.domain.events.RunOutcome
+import io.github.eslamasabry.oc.core.common.Failure
+import io.github.eslamasabry.oc.core.common.ids.MessageId
+import io.github.eslamasabry.oc.core.common.ids.PartId
 import io.github.eslamasabry.oc.core.model.transcript.MessageInfo
 import io.github.eslamasabry.oc.core.model.transcript.MessageWithParts
 import io.github.eslamasabry.oc.core.model.transcript.MsgTime
 import io.github.eslamasabry.oc.core.model.transcript.Part
 import io.github.eslamasabry.oc.core.model.transcript.PartType
 import io.github.eslamasabry.oc.core.model.transcript.Role
+import io.github.eslamasabry.oc.core.model.transcript.Tokens
 import io.github.eslamasabry.oc.core.model.transcript.ToolState
 import io.github.eslamasabry.oc.core.model.transcript.ToolStatus
 import io.github.eslamasabry.oc.engine.transcript.ledger.LedgerSnapshot
@@ -33,19 +40,25 @@ import io.github.eslamasabry.oc.feature.chat.presentation.ChatUi
 import io.github.eslamasabry.oc.feature.chat.presentation.LinkCheck
 import io.github.eslamasabry.oc.feature.chat.presentation.ReplyModelNames
 import io.github.eslamasabry.oc.feature.chat.presentation.TurnFactsPresenter
+import io.github.eslamasabry.oc.feature.chat.world.ChatLoad
 import io.github.eslamasabry.oc.feature.chat.world.TurnFeed
 import io.github.eslamasabry.oc.feature.chat.world.TurnFeedKeeper
 import io.github.eslamasabry.oc.feature.chat.world.TurnFeedSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.PersistentMap
+import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.collections.immutable.toPersistentMap
@@ -94,6 +107,8 @@ class LongReplyWorkTest {
             CountingListIterator(inner.listIterator(index), counter)
 
         override fun equals(other: Any?): Boolean = this === other || super.equals(other)
+
+        override fun hashCode(): Int = super.hashCode()
     }
 
     private class CountingImmutableList<T>(
@@ -147,6 +162,7 @@ class LongReplyWorkTest {
         override fun hasNext(): Boolean = inner.hasNext()
 
         override fun next(): T {
+            if (!inner.hasNext()) throw NoSuchElementException()
             counter.ops++
             return inner.next()
         }
@@ -161,6 +177,7 @@ class LongReplyWorkTest {
         override fun hasPrevious(): Boolean = inner.hasPrevious()
 
         override fun next(): T {
+            if (!inner.hasNext()) throw NoSuchElementException()
             counter.ops++
             return inner.next()
         }
@@ -212,82 +229,90 @@ class LongReplyWorkTest {
         val messages = ArrayList<MessageWithParts>(turns * 2)
         val rows = ArrayList<TranscriptRow>(turns * 5)
         val search = ArrayList<SearchText>(turns)
-        for (i in 0 until turns) {
-            val u = "u$i"
-            val a = "a$i"
-            val t = 1_000L + i * 10L
-            val hit = i % 10 == 0
-            val model = if (i % 25 == 0) "opus-4" else "sonnet-4"
-            val failedLimit = i % 20 == 0
-            val failedSignIn = i % 20 == 10
-            val reason =
-                when {
-                    failedLimit -> LIMIT_ERROR
-                    failedSignIn -> SIGN_IN_ERROR
-                    else -> null
-                }
-            val qText = if (hit) "Question $i about $QUERY" else "Question $i about the build"
-            val aText = if (hit) "Answer $i mentions $QUERY." else "Answer $i: build passes."
-            val toolSearch = if (hit) "read src/File$i.kt $QUERY" else "read src/File$i.kt"
-            messages +=
-                MessageWithParts(
-                    MessageInfo(u, sid, Role.User, time = MsgTime(t, null)),
-                    listOf(Part("q$i", u, sid, PartType.Text, "text", text = qText, ended = true)).toImmutableList(),
-                )
-            messages +=
-                MessageWithParts(
-                    MessageInfo(
-                        a,
-                        sid,
-                        Role.Assistant,
-                        providerId = "anthropic",
-                        modelId = model,
-                        time = MsgTime(t + 1, t + 5),
-                        finish = "stop",
-                        errorText = reason,
-                    ),
-                    listOf(
-                        Part("r$i", a, sid, PartType.Reasoning, "reasoning", text = "Thinking $i.", ended = true),
-                        Part(
-                            "tool$i",
-                            a,
-                            sid,
-                            PartType.Tool,
-                            "tool",
-                            callId = "call-$i",
-                            toolName = "read",
-                            tool =
-                                ToolState(
-                                    ToolStatus.Completed,
-                                    input = JsonObject(mapOf("filePath" to JsonPrimitive("src/File$i.kt"))),
-                                    startedAtMs = t + 2,
-                                    completedAtMs = t + 3,
-                                ),
-                            ended = true,
-                        ),
-                        Part("t$i", a, sid, PartType.Text, "text", text = aText, ended = true),
-                    ).toImmutableList(),
-                )
-            rows += PromptRow("prompt:$u", u, qText, createdMs = t)
-            rows += ThoughtRow("thought:$a/r$i", u, "Thinking $i.")
-            rows += WorkLineRow("work:$u", u, calls = 1, failed = 0, state = WorkState.Done)
-            rows += BlockRow("b:$a/t$i:0", u, RowKind.Prose, "t$i", 0, aText, false, false, Origin.Loaded)
-            rows +=
-                FooterRow(
-                    "footer:$u",
-                    u,
-                    failed = reason != null,
-                    reason = reason,
-                    createdMs = t + 5,
-                    providerId = "anthropic",
-                    modelId = model,
-                )
-            search += SearchText("work:$u", "$a/tool$i", toolSearch)
-        }
+        for (i in 0 until turns) appendSettledTurn(i, messages, rows, search)
         val persistentRows = rows.toPersistentList()
         val positions = persistentRows.mapIndexed { idx, row -> row.key to idx }.toMap().toPersistentMap()
         return SettledFixture(messages, persistentRows, positions, search.toPersistentList())
     }
+
+    private fun appendSettledTurn(
+        i: Int,
+        messages: MutableList<MessageWithParts>,
+        rows: MutableList<TranscriptRow>,
+        search: MutableList<SearchText>,
+    ) {
+        val u = "u$i"
+        val a = "a$i"
+        val t = 1_000L + i * 10L
+        val hit = i % 10 == 0
+        val model = if (i % 25 == 0) "opus-4" else "sonnet-4"
+        val reason =
+            when {
+                i % 20 == 0 -> LIMIT_ERROR
+                i % 20 == 10 -> SIGN_IN_ERROR
+                else -> null
+            }
+        val qText = if (hit) "Question $i about $QUERY" else "Question $i about the build"
+        val aText = if (hit) "Answer $i mentions $QUERY." else "Answer $i: build passes."
+        val toolSearch = if (hit) "read src/File$i.kt $QUERY" else "read src/File$i.kt"
+        messages +=
+            MessageWithParts(
+                MessageInfo(u, sid, Role.User, time = MsgTime(t, null)),
+                listOf(Part("q$i", u, sid, PartType.Text, "text", text = qText, ended = true)).toImmutableList(),
+            )
+        messages +=
+            MessageWithParts(
+                MessageInfo(
+                    a,
+                    sid,
+                    Role.Assistant,
+                    providerId = "anthropic",
+                    modelId = model,
+                    time = MsgTime(t + 1, t + 5),
+                    finish = "stop",
+                    errorText = reason,
+                ),
+                listOf(
+                    Part("r$i", a, sid, PartType.Reasoning, "reasoning", text = "Thinking $i.", ended = true),
+                    settledReadPart(i, a, t),
+                    Part("t$i", a, sid, PartType.Text, "text", text = aText, ended = true),
+                ).toImmutableList(),
+            )
+        rows += PromptRow("prompt:$u", u, qText, createdMs = t)
+        rows += ThoughtRow("thought:$a/r$i", u, "Thinking $i.")
+        rows += WorkLineRow("work:$u", u, calls = 1, failed = 0, state = WorkState.Done)
+        rows += BlockRow("b:$a/t$i:0", u, RowKind.Prose, "t$i", 0, aText, false, false, Origin.Loaded)
+        rows +=
+            FooterRow(
+                "footer:$u",
+                u,
+                failed = reason != null,
+                reason = reason,
+                createdMs = t + 5,
+                providerId = "anthropic",
+                modelId = model,
+            )
+        search += SearchText("work:$u", "$a/tool$i", toolSearch)
+    }
+
+    private fun settledReadPart(i: Int, messageId: String, t: Long): Part =
+        Part(
+            "tool$i",
+            messageId,
+            sid,
+            PartType.Tool,
+            "tool",
+            callId = "call-$i",
+            toolName = "read",
+            tool =
+                ToolState(
+                    ToolStatus.Completed,
+                    input = JsonObject(mapOf("filePath" to JsonPrimitive("src/File$i.kt"))),
+                    startedAtMs = t + 2,
+                    completedAtMs = t + 3,
+                ),
+            ended = true,
+        )
 
     private fun startLiveKeeper(settled: SettledFixture): TurnFeedKeeper {
         val keeper = TurnFeedKeeper(sid)
@@ -538,22 +563,7 @@ class LongReplyWorkTest {
             msgCounter.reset()
             val ui = presenter.current()
             val workOps = rowCounter.ops + searchCounter.ops + turnCounter.ops + msgCounter.ops
-            val extra = extraChunksFor(step)
-            val expectedCount = fixture.rows.size - 1 + 4 + extra
-            assertEquals(expectedCount, ui.rows.size, "filtered row count at step $step")
-            assertEquals(SURVIVING_KEY, ui.rows[0].key, "surviving row stays newest at step $step")
-            val primaryIdx = 1 + extra
-            val primary = ui.rows[primaryIdx] as BlockRow
-            assertEquals(liveText(step), primary.text, "updated live text at step $step")
-            if (extra >= 1) assertEquals("b:live-a1/live-t1:100", ui.rows[extra].key)
-            if (extra == 2) assertEquals("b:live-a1/live-t1:200", ui.rows[1].key)
-            val liveHeadKeys = ui.rows.take(4 + extra).map { it.key }
-            if (extra < 1) assertFalse("b:live-a1/live-t1:100" in liveHeadKeys)
-            if (extra < 2) assertFalse("b:live-a1/live-t1:200" in liveHeadKeys)
-            assertEquals("prompt:u0", ui.rows[expectedCount - 1].key, "settled prompt index shifted cleanly")
-            assertEquals("thought:a1/r1", ui.rows[expectedCount - 6].key, "withdrawn prompt omitted")
-            assertTrue(ui.limitSwitch.containsKey("u0"), "settled limit offer kept")
-            assertTrue(ui.signInTurns.containsKey("u10"), "settled sign-in turn kept")
+            assertFilteredStep(ui, fixture.rows.size, step)
             if (step <= 6) snapshots += step to ui
             costs[step - 1] = workOps
             if (baseline != null) {
@@ -570,6 +580,24 @@ class LongReplyWorkTest {
             assertEquals(liveText(savedStep), (savedUi.rows[1 + savedExtra] as BlockRow).text)
         }
         return costs
+    }
+
+    private fun assertFilteredStep(ui: ChatUi, settledSize: Int, step: Int) {
+        val extra = extraChunksFor(step)
+        val expectedCount = settledSize - 1 + 4 + extra
+        assertEquals(expectedCount, ui.rows.size, "filtered row count at step $step")
+        assertEquals(SURVIVING_KEY, ui.rows[0].key, "surviving row stays newest at step $step")
+        val primary = ui.rows[1 + extra] as BlockRow
+        assertEquals(liveText(step), primary.text, "updated live text at step $step")
+        if (extra >= 1) assertEquals("b:live-a1/live-t1:100", ui.rows[extra].key)
+        if (extra == 2) assertEquals("b:live-a1/live-t1:200", ui.rows[1].key)
+        val liveHeadKeys = ui.rows.take(4 + extra).map { it.key }
+        if (extra < 1) assertFalse("b:live-a1/live-t1:100" in liveHeadKeys)
+        if (extra < 2) assertFalse("b:live-a1/live-t1:200" in liveHeadKeys)
+        assertEquals("prompt:u0", ui.rows[expectedCount - 1].key, "settled prompt index shifted cleanly")
+        assertEquals("thought:a1/r1", ui.rows[expectedCount - 6].key, "withdrawn prompt omitted")
+        assertTrue(ui.limitSwitch.containsKey("u0"), "settled limit offer kept")
+        assertTrue(ui.signInTurns.containsKey("u10"), "settled sign-in turn kept")
     }
 
     @Test
@@ -695,6 +723,232 @@ class LongReplyWorkTest {
             assertEquals(expectedPreview, savedTimeline.entries[1].preview)
         }
         return costs
+    }
+
+    @Test
+    fun `B-CHAT-096 TurnFeedKeeper invalidates settled token on old edits, buffered deltas, reset and reused IDs`() {
+        val fixture = settledFixture(5)
+        val keeper = startLiveKeeper(fixture)
+        val presenter = TurnFactsPresenter(FixedClock)
+        val firstToken = assertNotNull(keeper.feed.value.settledLedger?.token)
+        assertFactsParity(presenter, keeper.feed.value, LIVE_AT + 10)
+
+        // Newest-turn update keeps the exact settled token.
+        applyLiveStep(keeper, 1)
+        assertSame(firstToken, keeper.feed.value.settledLedger?.token)
+        assertFactsParity(presenter, keeper.feed.value, LIVE_AT + 11)
+
+        // Same-size edit on a settled message invalidates the settled token.
+        keeper.event(
+            GatewayEvent.PartUpserted(
+                Part("t0", "a0", sid, PartType.Text, "text", text = "Answer 0 EDITED $QUERY.", ended = true)
+            ),
+            LIVE_AT + 12,
+        )
+        val afterEdit = assertNotNull(keeper.feed.value.settledLedger?.token)
+        assertNotSame(firstToken, afterEdit)
+        assertFactsParity(presenter, keeper.feed.value, LIVE_AT + 12)
+
+        // Buffered PartDelta on a settled message invalidates when folded into a later live snapshot.
+        keeper.event(
+            GatewayEvent.PartDelta(SessionId(sid), MessageId("a0"), PartId("t0"), DeltaField.Text, " EXTRA"),
+            LIVE_AT + 13,
+        )
+        applyLiveStep(keeper, 2)
+        val afterBuffered = assertNotNull(keeper.feed.value.settledLedger?.token)
+        assertNotSame(afterEdit, afterBuffered)
+        assertFactsParity(presenter, keeper.feed.value, LIVE_AT + 14)
+
+        // Reset and reload with reused IDs invalidates and keeps full parity.
+        keeper.reset(keepShown = false)
+        assertNull(keeper.feed.value.settledLedger)
+        keeper.history(fixture.messages, newest = true)
+        val afterReload = assertNotNull(keeper.feed.value.settledLedger?.token)
+        assertNotSame(afterBuffered, afterReload)
+        assertFactsParity(presenter, keeper.feed.value, LIVE_AT + 15)
+    }
+
+    @Test
+    fun `B-CHAT-096 incremental TurnFactsPresenter matches fresh presenter across transitions and cold path`() {
+        val fixture = settledFixture(6)
+        val keeper = startLiveKeeper(fixture)
+        val presenter = TurnFactsPresenter(FixedClock)
+        val initialFacts = assertFactsParity(presenter, keeper.feed.value, LIVE_AT + 10)
+
+        // Model switch in live turn + compaction retry transition + busy to idle to stop.
+        keeper.event(
+            GatewayEvent.PartUpserted(
+                Part(
+                    "cmp-1",
+                    "live-a2",
+                    sid,
+                    PartType.Compaction,
+                    "v2:compaction",
+                    toolName = "failed",
+                    noticeMetadata = persistentMapOf("kind" to "failed"),
+                    ended = true,
+                )
+            ),
+            LIVE_AT + 20,
+        )
+        assertFactsParity(presenter, keeper.feed.value, LIVE_AT + 20)
+        keeper.event(
+            GatewayEvent.MessageUpserted(
+                MessageInfo(
+                    "live-a2",
+                    sid,
+                    Role.Assistant,
+                    providerId = "anthropic",
+                    modelId = "opus-4",
+                    tokens = Tokens(input = 10_000, output = 1_000),
+                    time = MsgTime(LIVE_AT + 4, LIVE_AT + 25),
+                    finish = "stop",
+                )
+            ),
+            LIVE_AT + 25,
+        )
+        keeper.event(GatewayEvent.RunEnded(SessionId(sid), RunOutcome.Interrupted(InterruptReason.User)), LIVE_AT + 26)
+        keeper.stoppedByPerson(true)
+        assertFactsParity(presenter, keeper.feed.value, LIVE_AT + 26)
+
+        // New prompt settles prior turn; older-page prepend changes history; cold path without settledLedger.
+        keeper.event(
+            GatewayEvent.MessageUpserted(MessageInfo("u-next", sid, Role.User, time = MsgTime(LIVE_AT + 30, null))),
+            LIVE_AT + 30,
+        )
+        keeper.event(
+            GatewayEvent.PartUpserted(
+                Part("q-next", "u-next", sid, PartType.Text, "text", text = "Follow-up", ended = true)
+            ),
+            LIVE_AT + 30,
+        )
+        assertFactsParity(presenter, keeper.feed.value, LIVE_AT + 30)
+        keeper.history(
+            listOf(
+                MessageWithParts(
+                    MessageInfo("u-old", sid, Role.User, time = MsgTime(100L, null)),
+                    listOf(Part("q-old", "u-old", sid, PartType.Text, "text", text = "Earlier", ended = true))
+                        .toImmutableList(),
+                )
+            ),
+            newest = false,
+        )
+        assertFactsParity(presenter, keeper.feed.value, LIVE_AT + 35)
+        // Cold path (unproven feed with settledLedger = null) matches fresh presenter.
+        assertFactsParity(presenter, keeper.feed.value.copy(settledLedger = null), LIVE_AT + 36)
+        // Earlier snapshot stayed immutable.
+        assertEquals("Live0.kt", initialFacts.work["live"]?.steps?.single()?.facts?.subject)
+    }
+
+    @Test
+    fun `B-CHAT-096 incremental ChatPresenter and Timeline match fresh presenter across edge cases and cold path`() {
+        val fixture = settledFixture(8)
+        val keeper = startLiveKeeper(fixture)
+        val feedFlow = MutableStateFlow(keeper.feed.value)
+        val world =
+            FeedChatWorld(feedFlow, withdrawn = setOf("prompt:u1"), runtime = "anthropic").apply {
+                capabilities.value = ServerCapabilities(promptModelChoice = true, sessionFork = true)
+                transcript.value = buildTranscript(fixture, fixture.rows, 0, WorkCounter(), WorkCounter())
+            }
+        val presenter =
+            ChatPresenter(
+                world,
+                RecordingNavigator(),
+                Immediate,
+                outside = PhoneAgentOutside(),
+                clock = FixedClock,
+            )
+        presenter.openTimeline()
+        presenter.find(QUERY)
+        val beforeUi = assertChatParity(presenter, world, feedFlow.value, QUERY, "")
+
+        // Query change on Timeline, duplicate folded hits, vanished target, and fork capability flip.
+        presenter.timelineQuery(QUERY)
+        assertChatParity(presenter, world, feedFlow.value, QUERY, QUERY)
+        presenter.timelineSelect("live-a1", fork = false)
+        assertEquals(world.transcript.value.indexOf("work:live"), presenter.current().arrival?.landOnIndex)
+        presenter.openTimeline()
+        presenter.timelineQuery(QUERY)
+        world.capabilities.value = ServerCapabilities(promptModelChoice = true, sessionFork = false)
+        assertChatParity(presenter, world, feedFlow.value, QUERY, QUERY)
+
+        // Add vanished ledger message (no rows, no searchText) + offline fallback + plain row list cold path.
+        keeper.event(
+            GatewayEvent.MessageUpserted(
+                MessageInfo("vanished", sid, Role.Assistant, time = MsgTime(LIVE_AT + 50, LIVE_AT + 51))
+            ),
+            LIVE_AT + 50,
+        )
+        feedFlow.value = keeper.feed.value
+        assertChatParity(presenter, world, feedFlow.value, QUERY, QUERY)
+        world.load.value = ChatLoad.Failed(Failure.Unknown())
+        assertChatParity(presenter, world, feedFlow.value, QUERY, QUERY)
+        world.load.value = ChatLoad.Live
+        val plain = world.transcript.value.let { t -> t.copy(rows = t.rows.toPersistentList()) }
+        world.transcript.value = plain
+        feedFlow.value = keeper.feed.value.copy(settledLedger = null)
+        assertChatParity(presenter, world, feedFlow.value, QUERY, QUERY)
+        // Earlier published snapshot stayed immutable.
+        assertEquals("", beforeUi.timeline?.query)
+        assertNotEquals(beforeUi.timeline?.entries?.size, presenter.current().timeline?.entries?.size)
+    }
+
+    private fun assertFactsParity(
+        incremental: TurnFactsPresenter,
+        feed: TurnFeed,
+        nowMs: Long,
+    ): io.github.eslamasabry.oc.feature.chat.presentation.TurnFactsUi {
+        val actual = incremental.present(feed, nowMs)
+        val expected = TurnFactsPresenter(FixedClock).present(feed.copy(settledLedger = null), nowMs)
+        assertEquals(expected.reading, actual.reading, "reading parity")
+        assertEquals(expected.work, actual.work, "work parity")
+        assertEquals(expected.results, actual.results, "results parity")
+        assertEquals(expected.background, actual.background, "background parity")
+        assertEquals(expected.tasks, actual.tasks, "tasks parity")
+        assertEquals(expected.context, actual.context, "context parity")
+        return actual
+    }
+
+    private fun assertChatParity(
+        incremental: ChatPresenter,
+        world: FeedChatWorld,
+        feed: TurnFeed,
+        findQuery: String?,
+        timelineQuery: String?,
+    ): ChatUi {
+        val actual = incremental.current()
+        val freshWorld =
+            FeedChatWorld(
+                    MutableStateFlow(feed.copy(settledLedger = null)),
+                    withdrawn = world.withdrawnPrompts(),
+                    runtime = world.runtimeId(),
+                )
+                .apply {
+                    capabilities.value = world.capabilities.value
+                    load.value = world.load.value
+                    transcript.value = world.transcript.value
+                }
+        val fresh =
+            ChatPresenter(
+                freshWorld,
+                RecordingNavigator(),
+                Immediate,
+                outside = PhoneAgentOutside(),
+                clock = FixedClock,
+            )
+        if (findQuery != null) fresh.find(findQuery)
+        if (timelineQuery != null) {
+            fresh.openTimeline()
+            if (timelineQuery.isNotEmpty()) fresh.timelineQuery(timelineQuery)
+        }
+        val expected = fresh.current()
+        assertEquals(expected.rows, actual.rows, "rows parity")
+        assertEquals(expected.limitSwitch, actual.limitSwitch, "limitSwitch parity")
+        assertEquals(expected.setUpReplies, actual.setUpReplies, "setUpReplies parity")
+        assertEquals(expected.signInTurns, actual.signInTurns, "signInTurns parity")
+        assertEquals(expected.find, actual.find, "find parity")
+        assertEquals(expected.timeline, actual.timeline, "timeline parity")
+        return actual
     }
 
     private companion object {

@@ -156,8 +156,7 @@ public class TurnFactsPresenter(private val clock: Clock) {
     private val factsClock = FactsClock()
     private val stall = TurnStallTracker()
     private val workCache = TurnWorkCache()
-    private val newestWorkCache = TurnWorkCache()
-    private var settledCache: SettledFactsCache? = null
+    private val incremental = IncrementalFactsSupport(workCache)
     private var lastProgress: Long? = null
     private var readingSnapshot: LedgerSnapshot? = null
     private var readingBusy = false
@@ -246,7 +245,7 @@ public class TurnFactsPresenter(private val clock: Clock) {
             val req = PresentRequest(feed, nowMs, waitingForYou, declinedCalls, waitingCalls)
             return presentIncremental(settled, req)
         }
-        settledCache = null
+        incremental.clear()
         return presentFull(feed, nowMs, waitingForYou, declinedCalls, waitingCalls)
     }
 
@@ -309,21 +308,21 @@ public class TurnFactsPresenter(private val clock: Clock) {
     private fun presentIncremental(settled: SettledLedger, req: PresentRequest): TurnFactsUi {
         val feed = req.feed
         val snapshot = feed.ledger
-        val cache =
-            settledCache?.takeIf { it.token === settled.token }
-                ?: SettledFactsCache.build(settled, snapshot).also { settledCache = it }
+        val cache = incremental.cacheFor(settled, snapshot)
         val newestTurn = snapshot.turns[snapshot.turns.lastIndex]
         val slice = SettledSlice(settled, snapshot, newestTurn)
         val outcome = StoppedSteps.outcomeBesidesRefusal(feed.lastOutcome, newestTurn, feed.busy)
         val idleSaid = feed.idleSaid && !req.waitingForYou
         updateReading(ReadingInput(snapshot, feed, outcome, idleSaid, cache.reading, newestTurn))
         val stopped = outcome is RunOutcome.Interrupted
-        val newestWork = incrementalWork(cache, slice, req, stopped)
+        val asked = askedCalls.toSet()
+        val newestWork =
+            incremental.work(cache, slice, req, WorkInputs(stopped, asked, liveChildren), ::withOwnClock)
         val work =
             if (newestWork != null) cache.finalWork.put(newestTurn.turnId, newestWork)
             else cache.finalWork.remove(newestTurn.turnId)
-        retainSeenRunning(cache, newestWork)
-        val results = incrementalResults(cache, slice, newestWork, feed)
+        incremental.retainSeenRunning(seenRunning, cache, newestWork)
+        val results = incremental.results(cache, slice, newestWork, feed, ::result)
         val compacting =
             feed.busy && newestTurn.messages.lastOrNull()?.parts?.any(::isCompactionLineLive) == true
         val lastWork = newestWork ?: cache.lastSettledWorkTurnId?.let { cache.finalWork[it] }
@@ -331,9 +330,9 @@ public class TurnFactsPresenter(private val clock: Clock) {
         return TurnFactsUi(
             work = work,
             results = results,
-            context = contextIncremental(cache, slice, feed, compacting),
+            context = incremental.context(cache, slice, feed, compacting),
             live = live(liveInput),
-            background = incrementalBackground(cache, newestTurn, newestWork, req.nowMs, feed.busy),
+            background = incremental.background(cache, newestTurn, newestWork, req.nowMs, feed.busy),
             clock = factsClock,
             reading = reading,
             tasks =
@@ -341,172 +340,6 @@ public class TurnFactsPresenter(private val clock: Clock) {
                 else cache.latestTasks,
             runStartedAtMs = feed.runStartedAtMs,
         )
-    }
-
-    private fun incrementalWork(
-        cache: SettledFactsCache,
-        slice: SettledSlice,
-        req: PresentRequest,
-        stopped: Boolean,
-    ): TurnWork? {
-        val feed = req.feed
-        val snapshot = slice.snapshot
-        val newestTurn = slice.newestTurn
-        val asked = askedCalls.toSet()
-        val key =
-            SettledWorkKey(
-                feed.busy,
-                req.waitingForYou,
-                req.declinedCalls,
-                req.waitingCalls,
-                asked,
-                liveChildren,
-            )
-        val canSlice =
-            slice.settled.settledTurnCount == 0 ||
-                SettledFactsHelpers.isSettlePrompt(newestTurn.messages.firstOrNull())
-        val newestRaw =
-            if (cache.workKey != key || !canSlice) {
-                val full =
-                    turnWork(
-                        snapshot,
-                        feed.busy,
-                        stopped = stopped,
-                        waitingForYou = req.waitingForYou,
-                        declinedCalls = req.declinedCalls,
-                        waitingCalls = req.waitingCalls,
-                        askedCalls = asked,
-                        liveChildren = liveChildren,
-                        cache = workCache,
-                    )
-                cache.updateSettledWork(full, snapshot, slice.settled, key)
-                refreshDynamicSettledWork(cache, req.nowMs, feed.waits, force = true)
-                full[newestTurn.turnId]
-            } else {
-                refreshDynamicSettledWork(cache, req.nowMs, feed.waits, force = false)
-                val tiny = LedgerSnapshot(snapshot.version, newestTurn.messages, listOf(newestTurn))
-                turnWork(
-                    tiny,
-                    feed.busy,
-                    stopped = stopped,
-                    waitingForYou = req.waitingForYou,
-                    declinedCalls = req.declinedCalls,
-                    waitingCalls = req.waitingCalls,
-                    askedCalls = asked,
-                    liveChildren = liveChildren,
-                    cache = newestWorkCache,
-                )[newestTurn.turnId]
-            }
-        return newestRaw?.let { raw ->
-            val settledNewest =
-                LeftRunningCommands.settle(raw, req.nowMs, LeftRunningCommands.startsOf(newestTurn.messages))
-            withOwnClock(settledNewest, req.nowMs, feed.waits)
-        }
-    }
-
-    private fun refreshDynamicSettledWork(
-        cache: SettledFactsCache,
-        nowMs: Long,
-        waits: List<Pair<Long, Long>>,
-        force: Boolean,
-    ) {
-        if (!force && cache.dynamicTurnIds.isEmpty()) return
-        if (!force && cache.settledWorkNowMs == nowMs && cache.settledWorkWaits == waits) return
-        cache.settledWorkNowMs = nowMs
-        cache.settledWorkWaits = waits
-        if (cache.dynamicTurnIds.isEmpty()) {
-            cache.finalWork = cache.baseWork
-            return
-        }
-        cache.finalWork =
-            cache.baseWork.mutate { out ->
-                for (turnId in cache.dynamicTurnIds) {
-                    val base = out[turnId] ?: continue
-                    val kept = LeftRunningCommands.keepRunning(base, nowMs, cache.stepStarts)
-                    out[turnId] = withOwnClock(kept, nowMs, waits)
-                }
-            }
-    }
-
-    private fun retainSeenRunning(cache: SettledFactsCache, newestWork: TurnWork?) {
-        if (seenRunning.isEmpty()) return
-        val active = HashSet<String>()
-        for (turnId in cache.dynamicTurnIds) {
-            cache.finalWork[turnId]?.steps?.forEach { active += it.partId }
-        }
-        newestWork?.steps?.forEach { active += it.partId }
-        seenRunning.keys.retainAll(active)
-    }
-
-    private fun incrementalResults(
-        cache: SettledFactsCache,
-        slice: SettledSlice,
-        newestWork: TurnWork?,
-        feed: TurnFeed,
-    ): Map<String, TurnResultUi> {
-        if (cache.resultsWork !== cache.finalWork || cache.resultsTimings != feed.timings) {
-            val built = HashMap<String, TurnResultUi>()
-            for (i in 0 until slice.settled.settledTurnCount) {
-                val turn = slice.snapshot.turns[i]
-                result(turn, feed.timings[turn.turnId], cache.finalWork[turn.turnId])?.let {
-                    built[turn.turnId] = it
-                }
-            }
-            cache.results = built.toPersistentMap()
-            cache.resultsWork = cache.finalWork
-            cache.resultsTimings = feed.timings
-        }
-        if (feed.busy) return cache.results
-        val newestTurn = slice.newestTurn
-        val live = result(newestTurn, feed.timings[newestTurn.turnId], newestWork)
-        return if (live != null) cache.results.put(newestTurn.turnId, live)
-        else cache.results.remove(newestTurn.turnId)
-    }
-
-    private fun incrementalBackground(
-        cache: SettledFactsCache,
-        newestTurn: LedgerTurn,
-        newestWork: TurnWork?,
-        nowMs: Long,
-        busy: Boolean,
-    ): List<BackgroundTask> {
-        val bg = SettledFactsHelpers.combineBackgroundTasks(cache.bg, newestTurn.messages, nowMs)
-        if (busy) return bg
-        val newestHasBg =
-            newestWork != null &&
-                newestWork.state != WorkLineState.Stopped &&
-                newestWork.steps.any { it.state == StepState.Running && SettledFactsHelpers.isBackgroundStep(it) }
-        if (cache.leftRunningTurnIds.isEmpty() && !newestHasBg) return bg
-        val subsetMessages =
-            if (cache.settledLeftRunningMessages.isEmpty()) newestTurn.messages
-            else cache.settledLeftRunningMessages + newestTurn.messages
-        val subsetWork = LinkedHashMap<String, TurnWork>()
-        for (turnId in cache.leftRunningTurnIds) cache.finalWork[turnId]?.let { subsetWork[turnId] = it }
-        if (newestHasBg && newestWork != null) subsetWork[newestTurn.turnId] = newestWork
-        val left = LeftRunningCommands.tasks(subsetMessages, subsetWork, nowMs, busy = false)
-        return if (left.isEmpty()) bg else bg + left
-    }
-
-    private fun contextIncremental(
-        cache: SettledFactsCache,
-        slice: SettledSlice,
-        feed: TurnFeed,
-        compacting: Boolean,
-    ): ContextUi? {
-        if (feed.windows.isEmpty()) return null
-        val cached = cache.contextBase?.takeIf { cache.contextWindows == feed.windows }
-        val base =
-            cached
-                ?: SettledContextBase.build(
-                        slice.snapshot.messages,
-                        slice.settled.settledMessageCount,
-                        feed.windows,
-                    )
-                    .also {
-                        cache.contextBase = it
-                        cache.contextWindows = feed.windows
-                    }
-        return base.finish(slice.newestTurn.messages, feed.windows, compacting)
     }
 
     private fun updateReading(input: ReadingInput) {
@@ -787,42 +620,243 @@ private class SettledFactsCache(
         fun build(settled: SettledLedger, snapshot: LedgerSnapshot): SettledFactsCache {
             val reading =
                 TranscriptReadingBuilder.buildSettled(settled.token, snapshot.turns, settled.settledTurnCount)
-            val started = LinkedHashMap<String, BackgroundTask>()
-            val endedCalls = HashSet<String>()
-            val endedTasks = HashSet<String>()
-            val stepStarts = HashMap<String, Long>()
-            var latestTodoMsg: MessageWithParts? = null
-            for (i in 0 until settled.settledMessageCount) {
-                val msg = snapshot.messages[i]
-                val created = msg.info.time?.createdMs
-                for (part in msg.parts) {
-                    val bgStart = backgroundTaskStarted(msg, part)
-                    if (bgStart != null) {
-                        started[bgStart.callId] = bgStart
-                    } else {
-                        backgroundTaskEnded(part)?.let { end ->
-                            end.callId?.let(endedCalls::add)
-                            end.taskId?.let(endedTasks::add)
-                        }
-                    }
-                    if (created != null && SettledFactsHelpers.isBackgroundPart(part)) stepStarts[part.id] = created
-                    if (msg.info.role == Role.Assistant && SettledFactsHelpers.isTodoPart(part)) latestTodoMsg = msg
-                }
-            }
+            val acc = SettledScanAcc()
+            for (i in 0 until settled.settledMessageCount) observeSettledMessage(snapshot.messages[i], acc)
             val openBg =
-                started.values.filter { task ->
-                    task.callId !in endedCalls && !(task.taskId != null && task.taskId in endedTasks)
+                acc.started.values.filter { task ->
+                    task.callId !in acc.endedCalls && !(task.taskId != null && task.taskId in acc.endedTasks)
                 }
-            val latestTasks = latestTodoMsg?.let { latestChatTasks(listOf(it)) }
             return SettledFactsCache(
                 token = settled.token,
                 reading = reading,
-                bg = SettledBgTasks(openBg, endedCalls, endedTasks),
-                latestTasks = latestTasks,
-                stepStarts = stepStarts,
+                bg = SettledBgTasks(openBg, acc.endedCalls, acc.endedTasks),
+                latestTasks = acc.latestTodoMsg?.let { latestChatTasks(listOf(it)) },
+                stepStarts = acc.stepStarts,
             )
         }
+
+        private fun observeSettledMessage(msg: MessageWithParts, acc: SettledScanAcc) {
+            val created = msg.info.time?.createdMs
+            for (part in msg.parts) {
+                val bgStart = backgroundTaskStarted(msg, part)
+                if (bgStart != null) {
+                    acc.started[bgStart.callId] = bgStart
+                } else {
+                    backgroundTaskEnded(part)?.let { end ->
+                        end.callId?.let(acc.endedCalls::add)
+                        end.taskId?.let(acc.endedTasks::add)
+                    }
+                }
+                if (created != null && SettledFactsHelpers.isBackgroundPart(part)) acc.stepStarts[part.id] = created
+                if (msg.info.role == Role.Assistant && SettledFactsHelpers.isTodoPart(part)) acc.latestTodoMsg = msg
+            }
+        }
     }
+}
+
+private class SettledScanAcc {
+    val started = LinkedHashMap<String, BackgroundTask>()
+    val endedCalls = HashSet<String>()
+    val endedTasks = HashSet<String>()
+    val stepStarts = HashMap<String, Long>()
+    var latestTodoMsg: MessageWithParts? = null
+}
+
+private class WorkInputs(
+    val stopped: Boolean,
+    val askedCalls: Set<String>,
+    val liveChildren: Set<String>,
+)
+
+private class IncrementalFactsSupport(private val workCache: TurnWorkCache) {
+    private val newestWorkCache = TurnWorkCache()
+    private var settledCache: SettledFactsCache? = null
+
+    fun clear() {
+        settledCache = null
+    }
+
+    fun cacheFor(settled: SettledLedger, snapshot: LedgerSnapshot): SettledFactsCache =
+        settledCache?.takeIf { it.token === settled.token }
+            ?: SettledFactsCache.build(settled, snapshot).also { settledCache = it }
+
+    fun work(
+        cache: SettledFactsCache,
+        slice: SettledSlice,
+        req: PresentRequest,
+        inputs: WorkInputs,
+        clockWork: (TurnWork, Long, List<Pair<Long, Long>>) -> TurnWork,
+    ): TurnWork? {
+        val feed = req.feed
+        val snapshot = slice.snapshot
+        val newestTurn = slice.newestTurn
+        val key =
+            SettledWorkKey(
+                feed.busy,
+                req.waitingForYou,
+                req.declinedCalls,
+                req.waitingCalls,
+                inputs.askedCalls,
+                inputs.liveChildren,
+            )
+        val canSlice =
+            slice.settled.settledTurnCount == 0 ||
+                SettledFactsHelpers.isSettlePrompt(newestTurn.messages.firstOrNull())
+        val newestRaw =
+            if (cache.workKey != key || !canSlice) {
+                val full = computeTurnWork(snapshot, req, inputs, workCache)
+                cache.updateSettledWork(full, snapshot, slice.settled, key)
+                refreshDynamic(cache, req.nowMs, feed.waits, force = true, clockWork = clockWork)
+                full[newestTurn.turnId]
+            } else {
+                refreshDynamic(cache, req.nowMs, feed.waits, force = false, clockWork = clockWork)
+                val tiny = LedgerSnapshot(snapshot.version, newestTurn.messages, listOf(newestTurn))
+                computeTurnWork(tiny, req, inputs, newestWorkCache)[newestTurn.turnId]
+            }
+        return newestRaw?.let { raw ->
+            val settledNewest =
+                LeftRunningCommands.settle(raw, req.nowMs, LeftRunningCommands.startsOf(newestTurn.messages))
+            clockWork(settledNewest, req.nowMs, feed.waits)
+        }
+    }
+
+    private fun computeTurnWork(
+        snapshot: LedgerSnapshot,
+        req: PresentRequest,
+        inputs: WorkInputs,
+        cache: TurnWorkCache,
+    ): Map<String, TurnWork> =
+        turnWork(
+            snapshot,
+            req.feed.busy,
+            stopped = inputs.stopped,
+            waitingForYou = req.waitingForYou,
+            declinedCalls = req.declinedCalls,
+            waitingCalls = req.waitingCalls,
+            askedCalls = inputs.askedCalls,
+            liveChildren = inputs.liveChildren,
+            cache = cache,
+        )
+
+    private fun refreshDynamic(
+        cache: SettledFactsCache,
+        nowMs: Long,
+        waits: List<Pair<Long, Long>>,
+        force: Boolean,
+        clockWork: (TurnWork, Long, List<Pair<Long, Long>>) -> TurnWork,
+    ) {
+        val skip =
+            !force &&
+                (cache.dynamicTurnIds.isEmpty() ||
+                    (cache.settledWorkNowMs == nowMs && cache.settledWorkWaits == waits))
+        if (skip) return
+        cache.settledWorkNowMs = nowMs
+        cache.settledWorkWaits = waits
+        cache.finalWork =
+            if (cache.dynamicTurnIds.isEmpty()) cache.baseWork
+            else {
+                cache.baseWork.mutate { out ->
+                    for (turnId in cache.dynamicTurnIds) {
+                        val base = out[turnId] ?: continue
+                        val kept = LeftRunningCommands.keepRunning(base, nowMs, cache.stepStarts)
+                        out[turnId] = clockWork(kept, nowMs, waits)
+                    }
+                }
+            }
+    }
+
+    fun retainSeenRunning(
+        seenRunning: MutableMap<String, Long>,
+        cache: SettledFactsCache,
+        newestWork: TurnWork?,
+    ) {
+        if (seenRunning.isEmpty()) return
+        val active = HashSet<String>()
+        for (turnId in cache.dynamicTurnIds) {
+            cache.finalWork[turnId]?.steps?.forEach { active += it.partId }
+        }
+        newestWork?.steps?.forEach { active += it.partId }
+        seenRunning.keys.retainAll(active)
+    }
+
+    fun results(
+        cache: SettledFactsCache,
+        slice: SettledSlice,
+        newestWork: TurnWork?,
+        feed: TurnFeed,
+        buildResult: (LedgerTurn, ReplyTiming?, TurnWork?) -> TurnResultUi?,
+    ): Map<String, TurnResultUi> {
+        if (cache.resultsWork !== cache.finalWork || cache.resultsTimings != feed.timings) {
+            val built = HashMap<String, TurnResultUi>()
+            for (i in 0 until slice.settled.settledTurnCount) {
+                val turn = slice.snapshot.turns[i]
+                buildResult(turn, feed.timings[turn.turnId], cache.finalWork[turn.turnId])?.let {
+                    built[turn.turnId] = it
+                }
+            }
+            cache.results = built.toPersistentMap()
+            cache.resultsWork = cache.finalWork
+            cache.resultsTimings = feed.timings
+        }
+        if (feed.busy) return cache.results
+        val newestTurn = slice.newestTurn
+        val live = buildResult(newestTurn, feed.timings[newestTurn.turnId], newestWork)
+        return if (live != null) cache.results.put(newestTurn.turnId, live)
+        else cache.results.remove(newestTurn.turnId)
+    }
+
+    fun background(
+        cache: SettledFactsCache,
+        newestTurn: LedgerTurn,
+        newestWork: TurnWork?,
+        nowMs: Long,
+        busy: Boolean,
+    ): List<BackgroundTask> {
+        val bg = SettledFactsHelpers.combineBackgroundTasks(cache.bg, newestTurn.messages, nowMs)
+        val newestHasBg =
+            !busy &&
+                newestWork != null &&
+                newestWork.state != WorkLineState.Stopped &&
+                newestWork.steps.any { it.state == StepState.Running && SettledFactsHelpers.isBackgroundStep(it) }
+        val needLeft = !busy && (cache.leftRunningTurnIds.isNotEmpty() || newestHasBg)
+        if (!needLeft) return bg
+        val subsetMessages =
+            if (cache.settledLeftRunningMessages.isEmpty()) newestTurn.messages
+            else cache.settledLeftRunningMessages + newestTurn.messages
+        val subsetWork = LinkedHashMap<String, TurnWork>()
+        for (turnId in cache.leftRunningTurnIds) cache.finalWork[turnId]?.let { subsetWork[turnId] = it }
+        if (newestHasBg && newestWork != null) subsetWork[newestTurn.turnId] = newestWork
+        val left = LeftRunningCommands.tasks(subsetMessages, subsetWork, nowMs, busy = false)
+        return if (left.isEmpty()) bg else bg + left
+    }
+
+    fun context(
+        cache: SettledFactsCache,
+        slice: SettledSlice,
+        feed: TurnFeed,
+        compacting: Boolean,
+    ): ContextUi? {
+        if (feed.windows.isEmpty()) return null
+        val cached = cache.contextBase?.takeIf { cache.contextWindows == feed.windows }
+        val base =
+            cached
+                ?: SettledContextBase.build(
+                        slice.snapshot.messages,
+                        slice.settled.settledMessageCount,
+                        feed.windows,
+                    )
+                    .also {
+                        cache.contextBase = it
+                        cache.contextWindows = feed.windows
+                    }
+        return base.finish(slice.newestTurn.messages, feed.windows, compacting)
+    }
+}
+
+private class LiveBgEvents {
+    var started: LinkedHashMap<String, BackgroundTask>? = null
+    var endedCalls: HashSet<String>? = null
+    var endedTasks: HashSet<String>? = null
 }
 
 private object SettledFactsHelpers {
@@ -833,34 +867,53 @@ private object SettledFactsHelpers {
         liveMessages: List<MessageWithParts>,
         nowMs: Long,
     ): List<BackgroundTask> {
-        var started: LinkedHashMap<String, BackgroundTask>? = null
-        var endedCalls: HashSet<String>? = null
-        var endedTasks: HashSet<String>? = null
-        for (msg in liveMessages) {
-            for (part in msg.parts) {
-                val s = backgroundTaskStarted(msg, part)
-                if (s != null) {
-                    (started ?: LinkedHashMap<String, BackgroundTask>().also { started = it })[s.callId] = s
-                    continue
-                }
-                val end = backgroundTaskEnded(part) ?: continue
-                end.callId?.let { (endedCalls ?: HashSet<String>().also { endedCalls = it }).add(it) }
-                end.taskId?.let { (endedTasks ?: HashSet<String>().also { endedTasks = it }).add(it) }
-            }
-        }
-        if (settled.open.isEmpty() && started == null) return emptyList()
+        val live = collectLiveBg(liveMessages)
+        if (settled.open.isEmpty() && live.started == null) return emptyList()
         val merged = LinkedHashMap<String, BackgroundTask>()
         for (t in settled.open) merged[t.callId] = t
-        started?.let { merged.putAll(it) }
-        val liveCalls = endedCalls
-        val liveTasks = endedTasks
-        return merged.values.filter { task ->
-            val callEnded = task.callId in settled.endedCalls || (liveCalls != null && task.callId in liveCalls)
-            val taskEnded =
-                task.taskId != null &&
-                    (task.taskId in settled.endedTasks || (liveTasks != null && task.taskId in liveTasks))
-            !callEnded && !taskEnded && backgroundTaskBelieved(task, nowMs)
+        live.started?.let { merged.putAll(it) }
+        return merged.values.filter { isTaskOpen(it, settled, live, nowMs) }
+    }
+
+    private fun collectLiveBg(liveMessages: List<MessageWithParts>): LiveBgEvents {
+        val events = LiveBgEvents()
+        for (msg in liveMessages) {
+            for (part in msg.parts) recordLiveBgPart(msg, part, events)
         }
+        return events
+    }
+
+    private fun recordLiveBgPart(
+        msg: MessageWithParts,
+        part: io.github.eslamasabry.oc.core.model.transcript.Part,
+        events: LiveBgEvents,
+    ) {
+        val s = backgroundTaskStarted(msg, part)
+        if (s != null) {
+            val map = events.started ?: LinkedHashMap<String, BackgroundTask>().also { events.started = it }
+            map[s.callId] = s
+            return
+        }
+        val end = backgroundTaskEnded(part) ?: return
+        end.callId?.let { id ->
+            (events.endedCalls ?: HashSet<String>().also { events.endedCalls = it }).add(id)
+        }
+        end.taskId?.let { id ->
+            (events.endedTasks ?: HashSet<String>().also { events.endedTasks = it }).add(id)
+        }
+    }
+
+    private fun isTaskOpen(
+        task: BackgroundTask,
+        settled: SettledBgTasks,
+        live: LiveBgEvents,
+        nowMs: Long,
+    ): Boolean {
+        val callEnded = task.callId in settled.endedCalls || live.endedCalls?.contains(task.callId) == true
+        val tid = task.taskId
+        val taskEnded =
+            tid != null && (tid in settled.endedTasks || live.endedTasks?.contains(tid) == true)
+        return !callEnded && !taskEnded && backgroundTaskBelieved(task, nowMs)
     }
 
     fun isBackgroundStep(step: TurnStep): Boolean =
@@ -1001,11 +1054,13 @@ private class ContextAcc(
         observeCounts(message)
         val info = message.info
         if (info.role == Role.Assistant && info.tokens.total > 0) current = info
-        if (SettledFactsHelpers.isCompactionNotice(message)) {
-            compacted = true
-            return
+        when {
+            SettledFactsHelpers.isCompactionNotice(message) -> compacted = true
+            info.role == Role.Assistant && info.tokens.total > 0 -> observeAssistantTokens(info, windows)
         }
-        if (info.role != Role.Assistant || info.tokens.total <= 0) return
+    }
+
+    private fun observeAssistantTokens(info: MessageInfo, windows: Map<String, Long>) {
         val window =
             info.providerId?.let { p ->
                 info.modelId?.let { m -> windows[TurnFeed.windowKey(p, m)] }
@@ -1014,37 +1069,45 @@ private class ContextAcc(
         if (window == null || fraction == null) {
             tokens = null
             limit = null
-            return
+        } else {
+            hasReplies = true
+            compacted = false
+            tokens = info.tokens.total
+            limit = window
         }
-        hasReplies = true
-        compacted = false
-        tokens = info.tokens.total
-        limit = window
     }
 
     private fun observeCounts(message: MessageWithParts) {
         when (message.info.role) {
             Role.User -> {
                 counts.userMessages++
-                for (part in message.parts) {
-                    if (part.type == PartType.Text) counts.userChars += part.text.length
-                    if (part.type == PartType.File) counts.userChars += (part.filename ?: part.url ?: "").length
-                }
+                observeUserParts(message.parts)
             }
             Role.Assistant -> {
                 counts.assistantMessages++
                 counts.sessionCost += message.info.cost
-                for (part in message.parts) {
-                    if (part.type == PartType.Text || part.type == PartType.Reasoning) {
-                        counts.assistantChars += part.text.length
-                    } else if (part.type == PartType.Tool) {
-                        val state = part.tool ?: continue
-                        val inputText =
-                            if (state.status == ToolStatus.Pending) state.inputRaw ?: ""
-                            else CTX_PRETTY.encodeToString(JsonObject.serializer(), state.input)
-                        counts.toolChars += inputText.length + (state.output?.length ?: 0)
-                    }
-                }
+                observeAssistantParts(message.parts)
+            }
+        }
+    }
+
+    private fun observeUserParts(parts: List<io.github.eslamasabry.oc.core.model.transcript.Part>) {
+        for (part in parts) {
+            if (part.type == PartType.Text) counts.userChars += part.text.length
+            if (part.type == PartType.File) counts.userChars += (part.filename ?: part.url ?: "").length
+        }
+    }
+
+    private fun observeAssistantParts(parts: List<io.github.eslamasabry.oc.core.model.transcript.Part>) {
+        for (part in parts) {
+            if (part.type == PartType.Text || part.type == PartType.Reasoning) {
+                counts.assistantChars += part.text.length
+            } else if (part.type == PartType.Tool) {
+                val state = part.tool ?: continue
+                val inputText =
+                    if (state.status == ToolStatus.Pending) state.inputRaw ?: ""
+                    else CTX_PRETTY.encodeToString(JsonObject.serializer(), state.input)
+                counts.toolChars += inputText.length + (state.output?.length ?: 0)
             }
         }
     }
