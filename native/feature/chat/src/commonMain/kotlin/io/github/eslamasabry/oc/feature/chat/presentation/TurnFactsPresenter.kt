@@ -1,6 +1,13 @@
 package io.github.eslamasabry.oc.feature.chat.presentation
 
 import io.github.eslamasabry.oc.core.domain.events.RunOutcome
+import io.github.eslamasabry.oc.core.model.transcript.MessageInfo
+import io.github.eslamasabry.oc.core.model.transcript.MessageWithParts
+import io.github.eslamasabry.oc.core.model.transcript.PartType
+import io.github.eslamasabry.oc.core.model.transcript.Role
+import io.github.eslamasabry.oc.core.model.transcript.Tokens
+import io.github.eslamasabry.oc.core.model.transcript.ToolStatus
+import io.github.eslamasabry.oc.engine.transcript.ledger.LedgerSnapshot
 import io.github.eslamasabry.oc.engine.transcript.ledger.LedgerTurn
 import io.github.eslamasabry.oc.engine.transcript.ledger.StepState
 import io.github.eslamasabry.oc.engine.transcript.ledger.TurnStep
@@ -12,6 +19,8 @@ import io.github.eslamasabry.oc.engine.transcript.ledger.turnWork
 import io.github.eslamasabry.oc.engine.transcript.turnfacts.BackgroundTask
 import io.github.eslamasabry.oc.engine.transcript.turnfacts.ChangedFile
 import io.github.eslamasabry.oc.engine.transcript.turnfacts.CommandFact
+import io.github.eslamasabry.oc.engine.transcript.turnfacts.ContextBreakdownKind
+import io.github.eslamasabry.oc.engine.transcript.turnfacts.ContextBreakdownSegment
 import io.github.eslamasabry.oc.engine.transcript.turnfacts.ContextLevel
 import io.github.eslamasabry.oc.engine.transcript.turnfacts.ContextSheetFacts
 import io.github.eslamasabry.oc.engine.transcript.turnfacts.ReplyTiming
@@ -21,6 +30,10 @@ import io.github.eslamasabry.oc.engine.transcript.turnfacts.RunOutcomeKind
 import io.github.eslamasabry.oc.engine.transcript.turnfacts.TurnStallEvidence
 import io.github.eslamasabry.oc.engine.transcript.turnfacts.TurnStallNotice
 import io.github.eslamasabry.oc.engine.transcript.turnfacts.TurnStallTracker
+import io.github.eslamasabry.oc.engine.transcript.turnfacts.backgroundTaskBelieved
+import io.github.eslamasabry.oc.engine.transcript.turnfacts.backgroundTaskEnded
+import io.github.eslamasabry.oc.engine.transcript.turnfacts.backgroundTaskStarted
+import io.github.eslamasabry.oc.engine.transcript.turnfacts.contextFraction
 import io.github.eslamasabry.oc.engine.transcript.turnfacts.contextLevel
 import io.github.eslamasabry.oc.engine.transcript.turnfacts.contextPercent
 import io.github.eslamasabry.oc.engine.transcript.turnfacts.contextReading
@@ -33,22 +46,35 @@ import io.github.eslamasabry.oc.engine.transcript.turnfacts.runningBackgroundTas
 import io.github.eslamasabry.oc.feature.chat.tasks.presentation.ChatTaskList
 import io.github.eslamasabry.oc.feature.chat.tasks.presentation.latestChatTasks
 import io.github.eslamasabry.oc.feature.chat.world.ChatLink
+import io.github.eslamasabry.oc.feature.chat.world.SettledLedger
 import io.github.eslamasabry.oc.feature.chat.world.TurnFeed
-import kotlin.time.Clock
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.onEach
+import io.github.eslamasabry.oc.feature.chat.world.validSettledLedger
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.time.Clock
+import kotlinx.collections.immutable.PersistentMap
+import kotlinx.collections.immutable.mutate
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toPersistentMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * What a finished turn did (B-CHAT-068/100/101): changed files with counts, commands with exit
@@ -130,9 +156,10 @@ public class TurnFactsPresenter(private val clock: Clock) {
     private val factsClock = FactsClock()
     private val stall = TurnStallTracker()
     private val workCache = TurnWorkCache()
+    private val newestWorkCache = TurnWorkCache()
+    private var settledCache: SettledFactsCache? = null
     private var lastProgress: Long? = null
-    private var readingSnapshot: io.github.eslamasabry.oc.engine.transcript.ledger.LedgerSnapshot? =
-        null
+    private var readingSnapshot: LedgerSnapshot? = null
     private var readingBusy = false
     private var readingOutcome: RunOutcome? = null
     private var readingIdleSaid = false
@@ -214,12 +241,28 @@ public class TurnFactsPresenter(private val clock: Clock) {
     ): TurnFactsUi {
         factsClock.set(nowMs)
         askedCalls += waitingCalls
+        val settled = feed.validSettledLedger()
+        if (settled != null) {
+            val req = PresentRequest(feed, nowMs, waitingForYou, declinedCalls, waitingCalls)
+            return presentIncremental(settled, req)
+        }
+        settledCache = null
+        return presentFull(feed, nowMs, waitingForYou, declinedCalls, waitingCalls)
+    }
+
+    private fun presentFull(
+        feed: TurnFeed,
+        nowMs: Long,
+        waitingForYou: Boolean,
+        declinedCalls: Set<String>,
+        waitingCalls: Set<String>,
+    ): TurnFactsUi {
         val snapshot = feed.ledger
         // W4: a run the person's refusal ended is not a stop, nor a server restart (OC2 reports it as "shutdown").
         val outcome = StoppedSteps.outcomeBesidesRefusal(feed.lastOutcome, snapshot.turns.lastOrNull(), feed.busy)
         // B8: a reply waiting on the person (a request card) is never cut off, whatever the status said.
         val idleSaid = feed.idleSaid && !waitingForYou
-        updateReading(snapshot, feed, outcome, idleSaid)
+        updateReading(ReadingInput(snapshot, feed, outcome, idleSaid, null, null))
         val stopped = outcome is RunOutcome.Interrupted
         // P-102: a step the stop ended reads Stopped, not Failed, live and after a relaunch.
         val work =
@@ -236,7 +279,9 @@ public class TurnFactsPresenter(private val clock: Clock) {
                 )
                 .let { LeftRunningCommands.settle(it, snapshot.messages, nowMs) }
                 .mapValues { withOwnClock(it.value, nowMs, feed.waits) }
-        seenRunning.keys.retainAll(work.values.flatMap { w -> w.steps.map { it.partId } }.toSet())
+        if (seenRunning.isNotEmpty()) {
+            seenRunning.keys.retainAll(work.values.flatMap { w -> w.steps.map { it.partId } }.toSet())
+        }
         val results = HashMap<String, TurnResultUi>()
         for ((index, turn) in snapshot.turns.withIndex()) {
             val newest = index == snapshot.turns.lastIndex
@@ -245,11 +290,12 @@ public class TurnFactsPresenter(private val clock: Clock) {
         }
         val compacting =
             feed.busy && snapshot.messages.lastOrNull()?.parts?.any(::isCompactionLineLive) == true
+        val liveInput = LiveNoticeInput(feed, nowMs, waitingForYou, work, compacting, work.values.lastOrNull())
         return TurnFactsUi(
             work = work,
             results = results,
             context = context(feed, compacting),
-            live = live(feed, nowMs, waitingForYou, work, compacting),
+            live = live(liveInput),
             background =
                 runningBackgroundTasks(snapshot.messages, nowMs) +
                     LeftRunningCommands.tasks(snapshot.messages, work, nowMs, busy = feed.busy),
@@ -260,26 +306,234 @@ public class TurnFactsPresenter(private val clock: Clock) {
         )
     }
 
-    private fun updateReading(
-        snapshot: io.github.eslamasabry.oc.engine.transcript.ledger.LedgerSnapshot,
-        feed: TurnFeed,
-        outcome: RunOutcome?,
-        idleSaid: Boolean,
-    ) {
-        val coreChanged = readingSnapshot !== snapshot || readingBusy != feed.busy || readingOutcome != outcome
-        val stopChanged = readingIdleSaid != idleSaid || readingStoppedByPerson != feed.stoppedByPerson
-        if (!coreChanged && !stopChanged) return
-        reading =
-            withPersonStop(
-                transcriptReading(snapshot, feed.busy, outcome, idleSaid),
-                snapshot,
+    private fun presentIncremental(settled: SettledLedger, req: PresentRequest): TurnFactsUi {
+        val feed = req.feed
+        val snapshot = feed.ledger
+        val cache =
+            settledCache?.takeIf { it.token === settled.token }
+                ?: SettledFactsCache.build(settled, snapshot).also { settledCache = it }
+        val newestTurn = snapshot.turns[snapshot.turns.lastIndex]
+        val slice = SettledSlice(settled, snapshot, newestTurn)
+        val outcome = StoppedSteps.outcomeBesidesRefusal(feed.lastOutcome, newestTurn, feed.busy)
+        val idleSaid = feed.idleSaid && !req.waitingForYou
+        updateReading(ReadingInput(snapshot, feed, outcome, idleSaid, cache.reading, newestTurn))
+        val stopped = outcome is RunOutcome.Interrupted
+        val newestWork = incrementalWork(cache, slice, req, stopped)
+        val work =
+            if (newestWork != null) cache.finalWork.put(newestTurn.turnId, newestWork)
+            else cache.finalWork.remove(newestTurn.turnId)
+        retainSeenRunning(cache, newestWork)
+        val results = incrementalResults(cache, slice, newestWork, feed)
+        val compacting =
+            feed.busy && newestTurn.messages.lastOrNull()?.parts?.any(::isCompactionLineLive) == true
+        val lastWork = newestWork ?: cache.lastSettledWorkTurnId?.let { cache.finalWork[it] }
+        val liveInput = LiveNoticeInput(feed, req.nowMs, req.waitingForYou, work, compacting, lastWork)
+        return TurnFactsUi(
+            work = work,
+            results = results,
+            context = contextIncremental(cache, slice, feed, compacting),
+            live = live(liveInput),
+            background = incrementalBackground(cache, newestTurn, newestWork, req.nowMs, feed.busy),
+            clock = factsClock,
+            reading = reading,
+            tasks =
+                if (SettledFactsHelpers.hasTodoTool(newestTurn.messages)) latestChatTasks(newestTurn.messages)
+                else cache.latestTasks,
+            runStartedAtMs = feed.runStartedAtMs,
+        )
+    }
+
+    private fun incrementalWork(
+        cache: SettledFactsCache,
+        slice: SettledSlice,
+        req: PresentRequest,
+        stopped: Boolean,
+    ): TurnWork? {
+        val feed = req.feed
+        val snapshot = slice.snapshot
+        val newestTurn = slice.newestTurn
+        val asked = askedCalls.toSet()
+        val key =
+            SettledWorkKey(
                 feed.busy,
-                feed.stoppedByPerson,
+                req.waitingForYou,
+                req.declinedCalls,
+                req.waitingCalls,
+                asked,
+                liveChildren,
             )
+        val canSlice =
+            slice.settled.settledTurnCount == 0 ||
+                SettledFactsHelpers.isSettlePrompt(newestTurn.messages.firstOrNull())
+        val newestRaw =
+            if (cache.workKey != key || !canSlice) {
+                val full =
+                    turnWork(
+                        snapshot,
+                        feed.busy,
+                        stopped = stopped,
+                        waitingForYou = req.waitingForYou,
+                        declinedCalls = req.declinedCalls,
+                        waitingCalls = req.waitingCalls,
+                        askedCalls = asked,
+                        liveChildren = liveChildren,
+                        cache = workCache,
+                    )
+                cache.updateSettledWork(full, snapshot, slice.settled, key)
+                refreshDynamicSettledWork(cache, req.nowMs, feed.waits, force = true)
+                full[newestTurn.turnId]
+            } else {
+                refreshDynamicSettledWork(cache, req.nowMs, feed.waits, force = false)
+                val tiny = LedgerSnapshot(snapshot.version, newestTurn.messages, listOf(newestTurn))
+                turnWork(
+                    tiny,
+                    feed.busy,
+                    stopped = stopped,
+                    waitingForYou = req.waitingForYou,
+                    declinedCalls = req.declinedCalls,
+                    waitingCalls = req.waitingCalls,
+                    askedCalls = asked,
+                    liveChildren = liveChildren,
+                    cache = newestWorkCache,
+                )[newestTurn.turnId]
+            }
+        return newestRaw?.let { raw ->
+            val settledNewest =
+                LeftRunningCommands.settle(raw, req.nowMs, LeftRunningCommands.startsOf(newestTurn.messages))
+            withOwnClock(settledNewest, req.nowMs, feed.waits)
+        }
+    }
+
+    private fun refreshDynamicSettledWork(
+        cache: SettledFactsCache,
+        nowMs: Long,
+        waits: List<Pair<Long, Long>>,
+        force: Boolean,
+    ) {
+        if (!force && cache.dynamicTurnIds.isEmpty()) return
+        if (!force && cache.settledWorkNowMs == nowMs && cache.settledWorkWaits == waits) return
+        cache.settledWorkNowMs = nowMs
+        cache.settledWorkWaits = waits
+        if (cache.dynamicTurnIds.isEmpty()) {
+            cache.finalWork = cache.baseWork
+            return
+        }
+        cache.finalWork =
+            cache.baseWork.mutate { out ->
+                for (turnId in cache.dynamicTurnIds) {
+                    val base = out[turnId] ?: continue
+                    val kept = LeftRunningCommands.keepRunning(base, nowMs, cache.stepStarts)
+                    out[turnId] = withOwnClock(kept, nowMs, waits)
+                }
+            }
+    }
+
+    private fun retainSeenRunning(cache: SettledFactsCache, newestWork: TurnWork?) {
+        if (seenRunning.isEmpty()) return
+        val active = HashSet<String>()
+        for (turnId in cache.dynamicTurnIds) {
+            cache.finalWork[turnId]?.steps?.forEach { active += it.partId }
+        }
+        newestWork?.steps?.forEach { active += it.partId }
+        seenRunning.keys.retainAll(active)
+    }
+
+    private fun incrementalResults(
+        cache: SettledFactsCache,
+        slice: SettledSlice,
+        newestWork: TurnWork?,
+        feed: TurnFeed,
+    ): Map<String, TurnResultUi> {
+        if (cache.resultsWork !== cache.finalWork || cache.resultsTimings != feed.timings) {
+            val built = HashMap<String, TurnResultUi>()
+            for (i in 0 until slice.settled.settledTurnCount) {
+                val turn = slice.snapshot.turns[i]
+                result(turn, feed.timings[turn.turnId], cache.finalWork[turn.turnId])?.let {
+                    built[turn.turnId] = it
+                }
+            }
+            cache.results = built.toPersistentMap()
+            cache.resultsWork = cache.finalWork
+            cache.resultsTimings = feed.timings
+        }
+        if (feed.busy) return cache.results
+        val newestTurn = slice.newestTurn
+        val live = result(newestTurn, feed.timings[newestTurn.turnId], newestWork)
+        return if (live != null) cache.results.put(newestTurn.turnId, live)
+        else cache.results.remove(newestTurn.turnId)
+    }
+
+    private fun incrementalBackground(
+        cache: SettledFactsCache,
+        newestTurn: LedgerTurn,
+        newestWork: TurnWork?,
+        nowMs: Long,
+        busy: Boolean,
+    ): List<BackgroundTask> {
+        val bg = SettledFactsHelpers.combineBackgroundTasks(cache.bg, newestTurn.messages, nowMs)
+        if (busy) return bg
+        val newestHasBg =
+            newestWork != null &&
+                newestWork.state != WorkLineState.Stopped &&
+                newestWork.steps.any { it.state == StepState.Running && SettledFactsHelpers.isBackgroundStep(it) }
+        if (cache.leftRunningTurnIds.isEmpty() && !newestHasBg) return bg
+        val subsetMessages =
+            if (cache.settledLeftRunningMessages.isEmpty()) newestTurn.messages
+            else cache.settledLeftRunningMessages + newestTurn.messages
+        val subsetWork = LinkedHashMap<String, TurnWork>()
+        for (turnId in cache.leftRunningTurnIds) cache.finalWork[turnId]?.let { subsetWork[turnId] = it }
+        if (newestHasBg && newestWork != null) subsetWork[newestTurn.turnId] = newestWork
+        val left = LeftRunningCommands.tasks(subsetMessages, subsetWork, nowMs, busy = false)
+        return if (left.isEmpty()) bg else bg + left
+    }
+
+    private fun contextIncremental(
+        cache: SettledFactsCache,
+        slice: SettledSlice,
+        feed: TurnFeed,
+        compacting: Boolean,
+    ): ContextUi? {
+        if (feed.windows.isEmpty()) return null
+        val cached = cache.contextBase?.takeIf { cache.contextWindows == feed.windows }
+        val base =
+            cached
+                ?: SettledContextBase.build(
+                        slice.snapshot.messages,
+                        slice.settled.settledMessageCount,
+                        feed.windows,
+                    )
+                    .also {
+                        cache.contextBase = it
+                        cache.contextWindows = feed.windows
+                    }
+        return base.finish(slice.newestTurn.messages, feed.windows, compacting)
+    }
+
+    private fun updateReading(input: ReadingInput) {
+        val snapshot = input.snapshot
+        val feed = input.feed
+        val coreChanged =
+            readingSnapshot !== snapshot || readingBusy != feed.busy || readingOutcome != input.outcome
+        val stopChanged =
+            readingIdleSaid != input.idleSaid || readingStoppedByPerson != feed.stoppedByPerson
+        if (!coreChanged && !stopChanged) return
+        val base =
+            if (input.settledReading != null && input.newestTurn != null) {
+                TranscriptReadingBuilder.combine(
+                    input.settledReading,
+                    input.newestTurn,
+                    feed.busy,
+                    input.outcome,
+                    input.idleSaid,
+                )
+            } else {
+                transcriptReading(snapshot, feed.busy, input.outcome, input.idleSaid)
+            }
+        reading = withPersonStop(base, snapshot, feed.busy, feed.stoppedByPerson)
         readingSnapshot = snapshot
         readingBusy = feed.busy
-        readingOutcome = outcome
-        readingIdleSaid = idleSaid
+        readingOutcome = input.outcome
+        readingIdleSaid = input.idleSaid
         readingStoppedByPerson = feed.stoppedByPerson
     }
 
@@ -309,13 +563,9 @@ public class TurnFactsPresenter(private val clock: Clock) {
         )
     }
 
-    private fun live(
-        feed: TurnFeed,
-        nowMs: Long,
-        waiting: Boolean,
-        work: Map<String, TurnWork>,
-        compacting: Boolean,
-    ): LiveNoticeUi? {
+    private fun live(input: LiveNoticeInput): LiveNoticeUi? {
+        val feed = input.feed
+        val nowMs = input.nowMs
         if (!feed.busy) {
             stall.finish(sessionKey)
             lastProgress = null
@@ -325,9 +575,9 @@ public class TurnFactsPresenter(private val clock: Clock) {
         feed.retry?.let { r ->
             return LiveNoticeUi.Retry(retryBannerFacts(r.attempt, r.nextAtMs, r.tag, nowMs))
         }
-        if (compacting) return LiveNoticeUi.Compacting
-        StuckCommandRules.of(work, nowMs)?.let { return it }
-        io.github.eslamasabry.oc.engine.transcript.turnfacts.ToolWaitStallRules.of(work, nowMs)?.let {
+        if (input.compacting) return LiveNoticeUi.Compacting
+        StuckCommandRules.of(input.work, nowMs)?.let { return it }
+        io.github.eslamasabry.oc.engine.transcript.turnfacts.ToolWaitStallRules.of(input.work, nowMs)?.let {
             return LiveNoticeUi.ToolWait(it.toolName, it.waitedMs)
         }
         // B-CHAT-118: silence per turn, reset by progress, suppressed while a request waits or a
@@ -343,9 +593,8 @@ public class TurnFactsPresenter(private val clock: Clock) {
             lastProgress = progress
             stall.noteProgress(sessionKey, progress)
         }
-        stall.setWaiting(sessionKey, waiting, nowMs)
-        val toolRunning =
-            work.values.lastOrNull()?.steps?.any { it.state == StepState.Running } == true
+        stall.setWaiting(sessionKey, input.waiting, nowMs)
+        val toolRunning = input.lastWork?.steps?.any { it.state == StepState.Running } == true
         stall.setToolRunning(sessionKey, toolRunning, nowMs)
         stall.takeProbe(sessionKey, nowMs)?.let { probe ->
             // The probe: the conversation's own event stream. Live = the server answers (model
@@ -418,3 +667,394 @@ internal fun stepClockStart(startMs: Long, waits: List<Pair<Long, Long>>): Long 
 
 /** What the request cards and the sub-agents tell the steps, read together. */
 private data class StepCalls(val declined: Set<String>, val waiting: Set<String>, val liveChildren: Set<String>)
+
+private class PresentRequest(
+    val feed: TurnFeed,
+    val nowMs: Long,
+    val waitingForYou: Boolean,
+    val declinedCalls: Set<String>,
+    val waitingCalls: Set<String>,
+)
+
+private class SettledSlice(
+    val settled: SettledLedger,
+    val snapshot: LedgerSnapshot,
+    val newestTurn: LedgerTurn,
+)
+
+private class ReadingInput(
+    val snapshot: LedgerSnapshot,
+    val feed: TurnFeed,
+    val outcome: RunOutcome?,
+    val idleSaid: Boolean,
+    val settledReading: SettledTranscriptReading?,
+    val newestTurn: LedgerTurn?,
+)
+
+private class SettledBgTasks(
+    val open: List<BackgroundTask>,
+    val endedCalls: Set<String>,
+    val endedTasks: Set<String>,
+)
+
+private class LiveNoticeInput(
+    val feed: TurnFeed,
+    val nowMs: Long,
+    val waiting: Boolean,
+    val work: Map<String, TurnWork>,
+    val compacting: Boolean,
+    val lastWork: TurnWork?,
+)
+
+private data class SettledWorkKey(
+    val busy: Boolean,
+    val waitingForYou: Boolean,
+    val declinedCalls: Set<String>,
+    val waitingCalls: Set<String>,
+    val askedCalls: Set<String>,
+    val liveChildren: Set<String>,
+)
+
+/** Per-settled-prefix cache for [TurnFactsPresenter], keyed on [SettledLedger.token]. */
+private class SettledFactsCache(
+    val token: Any,
+    val reading: SettledTranscriptReading,
+    val bg: SettledBgTasks,
+    val latestTasks: ChatTaskList?,
+    val stepStarts: Map<String, Long>,
+) {
+    var workKey: SettledWorkKey? = null
+    var baseWork: PersistentMap<String, TurnWork> = persistentMapOf()
+    var finalWork: PersistentMap<String, TurnWork> = persistentMapOf()
+    var leftRunningTurnIds: Set<String> = emptySet()
+    var dynamicTurnIds: Set<String> = emptySet()
+    var settledLeftRunningMessages: List<MessageWithParts> = emptyList()
+    var lastSettledWorkTurnId: String? = null
+    var settledWorkNowMs: Long = Long.MIN_VALUE
+    var settledWorkWaits: List<Pair<Long, Long>> = emptyList()
+    var resultsWork: PersistentMap<String, TurnWork>? = null
+    var resultsTimings: Map<String, ReplyTiming>? = null
+    var results: PersistentMap<String, TurnResultUi> = persistentMapOf()
+    var contextWindows: Map<String, Long>? = null
+    var contextBase: SettledContextBase? = null
+
+    fun updateSettledWork(
+        full: Map<String, TurnWork>,
+        snapshot: LedgerSnapshot,
+        settled: SettledLedger,
+        key: SettledWorkKey,
+    ) {
+        val base = LinkedHashMap<String, TurnWork>()
+        val leftIds = HashSet<String>()
+        val dynamicIds = HashSet<String>()
+        var lastId: String? = null
+        val newestId = settled.newestTurnId
+        for ((turnId, w) in full) {
+            if (turnId == newestId) continue
+            val settledW = StoppedSteps.settle(w)
+            base[turnId] = settledW
+            lastId = turnId
+            val hasLeft =
+                settledW.state != WorkLineState.Stopped &&
+                    settledW.steps.any { it.state == StepState.Stopped && SettledFactsHelpers.isBackgroundStep(it) }
+            if (hasLeft) {
+                leftIds += turnId
+                dynamicIds += turnId
+            } else if (settledW.steps.any { it.state == StepState.Running }) {
+                dynamicIds += turnId
+            }
+        }
+        val leftMsgs =
+            if (leftIds.isEmpty()) emptyList()
+            else {
+                val out = ArrayList<MessageWithParts>()
+                for (i in 0 until settled.settledTurnCount) {
+                    val turn = snapshot.turns[i]
+                    if (turn.turnId in leftIds) out += turn.messages
+                }
+                out
+            }
+        workKey = key
+        baseWork = base.toPersistentMap()
+        finalWork = baseWork
+        leftRunningTurnIds = leftIds
+        dynamicTurnIds = dynamicIds
+        settledLeftRunningMessages = leftMsgs
+        lastSettledWorkTurnId = lastId
+    }
+
+    companion object {
+        fun build(settled: SettledLedger, snapshot: LedgerSnapshot): SettledFactsCache {
+            val reading =
+                TranscriptReadingBuilder.buildSettled(settled.token, snapshot.turns, settled.settledTurnCount)
+            val started = LinkedHashMap<String, BackgroundTask>()
+            val endedCalls = HashSet<String>()
+            val endedTasks = HashSet<String>()
+            val stepStarts = HashMap<String, Long>()
+            var latestTodoMsg: MessageWithParts? = null
+            for (i in 0 until settled.settledMessageCount) {
+                val msg = snapshot.messages[i]
+                val created = msg.info.time?.createdMs
+                for (part in msg.parts) {
+                    val bgStart = backgroundTaskStarted(msg, part)
+                    if (bgStart != null) {
+                        started[bgStart.callId] = bgStart
+                    } else {
+                        backgroundTaskEnded(part)?.let { end ->
+                            end.callId?.let(endedCalls::add)
+                            end.taskId?.let(endedTasks::add)
+                        }
+                    }
+                    if (created != null && SettledFactsHelpers.isBackgroundPart(part)) stepStarts[part.id] = created
+                    if (msg.info.role == Role.Assistant && SettledFactsHelpers.isTodoPart(part)) latestTodoMsg = msg
+                }
+            }
+            val openBg =
+                started.values.filter { task ->
+                    task.callId !in endedCalls && !(task.taskId != null && task.taskId in endedTasks)
+                }
+            val latestTasks = latestTodoMsg?.let { latestChatTasks(listOf(it)) }
+            return SettledFactsCache(
+                token = settled.token,
+                reading = reading,
+                bg = SettledBgTasks(openBg, endedCalls, endedTasks),
+                latestTasks = latestTasks,
+                stepStarts = stepStarts,
+            )
+        }
+    }
+}
+
+private object SettledFactsHelpers {
+    private val TODO_TOOLS: Set<String> = setOf("todowrite", "todo")
+
+    fun combineBackgroundTasks(
+        settled: SettledBgTasks,
+        liveMessages: List<MessageWithParts>,
+        nowMs: Long,
+    ): List<BackgroundTask> {
+        var started: LinkedHashMap<String, BackgroundTask>? = null
+        var endedCalls: HashSet<String>? = null
+        var endedTasks: HashSet<String>? = null
+        for (msg in liveMessages) {
+            for (part in msg.parts) {
+                val s = backgroundTaskStarted(msg, part)
+                if (s != null) {
+                    (started ?: LinkedHashMap<String, BackgroundTask>().also { started = it })[s.callId] = s
+                    continue
+                }
+                val end = backgroundTaskEnded(part) ?: continue
+                end.callId?.let { (endedCalls ?: HashSet<String>().also { endedCalls = it }).add(it) }
+                end.taskId?.let { (endedTasks ?: HashSet<String>().also { endedTasks = it }).add(it) }
+            }
+        }
+        if (settled.open.isEmpty() && started == null) return emptyList()
+        val merged = LinkedHashMap<String, BackgroundTask>()
+        for (t in settled.open) merged[t.callId] = t
+        started?.let { merged.putAll(it) }
+        val liveCalls = endedCalls
+        val liveTasks = endedTasks
+        return merged.values.filter { task ->
+            val callEnded = task.callId in settled.endedCalls || (liveCalls != null && task.callId in liveCalls)
+            val taskEnded =
+                task.taskId != null &&
+                    (task.taskId in settled.endedTasks || (liveTasks != null && task.taskId in liveTasks))
+            !callEnded && !taskEnded && backgroundTaskBelieved(task, nowMs)
+        }
+    }
+
+    fun isBackgroundStep(step: TurnStep): Boolean =
+        (step.output.metadata?.get("background") as? JsonPrimitive)?.let { !it.isString && it.content == "true" } ==
+            true
+
+    fun isBackgroundPart(part: io.github.eslamasabry.oc.core.model.transcript.Part): Boolean =
+        part.type == PartType.Tool &&
+            (part.tool?.metadata?.get("background") as? JsonPrimitive)?.let { !it.isString && it.content == "true" } ==
+                true
+
+    fun isTodoPart(part: io.github.eslamasabry.oc.core.model.transcript.Part): Boolean =
+        part.type == PartType.Tool && part.toolName in TODO_TOOLS
+
+    fun hasTodoTool(messages: List<MessageWithParts>): Boolean =
+        messages.any { m -> m.info.role == Role.Assistant && m.parts.any(::isTodoPart) }
+
+    fun isSettlePrompt(message: MessageWithParts?): Boolean =
+        message != null &&
+            message.info.role == Role.User &&
+            message.parts.none {
+                it.rawType.startsWith("v2:") ||
+                    it.type == PartType.Compaction ||
+                    it.type == PartType.Notice ||
+                    it.type == PartType.Switch
+            }
+
+    fun isCompactionNotice(message: MessageWithParts): Boolean =
+        message.parts.any {
+            it.type == PartType.Compaction || it.rawType == "v2:compaction" || it.rawType == "compaction"
+        }
+}
+
+/** Incremental context-ring and context-sheet fold over settled messages, matching ContextUsage.kt. */
+private class SettledContextBase(
+    val hasReplies: Boolean,
+    val compacted: Boolean,
+    val tokens: Long?,
+    val limit: Long?,
+    val current: MessageInfo?,
+    val counts: ContextCounters,
+) {
+    fun finish(
+        liveMessages: List<MessageWithParts>,
+        windows: Map<String, Long>,
+        compacting: Boolean,
+    ): ContextUi? {
+        val acc = ContextAcc(hasReplies, compacted, tokens, limit, current, counts.copy())
+        for (m in liveMessages) acc.observe(m, windows)
+        val t = acc.tokens
+        val l = acc.limit
+        if (t == null || l == null || !acc.hasReplies) return null
+        val fraction = t.toDouble() / l.toDouble()
+        val cur = acc.current
+        val sheet =
+            ContextSheetFacts(
+                currentMessageId = cur?.id,
+                providerId = cur?.providerId,
+                modelId = cur?.modelId,
+                tokens = cur?.tokens ?: Tokens(),
+                contextLimit = l.takeIf { it > 0 && cur?.providerId != null && cur.modelId != null },
+                userMessages = acc.counts.userMessages,
+                assistantMessages = acc.counts.assistantMessages,
+                sessionCost = acc.counts.sessionCost,
+                breakdown = acc.counts.breakdown(cur?.tokens?.input ?: 0),
+            )
+        return ContextUi(
+            percent = contextPercent(fraction),
+            level = contextLevel(fraction),
+            sheet = sheet,
+            compacting = compacting,
+        )
+    }
+
+    companion object {
+        fun build(
+            messages: List<MessageWithParts>,
+            settledCount: Int,
+            windows: Map<String, Long>,
+        ): SettledContextBase {
+            val acc = ContextAcc(false, false, null, null, null, ContextCounters())
+            for (i in 0 until settledCount) acc.observe(messages[i], windows)
+            return SettledContextBase(
+                acc.hasReplies,
+                acc.compacted,
+                acc.tokens,
+                acc.limit,
+                acc.current,
+                acc.counts,
+            )
+        }
+    }
+}
+
+private data class ContextCounters(
+    var userMessages: Int = 0,
+    var assistantMessages: Int = 0,
+    var sessionCost: Double = 0.0,
+    var userChars: Long = 0L,
+    var assistantChars: Long = 0L,
+    var toolChars: Long = 0L,
+) {
+    fun breakdown(inputTokens: Long): List<ContextBreakdownSegment> {
+        if (inputTokens <= 0) return emptyList()
+        var user = ceil(userChars / CHARS_PER_TOKEN).toLong()
+        var assistant = ceil(assistantChars / CHARS_PER_TOKEN).toLong()
+        var tool = ceil(toolChars / CHARS_PER_TOKEN).toLong()
+        val estimated = user + assistant + tool
+        if (estimated > inputTokens && estimated > 0) {
+            val scale = inputTokens.toDouble() / estimated.toDouble()
+            user = floor(user * scale).toLong()
+            assistant = floor(assistant * scale).toLong()
+            tool = floor(tool * scale).toLong()
+        }
+        val other = max(0L, inputTokens - user - assistant - tool)
+        return listOf(
+                ContextBreakdownKind.User to user,
+                ContextBreakdownKind.Assistant to assistant,
+                ContextBreakdownKind.Tool to tool,
+                ContextBreakdownKind.Other to other,
+            )
+            .filter { it.second > 0 }
+            .map { (kind, tokens) ->
+                ContextBreakdownSegment(kind, tokens, tokens.toDouble() / inputTokens * PERCENT_SCALE)
+            }
+    }
+}
+
+private class ContextAcc(
+    var hasReplies: Boolean,
+    var compacted: Boolean,
+    var tokens: Long?,
+    var limit: Long?,
+    var current: MessageInfo?,
+    val counts: ContextCounters,
+) {
+    fun observe(message: MessageWithParts, windows: Map<String, Long>) {
+        observeCounts(message)
+        val info = message.info
+        if (info.role == Role.Assistant && info.tokens.total > 0) current = info
+        if (SettledFactsHelpers.isCompactionNotice(message)) {
+            compacted = true
+            return
+        }
+        if (info.role != Role.Assistant || info.tokens.total <= 0) return
+        val window =
+            info.providerId?.let { p ->
+                info.modelId?.let { m -> windows[TurnFeed.windowKey(p, m)] }
+            }
+        val fraction = window?.let { contextFraction(info.tokens.total, it) }
+        if (window == null || fraction == null) {
+            tokens = null
+            limit = null
+            return
+        }
+        hasReplies = true
+        compacted = false
+        tokens = info.tokens.total
+        limit = window
+    }
+
+    private fun observeCounts(message: MessageWithParts) {
+        when (message.info.role) {
+            Role.User -> {
+                counts.userMessages++
+                for (part in message.parts) {
+                    if (part.type == PartType.Text) counts.userChars += part.text.length
+                    if (part.type == PartType.File) counts.userChars += (part.filename ?: part.url ?: "").length
+                }
+            }
+            Role.Assistant -> {
+                counts.assistantMessages++
+                counts.sessionCost += message.info.cost
+                for (part in message.parts) {
+                    if (part.type == PartType.Text || part.type == PartType.Reasoning) {
+                        counts.assistantChars += part.text.length
+                    } else if (part.type == PartType.Tool) {
+                        val state = part.tool ?: continue
+                        val inputText =
+                            if (state.status == ToolStatus.Pending) state.inputRaw ?: ""
+                            else CTX_PRETTY.encodeToString(JsonObject.serializer(), state.input)
+                        counts.toolChars += inputText.length + (state.output?.length ?: 0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+private val CTX_PRETTY: Json = Json {
+    prettyPrint = true
+    prettyPrintIndent = "  "
+}
+
+private const val CHARS_PER_TOKEN: Double = 4.0
+private const val PERCENT_SCALE: Double = 100.0
