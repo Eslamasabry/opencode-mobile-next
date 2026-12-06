@@ -24,8 +24,11 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import io.github.eslamasabry.oc.core.common.AppCoroutineScope
@@ -164,6 +167,7 @@ class PhoneAgentQuestionTest {
     private class Harness(
         val gateway: ScriptedFormGateway,
         val model: ChatFormsModel,
+        val emitForm: (FormSpec) -> Unit,
         val advance: (Long) -> Unit,
         val closeAll: () -> Unit,
     )
@@ -213,6 +217,11 @@ class PhoneAgentQuestionTest {
         return Harness(
             gateway = gateway,
             model = model,
+            emitForm = { next ->
+                gateway.listed = gateway.listed + next
+                appScope.launch { base.events.emit(GatewayEvent.FormCreated(next)) }
+                dispatcher.scheduler.runCurrent()
+            },
             advance = { ms ->
                 dispatcher.scheduler.advanceTimeBy(ms)
                 dispatcher.scheduler.runCurrent()
@@ -225,9 +234,9 @@ class PhoneAgentQuestionTest {
         )
     }
 
-    private fun KitUiTest.mount(model: ChatFormsModel) {
+    private fun KitUiTest.mount(model: ChatFormsModel, density: Float = DENSITY, fontScale: Float = 1f) {
         setContent {
-            CompositionLocalProvider(LocalDensity provides Density(DENSITY)) {
+            CompositionLocalProvider(LocalDensity provides Density(density = density, fontScale = fontScale)) {
                 KitTheme(
                     appearance =
                         KitAppearance(mode = AppearanceMode.Dark, style = Style.Solid, motion = MotionLevel.Off),
@@ -256,6 +265,7 @@ class PhoneAgentQuestionTest {
     }
 
     private fun KitUiTest.picture(name: String) {
+        onAllNodes(isRoot()).onFirst().performMouseInput { moveTo(percentOffset(.995f, .02f)) }
         waitForIdle()
         val image = onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage()
         ImageIO.write(image, "png", File(out, "$name.png"))
@@ -337,14 +347,19 @@ class PhoneAgentQuestionTest {
                 pause()
                 onNodeWithText(Q1_PROMPT).assertIsDisplayed()
                 onNodeWithText(Q1_REC).assertIsSelected()
+                onNode(hasTestTag("kit-row-check"), useUnmergedTree = true).assertIsDisplayed()
+                picture("phone-question-1-picked")
                 onNodeWithText("Next").assertIsEnabled().performClick()
                 pause()
                 onNodeWithText(Q2_PROMPT).assertIsDisplayed()
 
                 onNodeWithText("Something else").performClick()
                 pause()
+                onNode(hasTestTag("kit-row-check"), useUnmergedTree = true).assertIsDisplayed()
+                onNodeWithText("Enter an answer.").assertIsDisplayed()
+                onAllNodesWithText(MARKED_INVALID).assertCountEquals(0)
                 val ownField = onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("kit-form-ui_glitches-own")))
-                ownField.performTextReplacement("   ")
+                ownField.performScrollTo().performTextReplacement("   ")
                 pause()
                 onNodeWithText("Send answers").assertIsNotEnabled()
 
@@ -378,14 +393,194 @@ class PhoneAgentQuestionTest {
     ) {
         onNodeWithText(shownPrompt).assertIsDisplayed()
         onAllNodesWithText(hiddenPrompt).assertCountEquals(0)
+        onAllNodesWithText("Find and fix a bug").assertCountEquals(0)
         onNodeWithText(progress).assertIsDisplayed()
+        onNodeWithText("Choose at least one answer.").assertIsDisplayed()
+        onAllNodesWithText(MARKED_INVALID).assertCountEquals(0)
         onNodeWithText(recommendedChoice).assertIsDisplayed().assertIsNotSelected()
         onNodeWithText(otherChoice).assertIsDisplayed().assertIsNotSelected()
+        onAllNodes(hasTestTag("kit-row-check"), useUnmergedTree = true).assertCountEquals(0)
         onNodeWithText("Recommended").assertIsDisplayed()
         onNodeWithText("Something else").assertIsDisplayed()
         val recTop = onNodeWithText(recommendedChoice).getUnclippedBoundsInRoot().top
         val otherTop = onNodeWithText(otherChoice).getUnclippedBoundsInRoot().top
         assertTrue(recTop < otherTop, "recommended choice must sit above other choices")
+    }
+
+    @Test
+    fun `B-CHAT-072 advancing to the next question resets scroll position to the top`() =
+        kitUiTest(WIDTH, HEIGHT) {
+            val options = (1..12).joinToString(",") { i -> """{"value":"opt_$i","label":"Option $i"}""" }
+            val form =
+                FormSpec(
+                    id = FormId("frm_scroll_reset"),
+                    sessionId = ref.sessionId,
+                    title = "Long choice list",
+                    metadata = JsonObject(mapOf("kind" to JsonPrimitive("question"))),
+                    fields =
+                        listOf(
+                            field(
+                                """{"key":"first","type":"string","required":true,""" +
+                                    """"title":"Pick first","options":[$options]}""",
+                            ),
+                            field(
+                                """
+                                {"key":"second","type":"string","required":true,"title":"Pick second",
+                                 "options":[
+                                   {"value":"a","label":"Follow-up alpha"},
+                                   {"value":"b","label":"Follow-up beta"}
+                                 ]}
+                                """,
+                            ),
+                        ).toImmutableList(),
+                )
+            val h = harness(form)
+            try {
+                mount(h.model)
+                pause()
+                onNodeWithText("Answer").performClick()
+                pause()
+                val firstTop = onNodeWithText("Option 1").getUnclippedBoundsInRoot().top
+                onNodeWithText("Option 12").performScrollTo()
+                pause()
+                val scrolledTop = onNodeWithText("Option 1").getUnclippedBoundsInRoot().top
+                assertTrue(scrolledTop < firstTop, "first question must scroll before advancing")
+                onNodeWithText("Option 12").performClick()
+                pause()
+                onNodeWithText("Pick second").assertIsDisplayed()
+                val nextFirstTop = onNodeWithText("Follow-up alpha").getUnclippedBoundsInRoot().top
+                assertTrue(
+                    kotlin.math.abs(nextFirstTop.value - firstTop.value) < 8f,
+                    "second question must start at the top of the list (expected ~$firstTop, got $nextFirstTop)",
+                )
+            } finally {
+                h.closeAll()
+            }
+        }
+
+    @Test
+    fun `B-CHAT-072 dismissing and reopening keeps answers and returns to question 1`() =
+        kitUiTest(WIDTH, HEIGHT) {
+            val h = harness(bundledPhoneQuestion())
+            try {
+                mount(h.model)
+                pause()
+                onNodeWithText("Answer").performClick()
+                pause()
+                onNodeWithText(Q1_REC).performClick()
+                pause()
+                onNodeWithText(Q2_PROMPT).assertIsDisplayed()
+
+                onNodeWithContentDescription("Close").performClick()
+                pause()
+                onNodeWithText("Answer").assertIsDisplayed().performClick()
+                pause()
+                onNodeWithText(Q1_PROMPT).assertIsDisplayed()
+                onNodeWithText("Question 1 of 2").assertIsDisplayed()
+                onNodeWithText(Q1_REC).assertIsSelected()
+                onNode(hasTestTag("kit-row-check"), useUnmergedTree = true).assertIsDisplayed()
+                onNodeWithText("Next").assertIsEnabled()
+            } finally {
+                h.closeAll()
+            }
+        }
+
+    @Test
+    fun `B-CHAT-072 second question arriving while one is open waits behind it without taking over`() =
+        kitUiTest(WIDTH, HEIGHT) {
+            val second =
+                FormSpec(
+                    id = FormId("frm_phone_q2"),
+                    sessionId = ref.sessionId,
+                    title = "Follow-up task",
+                    metadata = JsonObject(mapOf("kind" to JsonPrimitive("question"))),
+                    fields =
+                        listOf(
+                            field(
+                                """
+                                {"key":"suite","type":"string","required":true,"title":"Which check should run?",
+                                 "options":[{"value":"unit","label":"Unit tests"}]}
+                                """,
+                            ),
+                        ).toImmutableList(),
+                )
+            val h = harness(bundledPhoneQuestion())
+            try {
+                mount(h.model)
+                pause()
+                onNodeWithText("Answer").performClick()
+                pause()
+                onNodeWithText(Q1_REC).performClick()
+                pause()
+
+                h.emitForm(second)
+                pause()
+                onNodeWithText(Q2_PROMPT).assertIsDisplayed()
+                onNodeWithText("Question 2 of 2").assertIsDisplayed()
+                onAllNodesWithText("Which check should run?").assertCountEquals(0)
+
+                onNodeWithText(Q2_REC).performClick()
+                pause()
+                onNodeWithText("Send answers").assertIsEnabled().performClick()
+                pause()
+                h.advance(4_000)
+                pause()
+
+                val (_, firstId, firstAnswer) = h.gateway.replies.single()
+                assertEquals(FormId("frm_phone_q1"), firstId)
+                assertEquals<Map<String, JsonElement>>(
+                    mapOf(
+                        "playback_issues" to JsonPrimitive("choppy_stuttering"),
+                        "ui_glitches" to JsonPrimitive("laggy_scrolling"),
+                    ),
+                    firstAnswer.values,
+                )
+                onNodeWithText("Follow-up task").assertIsDisplayed()
+                onNodeWithText("Answer").assertIsDisplayed()
+            } finally {
+                h.closeAll()
+            }
+        }
+
+    @Test
+    fun `B-CHAT-072 phone question renders at text 1_3 and on owner phone 438dp text 0_85`() {
+        kitUiTest(WIDTH, HEIGHT) {
+            val h = harness(bundledPhoneQuestion())
+            try {
+                mount(h.model, density = DENSITY, fontScale = LARGE_TEXT_SCALE)
+                pause()
+                onNodeWithText("Answer").performClick()
+                pause()
+                onNodeWithText(Q1_PROMPT).assertIsDisplayed()
+                onNodeWithText("Question 1 of 2").assertIsDisplayed()
+                onNodeWithText("Decline this request").assertIsDisplayed()
+                onNodeWithText("Next").assertIsDisplayed()
+                picture("phone-question-1-text13")
+            } finally {
+                h.closeAll()
+            }
+        }
+        kitUiTest(OWNER_WIDTH, OWNER_HEIGHT) {
+            val h = harness(bundledPhoneQuestion())
+            try {
+                mount(h.model, density = OWNER_DENSITY, fontScale = OWNER_FONT_SCALE)
+                pause()
+                onNodeWithText("Answer").performClick()
+                pause()
+                onNodeWithText(Q1_REC).performClick()
+                pause()
+                onNodeWithText(Q2_PROMPT).assertIsDisplayed()
+                onNodeWithText("Question 2 of 2").assertIsDisplayed()
+                picture("owner-phone")
+
+                onNodeWithText("Back").performClick()
+                pause()
+                onNode(hasTestTag("kit-row-check"), useUnmergedTree = true).assertIsDisplayed()
+                picture("owner-phone-picked")
+            } finally {
+                h.closeAll()
+            }
+        }
     }
 
     @Test
@@ -464,7 +659,13 @@ class PhoneAgentQuestionTest {
         const val WIDTH = 945 // 360 dp
         const val HEIGHT = 2100 // 800 dp
         const val DENSITY = 2.625f
+        const val LARGE_TEXT_SCALE = 1.3f
+        const val OWNER_WIDTH = 876 // 438 dp
+        const val OWNER_HEIGHT = 1900 // 950 dp
+        const val OWNER_DENSITY = 2.0f
+        const val OWNER_FONT_SCALE = 0.85f
         const val STEP_PAUSE_MS = 1_100L
+        const val MARKED_INVALID = "Check the marked answers before sending."
         const val Q1_PROMPT = "What playback issues are you seeing?"
         const val Q1_REC = "Choppy or stuttering motion (dropped frames)"
         const val Q1_OTHER = "Frequent buffering pauses or stream freezes"
