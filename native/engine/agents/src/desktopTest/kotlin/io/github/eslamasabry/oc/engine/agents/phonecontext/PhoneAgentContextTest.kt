@@ -69,4 +69,23 @@ class PhoneAgentContextTest {
         assertTrue(text.startsWith("More rules.\n\n${PhoneAgentContext.BEGIN}"))
         assertEquals(1, count(text))
     }
+
+    @Test
+    fun `B-LINUX-116 phone context tells the agent to ask through the native question tool`() {
+        val global = file(PhoneAgentContext.files.last())
+        global.parentFile.mkdirs()
+        global.writeText("# Person notes\n\nKeep answers brief.\n")
+        runScript(PhoneAgentContext.builtinScript)
+        runScript(PhoneAgentContext.builtinScript)
+        for (path in PhoneAgentContext.files) {
+            val text = file(path).readText()
+            assertEquals(1, count(text), "repeated starts keep one managed block")
+            assertTrue("`question` tool" in text, "must name the native question tool")
+            assertTrue("numbered" in text, "must warn against plain numbered choices")
+            assertTrue("own-words" in text, "must require an own-words option")
+            assertTrue("(Recommended)" in text, "must instruct putting and marking the recommendation first")
+            assertTrue("one question at a time" in text, "must instruct waiting for each answer")
+        }
+        assertTrue(global.readText().startsWith("# Person notes\n\nKeep answers brief.\n\n"))
+    }
 }
