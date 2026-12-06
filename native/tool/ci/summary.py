@@ -14,6 +14,8 @@ Always real, never noise:
   * a selected module that produced no test results;
   * a failing test in a gate module (HARD_MODULES) or a drift / Konsist / detekt / lint class (HARD_CLASS), whatever
     the lists or the base say.
+A custom-tasks run whose Gradle job failed only because of known-noise failing tests reads PASS; no report, a
+compile/task failure or a new failing test stays FAIL.
 A known_failures.txt line that excuses nothing in a run whose module ran is printed as `STALE KNOWN-FAILURE LINE: <line>` (delete it).
 Noise (does not fail): an individual failing test class that also fails in the base reports, matches
 tool/ci/known_failures.txt (one test "<module> :: <class> > <test>", exact; or fnmatch on "<module> :: <class>") or is listed in tool/ci/quarantine.txt. Only test-report
@@ -132,6 +134,9 @@ apk = (load('apk.json', reports) or [{}])[0]
 record = (load('record.json', reports) or [{}])[0]
 android = (load('android-unit.json', reports) or [{}])[0]
 detekt = (load('detekt.json', reports) or [{}])[0]
+custom_noise_only = lane == 'custom tasks' and any(
+    s.get('name') == 'custom' and s.get('failures') and not s.get('real_failures') for s in shards
+)
 
 
 def mark(result):
@@ -153,7 +158,8 @@ if env('RESULT_RECORD') not in (None, '', 'skipped'):
 if env('RESULT_APK') not in (None, '', 'skipped'):
     rows.append(('apk', mark(env('RESULT_APK')) + (f' - artifact `{apk["artifact"]}`: {apk["file"]} ({apk["mb"]} MB)' if apk.get('file') else '')))
 if env('RESULT_CUSTOM') not in (None, '', 'skipped'):
-    rows.append(('custom tasks', mark(env('RESULT_CUSTOM'))))
+    custom_row = 'tests failed, all known noise' if custom_noise_only and not new else mark(env('RESULT_CUSTOM'))
+    rows.append(('custom tasks', custom_row))
 if env('RESULT_ANDROID_UNIT') not in (None, '', 'skipped'):
     rows.append(('android unit tests', mark(env('RESULT_ANDROID_UNIT')) + (f' ({android.get("tests", 0)} run, {len(android.get("failing", []))} failing)' if android else '')))
 
@@ -274,6 +280,8 @@ if lane == 'candidate' and guards_skipped:
 if security_required and security_bad:
     reasons.append("security suite has failing or skipped assertions")
 for key, label, rep in (('RESULT_COMPILE', 'compile', compile_), ('RESULT_APK', 'apk', apk), ('RESULT_RECORD', 'goldens', record), ('RESULT_CUSTOM', 'custom tasks', custom)):
+    if label == 'custom tasks' and custom_noise_only:
+        continue
     if env(key) in ('failure', 'cancelled') or rep.get('failed'):
         reasons.append(f'{label} job failed')
 if detekt:
