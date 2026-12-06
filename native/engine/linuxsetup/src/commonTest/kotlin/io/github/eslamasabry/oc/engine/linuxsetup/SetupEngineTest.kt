@@ -191,6 +191,47 @@ class SetupEngineTest {
         assertTrue(host.started.isEmpty())
     }
 
+    // ---- B-SETUP-JOIN: a second start while a job runs ------------------------------------------------------------
+
+    /** setup.json of a job the runner's worker runs now. */
+    private val runningJob =
+        """{"jobId":"setup-live","state":"running","current":"opencode","order":["linux","opencode"],
+        "components":{"linux":{"state":"done","weight":25},"opencode":{"state":"running","weight":240}},
+        "startedAt":1790196784379,"updatedAt":1790196840162,"logTail":"==> Unpacking OpenCode\n","params":{}}"""
+
+    /** Everything a person can read from a published progress: the log, the words of each problem, its Details text. */
+    private fun visibleText(progress: SetupProgress): String {
+        val problems = listOfNotNull(progress.error) + progress.components.mapNotNull { it.error }
+        val words = problems.map { SetupProblemWordsEn.of(it) }
+        val details = problems.filterIsInstance<SetupProblem.StartFailed>().map { it.details }
+        return (listOf(progress.logTail) + words + details).joinToString("\n")
+    }
+
+    @Test
+    fun `B-SETUP-JOIN-003 run while the host already runs a job joins it and returns no refusal`() = runTest {
+        val engine = engine()
+        host.runnerJobId = "setup-live"
+        host.runnerJob = runningJob
+        // This engine's read landed before the runner registered the job (two owners, one runner).
+        host.job = null
+        assertNull(engine.run(setOf("python")))
+        assertEquals(SetupState.Running, engine.progress.value.state, "the running job is followed")
+        assertEquals("setup-live", engine.progress.value.jobId, "the live job's id, never a new one")
+        assertTrue(host.started.isEmpty(), "no second job was handed to the runner")
+    }
+
+    @Test
+    fun `B-SETUP-JOIN-004 a refusal never puts a class name in user-visible text`() = runTest {
+        val engine = engine()
+        host.runnerJobId = "setup-live"
+        host.runnerJob = runningJob
+        host.job = null
+        engine.run(setOf("python"))
+        val shown = visibleText(engine.progress.value)
+        assertFalse(shown.contains("Exception"), "no exception class reaches the person: $shown")
+        assertEquals(SetupState.Running, engine.progress.value.state)
+    }
+
     // ---- B-SEC-170: setup params ----------------------------------------------------------------------------------
 
     @Test

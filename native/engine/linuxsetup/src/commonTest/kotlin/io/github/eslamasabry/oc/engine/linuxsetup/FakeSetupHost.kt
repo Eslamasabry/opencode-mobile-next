@@ -20,6 +20,13 @@ internal class FakeSetupHost : SetupLinuxHost {
     val startedParams = mutableListOf<Map<String, Map<String, String>>>()
     val statusReads = mutableListOf<String>()
 
+    /**
+     * The job the runner's worker runs now, and its setup.json. A read of [job] may still miss it: the app has
+     * more than one owner over the one runner, so a read can land before the runner registered the job.
+     */
+    var runnerJobId: String? = null
+    var runnerJob: String? = null
+
     override suspend fun status(): HostReply<SetupLinuxStatus> =
         statusRefusal ?: HostReply.Ok(SetupLinuxStatus(installed = installed))
 
@@ -50,9 +57,21 @@ internal class FakeSetupHost : SetupLinuxHost {
         params: Map<String, Map<String, String>>,
         texts: SetupNotificationTexts,
     ): HostReply<Unit> {
+        val live = runnerJobId
+        if (live != null && live != jobId) {
+            // The runner refuses a second job id while its worker runs, and answers the live job to the next read.
+            job = runnerJob
+            return HostReply.Refused(RUNNING_REFUSAL)
+        }
         started.add(jobId to components)
         startedParams.add(params)
+        runnerJobId = jobId
         return HostReply.Ok(Unit)
+    }
+
+    companion object {
+        /** What the Android wiring answers today when the runner refuses: the exception's class name. */
+        const val RUNNING_REFUSAL: String = "IllegalStateException"
     }
 }
 

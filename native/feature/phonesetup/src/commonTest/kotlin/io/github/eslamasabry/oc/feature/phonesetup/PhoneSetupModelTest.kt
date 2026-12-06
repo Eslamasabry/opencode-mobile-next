@@ -260,4 +260,40 @@ class PhoneSetupModelTest {
         settle()
         assertEquals(1, rig.jobs.cancels)
     }
+
+    @Test
+    fun `B-SETUP-JOIN-001 a start while a setup job runs joins it, no second engine run, no error shown`() = runTest {
+        val rig = Rig(this, roomy)
+        rig.host.nextAfterStart = job("running", "opencode", c("linux", "done") + "," + c("opencode", "running"))
+        val model = rig.model(backgroundScope)
+        settle()
+        model.setUp()
+        settle()
+        assertEquals(1, rig.host.started.size)
+        assertEquals(SetupState.Running, model.state.value.progress?.state)
+        model.setUp()
+        model.continueSetup()
+        settle()
+        assertEquals(1, rig.host.started.size, "a second start while running starts no second job")
+        val progress = assertNotNull(model.state.value.progress)
+        assertEquals(SetupState.Running, progress.state)
+        assertNull(progress.error, "no error is shown while joining a running job")
+        assertFalse(model.state.value.details?.text.orEmpty().contains("Exception"))
+    }
+
+    @Test
+    fun `B-SETUP-JOIN-002 no entry point starts a setup by itself while a job runs`() = runTest {
+        val rig = Rig(this, roomy)
+        rig.host.nextAfterStart = job("running", "opencode", c("linux", "done") + "," + c("opencode", "running"))
+        val first = rig.model(backgroundScope)
+        settle()
+        first.setUp()
+        settle()
+        assertEquals(1, rig.host.started.size)
+        val reopened = rig.model(backgroundScope)
+        settle()
+        assertEquals(1, rig.host.started.size, "reopening over a running job starts no second run")
+        assertEquals(SetupState.Running, reopened.state.value.progress?.state)
+        assertNull(reopened.state.value.progress?.error)
+    }
 }
