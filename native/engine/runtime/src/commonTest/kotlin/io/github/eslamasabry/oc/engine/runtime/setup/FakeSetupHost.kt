@@ -83,18 +83,24 @@ class FakeSetupHost(var installed: Boolean = true) : SetupJobHost {
         return SetupCheckRun(0, out.toString()).ok()
     }
 
-    override suspend fun startSetup(job: SetupJobStart): Outcome<Unit> {
-        startError?.let { return it.failed() }
+    private fun runningConflict(job: SetupJobStart): Outcome<Unit>? {
         val active = this.job
-        if (active != null && active["state"] == "running" && active["jobId"] != job.jobId) {
-            if (refuseSecondWhileRunning) {
-                return Failure.Runtime(
+        val runningOther = active != null && active["state"] == "running" && active["jobId"] != job.jobId
+        return when {
+            !runningOther -> null
+            refuseSecondWhileRunning ->
+                Failure.Runtime(
                     RuntimeProblem.Generic,
                     Redacted.shape(IllegalStateException("A setup job is already running")),
                 ).failed()
-            }
-            if (joinSecondWhileRunning) return Unit.ok()
+            joinSecondWhileRunning -> Unit.ok()
+            else -> null
         }
+    }
+
+    override suspend fun startSetup(job: SetupJobStart): Outcome<Unit> {
+        val early = startError?.failed() ?: runningConflict(job)
+        if (early != null) return early
         started += job
         this.job = mutableMapOf(
             "jobId" to job.jobId,

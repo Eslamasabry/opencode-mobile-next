@@ -602,13 +602,15 @@ public class SetupEngine(
     }
 
     private fun shouldIgnoreStale(current: SetupJobRecord): Boolean {
-        if (startingJobId == null || current.jobId == startingJobId) return false
-        if (handedOver == startingJobId && current.state == "running") {
+        val starting = startingJobId
+        val ignore = starting != null && current.jobId != starting
+        return if (ignore && handedOver == starting && current.state == "running") {
             startingJobId = null
             handedOver = current.jobId
-            return false
+            false
+        } else {
+            ignore
         }
-        return true
     }
 
     private suspend fun refresh() {
