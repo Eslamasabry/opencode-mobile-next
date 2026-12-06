@@ -329,6 +329,11 @@ class NativeAgentSetupJobs(
             runningJob: () -> RunningAgentJob?,
             startRunner: (jobId: String) -> Unit,
         ): Outcome<Unit> {
+            val active = runningJob()?.takeIf { it.state == "running" }
+            if (isRunning() || active != null) {
+                val sameAgent = active != null && active.agentOwner == owner.raw && active.agentId == agent.raw
+                return if (sameAgent) Outcome.Ok(Unit) else Outcome.Failed(Failure.Runtime(RuntimeProblem.SlotBusy))
+            }
             startRunner("agent-${UUID.randomUUID()}")
             return Outcome.Ok(Unit)
         }

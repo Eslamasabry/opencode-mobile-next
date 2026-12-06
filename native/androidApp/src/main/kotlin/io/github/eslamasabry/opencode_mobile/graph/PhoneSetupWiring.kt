@@ -463,7 +463,8 @@ internal class RunnerSetupHost internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                HostReply.Refused(e::class.simpleName ?: "status")
+                log { "setupStatus failed: ${e::class.simpleName ?: "Exception"}" }
+                HostReply.Refused(ops.loadWords().statusRefused)
             }
         }
 
@@ -502,7 +503,8 @@ internal class RunnerSetupHost internal constructor(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    HostReply.Refused(e::class.simpleName ?: "start")
+                    log { "startSetup failed: ${e::class.simpleName ?: "Exception"}" }
+                    HostReply.Refused(words.startRefused)
                 }
             }
         } finally {
