@@ -75,302 +75,6 @@ import kotlinx.serialization.json.JsonPrimitive
 class LongReplyWorkTest {
     private val sid = Ref.sessionId.raw
 
-    private object FixedClock : Clock {
-        override fun now(): Instant = Instant.fromEpochMilliseconds(1_762_600_000_000L)
-    }
-
-    private class FeedChatWorld(
-        override val turnFeed: MutableStateFlow<TurnFeed>,
-        private val withdrawn: Set<String> = emptySet(),
-        private val runtime: String? = null,
-    ) : FakeChatWorld(), TurnFeedSource {
-        override fun withdrawnPrompts(): Set<String> = withdrawn
-
-        override fun runtimeId(): String? = runtime
-    }
-
-    private class PhoneAgentOutside : ChatOutside {
-        override fun mask(text: String): String = text
-
-        override fun copy(text: String): Boolean = true
-
-        override fun share(text: String): Boolean = true
-
-        override fun checkLink(url: String): LinkCheck = LinkCheck.Refused
-
-        override fun openLink(url: String): Boolean = false
-
-        override fun phoneAgentOwner(ref: ConversationRef): ProfileId = ProfileId("phone-owner")
-
-        override fun agentsSetUp(owner: ProfileId): Set<String> = emptySet()
-    }
-
-    private class SettledFixture(
-        val messages: List<MessageWithParts>,
-        val rows: PersistentList<TranscriptRow>,
-        val positions: PersistentMap<String, Int>,
-        val search: PersistentList<SearchText>,
-    )
-
-    private fun settledFixture(turns: Int): SettledFixture {
-        val messages = ArrayList<MessageWithParts>(turns * 2)
-        val rows = ArrayList<TranscriptRow>(turns * 5)
-        val search = ArrayList<SearchText>(turns)
-        for (i in 0 until turns) appendSettledTurn(i, messages, rows, search)
-        val persistentRows = rows.toPersistentList()
-        val positions = persistentRows.mapIndexed { idx, row -> row.key to idx }.toMap().toPersistentMap()
-        return SettledFixture(messages, persistentRows, positions, search.toPersistentList())
-    }
-
-    private fun appendSettledTurn(
-        i: Int,
-        messages: MutableList<MessageWithParts>,
-        rows: MutableList<TranscriptRow>,
-        search: MutableList<SearchText>,
-    ) {
-        val u = "u$i"
-        val a = "a$i"
-        val t = 1_000L + i * 10L
-        val hit = i % 10 == 0
-        val model = if (i % 25 == 0) "opus-4" else "sonnet-4"
-        val reason =
-            when {
-                i % 20 == 0 -> LIMIT_ERROR
-                i % 20 == 10 -> SIGN_IN_ERROR
-                else -> null
-            }
-        val qText = if (hit) "Question $i about $QUERY" else "Question $i about the build"
-        val aText = if (hit) "Answer $i mentions $QUERY." else "Answer $i: build passes."
-        val toolSearch = if (hit) "read src/File$i.kt $QUERY" else "read src/File$i.kt"
-        messages +=
-            MessageWithParts(
-                MessageInfo(u, sid, Role.User, time = MsgTime(t, null)),
-                listOf(Part("q$i", u, sid, PartType.Text, "text", text = qText, ended = true)).toImmutableList(),
-            )
-        messages +=
-            MessageWithParts(
-                MessageInfo(
-                    a,
-                    sid,
-                    Role.Assistant,
-                    providerId = "anthropic",
-                    modelId = model,
-                    time = MsgTime(t + 1, t + 5),
-                    finish = "stop",
-                    errorText = reason,
-                ),
-                listOf(
-                    Part("r$i", a, sid, PartType.Reasoning, "reasoning", text = "Thinking $i.", ended = true),
-                    settledReadPart(i, a, t),
-                    Part("t$i", a, sid, PartType.Text, "text", text = aText, ended = true),
-                ).toImmutableList(),
-            )
-        rows += PromptRow("prompt:$u", u, qText, createdMs = t)
-        rows += ThoughtRow("thought:$a/r$i", u, "Thinking $i.")
-        rows += WorkLineRow("work:$u", u, calls = 1, failed = 0, state = WorkState.Done)
-        rows += BlockRow("b:$a/t$i:0", u, RowKind.Prose, "t$i", 0, aText, false, false, Origin.Loaded)
-        rows +=
-            FooterRow(
-                "footer:$u",
-                u,
-                failed = reason != null,
-                reason = reason,
-                createdMs = t + 5,
-                providerId = "anthropic",
-                modelId = model,
-            )
-        search += SearchText("work:$u", "$a/tool$i", toolSearch)
-    }
-
-    private fun settledReadPart(i: Int, messageId: String, t: Long): Part =
-        Part(
-            "tool$i",
-            messageId,
-            sid,
-            PartType.Tool,
-            "tool",
-            callId = "call-$i",
-            toolName = "read",
-            tool =
-                ToolState(
-                    ToolStatus.Completed,
-                    input = JsonObject(mapOf("filePath" to JsonPrimitive("src/File$i.kt"))),
-                    startedAtMs = t + 2,
-                    completedAtMs = t + 3,
-                ),
-            ended = true,
-        )
-
-    private fun startLiveKeeper(settled: SettledFixture): TurnFeedKeeper {
-        val keeper = TurnFeedKeeper(sid)
-        keeper.history(settled.messages, newest = true)
-        keeper.event(
-            GatewayEvent.MessageUpserted(
-                MessageInfo("live", sid, Role.User, time = MsgTime(LIVE_AT, null))
-            ),
-            LIVE_AT,
-        )
-        keeper.event(
-            GatewayEvent.PartUpserted(
-                Part("live-q", "live", sid, PartType.Text, "text", text = "Live prompt about $QUERY", ended = true)
-            ),
-            LIVE_AT,
-        )
-        keeper.event(GatewayEvent.RunStarted(SessionId(sid)), LIVE_AT)
-        val liveA1 =
-            MessageInfo(
-                "live-a1",
-                sid,
-                Role.Assistant,
-                providerId = "anthropic",
-                modelId = "sonnet-4",
-                time = MsgTime(LIVE_AT + 1, null),
-            )
-        keeper.event(GatewayEvent.MessageUpserted(liveA1), LIVE_AT + 1)
-        keeper.event(
-            GatewayEvent.PartUpserted(liveToolPart(0)),
-            LIVE_AT + 2,
-        )
-        keeper.event(
-            GatewayEvent.PartUpserted(
-                Part("live-t1", "live-a1", sid, PartType.Text, "text", text = liveText(0), ended = false)
-            ),
-            LIVE_AT + 3,
-        )
-        val liveA2 =
-            MessageInfo(
-                "live-a2",
-                sid,
-                Role.Assistant,
-                providerId = "anthropic",
-                modelId = "sonnet-4",
-                time = MsgTime(LIVE_AT + 4, null),
-            )
-        keeper.event(GatewayEvent.MessageUpserted(liveA2), LIVE_AT + 4)
-        keeper.event(
-            GatewayEvent.PartUpserted(
-                Part("live-t2", "live-a2", sid, PartType.Text, "text", text = SURVIVING_TEXT, ended = false)
-            ),
-            LIVE_AT + 5,
-        )
-        return keeper
-    }
-
-    private fun liveToolPart(step: Int): Part =
-        Part(
-            "live-tool",
-            "live-a1",
-            sid,
-            PartType.Tool,
-            "tool",
-            callId = "call-live",
-            toolName = "read",
-            tool =
-                ToolState(
-                    ToolStatus.Running,
-                    input = JsonObject(mapOf("filePath" to JsonPrimitive("src/Live$step.kt"))),
-                    startedAtMs = LIVE_AT + 2,
-                ),
-            ended = false,
-        )
-
-    private fun applyLiveStep(keeper: TurnFeedKeeper, step: Int) {
-        val at = LIVE_AT + 100L + step
-        keeper.event(GatewayEvent.PartUpserted(liveToolPart(step)), at)
-        keeper.event(
-            GatewayEvent.PartUpserted(
-                Part("live-t1", "live-a1", sid, PartType.Text, "text", text = liveText(step), ended = false)
-            ),
-            at,
-        )
-    }
-
-    private fun extraChunksFor(step: Int): Int =
-        when (step % 6) {
-            2, 4 -> 1
-            3 -> 2
-            else -> 0
-        }
-
-    private fun liveText(step: Int): String = "Live reply step $step"
-
-    private fun buildTranscript(
-        fixture: SettledFixture,
-        countedSettled: PersistentList<TranscriptRow>,
-        step: Int,
-        rowCounter: WorkCounter,
-        searchCounter: WorkCounter,
-    ): TranscriptState {
-        val extra = extraChunksFor(step)
-        val liveRows = ArrayList<TranscriptRow>(4 + extra)
-        liveRows += PromptRow("prompt:live", "live", "Live prompt about $QUERY", createdMs = LIVE_AT)
-        liveRows += WorkLineRow("work:live", "live", calls = 1, failed = 0, state = WorkState.Running)
-        liveRows +=
-            BlockRow(
-                "b:live-a1/live-t1:0",
-                "live",
-                RowKind.Prose,
-                "live-t1",
-                0,
-                liveText(step),
-                live = extra == 0,
-                open = false,
-                origin = Origin.Streamed,
-                continues = extra > 0,
-            )
-        for (c in 1..extra) {
-            liveRows +=
-                BlockRow(
-                    "b:live-a1/live-t1:${c * 100}",
-                    "live",
-                    RowKind.Prose,
-                    "live-t1",
-                    c * 100,
-                    "Chunk $c at step $step",
-                    live = c == extra,
-                    open = false,
-                    origin = Origin.Streamed,
-                    continued = true,
-                    continues = c < extra,
-                )
-        }
-        liveRows +=
-            BlockRow(
-                SURVIVING_KEY,
-                "live",
-                RowKind.Prose,
-                "live-t2",
-                0,
-                SURVIVING_TEXT,
-                live = false,
-                open = false,
-                origin = Origin.Streamed,
-            )
-        val allRows = fixture.rows.addAll(liveRows)
-        var pos = fixture.positions
-        val base = fixture.rows.size
-        liveRows.forEachIndexed { idx, row -> pos = pos.put(row.key, base + idx) }
-        val allSearch = fixture.search.add(SearchText("work:live", "live-a1/live-tool", "read src/Live$step.kt $QUERY"))
-        return TranscriptState(
-            revision = step.toLong() + 1L,
-            rows = NewestFirst(CountingPersistentList(allRows, rowCounter), countedSettled),
-            positions = pos,
-            run = RunFacts(busy = true),
-            searchText = CountingImmutableList(allSearch, searchCounter),
-        )
-    }
-
-    private fun countedFeed(feed: TurnFeed, turnCounter: WorkCounter, msgCounter: WorkCounter): TurnFeed {
-        val snap = feed.ledger
-        val wrapped =
-            LedgerSnapshot(
-                snap.version,
-                CountingList(snap.messages, msgCounter),
-                CountingList(snap.turns, turnCounter),
-            )
-        return feed.copy(ledger = wrapped)
-    }
-
     @Test
     fun `B-CHAT-096 TurnFactsPresenter reading work does not grow with settled history`() {
         val shortCosts = runTurnFacts(SHORT_TURNS, null)
@@ -841,7 +545,7 @@ class LongReplyWorkTest {
         return actual
     }
 
-    private companion object {
+    internal companion object {
         const val SHORT_TURNS = 20
         const val LONG_TURNS = 1_000
         const val UPDATES = 120
@@ -854,6 +558,326 @@ class LongReplyWorkTest {
                 "requests per day. (429)"
         const val SIGN_IN_ERROR = "OAuth session expired and could not be refreshed"
     }
+}
+
+private object FixedClock : Clock {
+    override fun now(): Instant = Instant.fromEpochMilliseconds(1_762_600_000_000L)
+}
+
+private class FeedChatWorld(
+    override val turnFeed: MutableStateFlow<TurnFeed>,
+    private val withdrawn: Set<String> = emptySet(),
+    private val runtime: String? = null,
+) : FakeChatWorld(), TurnFeedSource {
+    override fun withdrawnPrompts(): Set<String> = withdrawn
+
+    override fun runtimeId(): String? = runtime
+}
+
+private class PhoneAgentOutside : ChatOutside {
+    override fun mask(text: String): String = text
+
+    override fun copy(text: String): Boolean = true
+
+    override fun share(text: String): Boolean = true
+
+    override fun checkLink(url: String): LinkCheck = LinkCheck.Refused
+
+    override fun openLink(url: String): Boolean = false
+
+    override fun phoneAgentOwner(ref: ConversationRef): ProfileId = ProfileId("phone-owner")
+
+    override fun agentsSetUp(owner: ProfileId): Set<String> = emptySet()
+}
+
+private class SettledFixture(
+    val messages: List<MessageWithParts>,
+    val rows: PersistentList<TranscriptRow>,
+    val positions: PersistentMap<String, Int>,
+    val search: PersistentList<SearchText>,
+)
+
+private val TEST_SID: String = Ref.sessionId.raw
+
+private fun settledFixture(turns: Int): SettledFixture {
+    val messages = ArrayList<MessageWithParts>(turns * 2)
+    val rows = ArrayList<TranscriptRow>(turns * 5)
+    val search = ArrayList<SearchText>(turns)
+    for (i in 0 until turns) appendSettledTurn(i, messages, rows, search)
+    val persistentRows = rows.toPersistentList()
+    val positions = persistentRows.mapIndexed { idx, row -> row.key to idx }.toMap().toPersistentMap()
+    return SettledFixture(messages, persistentRows, positions, search.toPersistentList())
+}
+
+private fun appendSettledTurn(
+    i: Int,
+    messages: MutableList<MessageWithParts>,
+    rows: MutableList<TranscriptRow>,
+    search: MutableList<SearchText>,
+) {
+    val u = "u$i"
+    val a = "a$i"
+    val t = 1_000L + i * 10L
+    val hit = i % 10 == 0
+    val model = if (i % 25 == 0) "opus-4" else "sonnet-4"
+    val reason =
+        when {
+            i % 20 == 0 -> LongReplyWorkTest.LIMIT_ERROR
+            i % 20 == 10 -> LongReplyWorkTest.SIGN_IN_ERROR
+            else -> null
+        }
+    val qText = if (hit) "Question $i about ${LongReplyWorkTest.QUERY}" else "Question $i about the build"
+    val aText = if (hit) "Answer $i mentions ${LongReplyWorkTest.QUERY}." else "Answer $i: build passes."
+    val toolSearch = if (hit) "read src/File$i.kt ${LongReplyWorkTest.QUERY}" else "read src/File$i.kt"
+    messages +=
+        MessageWithParts(
+            MessageInfo(u, TEST_SID, Role.User, time = MsgTime(t, null)),
+            listOf(Part("q$i", u, TEST_SID, PartType.Text, "text", text = qText, ended = true)).toImmutableList(),
+        )
+    messages +=
+        MessageWithParts(
+            MessageInfo(
+                a,
+                TEST_SID,
+                Role.Assistant,
+                providerId = "anthropic",
+                modelId = model,
+                time = MsgTime(t + 1, t + 5),
+                finish = "stop",
+                errorText = reason,
+            ),
+            listOf(
+                Part("r$i", a, TEST_SID, PartType.Reasoning, "reasoning", text = "Thinking $i.", ended = true),
+                settledReadPart(i, a, t),
+                Part("t$i", a, TEST_SID, PartType.Text, "text", text = aText, ended = true),
+            ).toImmutableList(),
+        )
+    rows += PromptRow("prompt:$u", u, qText, createdMs = t)
+    rows += ThoughtRow("thought:$a/r$i", u, "Thinking $i.")
+    rows += WorkLineRow("work:$u", u, calls = 1, failed = 0, state = WorkState.Done)
+    rows += BlockRow("b:$a/t$i:0", u, RowKind.Prose, "t$i", 0, aText, false, false, Origin.Loaded)
+    rows +=
+        FooterRow(
+            "footer:$u",
+            u,
+            failed = reason != null,
+            reason = reason,
+            createdMs = t + 5,
+            providerId = "anthropic",
+            modelId = model,
+        )
+    search += SearchText("work:$u", "$a/tool$i", toolSearch)
+}
+
+private fun settledReadPart(i: Int, messageId: String, t: Long): Part =
+    Part(
+        "tool$i",
+        messageId,
+        TEST_SID,
+        PartType.Tool,
+        "tool",
+        callId = "call-$i",
+        toolName = "read",
+        tool =
+            ToolState(
+                ToolStatus.Completed,
+                input = JsonObject(mapOf("filePath" to JsonPrimitive("src/File$i.kt"))),
+                startedAtMs = t + 2,
+                completedAtMs = t + 3,
+            ),
+        ended = true,
+    )
+
+private fun startLiveKeeper(settled: SettledFixture): TurnFeedKeeper {
+    val keeper = TurnFeedKeeper(TEST_SID)
+    keeper.history(settled.messages, newest = true)
+    keeper.event(
+        GatewayEvent.MessageUpserted(
+            MessageInfo("live", TEST_SID, Role.User, time = MsgTime(LongReplyWorkTest.LIVE_AT, null))
+        ),
+        LongReplyWorkTest.LIVE_AT,
+    )
+    keeper.event(
+        GatewayEvent.PartUpserted(
+            Part(
+                "live-q",
+                "live",
+                TEST_SID,
+                PartType.Text,
+                "text",
+                text = "Live prompt about ${LongReplyWorkTest.QUERY}",
+                ended = true,
+            )
+        ),
+        LongReplyWorkTest.LIVE_AT,
+    )
+    keeper.event(GatewayEvent.RunStarted(SessionId(TEST_SID)), LongReplyWorkTest.LIVE_AT)
+    val liveA1 =
+        MessageInfo(
+            "live-a1",
+            TEST_SID,
+            Role.Assistant,
+            providerId = "anthropic",
+            modelId = "sonnet-4",
+            time = MsgTime(LongReplyWorkTest.LIVE_AT + 1, null),
+        )
+    keeper.event(GatewayEvent.MessageUpserted(liveA1), LongReplyWorkTest.LIVE_AT + 1)
+    keeper.event(GatewayEvent.PartUpserted(liveToolPart(0)), LongReplyWorkTest.LIVE_AT + 2)
+    keeper.event(
+        GatewayEvent.PartUpserted(
+            Part("live-t1", "live-a1", TEST_SID, PartType.Text, "text", text = liveText(0), ended = false)
+        ),
+        LongReplyWorkTest.LIVE_AT + 3,
+    )
+    val liveA2 =
+        MessageInfo(
+            "live-a2",
+            TEST_SID,
+            Role.Assistant,
+            providerId = "anthropic",
+            modelId = "sonnet-4",
+            time = MsgTime(LongReplyWorkTest.LIVE_AT + 4, null),
+        )
+    keeper.event(GatewayEvent.MessageUpserted(liveA2), LongReplyWorkTest.LIVE_AT + 4)
+    keeper.event(
+        GatewayEvent.PartUpserted(
+            Part(
+                "live-t2",
+                "live-a2",
+                TEST_SID,
+                PartType.Text,
+                "text",
+                text = LongReplyWorkTest.SURVIVING_TEXT,
+                ended = false,
+            )
+        ),
+        LongReplyWorkTest.LIVE_AT + 5,
+    )
+    return keeper
+}
+
+private fun liveToolPart(step: Int): Part =
+    Part(
+        "live-tool",
+        "live-a1",
+        TEST_SID,
+        PartType.Tool,
+        "tool",
+        callId = "call-live",
+        toolName = "read",
+        tool =
+            ToolState(
+                ToolStatus.Running,
+                input = JsonObject(mapOf("filePath" to JsonPrimitive("src/Live$step.kt"))),
+                startedAtMs = LongReplyWorkTest.LIVE_AT + 2,
+            ),
+        ended = false,
+    )
+
+private fun applyLiveStep(keeper: TurnFeedKeeper, step: Int) {
+    val at = LongReplyWorkTest.LIVE_AT + 100L + step
+    keeper.event(GatewayEvent.PartUpserted(liveToolPart(step)), at)
+    keeper.event(
+        GatewayEvent.PartUpserted(
+            Part("live-t1", "live-a1", TEST_SID, PartType.Text, "text", text = liveText(step), ended = false)
+        ),
+        at,
+    )
+}
+
+private fun extraChunksFor(step: Int): Int =
+    when (step % 6) {
+        2, 4 -> 1
+        3 -> 2
+        else -> 0
+    }
+
+private fun liveText(step: Int): String = "Live reply step $step"
+
+private fun buildTranscript(
+    fixture: SettledFixture,
+    countedSettled: PersistentList<TranscriptRow>,
+    step: Int,
+    rowCounter: WorkCounter,
+    searchCounter: WorkCounter,
+): TranscriptState {
+    val extra = extraChunksFor(step)
+    val liveRows = ArrayList<TranscriptRow>(4 + extra)
+    liveRows +=
+        PromptRow(
+            "prompt:live",
+            "live",
+            "Live prompt about ${LongReplyWorkTest.QUERY}",
+            createdMs = LongReplyWorkTest.LIVE_AT,
+        )
+    liveRows += WorkLineRow("work:live", "live", calls = 1, failed = 0, state = WorkState.Running)
+    liveRows +=
+        BlockRow(
+            "b:live-a1/live-t1:0",
+            "live",
+            RowKind.Prose,
+            "live-t1",
+            0,
+            liveText(step),
+            live = extra == 0,
+            open = false,
+            origin = Origin.Streamed,
+            continues = extra > 0,
+        )
+    for (c in 1..extra) {
+        liveRows +=
+            BlockRow(
+                "b:live-a1/live-t1:${c * 100}",
+                "live",
+                RowKind.Prose,
+                "live-t1",
+                c * 100,
+                "Chunk $c at step $step",
+                live = c == extra,
+                open = false,
+                origin = Origin.Streamed,
+                continued = true,
+                continues = c < extra,
+            )
+    }
+    liveRows +=
+        BlockRow(
+            LongReplyWorkTest.SURVIVING_KEY,
+            "live",
+            RowKind.Prose,
+            "live-t2",
+            0,
+            LongReplyWorkTest.SURVIVING_TEXT,
+            live = false,
+            open = false,
+            origin = Origin.Streamed,
+        )
+    val allRows = fixture.rows.addAll(liveRows)
+    var pos = fixture.positions
+    val base = fixture.rows.size
+    liveRows.forEachIndexed { idx, row -> pos = pos.put(row.key, base + idx) }
+    val allSearch =
+        fixture.search.add(
+            SearchText("work:live", "live-a1/live-tool", "read src/Live$step.kt ${LongReplyWorkTest.QUERY}")
+        )
+    return TranscriptState(
+        revision = step.toLong() + 1L,
+        rows = NewestFirst(CountingPersistentList(allRows, rowCounter), countedSettled),
+        positions = pos,
+        run = RunFacts(busy = true),
+        searchText = CountingImmutableList(allSearch, searchCounter),
+    )
+}
+
+private fun countedFeed(feed: TurnFeed, turnCounter: WorkCounter, msgCounter: WorkCounter): TurnFeed {
+    val snap = feed.ledger
+    val wrapped =
+        LedgerSnapshot(
+            snap.version,
+            CountingList(snap.messages, msgCounter),
+            CountingList(snap.turns, turnCounter),
+        )
+    return feed.copy(ledger = wrapped)
 }
 
 private class WorkCounter {

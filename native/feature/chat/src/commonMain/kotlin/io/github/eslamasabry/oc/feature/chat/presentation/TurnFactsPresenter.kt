@@ -399,49 +399,42 @@ public class TurnFactsPresenter(private val clock: Clock) {
     private fun live(input: LiveNoticeInput): LiveNoticeUi? {
         val feed = input.feed
         val nowMs = input.nowMs
-        if (!feed.busy) {
+        return if (!feed.busy) {
             stall.finish(sessionKey)
             lastProgress = null
             lastLink = null
-            return null
+            null
+        } else {
+            val immediate =
+                feed.retry?.let { r -> LiveNoticeUi.Retry(retryBannerFacts(r.attempt, r.nextAtMs, r.tag, nowMs)) }
+                    ?: if (input.compacting) LiveNoticeUi.Compacting else null
+                    ?: StuckCommandRules.of(input.work, nowMs)
+                    ?: io.github.eslamasabry.oc.engine.transcript.turnfacts.ToolWaitStallRules.of(input.work, nowMs)
+                        ?.let { LiveNoticeUi.ToolWait(it.toolName, it.waitedMs) }
+            immediate ?: run {
+                // B-CHAT-118: silence per turn, reset by progress, suppressed while waiting or running a step.
+                stall.begin(sessionKey, feed.runStartedAtMs ?: nowMs)
+                if (lastLink != null && lastLink != feed.link) stall.invalidateEvidence(sessionKey)
+                lastLink = feed.link
+                val progress = feed.lastProgressAtMs
+                if (progress != null && progress != lastProgress) {
+                    lastProgress = progress
+                    stall.noteProgress(sessionKey, progress)
+                }
+                stall.setWaiting(sessionKey, input.waiting, nowMs)
+                val toolRunning = input.lastWork?.steps?.any { it.state == StepState.Running } == true
+                stall.setToolRunning(sessionKey, toolRunning, nowMs)
+                stall.takeProbe(sessionKey, nowMs)?.let { probe ->
+                    val connected = feed.link == ChatLink.Live
+                    stall.completeProbe(
+                        probe,
+                        TurnStallEvidence(transportConnected = connected, endpointReachable = connected),
+                        nowMs,
+                    )
+                }
+                stall.diagnosisFor(sessionKey)?.let { LiveNoticeUi.Stall(it.notice) }
+            }
         }
-        feed.retry?.let { r ->
-            return LiveNoticeUi.Retry(retryBannerFacts(r.attempt, r.nextAtMs, r.tag, nowMs))
-        }
-        if (input.compacting) return LiveNoticeUi.Compacting
-        StuckCommandRules.of(input.work, nowMs)?.let { return it }
-        io.github.eslamasabry.oc.engine.transcript.turnfacts.ToolWaitStallRules.of(input.work, nowMs)?.let {
-            return LiveNoticeUi.ToolWait(it.toolName, it.waitedMs)
-        }
-        // B-CHAT-118: silence per turn, reset by progress, suppressed while a request waits or a
-        // step runs.
-        stall.begin(sessionKey, feed.runStartedAtMs ?: nowMs)
-        // A changed connection makes the last diagnosis stale (Flutter invalidates evidence on
-        // transport changes):
-        // check again without counting it as progress.
-        if (lastLink != null && lastLink != feed.link) stall.invalidateEvidence(sessionKey)
-        lastLink = feed.link
-        val progress = feed.lastProgressAtMs
-        if (progress != null && progress != lastProgress) {
-            lastProgress = progress
-            stall.noteProgress(sessionKey, progress)
-        }
-        stall.setWaiting(sessionKey, input.waiting, nowMs)
-        val toolRunning = input.lastWork?.steps?.any { it.state == StepState.Running } == true
-        stall.setToolRunning(sessionKey, toolRunning, nowMs)
-        stall.takeProbe(sessionKey, nowMs)?.let { probe ->
-            // The probe: the conversation's own event stream. Live = the server answers (model
-            // slow); anything else
-            // is a lost or unconfirmed connection. Helper facts belong to the built-in runtime and
-            // stay unknown here.
-            val connected = feed.link == ChatLink.Live
-            stall.completeProbe(
-                probe,
-                TurnStallEvidence(transportConnected = connected, endpointReachable = connected),
-                nowMs,
-            )
-        }
-        return stall.diagnosisFor(sessionKey)?.let { LiveNoticeUi.Stall(it.notice) }
     }
 
     /**

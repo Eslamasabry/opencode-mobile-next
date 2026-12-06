@@ -836,9 +836,11 @@ public class ChatPresenter(
         val lapsed = newest != null && (ChatSignInLapse.lapsed(newest) || limit != null)
         val provider = if (lapsed) runtime ?: newest?.providerId else null
         val at = if (provider != null) newest?.createdMs else null
-        if (newest != null && provider != null && at != null && lapseNoted.add(newest.turnId)) {
-            if (limit != null) port.agentLimitReached(owner, provider, at, limit)
-            else port.agentSignInLapsed(owner, provider, at)
+        if (newest != null && provider != null && at != null) {
+            if (lapseNoted.add(newest.turnId)) {
+                if (limit != null) port.agentLimitReached(owner, provider, at, limit)
+                else port.agentSignInLapsed(owner, provider, at)
+            }
         }
     }
 
