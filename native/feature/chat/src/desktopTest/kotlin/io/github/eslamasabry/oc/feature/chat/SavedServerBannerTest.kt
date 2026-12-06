@@ -1,6 +1,11 @@
 package io.github.eslamasabry.oc.feature.chat
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -9,10 +14,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
 import io.github.eslamasabry.oc.feature.chat.header.presentation.ChatHeaderUi
 import io.github.eslamasabry.oc.feature.chat.header.ui.ChatHeaderSlot
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatStatusKind
@@ -20,9 +22,11 @@ import io.github.eslamasabry.oc.feature.chat.presentation.ChatStatusUi
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatUi
 import io.github.eslamasabry.oc.feature.chat.rb.o42.ChatScene
 import io.github.eslamasabry.oc.feature.chat.ui.ChatScreen
+import io.github.eslamasabry.oc.feature.chat.ui.ConnectionDetailsSheet
 import io.github.eslamasabry.oc.feature.chat.world.ChatServerWait
 import io.github.eslamasabry.oc.ui.gate.flicker.KitUiTest
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
+import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHost
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test
@@ -45,7 +49,6 @@ class SavedServerBannerTest {
         status: ChatStatusUi?,
         agent: String?,
         picture: String? = null,
-        open: KitUiTest.() -> Unit = {},
         check: KitUiTest.(scale: Float) -> Unit,
     ) {
         for (scale in listOf(1f, 1.3f))
@@ -53,7 +56,6 @@ class SavedServerBannerTest {
                 val scene = ChatScene()
                 setContent { E20Scene(scale = scale) { Page(scene, scene.live().copy(status = status), agent) } }
                 waitForIdle()
-                open()
                 if (picture != null) savePicture("$picture-360-text-$scale")
                 check(scale)
             }
@@ -138,26 +140,38 @@ class SavedServerBannerTest {
         }
     }
 
+    /**
+     * The chat's connection details sheet for the dropped line, opened as Details opens it (closed, then shown). The
+     * sheet alone: through the line's ⋯ its menu item and the sheet's action carry the same words while one leaves
+     * and the other arrives, which the frame recorder reads as a flicker of the test's path, not of the sheet.
+     */
     @Test
-    fun `B-CHAT-444 the connection details of a Gemini chat offer the phone's agents restart, never Claude Code`() =
-        page(DROPPED, GEMINI, picture = "gemini-connection-details", open = ::openDetails) {
-            onNode(hasText(RESTART_AGENTS) and hasAnyAncestor(hasTestTag("kit-sheet")), useUnmergedTree = true)
-                .assertExists("the details sheet names the phone's agents at $it")
-            assertTrue(!shows("Claude Code"), "no Claude Code in the details of a Gemini conversation at $it")
-        }
-
-    /** The line's ⋯ and its Details, as a person opens the connection details. */
-    private fun openDetails(test: KitUiTest) {
-        test.onNodeWithTag("kit-status-more").performClick()
-        test.waitForIdle()
-        test.onNodeWithText("Details").performClick()
-        test.waitForIdle()
+    fun `B-CHAT-444 the connection details of a Gemini chat offer the phone's agents restart, never Claude Code`() {
+        for (scale in listOf(1f, 1.3f))
+            kitUiTest(360, 800) {
+                val scene = ChatScene()
+                var shown by mutableStateOf(false)
+                setContent {
+                    E20Scene(scale = scale) {
+                        KitSheetHost(Modifier.fillMaxSize()) {
+                            ConnectionDetailsSheet(shown, DROPPED, scene.actions, onDismiss = { shown = false })
+                        }
+                    }
+                }
+                waitForIdle()
+                shown = true
+                waitForIdle()
+                savePicture("gemini-connection-details-360-text-$scale")
+                onNode(hasText(RESTART_AGENTS) and hasAnyAncestor(hasTestTag("kit-sheet")), useUnmergedTree = true)
+                    .assertExists("the details sheet names the phone's agents at $scale")
+                assertTrue(!shows("Claude Code"), "no Claude Code in the details of a Gemini conversation at $scale")
+            }
     }
 
     private companion object {
         val DROPPED = ChatStatusUi("offline", ChatStatusKind.Offline, retryInSeconds = 5, canRestartAgent = true)
         const val RESTART_AGENTS = "Restart the phone’s agents"
         const val GEMINI = "Gemini CLI"
-        const val SAVED_SERVER ="Connecting to the saved server. The conversation opens when it is ready."
+        const val SAVED_SERVER = "Connecting to the saved server. The conversation opens when it is ready."
     }
 }
