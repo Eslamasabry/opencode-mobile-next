@@ -16,6 +16,8 @@ import io.github.eslamasabry.oc.feature.chat.presentation.TimelineEntryUi
 import io.github.eslamasabry.oc.feature.chat.ui.ChatTimelineSheet
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
+import io.github.eslamasabry.oc.ui.gate.flicker.FlickerFailure
+import io.github.eslamasabry.oc.ui.gate.flicker.KitUiTest
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
 import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHost
@@ -33,7 +35,7 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class TimelineScreenTest {
-    @Test fun `C03 timeline fork is a separate glyph target and never also jumps`() = kitUiTest {
+    @Test fun `C03 timeline fork is a separate glyph target and never also jumps`() = diagKitUiTest("orig") {
         val selections = mutableListOf<Pair<String, Boolean>>()
         val presenter = ChatPresenter(FakeChatWorld(), RecordingNavigator(), Immediate)
         val actions = object : ChatActions by presenter {
@@ -114,7 +116,7 @@ class TimelineScreenTest {
         try {
             // Earlier tests in the same JVM may leave an Arabic locale and a recent kit press recorded.
             Locale.setDefault(Locale.forLanguageTag("ar"))
-            kitUiTest {
+            diagKitUiTest("pre") {
                 setContent {
                     KitTheme(platform = DesktopKitPlatform()) {
                         KitSheetHost {
@@ -124,7 +126,7 @@ class TimelineScreenTest {
                 }
                 onNodeWithText("Earlier row").performClick()
             }
-            kitUiTest {
+            diagKitUiTest("post") {
                 val selections = mutableListOf<Pair<String, Boolean>>()
                 val presenter = ChatPresenter(FakeChatWorld(), RecordingNavigator(), Immediate)
                 val actions = object : ChatActions by presenter {
@@ -155,5 +157,25 @@ class TimelineScreenTest {
         } finally {
             Locale.setDefault(savedLocale)
         }
+    }
+
+    private fun diagKitUiTest(tag: String, block: suspend KitUiTest.() -> Unit) {
+        val order = ++callOrder
+        val loc = Locale.getDefault().toLanguageTag()
+        try {
+            kitUiTest(block = block)
+        } catch (e: FlickerFailure) {
+            val summary =
+                e.findings
+                    .joinToString("; ") { "${it.rule} ${it.detail}" }
+                    .replace("on the first frame drawn ", "")
+                    .replace("once settled ", "")
+                    .replace("in one frame ", "")
+            throw AssertionError("#$order $tag[$loc] $summary", e)
+        }
+    }
+
+    private companion object {
+        var callOrder = 0
     }
 }
