@@ -93,7 +93,7 @@ public class SetupEngine(
             } catch (error: RuntimeException) {
                 val details = redactor.redact("${error::class.simpleName}: ${error.message}")
                 log { "setup: start failed $details" }
-                failStart(null, details)
+                failStart(null, plainRefusalDetails(details))
                 return null
             }
         jobComponents = job
@@ -114,8 +114,30 @@ public class SetupEngine(
         emitLocal(jobId, after)
         val specs = planSetupJob(components(effective), ids, checks, effective, wrapper, titles).specs
         val handed = host.startSetup(jobId, specs, effective, texts)
-        if (handed is HostReply.Refused) failStart(handed.code, redactor.redact(handed.message))
+        finishHandover(handed)
         return null
+    }
+
+    private suspend fun finishHandover(handed: HostReply<Unit>) {
+        val live = runningJob()
+        if (live != null) {
+            show(live)
+            return
+        }
+        if (handed is HostReply.Refused) {
+            log { "setup: start refused ${redactor.redact(handed.message)}" }
+            failStart(handed.code, plainRefusalDetails(handed.message))
+        }
+    }
+
+    private suspend fun runningJob(): SetupJobRecord? {
+        val read = host.setupStatus() as? HostReply.Ok ?: return null
+        return SetupJobRecord.parse(read.value)?.takeIf { it.state == "running" }
+    }
+
+    private fun plainRefusalDetails(message: String): String {
+        val clean = redactor.redact(message).trim()
+        return if (clean.isEmpty() || EXCEPTION_CLASS_NAME.containsMatchIn(clean)) "" else clean
     }
 
     private fun failStart(code: String?, details: String) {
@@ -277,3 +299,5 @@ public class SetupEngine(
         return SetupInventory.Known(optional.filter { checks[it.id]?.ok == true }.map { it.id }.toSet())
     }
 }
+
+private val EXCEPTION_CLASS_NAME = Regex("""\b\w*(?:Exception|Throwable|Error)\b""")
