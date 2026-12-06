@@ -125,10 +125,7 @@ class SetupRunner private constructor(private val env: SetupRunnerEnv) {
     fun start(jobId: String, specs: List<Spec>, params: JSONObject?, texts: Texts) {
         synchronized(env.startLock) {
             synchronized(lock) {
-                if (worker?.isAlive == true) {
-                    if (job?.jobId == jobId) return
-                    error("A setup job is already running")
-                }
+                if (worker?.isAlive == true) return
                 val now = env.clock()
                 val state = SetupJobState(
                     jobId = jobId,
