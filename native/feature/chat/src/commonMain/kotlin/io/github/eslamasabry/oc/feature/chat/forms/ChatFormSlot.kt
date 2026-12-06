@@ -175,7 +175,7 @@ private fun OrdinaryFormSheetBody(
     val evaluation = FormRules.evaluate(form.spec, state.draft)
     val invalid = stringResource(Res.string.stateFormInvalid)
     val fields = FormRules.visible(form.spec).map { kitFormFieldOf(it, evaluation, invalid) }.toImmutableList()
-    val values = state.draft.mapValues { (_, v) -> v.toKitValue() }.toImmutableMap()
+    val values = state.draft.mapValues { (_, v) -> QuestionChoiceText.toKitValue(v) }.toImmutableMap()
     val notReady = stringResource(Res.string.stateFormRestoring)
     val error =
         state.failure?.let { stringResource(Res.string.stateFormStorageFailed) }
@@ -193,12 +193,20 @@ private fun OrdinaryFormSheetBody(
         KitForm(
             fields,
             values,
-            onChange = { field, value -> model.edit(field, value.toFormValue()) },
+            onChange = { field, value -> model.edit(field, QuestionChoiceText.toFormValue(value)) },
             onOpenLink = { field -> form.spec.fields.firstOrNull { it.key == field }?.url?.let(onOpenLink) },
             enabled = if (state.ready) KitEnabled.Enabled else KitEnabled.Disabled(notReady),
         )
     }
 }
+
+private data class QuestionStepContext(
+    val form: PendingForm,
+    val field: FieldSpec,
+    val state: ChatFormUi,
+    val evaluation: FormEvaluation,
+    val model: ChatFormsModel,
+)
 
 @Composable
 private fun QuestionFormSheetBody(
@@ -219,13 +227,8 @@ private fun QuestionFormSheetBody(
     val isLast = currentIndex >= activeFields.lastIndex
     val invalid = stringResource(Res.string.stateFormInvalid)
     val notReady = stringResource(Res.string.stateFormRestoring)
-    val blocked =
-        when {
-            !state.ready -> notReady
-            !isLast && currentField.key in evaluation.problems -> invalid
-            isLast && !evaluation.canSend -> invalid
-            else -> null
-        }
+    val stepCtx = QuestionStepContext(form, currentField, state, evaluation, model)
+    val blocked = QuestionChoiceText.blockedReason(stepCtx, isLast, notReady, invalid)
     val stepDescription =
         if (activeFields.size > 1) {
             stringResource(Res.string.activityQuestionProgress, currentIndex + 1, activeFields.size)
@@ -252,42 +255,35 @@ private fun QuestionFormSheetBody(
         error = error,
     ) {
         key(currentField.key) {
-            QuestionStepField(form, currentField, state, evaluation, model, onOpenLink)
+            QuestionStepField(stepCtx, onOpenLink)
         }
     }
 }
 
 @Composable
-private fun QuestionStepField(
-    form: PendingForm,
-    field: FieldSpec,
-    state: ChatFormUi,
-    evaluation: FormEvaluation,
-    model: ChatFormsModel,
-    onOpenLink: (String) -> Unit,
-) {
+private fun QuestionStepField(ctx: QuestionStepContext, onOpenLink: (String) -> Unit) {
     val invalid = stringResource(Res.string.stateFormInvalid)
     val notReady = stringResource(Res.string.stateFormRestoring)
-    val enabled = if (state.ready) KitEnabled.Enabled else KitEnabled.Disabled(notReady)
-    val fieldError = if (field.key in evaluation.problems) invalid else null
+    val enabled = if (ctx.state.ready) KitEnabled.Enabled else KitEnabled.Disabled(notReady)
+    val fieldError = if (ctx.field.key in ctx.evaluation.problems) invalid else null
     Column(
-        Modifier.fillMaxWidth().testTag("kit-form-${field.key}"),
+        Modifier.fillMaxWidth().testTag("kit-form-${ctx.field.key}"),
         verticalArrangement = Arrangement.spacedBy(Space.S1.dp),
     ) {
-        field.description?.let {
+        ctx.field.description?.let {
             KitText(it, role = TypeRole.Secondary, tone = TextTone.Secondary, kind = KitTextKind.Reading)
         }
         when {
-            field.kind == FieldKind.Select && field.options.isNotEmpty() ->
-                QuestionSelectField(form, field, state.draft[field.key], fieldError, enabled, model)
-            field.kind == FieldKind.MultiSelect && field.options.isNotEmpty() ->
-                QuestionMultiSelectField(form, field, state.draft[field.key], fieldError, enabled, model)
+            ctx.field.kind == FieldKind.Select && ctx.field.options.isNotEmpty() ->
+                QuestionSelectField(ctx, fieldError, enabled)
+            ctx.field.kind == FieldKind.MultiSelect && ctx.field.options.isNotEmpty() ->
+                QuestionMultiSelectField(ctx, fieldError, enabled)
             else ->
                 KitForm(
-                    persistentListOf(kitFormFieldOf(field, evaluation, invalid)),
-                    state.draft.mapValues { (_, v) -> v.toKitValue() }.toImmutableMap(),
-                    onChange = { key, value -> model.edit(key, value.toFormValue()) },
-                    onOpenLink = { key -> form.spec.fields.firstOrNull { it.key == key }?.url?.let(onOpenLink) },
+                    persistentListOf(kitFormFieldOf(ctx.field, ctx.evaluation, invalid)),
+                    ctx.state.draft.mapValues { (_, v) -> QuestionChoiceText.toKitValue(v) }.toImmutableMap(),
+                    onChange = { key, value -> ctx.model.edit(key, QuestionChoiceText.toFormValue(value)) },
+                    onOpenLink = { key -> ctx.form.spec.fields.firstOrNull { it.key == key }?.url?.let(onOpenLink) },
                     enabled = enabled,
                 )
         }
@@ -295,16 +291,10 @@ private fun QuestionStepField(
 }
 
 @Composable
-private fun QuestionSelectField(
-    form: PendingForm,
-    field: FieldSpec,
-    value: FormValue?,
-    error: String?,
-    enabled: KitEnabled,
-    model: ChatFormsModel,
-) {
-    val recommended = QuestionChoiceText.recommendedValues(form, field.key)
-    val current = (value as? FormValue.Text)?.text
+private fun QuestionSelectField(ctx: QuestionStepContext, error: String?, enabled: KitEnabled) {
+    val field = ctx.field
+    val recommended = QuestionChoiceText.recommendedValues(ctx.form, field.key)
+    val current = (ctx.state.draft[field.key] as? FormValue.Text)?.text
     val offered = field.options.any { it.value == current }
     val ownOn = field.custom && current != null && !offered
     val recTag = stringResource(Res.string.kitChoiceRecommended)
@@ -317,7 +307,7 @@ private fun QuestionSelectField(
             mark = KitChoiceMark.Radio,
             tag = if (isRecommended) recTag else null,
             enabled = enabled,
-            onClick = { model.chooseQuestionOption(field.key, option.value) },
+            onClick = { ctx.model.chooseQuestionOption(field.key, option.value) },
         )
     }
     if (field.custom) {
@@ -327,11 +317,11 @@ private fun QuestionSelectField(
             selected = ownOn,
             mark = KitChoiceMark.Radio,
             enabled = enabled,
-            onClick = { if (!ownOn) model.edit(field.key, FormValue.Text("")) },
+            onClick = { if (!ownOn) ctx.model.edit(field.key, FormValue.Text("")) },
         )
         if (ownOn) {
             QuestionOwnWords(field.key, ownLabel, current.orEmpty(), enabled) {
-                model.edit(field.key, FormValue.Text(it))
+                ctx.model.edit(field.key, FormValue.Text(it))
             }
         }
     }
@@ -339,23 +329,17 @@ private fun QuestionSelectField(
 }
 
 @Composable
-private fun QuestionMultiSelectField(
-    form: PendingForm,
-    field: FieldSpec,
-    value: FormValue?,
-    error: String?,
-    enabled: KitEnabled,
-    model: ChatFormsModel,
-) {
-    val recommended = QuestionChoiceText.recommendedValues(form, field.key)
-    val chosen = (value as? FormValue.Choices)?.values.orEmpty()
+private fun QuestionMultiSelectField(ctx: QuestionStepContext, error: String?, enabled: KitEnabled) {
+    val field = ctx.field
+    val recommended = QuestionChoiceText.recommendedValues(ctx.form, field.key)
+    val chosen = (ctx.state.draft[field.key] as? FormValue.Choices)?.values.orEmpty()
     val offeredValues = field.options.map { it.value }
     val own = chosen.firstOrNull { it !in offeredValues }
     val recTag = stringResource(Res.string.kitChoiceRecommended)
     fun emit(picked: List<String>, ownWords: String?) {
         val trimmed = ownWords?.trim()?.takeIf { it.isNotEmpty() }
         val ordered = offeredValues.filter { it in picked } + listOfNotNull(trimmed)
-        model.edit(field.key, FormValue.Choices(ordered.toImmutableList()))
+        ctx.model.edit(field.key, FormValue.Choices(ordered.toImmutableList()))
     }
     field.options.forEach { option ->
         val on = option.value in chosen
@@ -432,40 +416,50 @@ private object QuestionChoiceText {
     private val PREFIX = Regex("^\\s*\\(\\s*recommended\\s*\\)\\s*", RegexOption.IGNORE_CASE)
     private val SUFFIX = Regex("\\s*\\(\\s*recommended\\s*\\)\\s*$", RegexOption.IGNORE_CASE)
 
-    fun recommendedValues(form: PendingForm, key: String): Set<String> {
-        val rawField = form.wire.fields.firstOrNull { it.key == key }?.raw ?: return emptySet()
-        val rawOptions = rawField["options"] as? JsonArray ?: return emptySet()
-        return rawOptions
+    fun blockedReason(
+        ctx: QuestionStepContext,
+        isLast: Boolean,
+        notReady: String,
+        invalid: String,
+    ): String? =
+        when {
+            !ctx.state.ready -> notReady
+            !isLast && ctx.field.key in ctx.evaluation.problems -> invalid
+            isLast && !ctx.evaluation.canSend -> invalid
+            else -> null
+        }
+
+    fun recommendedValues(form: PendingForm, key: String): Set<String> =
+        (form.wire.fields.firstOrNull { it.key == key }?.raw?.get("options") as? JsonArray)
+            .orEmpty()
             .mapNotNull { option ->
-                val obj = option as? JsonObject ?: return@mapNotNull null
-                val rec = (obj["recommended"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true
-                val value = (obj["value"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-                if (rec) value else null
+                val obj = option as? JsonObject
+                val rec = (obj?.get("recommended") as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true
+                if (rec) (obj?.get("value") as? JsonPrimitive)?.takeIf { it.isString }?.content else null
             }
             .toSet()
-    }
 
     fun display(label: String, rawRecommended: Boolean): Pair<String, Boolean> {
         val marked = rawRecommended || PREFIX.containsMatchIn(label) || SUFFIX.containsMatchIn(label)
         val cleaned = label.replace(PREFIX, "").replace(SUFFIX, "").trim()
         return cleaned.ifEmpty { label.trim() } to marked
     }
+
+    fun toKitValue(value: FormValue): KitFormValue =
+        when (value) {
+            is FormValue.Text -> KitFormValue.Text(value.text)
+            is FormValue.Number -> KitFormValue.Text(value.value.toString())
+            is FormValue.Toggle -> KitFormValue.Toggle(value.on)
+            is FormValue.Choices -> KitFormValue.Choices(value.values)
+        }
+
+    fun toFormValue(value: KitFormValue): FormValue =
+        when (value) {
+            is KitFormValue.Text -> FormValue.Text(value.text)
+            is KitFormValue.Toggle -> FormValue.Toggle(value.on)
+            is KitFormValue.Choices -> FormValue.Choices(value.values)
+        }
 }
-
-private fun FormValue.toKitValue(): KitFormValue =
-    when (this) {
-        is FormValue.Text -> KitFormValue.Text(text)
-        is FormValue.Number -> KitFormValue.Text(value.toString())
-        is FormValue.Toggle -> KitFormValue.Toggle(on)
-        is FormValue.Choices -> KitFormValue.Choices(values)
-    }
-
-private fun KitFormValue.toFormValue(): FormValue =
-    when (this) {
-        is KitFormValue.Text -> FormValue.Text(text)
-        is KitFormValue.Toggle -> FormValue.Toggle(on)
-        is KitFormValue.Choices -> FormValue.Choices(values)
-    }
 
 @Composable
 private fun formFailure(failure: Failure): String =

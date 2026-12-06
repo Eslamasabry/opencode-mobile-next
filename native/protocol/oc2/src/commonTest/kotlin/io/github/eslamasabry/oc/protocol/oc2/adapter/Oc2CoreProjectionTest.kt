@@ -127,43 +127,7 @@ class Oc2CoreProjectionTest {
 
     @Test
     fun `B-PROTO-044 question form event projects typed prompts while assistant text stays prose`() {
-        val formEvent =
-            v2(
-                "form.created",
-                """
-                {"form":{
-                  "id":"frm_phone_q1",
-                  "sessionID":"ses_x",
-                  "title":"Clarify the issue",
-                  "metadata":{"kind":"question"},
-                  "fields":[
-                    {
-                      "key":"playback_issues",
-                      "type":"string",
-                      "title":"What playback issues are you seeing?",
-                      "required":true,
-                      "custom":true,
-                      "options":[
-                        {"value":"video_wont_start","label":"Video will not start"},
-                        {"value":"playback_stutters","label":"Playback stutters (Recommended)"}
-                      ]
-                    },
-                    {
-                      "key":"ui_glitches",
-                      "type":"string",
-                      "title":"What UI glitches or bugs are you hitting?",
-                      "required":true,
-                      "custom":true,
-                      "options":[
-                        {"value":"layout_jumps","label":"Layout jumps"},
-                        {"value":"buttons_disappear","label":"Buttons disappear (Recommended)"}
-                      ]
-                    }
-                  ]
-                }}
-                """,
-            )
-        val created = assertIs<GatewayEvent.FormCreated>(formEvent.single()).form
+        val created = assertIs<GatewayEvent.FormCreated>(v2("form.created", questionFormPayload()).single()).form
         assertEquals("frm_phone_q1", created.id.raw)
         assertEquals(SessionId("ses_x"), created.sessionId)
         assertEquals(JsonPrimitive("question"), created.metadata?.get("kind"))
@@ -172,10 +136,7 @@ class Oc2CoreProjectionTest {
             listOf("What playback issues are you seeing?", "What UI glitches or bugs are you hitting?"),
             created.fields.map { it.title },
         )
-        assertEquals(
-            listOf("video_wont_start", "playback_stutters"),
-            created.fields[0].options.map { it.value },
-        )
+        assertEquals(listOf("video_wont_start", "playback_stutters"), created.fields[0].options.map { it.value })
         assertEquals(
             listOf("Video will not start", "Playback stutters (Recommended)"),
             created.fields[0].options.map { it.label },
@@ -193,4 +154,16 @@ class Oc2CoreProjectionTest {
         assertEquals(PartType.Text, part.type)
         assertTrue(prose.none { it is GatewayEvent.FormCreated })
     }
+
+    private fun questionFormPayload(): String =
+        """{"form":{"id":"frm_phone_q1","sessionID":"ses_x","title":"Clarify the issue",""" +
+            """"metadata":{"kind":"question"},"fields":[""" +
+            """{"key":"playback_issues","type":"string","title":"What playback issues are you seeing?",""" +
+            """"required":true,"custom":true,"options":[""" +
+            """{"value":"video_wont_start","label":"Video will not start"},""" +
+            """{"value":"playback_stutters","label":"Playback stutters (Recommended)"}]},""" +
+            """{"key":"ui_glitches","type":"string","title":"What UI glitches or bugs are you hitting?",""" +
+            """"required":true,"custom":true,"options":[""" +
+            """{"value":"layout_jumps","label":"Layout jumps"},""" +
+            """{"value":"buttons_disappear","label":"Buttons disappear (Recommended)"}]}]}}"""
 }

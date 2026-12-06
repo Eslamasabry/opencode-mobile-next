@@ -317,42 +317,15 @@ class PhoneAgentQuestionTest {
                 mount(h.model)
                 onNodeWithText("Answer").performClick()
                 waitForIdle()
-
-                // Question 1 only; Question 2 stays hidden until Question 1 is answered.
-                onNodeWithText(Q1_PROMPT).assertIsDisplayed()
-                onAllNodesWithText(Q2_PROMPT).assertCountEquals(0)
-                onNodeWithText("Question 1 of 2").assertIsDisplayed()
-                onNodeWithText(Q1_REC).assertIsDisplayed().assertIsNotSelected()
-                onNodeWithText(Q1_OTHER).assertIsDisplayed().assertIsNotSelected()
-                onNodeWithText("Recommended").assertIsDisplayed()
-                onNodeWithText("Something else").assertIsDisplayed()
-
-                val recTop = onNodeWithText(Q1_REC).getUnclippedBoundsInRoot().top
-                val otherTop = onNodeWithText(Q1_OTHER).getUnclippedBoundsInRoot().top
-                assertTrue(recTop < otherTop, "recommended choice must sit above other choices")
-
-                // Unanswered required step blocks Next.
+                assertPromptStep(Q1_PROMPT, Q2_PROMPT, "Question 1 of 2", Q1_REC, Q1_OTHER)
                 onNodeWithText("Next").assertIsNotEnabled()
                 picture("phone-question-1")
 
-                // Tap recommended choice -> advances immediately to Question 2.
                 onNodeWithText(Q1_REC).performClick()
                 waitForIdle()
-
-                onAllNodesWithText(Q1_PROMPT).assertCountEquals(0)
-                onNodeWithText(Q2_PROMPT).assertIsDisplayed()
-                onNodeWithText("Question 2 of 2").assertIsDisplayed()
-                onNodeWithText(Q2_REC).assertIsDisplayed().assertIsNotSelected()
-                onNodeWithText(Q2_OTHER).assertIsDisplayed().assertIsNotSelected()
-                onNodeWithText("Recommended").assertIsDisplayed()
-                onNodeWithText("Something else").assertIsDisplayed()
-
-                val q2RecTop = onNodeWithText(Q2_REC).getUnclippedBoundsInRoot().top
-                val q2OtherTop = onNodeWithText(Q2_OTHER).getUnclippedBoundsInRoot().top
-                assertTrue(q2RecTop < q2OtherTop, "second question puts its recommendation first too")
+                assertPromptStep(Q2_PROMPT, Q1_PROMPT, "Question 2 of 2", Q2_REC, Q2_OTHER)
                 picture("phone-question-2")
 
-                // Back keeps Question 1's answer selected and Next returns to Question 2.
                 onNodeWithText("Back").performClick()
                 waitForIdle()
                 onNodeWithText(Q1_PROMPT).assertIsDisplayed()
@@ -361,7 +334,6 @@ class PhoneAgentQuestionTest {
                 waitForIdle()
                 onNodeWithText(Q2_PROMPT).assertIsDisplayed()
 
-                // Own words: blank text cannot submit; trimmed nonblank custom text submits the keyed payload.
                 onNodeWithText("Something else").performClick()
                 waitForIdle()
                 val ownField = onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("kit-form-ui_glitches-own")))
@@ -389,6 +361,25 @@ class PhoneAgentQuestionTest {
                 h.closeAll()
             }
         }
+
+    private fun KitUiTest.assertPromptStep(
+        shownPrompt: String,
+        hiddenPrompt: String,
+        progress: String,
+        recommendedChoice: String,
+        otherChoice: String,
+    ) {
+        onNodeWithText(shownPrompt).assertIsDisplayed()
+        onAllNodesWithText(hiddenPrompt).assertCountEquals(0)
+        onNodeWithText(progress).assertIsDisplayed()
+        onNodeWithText(recommendedChoice).assertIsDisplayed().assertIsNotSelected()
+        onNodeWithText(otherChoice).assertIsDisplayed().assertIsNotSelected()
+        onNodeWithText("Recommended").assertIsDisplayed()
+        onNodeWithText("Something else").assertIsDisplayed()
+        val recTop = onNodeWithText(recommendedChoice).getUnclippedBoundsInRoot().top
+        val otherTop = onNodeWithText(otherChoice).getUnclippedBoundsInRoot().top
+        assertTrue(recTop < otherTop, "recommended choice must sit above other choices")
+    }
 
     @Test
     fun `B-CHAT-072 question without recommendation preserves supplied order and shows no mark`() =

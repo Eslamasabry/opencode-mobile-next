@@ -32,23 +32,34 @@ public object Oc2FormAdapter {
         val owner =
             if (form.sessionId.raw == GLOBAL_SESSION) FormOwner.Connection
             else FormOwner.Session(form.sessionId)
+        val fields =
+            form.fields
+                .mapNotNull { wire ->
+                    val parsed = field(wire.raw) ?: return@mapNotNull null
+                    if (isQuestion) adaptQuestionField(parsed, wire.raw) else parsed
+                }
+                .toImmutableList()
         return FormSpec(
             id = form.id,
             owner = owner,
             title = form.title.orEmpty(),
             description = metadata?.string("description"),
-            fields = form.fields.mapNotNull { field(it.raw, isQuestion = isQuestion) }.toImmutableList(),
+            fields = fields,
             submitLabel = metadata?.string("submitLabel"),
             revision = FormRevision.of(form),
             isQuestion = isQuestion,
         )
     }
 
-    internal fun field(raw: JsonObject, isQuestion: Boolean = false): FieldSpec? {
+    internal fun field(raw: JsonObject): FieldSpec? {
         val key = raw.string("key") ?: return null
         val format = raw.string("format")
-        val parsedOptions = parseOptions(raw)
-        val options = if (isQuestion) orderRecommendedFirst(parsedOptions) else parsedOptions.map { it.first }
+        val options =
+            (raw["options"] as? JsonArray).orEmpty().mapNotNull { option ->
+                val o = option as? JsonObject ?: return@mapNotNull null
+                val value = o.string("value") ?: return@mapNotNull null
+                FieldOption(value = value, label = o.string("label") ?: value, description = o.string("description"))
+            }
         val maxLength = raw.int("maxLength")
         val kind =
             when (raw.string("type")) {
@@ -67,16 +78,14 @@ public object Oc2FormAdapter {
                 "external" -> FieldKind.ExternalLink
                 else -> return null
             }
-        val hidden = raw.bool("hidden") ?: false
-        val isChoice = kind == FieldKind.Select || kind == FieldKind.MultiSelect
         return FieldSpec(
             key = key,
             label = raw.string("title") ?: key,
             description = raw.string("description"),
             kind = kind,
             required = raw.bool("required") ?: false,
-            hidden = hidden,
-            default = if (isQuestion && !hidden && isChoice) null else raw["default"]?.let(::value),
+            hidden = raw.bool("hidden") ?: false,
+            default = raw["default"]?.let(::value),
             placeholder = raw.string("placeholder"),
             options = options.toImmutableList(),
             min = raw.double("minimum"),
@@ -103,25 +112,30 @@ public object Oc2FormAdapter {
                         value = o["value"]?.let(::value),
                     )
                 }.toImmutableList(),
-            custom = raw.bool("custom") ?: (isQuestion && isChoice),
+            custom = raw.bool("custom") ?: false,
             minItems = raw.int("minItems"),
             maxItems = raw.int("maxItems"),
             url = raw.string("url"),
         )
     }
 
-    private fun parseOptions(raw: JsonObject): List<Pair<FieldOption, Boolean>> =
-        (raw["options"] as? JsonArray).orEmpty().mapNotNull { option ->
-            val o = option as? JsonObject ?: return@mapNotNull null
-            val value = o.string("value") ?: return@mapNotNull null
-            val label = o.string("label") ?: value
-            val recommended = o.bool("recommended") == true || hasRecommendedMarker(label)
-            FieldOption(value = value, label = label, description = o.string("description")) to recommended
-        }
-
-    private fun orderRecommendedFirst(options: List<Pair<FieldOption, Boolean>>): List<FieldOption> {
-        val (recommended, others) = options.partition { it.second }
-        return (recommended + others).map { it.first }
+    private fun adaptQuestionField(field: FieldSpec, raw: JsonObject): FieldSpec {
+        val isChoice = field.kind == FieldKind.Select || field.kind == FieldKind.MultiSelect
+        val rawRecommended =
+            (raw["options"] as? JsonArray)
+                .orEmpty()
+                .mapNotNull { option ->
+                    val o = option as? JsonObject
+                    if (o?.bool("recommended") == true) o.string("value") else null
+                }
+                .toSet()
+        val (recommended, others) =
+            field.options.partition { opt -> opt.value in rawRecommended || hasRecommendedMarker(opt.label) }
+        return field.copy(
+            options = (recommended + others).toImmutableList(),
+            default = if (!field.hidden && isChoice) null else field.default,
+            custom = raw.bool("custom") ?: isChoice,
+        )
     }
 
     private fun hasRecommendedMarker(label: String): Boolean =

@@ -134,49 +134,7 @@ class FormSchemaTest {
 
     @Test
     fun `B-PROTO-044 question forms put recommended first, offer own words, and leave choices unselected`() {
-        val spec =
-            Oc2FormAdapter.adapt(
-                wireForm(
-                    id = "frm_phone_q1",
-                    session = "ses_phone_1",
-                    title = "Clarify the issue",
-                    metadata = """{"kind":"question"}""",
-                    fields =
-                        arrayOf(
-                            """
-                            {"key":"playback_issues","title":"What playback issues are you seeing?","required":true,
-                             "type":"string","default":"video_wont_start",
-                             "options":[
-                               {"value":"video_wont_start","label":"Video will not start"},
-                               {"value":"playback_stutters","label":"Playback stutters (Recommended)"},
-                               {"value":"audio_drops","label":"Audio drops"}
-                             ]}
-                            """,
-                            """
-                            {"key":"ui_glitches","title":"What UI glitches or bugs are you hitting?","required":true,
-                             "type":"string",
-                             "options":[
-                               {"value":"layout_jumps","label":"Layout jumps"},
-                               {"value":"buttons_disappear","label":"Buttons disappear (Recommended)"}
-                             ]}
-                            """,
-                            """
-                            {"key":"prefix_rec","title":"Screenshot order","required":true,"type":"string",
-                             "options":[
-                               {"value":"buffering","label":"Frequent buffering pauses or stream freezes"},
-                               {"value":"choppy","label":"(Recommended) Choppy or stuttering motion (dropped frames)"}
-                             ]}
-                            """,
-                            """
-                            {"key":"no_rec","title":"No recommendation","required":true,"type":"string",
-                             "options":[
-                               {"value":"first_opt","label":"First option"},
-                               {"value":"second_opt","label":"Second option"}
-                             ]}
-                            """,
-                        ),
-                ),
-            )
+        val spec = Oc2FormAdapter.adapt(questionFormFixture())
         assertTrue(spec.isQuestion)
         val playback = spec.fields[0]
         assertEquals(
@@ -186,43 +144,20 @@ class FormSchemaTest {
         )
         assertTrue(playback.custom, "question select fields offer own words by default")
         assertNull(playback.default, "question choices start unselected")
-
-        val glitches = spec.fields[1]
-        assertEquals(
-            listOf("buttons_disappear", "layout_jumps"),
-            glitches.options.map { it.value },
-            "second prompt keeps distinct wire values with recommended first",
-        )
-        assertTrue(glitches.custom)
-
-        val prefixed = spec.fields[2]
-        assertEquals(
-            listOf("choppy", "buffering"),
-            prefixed.options.map { it.value },
-            "prefix (Recommended) marker moves the choice first too",
-        )
-
-        val noRec = spec.fields[3]
-        assertEquals(
-            listOf("first_opt", "second_opt"),
-            noRec.options.map { it.value },
-            "without a recommendation the supplied order is preserved",
-        )
+        assertEquals(listOf("buttons_disappear", "layout_jumps"), spec.fields[1].options.map { it.value })
+        assertTrue(spec.fields[1].custom)
+        assertEquals(listOf("choppy", "buffering"), spec.fields[2].options.map { it.value })
+        assertEquals(listOf("first_opt", "second_opt"), spec.fields[3].options.map { it.value })
         assertTrue(FormRules.initialDraft(spec).isEmpty(), "question form leaves all choices unselected")
 
-        // Ordinary non-question form keeps supplied order, default, and custom=false.
         val ordinary =
             Oc2FormAdapter.adapt(
                 wireForm(
                     fields =
                         arrayOf(
-                            """
-                            {"key":"env","title":"Environment","type":"string","default":"stage",
-                             "options":[
-                               {"value":"stage","label":"Staging"},
-                               {"value":"prod","label":"Production (Recommended)"}
-                             ]}
-                            """,
+                            """{"key":"env","title":"Environment","type":"string","default":"stage",""" +
+                                """"options":[{"value":"stage","label":"Staging"},""" +
+                                """{"value":"prod","label":"Production (Recommended)"}]}""",
                         ),
                 ),
             )
@@ -231,4 +166,30 @@ class FormSchemaTest {
         assertFalse(ordinary.fields.single().custom)
         assertEquals(FormValue.Text("stage"), ordinary.fields.single().default)
     }
+
+    private fun questionFormFixture() =
+        wireForm(
+            id = "frm_phone_q1",
+            session = "ses_phone_1",
+            title = "Clarify the issue",
+            metadata = """{"kind":"question"}""",
+            fields =
+                arrayOf(
+                    """{"key":"playback_issues","title":"What playback issues are you seeing?","required":true,""" +
+                        """"type":"string","default":"video_wont_start","options":[""" +
+                        """{"value":"video_wont_start","label":"Video will not start"},""" +
+                        """{"value":"playback_stutters","label":"Playback stutters (Recommended)"},""" +
+                        """{"value":"audio_drops","label":"Audio drops"}]}""",
+                    """{"key":"ui_glitches","title":"What UI glitches or bugs are you hitting?","required":true,""" +
+                        """"type":"string","options":[""" +
+                        """{"value":"layout_jumps","label":"Layout jumps"},""" +
+                        """{"value":"buttons_disappear","label":"Buttons disappear (Recommended)"}]}""",
+                    """{"key":"prefix_rec","title":"Screenshot order","required":true,"type":"string","options":[""" +
+                        """{"value":"buffering","label":"Frequent buffering pauses or stream freezes"},""" +
+                        """{"value":"choppy","label":"(Recommended) Choppy or stuttering motion (dropped frames)"}]}""",
+                    """{"key":"no_rec","title":"No recommendation","required":true,"type":"string","options":[""" +
+                        """{"value":"first_opt","label":"First option"},""" +
+                        """{"value":"second_opt","label":"Second option"}]}""",
+                ),
+        )
 }
