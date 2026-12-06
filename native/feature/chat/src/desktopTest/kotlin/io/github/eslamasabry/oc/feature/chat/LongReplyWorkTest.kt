@@ -712,6 +712,11 @@ private fun startLiveKeeper(settled: SettledFixture): TurnFeedKeeper {
         LongReplyWorkTest.LIVE_AT,
     )
     keeper.event(GatewayEvent.RunStarted(SessionId(TEST_SID)), LongReplyWorkTest.LIVE_AT)
+    seedLiveReplies(keeper)
+    return keeper
+}
+
+private fun seedLiveReplies(keeper: TurnFeedKeeper) {
     val liveA1 =
         MessageInfo(
             "live-a1",
@@ -753,7 +758,6 @@ private fun startLiveKeeper(settled: SettledFixture): TurnFeedKeeper {
         ),
         LongReplyWorkTest.LIVE_AT + 5,
     )
-    return keeper
 }
 
 private fun liveToolPart(step: Int): Part =
@@ -801,6 +805,25 @@ private fun buildTranscript(
     rowCounter: WorkCounter,
     searchCounter: WorkCounter,
 ): TranscriptState {
+    val liveRows = liveRowsFor(step)
+    val allRows = fixture.rows.addAll(liveRows)
+    var pos = fixture.positions
+    val base = fixture.rows.size
+    liveRows.forEachIndexed { idx, row -> pos = pos.put(row.key, base + idx) }
+    val allSearch =
+        fixture.search.add(
+            SearchText("work:live", "live-a1/live-tool", "read src/Live$step.kt ${LongReplyWorkTest.QUERY}")
+        )
+    return TranscriptState(
+        revision = step.toLong() + 1L,
+        rows = NewestFirst(CountingPersistentList(allRows, rowCounter), countedSettled),
+        positions = pos,
+        run = RunFacts(busy = true),
+        searchText = CountingImmutableList(allSearch, searchCounter),
+    )
+}
+
+private fun liveRowsFor(step: Int): List<TranscriptRow> {
     val extra = extraChunksFor(step)
     val liveRows = ArrayList<TranscriptRow>(4 + extra)
     liveRows +=
@@ -852,21 +875,7 @@ private fun buildTranscript(
             open = false,
             origin = Origin.Streamed,
         )
-    val allRows = fixture.rows.addAll(liveRows)
-    var pos = fixture.positions
-    val base = fixture.rows.size
-    liveRows.forEachIndexed { idx, row -> pos = pos.put(row.key, base + idx) }
-    val allSearch =
-        fixture.search.add(
-            SearchText("work:live", "live-a1/live-tool", "read src/Live$step.kt ${LongReplyWorkTest.QUERY}")
-        )
-    return TranscriptState(
-        revision = step.toLong() + 1L,
-        rows = NewestFirst(CountingPersistentList(allRows, rowCounter), countedSettled),
-        positions = pos,
-        run = RunFacts(busy = true),
-        searchText = CountingImmutableList(allSearch, searchCounter),
-    )
+    return liveRows
 }
 
 private fun countedFeed(feed: TurnFeed, turnCounter: WorkCounter, msgCounter: WorkCounter): TurnFeed {

@@ -405,13 +405,7 @@ public class TurnFactsPresenter(private val clock: Clock) {
             lastLink = null
             null
         } else {
-            val immediate =
-                feed.retry?.let { r -> LiveNoticeUi.Retry(retryBannerFacts(r.attempt, r.nextAtMs, r.tag, nowMs)) }
-                    ?: if (input.compacting) LiveNoticeUi.Compacting else null
-                    ?: StuckCommandRules.of(input.work, nowMs)
-                    ?: io.github.eslamasabry.oc.engine.transcript.turnfacts.ToolWaitStallRules.of(input.work, nowMs)
-                        ?.let { LiveNoticeUi.ToolWait(it.toolName, it.waitedMs) }
-            immediate ?: run {
+            SettledFactsHelpers.immediateLiveNotice(input) ?: run {
                 // B-CHAT-118: silence per turn, reset by progress, suppressed while waiting or running a step.
                 stall.begin(sessionKey, feed.runStartedAtMs ?: nowMs)
                 if (lastLink != null && lastLink != feed.link) stall.invalidateEvidence(sessionKey)
@@ -854,6 +848,16 @@ private class LiveBgEvents {
 
 private object SettledFactsHelpers {
     private val TODO_TOOLS: Set<String> = setOf("todowrite", "todo")
+
+    fun immediateLiveNotice(input: LiveNoticeInput): LiveNoticeUi? {
+        val feed = input.feed
+        val nowMs = input.nowMs
+        return feed.retry?.let { r -> LiveNoticeUi.Retry(retryBannerFacts(r.attempt, r.nextAtMs, r.tag, nowMs)) }
+            ?: if (input.compacting) LiveNoticeUi.Compacting else null
+            ?: StuckCommandRules.of(input.work, nowMs)
+            ?: io.github.eslamasabry.oc.engine.transcript.turnfacts.ToolWaitStallRules.of(input.work, nowMs)
+                ?.let { LiveNoticeUi.ToolWait(it.toolName, it.waitedMs) }
+    }
 
     fun combineBackgroundTasks(
         settled: SettledBgTasks,
