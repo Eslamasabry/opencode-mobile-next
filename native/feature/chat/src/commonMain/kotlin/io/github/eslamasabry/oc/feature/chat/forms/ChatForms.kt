@@ -203,13 +203,14 @@ internal constructor(
             step = 0
             confirm = false
         }
+        val form = pending.firstOrNull()
+        val activeForm = sheet ?: form
         val activeStep =
-            sheet?.takeIf { it.spec.isQuestion }?.let { active ->
+            activeForm?.takeIf { it.spec.isQuestion }?.let { active ->
                 val activeKeys = FormRules.evaluate(active.spec, draft).active
                 val maxIndex = (FormRules.visible(active.spec).count { it.key in activeKeys } - 1).coerceAtLeast(0)
                 step.coerceIn(0, maxIndex).also { step = it }
             } ?: 0
-        val form = pending.firstOrNull()
         mutable.value =
             ChatFormUi(
                 form,
@@ -345,7 +346,6 @@ internal constructor(
     public fun dismiss() {
         sheet = null
         sheetIdentity = null
-        step = 0
         confirm = false
         publish()
     }

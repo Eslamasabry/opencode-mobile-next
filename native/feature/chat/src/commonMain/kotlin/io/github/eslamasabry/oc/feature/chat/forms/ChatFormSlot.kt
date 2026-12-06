@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -44,6 +43,7 @@ import io.github.eslamasabry.oc.ui.kit.choice.KitChoiceMark
 import io.github.eslamasabry.oc.ui.kit.choice.KitChoiceRow
 import io.github.eslamasabry.oc.ui.kit.foundation.KitEnabled
 import io.github.eslamasabry.oc.ui.kit.frame.kitFloatingPart
+import io.github.eslamasabry.oc.ui.kit.frame.kitPageScrollState
 import io.github.eslamasabry.oc.ui.kit.icon.KitIcons
 import io.github.eslamasabry.oc.ui.kit.input.KitField
 import io.github.eslamasabry.oc.ui.kit.input.KitFieldKind
@@ -251,7 +251,7 @@ private fun ColumnScope.QuestionFormSheetBody(
     val currentField = activeFields.getOrNull(currentIndex)
     if (currentField == null) {
         val rail = FlutterKitTokens.RAIL.dp
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = rail)) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(kitPageScrollState()).padding(horizontal = rail)) {
             OrdinaryFormSheetBody(form, input.title, state, model, onOpenLink)
         }
         return
@@ -266,7 +266,7 @@ private fun ColumnScope.QuestionFormSheetBody(
     Column(
         Modifier.weight(1f)
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(kitPageScrollState())
             .padding(start = FlutterKitTokens.RAIL.dp, end = FlutterKitTokens.RAIL.dp, bottom = Space.S2.dp),
         verticalArrangement = Arrangement.spacedBy(Space.S3.dp),
     ) {
