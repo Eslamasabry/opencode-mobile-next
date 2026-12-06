@@ -2217,7 +2217,7 @@ private object ChatUiEq {
             else -> {
                 val sameHeader =
                     a.query == b.query &&
-                        a.hasOlder == b.hasOlder &&
+                        a.partial == b.partial &&
                         a.loadingOlder == b.loadingOlder
                 sameHeader && a.olderFailure == b.olderFailure && sameNewestFirst(a.entries, b.entries)
             }
