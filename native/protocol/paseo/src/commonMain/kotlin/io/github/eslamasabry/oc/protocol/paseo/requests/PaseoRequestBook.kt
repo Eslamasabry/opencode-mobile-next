@@ -188,6 +188,9 @@ public class PaseoRequestBook(
     private val questions = LinkedHashMap<String, Question>()
     private val answered = LinkedHashSet<String>()
     private val rejectedCalls = LinkedHashSet<String>()
+
+    /** Sessions whose last agent snapshot listed every waiting ask explicitly and completely (B-SEC-115). */
+    private val completeSnapshots = LinkedHashSet<String>()
     private val changes = MutableStateFlow(0)
 
     /**
@@ -372,7 +375,10 @@ public class PaseoRequestBook(
      * snapshot. A non-list is ignored.
      */
     public fun syncSnapshot(appId: String, pending: JsonElement?) {
-        if (pending !is JsonArray) return
+        if (pending !is JsonArray) {
+            completeSnapshots.remove(appId)
+            return
+        }
         val current = mutableSetOf<String>()
         for (raw in pending.take(MAX_PENDING)) {
             if (raw !is JsonObject) continue
@@ -389,10 +395,50 @@ public class PaseoRequestBook(
             .keys
             .toList()
             .forEach { resolveQuestion(it) }
+        if (snapshotComplete(appId, pending)) remember(completeSnapshots, appId)
+        else completeSnapshots.remove(appId)
     }
+
+    /**
+     * Only a list whose every entry names one distinct id, each now held here (or answered here), proves which asks
+     * still wait: a missing, malformed, truncated or unreadable entry proves nothing (B-SEC-115).
+     */
+    private fun snapshotComplete(appId: String, pending: JsonArray): Boolean {
+        val ids = pending.map { (it as? JsonObject)?.str("id")?.takeIf(String::isNotEmpty) }
+        return pending.size <= MAX_PENDING &&
+            ids.none { it == null } &&
+            ids.toSet().size == ids.size &&
+            ids.filterNotNull().all { id -> heldOrAnswered(appId, id) }
+    }
+
+    private fun heldOrAnswered(appId: String, id: String): Boolean =
+        id in answered ||
+            permissions[id]?.permission?.sessionId?.raw == appId ||
+            questions[id]?.question?.sessionId?.raw == appId
+
+    /**
+     * The asks [appId] waits on, read from its last agent snapshot; null when that snapshot did not list them
+     * explicitly and completely, so nothing may be read as gone (B-SEC-115).
+     */
+    public fun sessionPermissions(appId: String): ImmutableList<PermissionRequest>? =
+        if (appId !in completeSnapshots) null
+        else
+            permissions.values
+                .filter { !it.cardApproving && it.permission.sessionId.raw == appId }
+                .map { it.permission }
+                .toImmutableList()
+
+    /** The canonical revision of the ask [requestId] of [appId] on this connection, or null when it is not held. */
+    public fun permissionRevision(appId: String, requestId: String): String? =
+        permissions[requestId]
+            ?.takeIf {
+                it.permission.sessionId.raw == appId && !it.cardApproving && it.epoch == host.epoch && host.connected
+            }
+            ?.revision
 
     /** The session is gone: its cards and questions retire. */
     public fun retireSession(appId: String) {
+        completeSnapshots.remove(appId)
         permissions
             .filter { it.value.permission.sessionId.raw == appId }
             .keys
@@ -408,6 +454,7 @@ public class PaseoRequestBook(
     /** Location change: everything belongs to the old project; no events, one change. */
     public fun clear() {
         cardsAllowed = null
+        completeSnapshots.clear()
         permissions.clear()
         questions.clear()
         changed()
@@ -416,6 +463,7 @@ public class PaseoRequestBook(
     /** The socket was lost: every request retires without being answered or resent (B-SEC-115). */
     public fun disconnect() {
         cardsAllowed = null
+        completeSnapshots.clear()
         questions.keys.toList().forEach { resolveQuestion(it) }
         permissions.keys.toList().forEach(::resolvePermission)
     }

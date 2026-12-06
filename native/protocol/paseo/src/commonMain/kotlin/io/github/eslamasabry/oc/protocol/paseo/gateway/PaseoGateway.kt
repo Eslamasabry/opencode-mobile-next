@@ -2134,6 +2134,28 @@ public class PaseoGateway(
         requests.pendingPermissions()
     }
 
+    /**
+     * B-SEC-115: the daemon's own list for one session, never this client's memory. The agent snapshot is read
+     * first (`fetch_agent_request`); a snapshot without an explicit, complete list fails, so it can never prove an
+     * ask has gone.
+     */
+    override suspend fun sessionPermissions(
+        session: SessionId,
+    ): Outcome<ImmutableList<PermissionRequest>> = call {
+        fetchAgent(session.raw)
+        requests.sessionPermissions(session.raw) ?: paseoFail(PaseoFailureKind.InvalidResponse)
+    }
+
+    /**
+     * B-SEC-115: the canonical revision of one waiting ask on this connection (the daemon's request, key-sorted, and
+     * its provider); null when it is not held. A tap answered after the process died must carry the revision it was
+     * shown; a same-id change makes it a new ask.
+     */
+    public suspend fun permissionRevision(session: SessionId, request: RequestId): Outcome<String?> =
+        call {
+            requests.permissionRevision(session.raw, request.raw)
+        }
+
     override suspend fun replyPermission(
         session: SessionId,
         request: RequestId,
@@ -2853,3 +2875,10 @@ internal fun paseoUuid(random: Random): String {
     val h = b.joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
     return "${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}"
 }
+
+/**
+ * B-SEC-115: the Paseo revision of one waiting ask when this gateway is a Paseo connection; null for any other
+ * backend (it keeps no revision beyond the ask itself).
+ */
+public suspend fun ServerGateway.paseoPermissionRevision(session: SessionId, request: RequestId): Outcome<String?>? =
+    (this as? PaseoGateway)?.permissionRevision(session, request)

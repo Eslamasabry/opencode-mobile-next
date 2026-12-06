@@ -9,16 +9,19 @@ import io.github.eslamasabry.oc.core.common.ids.RequestId
 import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.core.domain.events.GatewayEvent
 import io.github.eslamasabry.oc.core.model.PermissionReply
+import io.github.eslamasabry.oc.core.model.PermissionRequest
 import io.github.eslamasabry.oc.core.model.transcript.ToolStatus
 import io.github.eslamasabry.oc.protocol.paseo.DIR
 import io.github.eslamasabry.oc.protocol.paseo.jsonOf
 import io.github.eslamasabry.oc.protocol.paseo.str
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
 
 /** The "permissions" group of test/paseo_gateway_test.dart, end to end through the gateway and the requests book. */
@@ -143,4 +146,69 @@ class PaseoGatewayPermissionsTest {
         assertTrue((h.gateway.pendingPermissions() as Outcome.Ok).value.isEmpty())
         assertTrue(h.responses().isEmpty())
     }
+
+    @Test
+    fun `B-SEC-115 a fresh gateway reads the agent snapshot before answering its exact request`() = runTest {
+        val h = GatewayHarness(this)
+        h.snapshot(agentJson("a1", pendingPermissions = listOf(writePermission("original"), writePermission("other"))))
+
+        val requests = h.scopedPermissions()
+        assertEquals(listOf("original", "other"), requests.map { it.id.raw })
+        h.reply("original", PermissionReply.Reject)
+
+        val wire = h.daemon.sent.filter { it.str("type") in setOf("fetch_agent_request", "agent_permission_response") }
+        assertEquals(listOf("fetch_agent_request", "agent_permission_response"), wire.map { it.str("type") })
+        assertEquals("a1", wire.last().str("agentId"))
+        assertEquals("original", wire.last().str("requestId"))
+    }
+
+    @Test
+    fun `B-SEC-115 an explicit complete snapshot can prove a permission has gone`() = runTest {
+        val h = asked()
+        h.snapshot(agentJson("a1", pendingPermissions = listOf(writePermission("other"))))
+
+        assertEquals(listOf("other"), h.scopedPermissions().map { it.id.raw })
+        assertTrue(h.responses().isEmpty())
+    }
+
+    @Test
+    fun `B-SEC-115 missing malformed and incomplete snapshots cannot prove a permission has gone`() = runTest {
+        val h = GatewayHarness(this)
+        val absentList = JsonObject(agentJson("a1") - "pendingPermissions")
+        val wrongType = agentJson("a1") + jsonOf("pendingPermissions" to "unknown")
+        val unreadableEntry = agentJson("a1") + jsonOf("pendingPermissions" to listOf(writePermission("other"), false))
+        val duplicateId = agentJson("a1", pendingPermissions = List(2) { writePermission("other") })
+
+        for (snapshot in listOf(absentList, JsonObject(wrongType), JsonObject(unreadableEntry), duplicateId)) {
+            h.snapshot(snapshot)
+            assertIs<Outcome.Failed>(h.gateway.sessionPermissions(SessionId("a1")))
+        }
+        assertTrue(h.responses().isEmpty())
+    }
+
+    @Test
+    fun `B-SEC-115 a same id change in hidden input or choices replaces the reviewed permission`() = runTest {
+        val h = GatewayHarness(this)
+        val original = writePermission("original")
+        h.snapshot(agentJson("a1", pendingPermissions = listOf(original)))
+        val reviewed = h.scopedPermissions().singleOrNull()
+        assertEquals("original", reviewed?.id?.raw)
+        val edited = listOf(
+            original + jsonOf("input" to mapOf("internal" to "new input")),
+            original + jsonOf("suggestions" to listOf(mapOf("type" to "setMode", "mode" to "plan"))),
+        )
+
+        for (replacement in edited) {
+            h.snapshot(agentJson("a1", pendingPermissions = listOf(JsonObject(replacement))))
+            assertNotSame(reviewed, h.scopedPermissions().single())
+        }
+        assertTrue(h.responses().isEmpty())
+    }
+
+    private fun GatewayHarness.snapshot(agent: JsonObject) {
+        daemon.handlers["fetch_agent_request"] = { "fetch_agent_response" to jsonOf("agent" to agent) }
+    }
+
+    private suspend fun GatewayHarness.scopedPermissions(): List<PermissionRequest> =
+        assertIs<Outcome.Ok<ImmutableList<PermissionRequest>>>(gateway.sessionPermissions(SessionId("a1"))).value
 }

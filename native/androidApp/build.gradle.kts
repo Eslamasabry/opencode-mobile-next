@@ -8,17 +8,46 @@ import java.util.zip.ZipFile
 
 plugins { id("oc.android.application") }
 
+/**
+ * Puts one flavor's private Firebase config where the Google Services plugin reads it (src/<flavor>/), or removes a
+ * stale copy when that flavor has none. It runs as a task, not at configure time: a reused configuration cache skips
+ * configure-time work, and a checkout that drops the git-ignored copy would then fail process*GoogleServices.
+ */
+abstract class InstallGoogleServicesJson : DefaultTask() {
+    @get:InputFile @get:Optional @get:PathSensitive(PathSensitivity.NONE) abstract val source: RegularFileProperty
+    @get:OutputFile abstract val target: RegularFileProperty
+
+    @TaskAction
+    fun install() {
+        val out = target.get().asFile
+        val from = source.orNull?.asFile
+        if (from == null) {
+            out.delete()
+        } else {
+            out.parentFile.mkdirs()
+            from.copyTo(out, overwrite = true)
+        }
+    }
+}
+
 // Telemetry vendor adapter (Crashlytics, Analytics, Performance SDK). The private Firebase config is never in git: the
-// Google Services and Crashlytics plugins are applied only when it exists (never the Performance plugin). OC_GOOGLE_SERVICES_DIR (Gradle property or environment, default
-// ~/.config/oc-app/firebase) holds google-services-<applicationId>.json; the matching file is copied next to each flavor
-// at configure time (both copies are git-ignored). Without it the build works and the app reports through the no-op sink.
+// Google Services and Crashlytics plugins are applied only when it exists (never the Performance plugin).
+// OC_GOOGLE_SERVICES_DIR (Gradle property or environment, default ~/.config/oc-app/firebase) holds
+// google-services-<applicationId>.json. Which files exist is decided here (the configuration cache tracks these file
+// checks); the copy next to each flavor (git-ignored) is made by installGoogleServices<Flavor> before that flavor's
+// process*GoogleServices task. Without any config the build works and the app reports through the no-op sink.
+// -PocNoFirebase points the lookup at a folder that never exists, so a build can prove the no-config path.
 run {
     val dir =
-        File(
-            providers.gradleProperty("OC_GOOGLE_SERVICES_DIR").orNull
-                ?: System.getenv("OC_GOOGLE_SERVICES_DIR")
-                ?: "${System.getProperty("user.home")}/.config/oc-app/firebase"
-        )
+        if (providers.gradleProperty("ocNoFirebase").isPresent) {
+            layout.projectDirectory.dir("absent-firebase-dir").asFile
+        } else {
+            File(
+                providers.gradleProperty("OC_GOOGLE_SERVICES_DIR").orNull
+                    ?: System.getenv("OC_GOOGLE_SERVICES_DIR")
+                    ?: "${System.getProperty("user.home")}/.config/oc-app/firebase"
+            )
+        }
     val flavorIds =
         mapOf(
             "preview" to "io.github.eslamasabry.opencode_mobile.native",
@@ -26,21 +55,36 @@ run {
         )
     var found = false
     for ((flavor, id) in flavorIds) {
-        val source = File(dir, "google-services-$id.json")
-        val target = file("src/$flavor/google-services.json")
-        if (source.isFile) {
-            target.parentFile.mkdirs()
-            source.copyTo(target, overwrite = true)
-            found = true
-        } else {
-            target.delete()
-        }
+        val config = File(dir, "google-services-$id.json")
+        val present = config.isFile
+        if (present) found = true
+        val flavorName = flavor.replaceFirstChar { it.uppercase() }
+        val install =
+            tasks.register<InstallGoogleServicesJson>("installGoogleServices$flavorName") {
+                description = "Copies the private Firebase config for the $flavor flavor next to its sources."
+                if (present) source.set(config)
+                target.set(layout.projectDirectory.file("src/$flavor/google-services.json"))
+            }
+        tasks
+            .matching { it.name.startsWith("process$flavorName") && it.name.endsWith("GoogleServices") }
+            .configureEach { dependsOn(install) }
     }
     if (found) {
         apply(plugin = "com.google.gms.google-services")
         apply(plugin = "com.google.firebase.crashlytics")
     } else {
         logger.lifecycle("No Firebase config in $dir: telemetry is a no-op in this build.")
+    }
+    val configFound = found
+    val copies = flavorIds.keys.map { layout.projectDirectory.file("src/$it/google-services.json").asFile }
+    tasks.register("proveFirebaseAbsent") {
+        description = "Fails unless this build found no Firebase config and left no copy next to a flavor."
+        dependsOn("installGoogleServicesSwitch", "installGoogleServicesPreview")
+        doLast {
+            check(!configFound) { "A Firebase config was found; the plugins are applied in this build." }
+            val left = copies.filter { it.exists() }.map { it.parentFile.name }
+            check(left.isEmpty()) { "google-services.json is still present for: $left" }
+        }
     }
 }
 
