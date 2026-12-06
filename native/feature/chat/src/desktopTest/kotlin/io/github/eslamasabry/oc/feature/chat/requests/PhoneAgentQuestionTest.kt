@@ -92,6 +92,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -377,7 +378,7 @@ class PhoneAgentQuestionTest {
                 val (session, formId, answer) = h.gateway.replies.single()
                 assertEquals(ref.sessionId, session)
                 assertEquals(FormId("frm_phone_q1"), formId)
-                assertEquals(
+                assertEquals<Map<String, JsonElement>>(
                     mapOf(
                         "playback_issues" to JsonPrimitive("choppy_stuttering"),
                         "ui_glitches" to JsonPrimitive(CUSTOM_ANSWER),
