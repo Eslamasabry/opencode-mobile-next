@@ -168,3 +168,4 @@ wiped (see Floor); they never come back and do not raise the floor.
 | 10180 | release | 2026-12-03 | native release 3.0.5+10180 (public lineage) |
 | 10181 | build | 2026-12-04 | 3.0.6 release candidate |
 | 10182 | build | 2026-12-06 | 3.0.7 owner test build (line 9346486624: the ten 3.0.7 jobs, relay groundwork, notification taps) |
+| 10183 | build | 2026-12-06 | owner test build (line 122c12fef0: the chat banner names the chat's own agent; the Android build fix) |
