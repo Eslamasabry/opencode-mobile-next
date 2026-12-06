@@ -14,8 +14,8 @@ Always real, never noise:
   * a selected module that produced no test results;
   * a failing test in a gate module (HARD_MODULES) or a drift / Konsist / detekt / lint class (HARD_CLASS), whatever
     the lists or the base say.
-A custom-tasks run whose Gradle job failed only because of known-noise failing tests reads PASS; no report, a
-compile/task failure or a new failing test stays FAIL.
+A custom-tasks run whose Gradle job failed (RESULT_CUSTOM=failure, never cancelled) only because of known-noise
+failing tests reads PASS; a cancelled job, no report, a compile/task failure or a new failing test stays FAIL.
 A known_failures.txt line that excuses nothing in a run whose module ran is printed as `STALE KNOWN-FAILURE LINE: <line>` (delete it).
 Noise (does not fail): an individual failing test class that also fails in the base reports, matches
 tool/ci/known_failures.txt (one test "<module> :: <class> > <test>", exact; or fnmatch on "<module> :: <class>") or is listed in tool/ci/quarantine.txt. Only test-report
@@ -134,8 +134,10 @@ apk = (load('apk.json', reports) or [{}])[0]
 record = (load('record.json', reports) or [{}])[0]
 android = (load('android-unit.json', reports) or [{}])[0]
 detekt = (load('detekt.json', reports) or [{}])[0]
-custom_noise_only = lane == 'custom tasks' and any(
-    s.get('name') == 'custom' and s.get('failures') and not s.get('real_failures') for s in shards
+custom_noise_only = (
+    lane == 'custom tasks'
+    and env('RESULT_CUSTOM') == 'failure'
+    and any(s.get('name') == 'custom' and s.get('failures') and not s.get('real_failures') for s in shards)
 )
 
 

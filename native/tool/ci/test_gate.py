@@ -219,7 +219,7 @@ class Gate(unittest.TestCase):
 
 
 class CustomLane(unittest.TestCase):
-    """B-CI-342..345: a custom-tasks run whose Gradle job failed only because known-noise tests failed reads PASS."""
+    """B-CI-342..346: a custom-tasks run whose Gradle job failed only because known-noise tests failed reads PASS."""
     NOISE = f'{PKG}.feature.chats.rb.o41.ChatsGateTest'
     JOBS = {'custom': {'failed': True, 'gradle_ran': True}}
     RESULTS = {'RESULT_TEST': 'skipped', 'RESULT_COMPILE': 'skipped', 'RESULT_APK': 'skipped', 'RESULT_DETEKT': 'skipped',
@@ -230,8 +230,9 @@ class CustomLane(unittest.TestCase):
                    "> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$"
                    "GradleKotlinCompilerWorkAction\n")
 
-    def gate(self, log, tasks, xml=()):
-        return run_gate(log, tasks, xml, results=self.RESULTS, jobs=self.JOBS, detekt=None, security=None,
+    def gate(self, log, tasks, xml=(), result_custom='failure'):
+        results = dict(self.RESULTS, RESULT_CUSTOM=result_custom)
+        return run_gate(log, tasks, xml, results=results, jobs=self.JOBS, detekt=None, security=None,
                         name='custom', lane='custom tasks')
 
     def test_B_CI_342_custom_run_with_only_known_noise_failures_passes(self):
@@ -260,6 +261,14 @@ class CustomLane(unittest.TestCase):
         code, md = self.gate(TEST_FAILED_LOG, ':feature:chats:desktopTest :feature:usage:desktopTest', xml)
         self.assertIn(code, (1, 2), md)
         self.assertIn('feature/usage: no test results', md)
+
+    def test_B_CI_346_cancelled_custom_run_with_known_noise_xml_fails(self):
+        xml = [('feature/chats', self.NOISE, ('a', 'b', 'c'))]
+        code, md = self.gate(TEST_FAILED_LOG, ':feature:chats:desktopTest', xml, result_custom='cancelled')
+        self.assertEqual(code, 1, md)
+        self.assertIn('## Native CI: FAIL', md)
+        self.assertIn('custom tasks job failed', md)
+        self.assertIn('| custom tasks | cancelled |', md)
 
 
 class SecurityGate(unittest.TestCase):

@@ -147,8 +147,8 @@ Always FAIL, never noise (`tool/ci/summary.py`, `tool/ci/test_report.py` reading
 - a selected module with no test results (its task never ran);
 - a failing test in `quality`, `tools/strings`, `ui/words`, `core/security`, `ui/gate`, or in a Drift / Konsist / Detekt / Lint / SpecFile / Glossary class.
 
-A custom-tasks run whose Gradle job failed only because of known-noise failing tests reads PASS; no report, a
-compile/task failure or a new failing test stays FAIL.
+A custom-tasks run whose Gradle job failed (RESULT_CUSTOM=failure, never cancelled) only because of known-noise
+failing tests reads PASS; a cancelled job, no report, a compile/task failure or a new failing test stays FAIL.
 
 The Android library unit tests (`:android:*:test`, `:androidApp:testPreviewDebugUnitTest`) run in the `android-unit` job of
 every fast and full lane run and every push run, and a failure there is FAIL. Untick the `android_unit` input for a quicker run
