@@ -560,7 +560,7 @@
     <string name="chatStartChangeCount__eq2">%1$d thay đổi</string>
     <string name="chatStartLooking">Đang xem thư mục…</string>
     <string name="chatStartServerFolder">Thư mục máy chủ</string>
-    <string name="chatStartTip">Gõ / để dùng lệnh · nhấn giữ một tin nhắn để xem thao tác</string>
+    <string name="chatStartTip">Gõ / để dùng lệnh. Chạm vào tin nhắn để mở menu. Nhấn giữ văn bản để chọn.</string>
     <string name="chatLoadingConversation">Đang tải cuộc trò chuyện</string>
     <string name="chatLoadFailedBody">Không mất gì cả. Hãy thử lại khi OpenCode phản hồi.</string>
     <string name="chatSendFailed">Tin nhắn của bạn chưa được gửi</string>
