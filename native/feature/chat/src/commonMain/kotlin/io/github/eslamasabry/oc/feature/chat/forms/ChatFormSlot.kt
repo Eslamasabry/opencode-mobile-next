@@ -2,18 +2,26 @@ package io.github.eslamasabry.oc.feature.chat.forms
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.RefusalReason
@@ -24,10 +32,12 @@ import io.github.eslamasabry.oc.engine.requests.forms.FormEvaluation
 import io.github.eslamasabry.oc.engine.requests.forms.FormRules
 import io.github.eslamasabry.oc.engine.requests.forms.FormValue
 import io.github.eslamasabry.oc.engine.requests.forms.PendingForm
+import io.github.eslamasabry.oc.ui.design.generated.FlutterKitTokens
 import io.github.eslamasabry.oc.ui.design.tokens.Space
 import io.github.eslamasabry.oc.ui.design.type.TextTone
 import io.github.eslamasabry.oc.ui.design.type.TypeRole
 import io.github.eslamasabry.oc.ui.kit.KitButton
+import io.github.eslamasabry.oc.ui.kit.KitButtonRole
 import io.github.eslamasabry.oc.ui.kit.KitText
 import io.github.eslamasabry.oc.ui.kit.KitTextKind
 import io.github.eslamasabry.oc.ui.kit.choice.KitChoiceMark
@@ -42,6 +52,7 @@ import io.github.eslamasabry.oc.ui.kit.modal.KitConfirmKind
 import io.github.eslamasabry.oc.ui.kit.modal.KitConfirmSpec
 import io.github.eslamasabry.oc.ui.kit.modal.KitSheet
 import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHeight
+import io.github.eslamasabry.oc.ui.kit.state.KitErrorNotice
 import io.github.eslamasabry.oc.ui.kit.state.KitReceipt
 import io.github.eslamasabry.oc.ui.kit.state.KitReceiptState
 import io.github.eslamasabry.oc.ui.kit.wait.KitWaitKind
@@ -131,17 +142,19 @@ public fun ChatFormSlot(
                     )
             }
         }
+        val questionSheet = form.spec.isQuestion
         KitSheet(
             visible = state.open,
             onDismissRequest = model::dismiss,
             title = title,
             height =
-                if (FormRules.prefersFullHeight(form.spec)) KitSheetHeight.Full
+                if (questionSheet || FormRules.prefersFullHeight(form.spec)) KitSheetHeight.Full
                 else KitSheetHeight.Content,
             draft = true,
+            bodyFills = questionSheet,
         ) {
-            if (form.spec.isQuestion) {
-                QuestionFormSheetBody(form, title, state, model, onOpenLink)
+            if (questionSheet) {
+                QuestionFormSheetBody(QuestionSheetInput(form, title, state, model), onOpenLink)
             } else {
                 OrdinaryFormSheetBody(form, title, state, model, onOpenLink)
             }
@@ -200,6 +213,13 @@ private fun OrdinaryFormSheetBody(
     }
 }
 
+private data class QuestionSheetInput(
+    val form: PendingForm,
+    val title: String,
+    val state: ChatFormUi,
+    val model: ChatFormsModel,
+)
+
 private data class QuestionStepContext(
     val form: PendingForm,
     val field: FieldSpec,
@@ -208,54 +228,100 @@ private data class QuestionStepContext(
     val model: ChatFormsModel,
 )
 
+private data class QuestionFooterState(
+    val sendLabel: String,
+    val declineLabel: String,
+    val blocked: String?,
+    val error: String?,
+    val onSend: () -> Unit,
+    val onDecline: () -> Unit,
+)
+
 @Composable
-private fun QuestionFormSheetBody(
-    form: PendingForm,
-    title: String,
-    state: ChatFormUi,
-    model: ChatFormsModel,
+private fun ColumnScope.QuestionFormSheetBody(
+    input: QuestionSheetInput,
     onOpenLink: (String) -> Unit,
 ) {
+    val form = input.form
+    val state = input.state
+    val model = input.model
     val evaluation = FormRules.evaluate(form.spec, state.draft)
     val activeFields = FormRules.visible(form.spec).filter { it.key in evaluation.active }
     val currentIndex = state.step.coerceIn(0, activeFields.lastIndex.coerceAtLeast(0))
     val currentField = activeFields.getOrNull(currentIndex)
     if (currentField == null) {
-        OrdinaryFormSheetBody(form, title, state, model, onOpenLink)
+        val rail = FlutterKitTokens.RAIL.dp
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = rail)) {
+            OrdinaryFormSheetBody(form, input.title, state, model, onOpenLink)
+        }
         return
     }
-    val isLast = currentIndex >= activeFields.lastIndex
-    val invalid = stringResource(Res.string.stateFormInvalid)
-    val notReady = stringResource(Res.string.stateFormRestoring)
     val stepCtx = QuestionStepContext(form, currentField, state, evaluation, model)
-    val blocked = QuestionChoiceText.blockedReason(stepCtx, isLast, notReady, invalid)
     val stepDescription =
         if (activeFields.size > 1) {
             stringResource(Res.string.activityQuestionProgress, currentIndex + 1, activeFields.size)
         } else {
             form.spec.description
         }
-    val sendLabel =
-        if (isLast) form.spec.submitLabel?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.stateFormSend)
-        else stringResource(Res.string.kitTourNext)
-    val declineLabel =
-        if (currentIndex > 0) stringResource(Res.string.kitTopBarBack)
-        else stringResource(Res.string.stateFormDecline)
-    val error =
-        state.failure?.let { stringResource(Res.string.stateFormStorageFailed) }
-            ?: (state.phase as? AnswerPhase.Refused)?.failure?.let { formFailure(it) }
-    KitFormSheetBody(
-        title = currentField.label,
-        description = stepDescription,
-        sendLabel = sendLabel,
-        declineLabel = declineLabel,
-        onSend = if (isLast) model::send else model::nextStep,
-        onDecline = if (currentIndex > 0) model::previousStep else model::askDecline,
-        blockedReason = blocked,
-        error = error,
+    Column(
+        Modifier.weight(1f)
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(start = FlutterKitTokens.RAIL.dp, end = FlutterKitTokens.RAIL.dp, bottom = Space.S2.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.S3.dp),
     ) {
         key(currentField.key) {
+            KitText(
+                currentField.label,
+                Modifier.semantics { heading() },
+                role = TypeRole.Headline,
+                tone = TextTone.Primary,
+                kind = KitTextKind.Reading,
+            )
+            stepDescription?.let {
+                KitText(it, role = TypeRole.Secondary, tone = TextTone.Secondary, kind = KitTextKind.Reading)
+            }
             QuestionStepField(stepCtx, onOpenLink)
+        }
+    }
+    QuestionStepFooter(QuestionChoiceText.footerState(stepCtx, currentIndex, activeFields.lastIndex))
+}
+
+@Composable
+private fun QuestionStepFooter(footer: QuestionFooterState) {
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(
+                start = FlutterKitTokens.RAIL.dp,
+                top = Space.S2.dp,
+                end = FlutterKitTokens.RAIL.dp,
+                bottom = Space.S4.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(Space.S2.dp),
+    ) {
+        footer.error?.let { KitErrorNotice(it) }
+        footer.blocked?.let {
+            KitText(
+                it,
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                role = TypeRole.Secondary,
+                tone = TextTone.Secondary,
+                kind = KitTextKind.Frame,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.S2.dp), verticalAlignment = Alignment.CenterVertically) {
+            KitButton(
+                label = footer.declineLabel,
+                onClick = footer.onDecline,
+                modifier = Modifier.weight(1f),
+                role = KitButtonRole.Tertiary,
+            )
+            KitButton(
+                label = footer.sendLabel,
+                onClick = footer.onSend,
+                modifier = Modifier.weight(1f),
+                enabled = footer.blocked?.let { KitEnabled.Disabled(it) } ?: KitEnabled.Enabled,
+            )
         }
     }
 }
@@ -310,16 +376,16 @@ private fun QuestionSelectField(ctx: QuestionStepContext, enabled: KitEnabled) {
         )
     }
     if (field.custom) {
-        val ownLabel = stringResource(Res.string.stateFormOther)
         KitChoiceRow(
-            title = ownLabel,
+            title = stringResource(Res.string.stateFormOther),
             selected = ownOn,
             mark = KitChoiceMark.Radio,
             enabled = enabled,
             onClick = { if (!ownOn) ctx.model.edit(field.key, FormValue.Text("")) },
         )
         if (ownOn) {
-            QuestionOwnWords(field.key, ownLabel, current.orEmpty(), enabled) {
+            val fieldLabel = stringResource(Res.string.chatRequestOtherField)
+            QuestionOwnWords(field.key, fieldLabel, current.orEmpty(), enabled) {
                 ctx.model.edit(field.key, FormValue.Text(it))
             }
         }
@@ -353,8 +419,8 @@ private fun QuestionMultiSelectField(ctx: QuestionStepContext, enabled: KitEnabl
         )
     }
     if (field.custom) {
-        val ownLabel = stringResource(Res.string.stateFormOther)
-        QuestionOwnWords(field.key, ownLabel, own.orEmpty(), enabled) { words ->
+        val fieldLabel = stringResource(Res.string.chatRequestOtherField)
+        QuestionOwnWords(field.key, fieldLabel, own.orEmpty(), enabled) { words ->
             emit(chosen.filter { it in offeredValues }, words)
         }
     }
@@ -412,6 +478,36 @@ private fun kitFormFieldOf(
 private object QuestionChoiceText {
     private val PREFIX = Regex("^\\s*\\(\\s*recommended\\s*\\)\\s*", RegexOption.IGNORE_CASE)
     private val SUFFIX = Regex("\\s*\\(\\s*recommended\\s*\\)\\s*$", RegexOption.IGNORE_CASE)
+
+    @Composable
+    fun footerState(ctx: QuestionStepContext, currentIndex: Int, lastIndex: Int): QuestionFooterState {
+        val isLast = currentIndex >= lastIndex
+        val blocked =
+            blockedReason(
+                ctx,
+                isLast,
+                stringResource(Res.string.stateFormRestoring),
+                stringResource(Res.string.stateFormInvalid),
+            )
+        val submit = ctx.form.spec.submitLabel?.takeIf { it.isNotBlank() }
+        val sendLabel =
+            if (isLast) submit ?: stringResource(Res.string.stateFormSend)
+            else stringResource(Res.string.kitTourNext)
+        val declineLabel =
+            if (currentIndex > 0) stringResource(Res.string.kitTopBarBack)
+            else stringResource(Res.string.stateFormDecline)
+        val error =
+            ctx.state.failure?.let { stringResource(Res.string.stateFormStorageFailed) }
+                ?: (ctx.state.phase as? AnswerPhase.Refused)?.failure?.let { formFailure(it) }
+        return QuestionFooterState(
+            sendLabel = sendLabel,
+            declineLabel = declineLabel,
+            blocked = blocked,
+            error = error,
+            onSend = if (isLast) ctx.model::send else ctx.model::nextStep,
+            onDecline = if (currentIndex > 0) ctx.model::previousStep else ctx.model::askDecline,
+        )
+    }
 
     fun blockedReason(
         ctx: QuestionStepContext,

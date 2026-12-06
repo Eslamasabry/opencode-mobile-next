@@ -249,6 +249,12 @@ class PhoneAgentQuestionTest {
         waitForIdle()
     }
 
+    private fun KitUiTest.pause() {
+        waitForIdle()
+        mainClock.advanceTimeBy(STEP_PAUSE_MS)
+        waitForIdle()
+    }
+
     private fun KitUiTest.picture(name: String) {
         waitForIdle()
         val image = onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage()
@@ -315,36 +321,37 @@ class PhoneAgentQuestionTest {
             val h = harness(bundledPhoneQuestion())
             try {
                 mount(h.model)
+                pause()
                 onNodeWithText("Answer").performClick()
-                waitForIdle()
+                pause()
                 assertPromptStep(Q1_PROMPT, Q2_PROMPT, "Question 1 of 2", Q1_REC, Q1_OTHER)
                 onNodeWithText("Next").assertIsNotEnabled()
                 picture("phone-question-1")
 
                 onNodeWithText(Q1_REC).performClick()
-                waitForIdle()
+                pause()
                 assertPromptStep(Q2_PROMPT, Q1_PROMPT, "Question 2 of 2", Q2_REC, Q2_OTHER)
                 picture("phone-question-2")
 
                 onNodeWithText("Back").performClick()
-                waitForIdle()
+                pause()
                 onNodeWithText(Q1_PROMPT).assertIsDisplayed()
                 onNodeWithText(Q1_REC).assertIsSelected()
                 onNodeWithText("Next").assertIsEnabled().performClick()
-                waitForIdle()
+                pause()
                 onNodeWithText(Q2_PROMPT).assertIsDisplayed()
 
                 onNodeWithText("Something else").performClick()
-                waitForIdle()
+                pause()
                 val ownField = onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("kit-form-ui_glitches-own")))
                 ownField.performTextReplacement("   ")
-                waitForIdle()
+                pause()
                 onNodeWithText("Send answers").assertIsNotEnabled()
 
                 ownField.performTextReplacement("  $CUSTOM_ANSWER  ")
-                waitForIdle()
+                pause()
                 onNodeWithText("Send answers").assertIsEnabled().performClick()
-                waitForIdle()
+                pause()
                 h.advance(4_000)
 
                 val (session, formId, answer) = h.gateway.replies.single()
@@ -457,6 +464,7 @@ class PhoneAgentQuestionTest {
         const val WIDTH = 945 // 360 dp
         const val HEIGHT = 2100 // 800 dp
         const val DENSITY = 2.625f
+        const val STEP_PAUSE_MS = 1_100L
         const val Q1_PROMPT = "What playback issues are you seeing?"
         const val Q1_REC = "Choppy or stuttering motion (dropped frames)"
         const val Q1_OTHER = "Frequent buffering pauses or stream freezes"
