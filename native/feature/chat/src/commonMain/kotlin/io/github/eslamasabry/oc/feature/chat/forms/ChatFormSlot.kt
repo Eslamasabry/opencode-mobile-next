@@ -372,11 +372,11 @@ private fun QuestionSelectField(ctx: QuestionStepContext, enabled: KitEnabled) {
         field.options.forEach { option ->
             val (cleanLabel, isRecommended) = QuestionChoiceText.display(option.label, option.value in recommended)
             val picked = option.value == current
+            val supporting = QuestionChoiceText.supporting(option.description, isRecommended, recTag)
             KitRow(
                 title = cleanLabel,
                 modifier = Modifier.semantics { selected = picked },
-                supporting = option.description,
-                meta = if (isRecommended) recTag else null,
+                supporting = supporting,
                 titleMaxLines = QuestionSheetHeight.MAX_OPTION_LINES,
                 enabled = enabled.isEnabled,
                 disabledReason = enabled.reason,
@@ -420,11 +420,11 @@ private fun QuestionMultiSelectField(ctx: QuestionStepContext, enabled: KitEnabl
         field.options.forEach { option ->
             val on = option.value in chosen
             val (cleanLabel, isRecommended) = QuestionChoiceText.display(option.label, option.value in recommended)
+            val supporting = QuestionChoiceText.supporting(option.description, isRecommended, recTag)
             KitRow(
                 title = cleanLabel,
                 modifier = Modifier.semantics { selected = on },
-                supporting = option.description,
-                meta = if (isRecommended) recTag else null,
+                supporting = supporting,
                 titleMaxLines = QuestionSheetHeight.MAX_OPTION_LINES,
                 enabled = enabled.isEnabled,
                 disabledReason = enabled.reason,
@@ -512,7 +512,6 @@ private object QuestionSheetHeight {
     private const val TITLE_LINE_DP = 22f
     private const val DESC_CHAR_DP = 7.2f
     private const val DESC_LINE_DP = 20f
-    private const val REC_TAG_RESERVE_DP = 92f
     private const val ROW_VERTICAL_PAD_DP = 16f
     private const val MULTI_OWN_WORDS_DP = 84f
     private const val FIELD_DESC_LINE_DP = 24f
@@ -576,17 +575,19 @@ private object QuestionSheetHeight {
         val rows =
             field.options.sumOf { option ->
                 val (clean, isRec) = QuestionChoiceText.display(option.label, option.value in recommended)
-                val recWidth = if (isRec) REC_TAG_RESERVE_DP * minOf(scale, FRAME_CAP) else 0f
-                val usableW = (textW - recWidth).coerceAtLeast(MIN_OPTION_TEXT_WIDTH_DP)
-                val lines = ((clean.length * TITLE_CHAR_DP * scale + usableW - 1f) / usableW)
+                val lines = ((clean.length * TITLE_CHAR_DP * scale + textW - 1f) / textW)
                     .toInt()
                     .coerceIn(1, MAX_OPTION_LINES)
+                val desc = option.description
                 val descLines =
-                    option.description?.let {
-                        ((it.length * DESC_CHAR_DP * scale + textW - 1f) / textW)
-                            .toInt()
-                            .coerceIn(1, MAX_DESC_LINES)
-                    } ?: 0
+                    when {
+                        desc != null ->
+                            ((desc.length * DESC_CHAR_DP * scale + textW - 1f) / textW)
+                                .toInt()
+                                .coerceIn(1, MAX_DESC_LINES)
+                        isRec -> 1
+                        else -> 0
+                    }
                 val minH = if (descLines > 0) minTwo else minOne
                 maxOf(minH, lines * TITLE_LINE_DP * scale + descLines * DESC_LINE_DP * scale + ROW_VERTICAL_PAD_DP)
                     .toDouble()
@@ -679,6 +680,13 @@ private object QuestionChoiceText {
         val cleaned = label.replace(PREFIX, "").replace(SUFFIX, "").trim()
         return cleaned.ifEmpty { label.trim() } to marked
     }
+
+    fun supporting(description: String?, isRecommended: Boolean, recTag: String): String? =
+        when {
+            isRecommended && !description.isNullOrBlank() -> "$recTag · $description"
+            isRecommended -> recTag
+            else -> description
+        }
 
     fun toKitValue(value: FormValue): KitFormValue =
         when (value) {
