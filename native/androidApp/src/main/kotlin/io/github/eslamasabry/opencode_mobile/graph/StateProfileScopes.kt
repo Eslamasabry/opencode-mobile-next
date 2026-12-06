@@ -23,6 +23,16 @@ internal fun registerStateKeys(scope: ProfileScope) {
     scope.apply {
         register(ReaderPreferencesStore.SHAPE)
         register(SessionPinStore.SHAPE)
+        // B-STATE-060: what a posted permission alert may answer after the process died; deletion sweeps it.
+        register(
+            KeyShape(
+                NotificationPermissionTaps.PREFIX,
+                KeyScope.Profile,
+                PrefType.Str,
+                ":androidApp",
+                "posted permission alerts' answer records",
+            )
+        )
         register(
             KeyShape(
                 io.github.eslamasabry.oc.engine.connection.adopted.AdoptedChatKeys.WITHDRAWN_PROMPTS_PREFIX,

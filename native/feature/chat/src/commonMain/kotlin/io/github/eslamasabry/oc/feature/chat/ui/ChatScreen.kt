@@ -235,7 +235,9 @@ import io.github.eslamasabry.oc.ui.words.res.commonRetry
 import io.github.eslamasabry.oc.ui.words.res.chatStopAfterStepPending
 import io.github.eslamasabry.oc.ui.words.res.chatStopAfterStepPrompt
 import io.github.eslamasabry.oc.ui.words.res.connectionReconnectingQuiet
-import io.github.eslamasabry.oc.ui.words.res.connectionAgentStartFailed
+import io.github.eslamasabry.oc.ui.words.res.agentNotAnsweringPhone
+import io.github.eslamasabry.oc.ui.words.res.chatsHomeAgentsUnreachable
+import io.github.eslamasabry.oc.ui.words.res.chatsNewPhoneFolderRestartAgentsAction
 import io.github.eslamasabry.oc.ui.words.res.connectionAgentStarting
 import io.github.eslamasabry.oc.ui.words.res.connectStartingPhone
 import io.github.eslamasabry.oc.ui.words.res.connectAgentNeedsSignIn
@@ -247,11 +249,9 @@ import io.github.eslamasabry.oc.ui.words.res.stageStartingAgent
 import io.github.eslamasabry.oc.ui.words.res.stageStartingHelper
 import io.github.eslamasabry.oc.ui.words.res.stageStartingLinux
 import io.github.eslamasabry.oc.ui.words.res.stageStartingOpenCode
-import io.github.eslamasabry.oc.ui.words.res.connectionRestartAgent
 import io.github.eslamasabry.oc.ui.words.res.connectionRestartPhoneServer
 import io.github.eslamasabry.oc.ui.words.res.phoneServerCardStartOpenCode
 import io.github.eslamasabry.oc.ui.words.res.phoneStoppedByYou
-import io.github.eslamasabry.oc.ui.words.res.workServerNotAnswering
 import io.github.eslamasabry.oc.ui.words.res.connectionTryNow
 import io.github.eslamasabry.oc.ui.words.res.chatUiDelegatedSession
 import io.github.eslamasabry.oc.ui.words.res.chatUiOpenParentSession
@@ -1763,12 +1763,18 @@ private fun connectionLine(
                 io.github.eslamasabry.oc.feature.chat.world.ChatServerWait.StartingOpenCode -> stringResource(Res.string.stageStartingOpenCode)
                 io.github.eslamasabry.oc.feature.chat.world.ChatServerWait.StartingHelper -> stringResource(Res.string.stageStartingHelper)
                 io.github.eslamasabry.oc.feature.chat.world.ChatServerWait.OpeningConversation -> stringResource(Res.string.stageOpeningConversation)
+                // An agent start is always this phone's: unnamed, it is the phone's agents starting.
                 io.github.eslamasabry.oc.feature.chat.world.ChatServerWait.StartingAgent ->
                     if (agentName != null) stringResource(Res.string.stageStartingAgent, agentName)
-                    else stringResource(Res.string.launchUiSessionWaiting)
+                    else stringResource(Res.string.connectionAgentStarting)
+                // The saved-server sentence is a saved computer's alone; This phone (its OpenCode or its agents'
+                // helper) opens the conversation (owner 2026-12-05: a This phone chat said "the saved server").
                 io.github.eslamasabry.oc.feature.chat.world.ChatServerWait.Connecting ->
-                    if (agentName != null) stringResource(Res.string.chatConnectingToAgent, agentName)
-                    else stringResource(Res.string.launchUiSessionWaiting)
+                    when {
+                        agentName != null -> stringResource(Res.string.chatConnectingToAgent, agentName)
+                        line.canRestart || line.canRestartAgent -> stringResource(Res.string.stageOpeningConversation)
+                        else -> stringResource(Res.string.launchUiSessionWaiting)
+                    }
             },
             id = "chat-status-${line.id}",
             more = listOf(details, changeServer),
@@ -1788,18 +1794,22 @@ private fun connectionLine(
             working = true,
             wait = KitWaitKind.Warming,
         )
+    // The helper runs every agent of this phone (Claude Code, Gemini, Codex…): its action and failure name the
+    // phone's agents, and not answering names the conversation's own agent when it is known (owner 2026-12-05: a
+    // Gemini conversation read "Claude Code isn't answering").
     val restartAgent =
         if (line.canRestartAgent)
             KitLineAction(
-                stringResource(Res.string.connectionRestartAgent),
+                stringResource(Res.string.chatsNewPhoneFolderRestartAgentsAction),
                 actions::restartAgent,
                 testTag = "chat-connection-restart-agent",
             )
         else null
     val message =
-        if (line.agentFailed) stringResource(Res.string.connectionAgentStartFailed)
+        if (line.agentFailed) stringResource(Res.string.chatsHomeAgentsUnreachable)
         else if (line.canRestartAgent && offline)
-            stringResource(Res.string.workServerNotAnswering, "Claude Code")
+            if (agentName != null) stringResource(Res.string.agentNotAnsweringPhone, agentName)
+            else stringResource(Res.string.chatSendPhoneHelperNoAnswer)
         else
         stringResource(
             when {

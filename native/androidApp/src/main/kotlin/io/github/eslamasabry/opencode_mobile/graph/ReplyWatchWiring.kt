@@ -39,6 +39,7 @@ import io.github.eslamasabry.oc.android.notifications.StatusOwners
 import io.github.eslamasabry.oc.android.notifications.StatusRenderer
 import io.github.eslamasabry.oc.core.common.AppCoroutineScope
 import io.github.eslamasabry.oc.core.common.AppDispatchers
+import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.core.common.pace.Visibility
 import io.github.eslamasabry.oc.engine.agents.feed.ChatStatus
 import io.github.eslamasabry.oc.engine.connection.ConnectionRegistry
@@ -314,18 +315,7 @@ class ReplyWatchHub(
         val now = SystemClock.elapsedRealtime()
         progressing.value = measure(now)
         serverHoldsRow.value = server
-        val live = background.live.value
-        val facts =
-            ReplyWatchStartFacts(
-                changingConfigurations = changing,
-                runProgressing = progressing.value,
-                wouldAlert = application.platformHub.backgroundAlertsPossible(),
-                liveModeActive = live.enabled && live.active,
-                userPaused = live.pause?.reason == PauseReason.UserStopped,
-                ownRequestCovering = covering,
-                serverHoldsRow = server,
-            )
-        when (ReplyWatchPolicy.onStop(facts)) {
+        when (ReplyWatchPolicy.onStop(startFacts(changing, covering, server))) {
             ReplyWatchStart.StartService ->
                 if (startService()) {
                     delay(HANDOFF_TIMEOUT_MS)
@@ -340,6 +330,63 @@ class ReplyWatchHub(
             }
             is ReplyWatchStart.Skip -> flag.setPending(false)
         }
+    }
+
+    private fun startFacts(changing: Boolean, covering: Boolean, server: Boolean): ReplyWatchStartFacts {
+        val live = background.live.value
+        return ReplyWatchStartFacts(
+            changingConfigurations = changing,
+            runProgressing = progressing.value,
+            wouldAlert = application.platformHub.backgroundAlertsPossible(),
+            liveModeActive = live.enabled && live.active,
+            userPaused = live.pause?.reason == PauseReason.UserStopped,
+            ownRequestCovering = covering,
+            serverHoldsRow = server,
+        )
+    }
+
+    /**
+     * A permission answered from the shade (B-ANDR-048), also after Android had closed the app: the reply goes on,
+     * so the same start decision as on leaving the app runs once, before the short answer job ends. The answered
+     * server is observed in the background for it (the chosen server stays the chosen one). Nothing starts while the
+     * app shows, a watch already runs or re-arms, live mode holds the row or the person paused (B-ANDR-040).
+     */
+    suspend fun handoffAfterShadeAnswer(profile: ProfileId) {
+        if (!handoffAllowed()) return
+        if (registry.live.value[profile] == null) {
+            withTimeoutOrNull(HANDOFF_CONNECT_MS) { runtime.connectInBackground(profile) }
+        }
+        withTimeoutOrNull(HANDOFF_PROGRESS_MS) {
+            runtime.snapshot.first { measure(SystemClock.elapsedRealtime()) }
+        }
+        val server = withTimeoutOrNull(SERVER_READ_MS) { serverRunning() } == true
+        if (!handoffAllowed()) return
+        progressing.value = measure(SystemClock.elapsedRealtime())
+        serverHoldsRow.value = server
+        when (ReplyWatchPolicy.onStop(startFacts(changing = false, covering = false, server = server))) {
+            ReplyWatchStart.StartService ->
+                if (startService()) {
+                    flag.setPending(true)
+                    scope.launch {
+                        delay(HANDOFF_TIMEOUT_MS)
+                        if (!flag.active.value) flag.setPending(false)
+                    }
+                }
+            ReplyWatchStart.JoinServerRow -> {
+                body.joinServerRow()
+                activated()
+            }
+            is ReplyWatchStart.Skip -> Unit
+        }
+    }
+
+    private fun handoffAllowed(): Boolean {
+        val live = background.live.value
+        return started.isEmpty() &&
+            !body.active &&
+            rearmJob?.isActive != true &&
+            !(live.enabled && live.active) &&
+            live.pause?.reason != PauseReason.UserStopped
     }
 
     /**
@@ -482,6 +529,8 @@ class ReplyWatchHub(
         private const val SERVER_POLL_MS = 5_000L
         private const val FOLLOW_TICK_MS = 1_000L
         private const val HANDOFF_TIMEOUT_MS = 5_000L
+        private const val HANDOFF_CONNECT_MS = 6_000L
+        private const val HANDOFF_PROGRESS_MS = 3_000L
     }
 }
 

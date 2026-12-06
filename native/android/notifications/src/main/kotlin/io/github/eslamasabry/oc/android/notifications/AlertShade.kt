@@ -42,6 +42,12 @@ public interface AlertShade {
     public fun showOpenOnlyIfCurrent(tap: ShadeTap): AlertShown
 
     public fun isShowing(key: String): Boolean
+
+    /**
+     * Whether the post [tap] came from is still the one in the shade (same request and token): a tap on an alert
+     * that was replaced or dismissed authorizes nothing.
+     */
+    public fun isCurrent(tap: ShadeTap): Boolean = isShowing(tap.key)
 }
 
 /**
@@ -172,7 +178,9 @@ public class AndroidAlertShade(
             showOpenOnly(tap)
         }
 
-    private fun isCurrent(tap: ShadeTap): Boolean {
+    override fun isCurrent(tap: ShadeTap): Boolean = synchronized(shadeLock) { currentRow(tap) }
+
+    private fun currentRow(tap: ShadeTap): Boolean {
         val row =
             manager.activeNotifications
                 .firstOrNull {
