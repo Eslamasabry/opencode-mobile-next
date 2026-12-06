@@ -23,8 +23,9 @@ def junit(root, module, cls, failing=(), suite="desktopTest", out=""):
 
 
 def run_gate(files_log, tasks, xml=(), results=None, guard_out='', report_env=None, planned='0', jobs=None, known=None, security=True,
-             detekt='clean'):
-    """Plants a shard (log + XML), runs test_report.py then summary.py. -> (exit code, markdown)."""
+             detekt='clean', name='fast-0', lane='fast'):
+    """Plants a shard (log + XML), runs test_report.py then summary.py. -> (exit code, markdown).
+    `name` is the shard report's name (test_report.py's first argument), `lane` the lane summary.py judges."""
     with tempfile.TemporaryDirectory() as tmp:
         work, reports = os.path.join(tmp, 'native'), os.path.join(tmp, 'reports')
         os.makedirs(work)
@@ -36,10 +37,10 @@ def run_gate(files_log, tasks, xml=(), results=None, guard_out='', report_env=No
         env = dict(os.environ, GRADLE_LOG=log, TASKS=tasks, GRADLE_OUTCOME='failure' if 'FAILED' in files_log else 'success',
                    JOB_STATUS='success', PICK_OUTCOME='success')
         env.update(report_env or {})
-        subprocess.run([sys.executable, '-I', os.path.join(HERE, 'test_report.py'), 'fast-0', reports], cwd=work, env=env,
+        subprocess.run([sys.executable, '-I', os.path.join(HERE, 'test_report.py'), name, reports], cwd=work, env=env,
                        check=True, stdout=subprocess.DEVNULL)
-        for name, body in (jobs if jobs is not None else {'compile': {'failed': False, 'gradle_ran': True}, 'apk': {'failed': False, 'gradle_ran': True}}).items():
-            json.dump(body, open(os.path.join(reports, f'{name}.json'), 'w'))
+        for job, body in (jobs if jobs is not None else {'compile': {'failed': False, 'gradle_ran': True}, 'apk': {'failed': False, 'gradle_ran': True}}).items():
+            json.dump(body, open(os.path.join(reports, f'{job}.json'), 'w'))
         if detekt == 'clean':  # detekt_lane.sh's report for touched modules with nothing to say
             detekt = {'ran': True, 'modules': [':core:net'], 'exit': 0, 'ratchet': 'ok', 'findings': {}}
         if detekt is not None:
@@ -57,7 +58,7 @@ def run_gate(files_log, tasks, xml=(), results=None, guard_out='', report_env=No
             shutil.copy(summary, ci)
             open(os.path.join(ci, 'known_failures.txt'), 'w').write(known)
             summary = os.path.join(ci, 'summary.py')
-        p = subprocess.run([sys.executable, '-I', summary, reports, os.path.join(tmp, 'nobase'), 'fast'],
+        p = subprocess.run([sys.executable, '-I', summary, reports, os.path.join(tmp, 'nobase'), lane],
                            env=env, capture_output=True, text=True)
         return p.returncode, p.stdout
 
@@ -215,6 +216,50 @@ class Gate(unittest.TestCase):
                             results={'RESULT_COMPILE': 'failure'})
         self.assertEqual(code, 1, md)
         self.assertIn('compile job failed', md)
+
+
+class CustomLane(unittest.TestCase):
+    """B-CI-342..345: a custom-tasks run whose Gradle job failed only because known-noise tests failed reads PASS."""
+    NOISE = f'{PKG}.feature.chats.rb.o41.ChatsGateTest'
+    JOBS = {'custom': {'failed': True, 'gradle_ran': True}}
+    RESULTS = {'RESULT_TEST': 'skipped', 'RESULT_COMPILE': 'skipped', 'RESULT_APK': 'skipped', 'RESULT_DETEKT': 'skipped',
+               'RESULT_CUSTOM': 'failure'}
+    COMPILE_LOG = ("> Task :feature:settings:compileTestKotlinDesktop FAILED\n"
+                   "e: file:///native/feature/settings/src/desktopTest/kotlin/A.kt:3:5 Name contains illegal characters: ;\n\n"
+                   "* What went wrong:\nExecution failed for task ':feature:settings:compileTestKotlinDesktop'.\n"
+                   "> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$"
+                   "GradleKotlinCompilerWorkAction\n")
+
+    def gate(self, log, tasks, xml=()):
+        return run_gate(log, tasks, xml, results=self.RESULTS, jobs=self.JOBS, detekt=None, security=None,
+                        name='custom', lane='custom tasks')
+
+    def test_B_CI_342_custom_run_with_only_known_noise_failures_passes(self):
+        xml = [('feature/chats', self.NOISE, ('a', 'b', 'c'))]
+        code, md = self.gate(TEST_FAILED_LOG, ':feature:chats:desktopTest', xml)
+        self.assertEqual(code, 0, md)
+        self.assertIn('## Native CI: PASS', md)
+        self.assertIn('3 failing test(s) are all known noise', md)
+        self.assertNotIn('custom tasks job failed', md)
+
+    def test_B_CI_343_custom_run_with_one_real_failure_fails(self):
+        xml = [('feature/chats', self.NOISE, ('a', 'b', 'c')),
+               ('feature/chats', f'{PKG}.feature.chats.BrandNewTest', ('breaks',))]
+        code, md = self.gate(TEST_FAILED_LOG, ':feature:chats:desktopTest', xml)
+        self.assertEqual(code, 1, md)
+        self.assertIn('BrandNewTest', md)
+        self.assertIn('1 failing test(s) that are not known noise', md)
+
+    def test_B_CI_344_custom_run_with_a_compile_failure_fails(self):
+        code, md = self.gate(self.COMPILE_LOG, ':feature:settings:desktopTest')
+        self.assertEqual(code, 1, md)
+        self.assertIn('compileTestKotlinDesktop', md)
+
+    def test_B_CI_345_custom_run_with_a_requested_task_that_left_no_report_is_not_a_pass(self):
+        xml = [('feature/chats', self.NOISE, ('a', 'b', 'c'))]
+        code, md = self.gate(TEST_FAILED_LOG, ':feature:chats:desktopTest :feature:usage:desktopTest', xml)
+        self.assertIn(code, (1, 2), md)
+        self.assertIn('feature/usage: no test results', md)
 
 
 class SecurityGate(unittest.TestCase):
