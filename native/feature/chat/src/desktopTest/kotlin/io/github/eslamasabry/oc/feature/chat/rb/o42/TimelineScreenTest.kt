@@ -17,7 +17,9 @@ import io.github.eslamasabry.oc.feature.chat.ui.ChatTimelineSheet
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.gate.flicker.FlickerFailure
+import io.github.eslamasabry.oc.ui.gate.flicker.FrameRecorder
 import io.github.eslamasabry.oc.ui.gate.flicker.KitUiTest
+import io.github.eslamasabry.oc.ui.gate.flicker.RecordedFrame
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
 import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHost
@@ -35,7 +37,7 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class TimelineScreenTest {
-    @Test fun `C03 timeline fork is a separate glyph target and never also jumps`() = diagKitUiTest("orig") {
+    @Test fun `C03 timeline fork is a separate glyph target and never also jumps`() = diagKitUiTest("orig") { times ->
         val selections = mutableListOf<Pair<String, Boolean>>()
         val presenter = ChatPresenter(FakeChatWorld(), RecordingNavigator(), Immediate)
         val actions = object : ChatActions by presenter {
@@ -50,12 +52,15 @@ class TimelineScreenTest {
                 }
             }
         }
+        times += mainClock.currentTime
         // KitRow reads as one node; the fork glyph is its own target under it (clicked where it is drawn).
         onNodeWithTag("timeline-fork-prompt", useUnmergedTree = true).performClick()
+        times += mainClock.currentTime
         assertEquals(listOf("prompt" to true), selections)
         // The glyph forks at once: no menu or second step opens.
         onNodeWithTag("kit-menu").assertDoesNotExist()
         onNodeWithTag("timeline-row-prompt").performClick()
+        times += mainClock.currentTime
         assertEquals(listOf("prompt" to true, "prompt" to false), selections)
     }
 
@@ -116,7 +121,7 @@ class TimelineScreenTest {
         try {
             // Earlier tests in the same JVM may leave an Arabic locale and a recent kit press recorded.
             Locale.setDefault(Locale.forLanguageTag("ar"))
-            diagKitUiTest("pre") {
+            diagKitUiTest("pre") { _ ->
                 setContent {
                     KitTheme(platform = DesktopKitPlatform()) {
                         KitSheetHost {
@@ -126,7 +131,7 @@ class TimelineScreenTest {
                 }
                 onNodeWithText("Earlier row").performClick()
             }
-            diagKitUiTest("post") {
+            diagKitUiTest("post") { times ->
                 val selections = mutableListOf<Pair<String, Boolean>>()
                 val presenter = ChatPresenter(FakeChatWorld(), RecordingNavigator(), Immediate)
                 val actions = object : ChatActions by presenter {
@@ -148,10 +153,13 @@ class TimelineScreenTest {
                         }
                     }
                 }
+                times += mainClock.currentTime
                 onNodeWithTag("timeline-fork-prompt", useUnmergedTree = true).performClick()
+                times += mainClock.currentTime
                 assertEquals(listOf("prompt" to true), selections)
                 onNodeWithTag("kit-menu").assertDoesNotExist()
                 onNodeWithTag("timeline-row-prompt").performClick()
+                times += mainClock.currentTime
                 assertEquals(listOf("prompt" to true, "prompt" to false), selections)
             }
         } finally {
@@ -159,23 +167,62 @@ class TimelineScreenTest {
         }
     }
 
-    private fun diagKitUiTest(tag: String, block: suspend KitUiTest.() -> Unit) {
+    private fun diagKitUiTest(tag: String, block: suspend KitUiTest.(MutableList<Long>) -> Unit) {
         val order = ++callOrder
         val loc = Locale.getDefault().toLanguageTag()
+        val times = mutableListOf<Long>()
+        var captured: List<RecordedFrame> = emptyList()
         try {
-            kitUiTest(block = block)
+            kitUiTest {
+                try {
+                    block(times)
+                } finally {
+                    captured = readFrames(this)
+                }
+            }
+            if (tag == "orig") {
+                origNote = "orig[$loc] N=${captured.size} t=${times.joinToString("/")} ${forkTrace(captured)}"
+            }
         } catch (e: FlickerFailure) {
-            val summary =
-                e.findings
-                    .joinToString("; ") { "${it.rule} ${it.detail}" }
-                    .replace("on the first frame drawn ", "")
-                    .replace("once settled ", "")
-                    .replace("in one frame ", "")
-            throw AssertionError("#$order $tag[$loc] $summary", e)
+            val f = e.findings.first()
+            val trace = forkTrace(captured, f.label)
+            val t = times.joinToString("/")
+            val msg = "#$order $tag[$loc] N=${captured.size} t=$t ${f.rule}@${f.frame} $trace | $origNote"
+            throw AssertionError(msg, e)
         }
+    }
+
+    private fun readFrames(test: KitUiTest): List<RecordedFrame> =
+        runCatching {
+            val recField = KitUiTest::class.java.getDeclaredField("recorder").apply { isAccessible = true }
+            val rec = recField.get(test) as? FrameRecorder ?: return emptyList()
+            val fField = FrameRecorder::class.java.getDeclaredField("frames").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            (fField.get(rec) as List<RecordedFrame>).toList()
+        }.getOrDefault(emptyList())
+
+    private fun forkTrace(frames: List<RecordedFrame>, target: String? = null): String {
+        val byId = LinkedHashMap<String, MutableList<Int>>()
+        frames.forEach { fr ->
+            fr.nodes.forEach { n ->
+                val hit =
+                    (target != null && n.label == target) ||
+                        n.tag == "timeline-fork-prompt" ||
+                        "Fork" in n.label ||
+                        "فرع" in n.label
+                if (hit) {
+                    val kind = if (n.isText) "T" else "F"
+                    val shortTag = if (n.tag == "timeline-fork-prompt") "fork" else (n.tag ?: "-")
+                    val key = "${n.id}$kind($shortTag)@${n.box.left.toInt()},${n.box.top.toInt()}"
+                    byId.getOrPut(key) { mutableListOf() }.add(fr.index)
+                }
+            }
+        }
+        return byId.entries.joinToString(",") { (k, fs) -> "$k:${fs.first()}..${fs.last()}(${fs.size})" }
     }
 
     private companion object {
         var callOrder = 0
+        var origNote = "none"
     }
 }
