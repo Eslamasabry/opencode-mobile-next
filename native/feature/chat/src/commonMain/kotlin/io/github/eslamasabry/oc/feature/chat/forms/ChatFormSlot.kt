@@ -265,7 +265,6 @@ private fun QuestionStepField(ctx: QuestionStepContext, onOpenLink: (String) -> 
     val invalid = stringResource(Res.string.stateFormInvalid)
     val notReady = stringResource(Res.string.stateFormRestoring)
     val enabled = if (ctx.state.ready) KitEnabled.Enabled else KitEnabled.Disabled(notReady)
-    val fieldError = if (ctx.field.key in ctx.evaluation.problems) invalid else null
     Column(
         Modifier.fillMaxWidth().testTag("kit-form-${ctx.field.key}"),
         verticalArrangement = Arrangement.spacedBy(Space.S1.dp),
@@ -275,9 +274,9 @@ private fun QuestionStepField(ctx: QuestionStepContext, onOpenLink: (String) -> 
         }
         when {
             ctx.field.kind == FieldKind.Select && ctx.field.options.isNotEmpty() ->
-                QuestionSelectField(ctx, fieldError, enabled)
+                QuestionSelectField(ctx, enabled)
             ctx.field.kind == FieldKind.MultiSelect && ctx.field.options.isNotEmpty() ->
-                QuestionMultiSelectField(ctx, fieldError, enabled)
+                QuestionMultiSelectField(ctx, enabled)
             else ->
                 KitForm(
                     persistentListOf(kitFormFieldOf(ctx.field, ctx.evaluation, invalid)),
@@ -291,7 +290,7 @@ private fun QuestionStepField(ctx: QuestionStepContext, onOpenLink: (String) -> 
 }
 
 @Composable
-private fun QuestionSelectField(ctx: QuestionStepContext, error: String?, enabled: KitEnabled) {
+private fun QuestionSelectField(ctx: QuestionStepContext, enabled: KitEnabled) {
     val field = ctx.field
     val recommended = QuestionChoiceText.recommendedValues(ctx.form, field.key)
     val current = (ctx.state.draft[field.key] as? FormValue.Text)?.text
@@ -325,11 +324,10 @@ private fun QuestionSelectField(ctx: QuestionStepContext, error: String?, enable
             }
         }
     }
-    error?.let { KitText(it, role = TypeRole.Secondary, tone = TextTone.Primary, kind = KitTextKind.Frame) }
 }
 
 @Composable
-private fun QuestionMultiSelectField(ctx: QuestionStepContext, error: String?, enabled: KitEnabled) {
+private fun QuestionMultiSelectField(ctx: QuestionStepContext, enabled: KitEnabled) {
     val field = ctx.field
     val recommended = QuestionChoiceText.recommendedValues(ctx.form, field.key)
     val chosen = (ctx.state.draft[field.key] as? FormValue.Choices)?.values.orEmpty()
@@ -360,7 +358,6 @@ private fun QuestionMultiSelectField(ctx: QuestionStepContext, error: String?, e
             emit(chosen.filter { it in offeredValues }, words)
         }
     }
-    error?.let { KitText(it, role = TypeRole.Secondary, tone = TextTone.Primary, kind = KitTextKind.Frame) }
 }
 
 @Composable
