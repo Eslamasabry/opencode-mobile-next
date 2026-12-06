@@ -26,6 +26,7 @@ import io.github.eslamasabry.oc.ui.kit.foundation.KitLineAction
 import io.github.eslamasabry.oc.ui.kit.icon.KitIcons
 import io.github.eslamasabry.oc.ui.kitchat.code.KitStandaloneRedaction
 import kotlinx.collections.immutable.persistentListOf
+import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -106,5 +107,53 @@ class TimelineScreenTest {
         fun titleHeight(tag: String) = onNode(hasTestTag("kit-row-title") and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.height
         assertTrue(titleHeight("two-lines") > titleHeight("one-line"))
+    }
+
+    @Test fun `C03 fork glyph does not flicker after an earlier scene`() {
+        val savedLocale = Locale.getDefault()
+        try {
+            // Earlier tests in the same JVM may leave an Arabic locale and a recent kit press recorded.
+            Locale.setDefault(Locale.forLanguageTag("ar"))
+            kitUiTest {
+                setContent {
+                    KitTheme(platform = DesktopKitPlatform()) {
+                        KitSheetHost {
+                            KitRow("Earlier row", onClick = {})
+                        }
+                    }
+                }
+                onNodeWithText("Earlier row").performClick()
+            }
+            kitUiTest {
+                val selections = mutableListOf<Pair<String, Boolean>>()
+                val presenter = ChatPresenter(FakeChatWorld(), RecordingNavigator(), Immediate)
+                val actions = object : ChatActions by presenter {
+                    override fun timelineSelect(messageId: String, fork: Boolean) {
+                        selections += messageId to fork
+                    }
+                }
+                val entry = TimelineEntryUi("prompt", "row", true, "Fix checkout", null, true)
+                val timeline = TimelineUi("", persistentListOf(entry), false, false, null)
+                setContent {
+                    KitTheme(
+                        platform = DesktopKitPlatform(),
+                        appearance = KitAppearance(motion = MotionLevel.Off),
+                    ) {
+                        KitStandaloneRedaction {
+                            KitSheetHost {
+                                ChatTimelineSheet(timeline, actions)
+                            }
+                        }
+                    }
+                }
+                onNodeWithTag("timeline-fork-prompt", useUnmergedTree = true).performClick()
+                assertEquals(listOf("prompt" to true), selections)
+                onNodeWithTag("kit-menu").assertDoesNotExist()
+                onNodeWithTag("timeline-row-prompt").performClick()
+                assertEquals(listOf("prompt" to true, "prompt" to false), selections)
+            }
+        } finally {
+            Locale.setDefault(savedLocale)
+        }
     }
 }
