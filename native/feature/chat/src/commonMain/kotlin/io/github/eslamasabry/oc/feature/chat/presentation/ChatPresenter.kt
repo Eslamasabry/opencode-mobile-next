@@ -251,21 +251,8 @@ public class ChatPresenter(
             .launchIn(scope)
         // A requests model that arrives later (a reconnect) takes the chat's Stop state too.
         world.requests.onEach { syncRunEnding() }.launchIn(scope)
-        world.link
-            .onEach { link ->
-                if (link == ChatLink.Live && local.value.agentFailed) {
-                    local.update { it.copy(agentFailed = false) }
-                }
-            }
-            .launchIn(scope)
+        watchWorld(scope)
         watchTurns(scope)
-        // S30 story 3: what this server can background, read each time the chat goes live (Flutter reads it on
-        // attach), so a reconnect to another server version is read again.
-        world.load
-            .map { it == ChatLoad.Live }
-            .distinctUntilChanged()
-            .onEach { live -> if (live) loadBackgroundSupport() }
-            .launchIn(scope)
         // S28 story 3: the undone line follows the session as well.
         val extra =
             feed
@@ -288,6 +275,23 @@ public class ChatPresenter(
             }
         }.launchIn(scope)
         return out.asStateFlow()
+    }
+
+    private fun watchWorld(scope: CoroutineScope) {
+        world.link
+            .onEach { link ->
+                if (link == ChatLink.Live && local.value.agentFailed) {
+                    local.update { it.copy(agentFailed = false) }
+                }
+            }
+            .launchIn(scope)
+        // S30 story 3: what this server can background, read each time the chat goes live (Flutter reads it on
+        // attach), so a reconnect to another server version is read again.
+        world.load
+            .map { it == ChatLoad.Live }
+            .distinctUntilChanged()
+            .onEach { live -> if (live) loadBackgroundSupport() }
+            .launchIn(scope)
     }
 
     /**

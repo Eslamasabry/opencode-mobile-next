@@ -59,17 +59,7 @@ public object StatusPick {
         linkRefused: Boolean = false,
         retry: LinkRetryFacts = LinkRetryFacts.None,
     ): ChatStatusUi? {
-        val suppressConnection =
-            retry.recentEvent &&
-                retry.stopped == null &&
-                retry.serverWait != ChatServerWait.StoppedByPerson
-        if (!suppressConnection) {
-            when (link) {
-                ChatLink.Offline -> return retry.line(CONNECTION, ChatStatusKind.Offline)
-                ChatLink.Connecting -> return retry.line(CONNECTION, ChatStatusKind.Connecting)
-                ChatLink.Live -> Unit
-            }
-        }
+        connectionLine(link, retry)?.let { return it }
         // The newest bubble speaks for the sends; an older failure stays on its own bubble. One whose agent needs
         // setting up says so on its bubble only: Try again here would only fail again.
         pending
@@ -91,6 +81,15 @@ public object StatusPick {
             return ChatStatusUi(ACTION, ChatStatusKind.ActionFailed, actionFailure)
         if (linkRefused) return ChatStatusUi(LINK, ChatStatusKind.LinkRefused)
         return null
+    }
+
+    private fun connectionLine(link: ChatLink, retry: LinkRetryFacts): ChatStatusUi? {
+        if (retry.suppressesConnection) return null
+        return when (link) {
+            ChatLink.Offline -> retry.line(CONNECTION, ChatStatusKind.Offline)
+            ChatLink.Connecting -> retry.line(CONNECTION, ChatStatusKind.Connecting)
+            ChatLink.Live -> null
+        }
     }
 
     /**
@@ -486,6 +485,10 @@ public data class LinkRetryFacts(
     /** True while this chat delivered an event within [EVENT_GRACE_MS] of [nowMs]. */
     public val recentEvent: Boolean
         get() = lastEventAtMs?.let { nowMs - it in 0 until EVENT_GRACE_MS } == true
+
+    /** True when recent events of this chat suppress an Offline/Connecting banner. */
+    public val suppressesConnection: Boolean
+        get() = recentEvent && stopped == null && serverWait != ChatServerWait.StoppedByPerson
 
     public fun line(id: String, kind: ChatStatusKind): ChatStatusUi =
         ChatStatusUi(

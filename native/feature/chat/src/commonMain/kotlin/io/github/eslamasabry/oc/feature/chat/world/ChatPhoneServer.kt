@@ -30,10 +30,6 @@ public interface ChatPhoneServer : ChatPhoneStart {
     /** Makes sure that helper runs and answers, starting it when it does not. Ok for any other server. */
     public suspend fun startAgentHelper(profile: ProfileId): Outcome<Unit> = Outcome.Ok(Unit)
 
-    /** Stops and starts that helper again (Busy while an agent still works). Unavailable for any other server. */
-    public suspend fun restartAgentHelper(profile: ProfileId): Outcome<Unit> =
-        Outcome.Failed(Failure.Unavailable(FeatureId("restartAgentHelper")))
-
     /**
      * Issue 147: a conversation of that helper opened while it is not connected. The app's own start of it runs now
      * (the one the home uses, never a second one), with a new start window; returns at once.
@@ -75,10 +71,14 @@ public interface ChatPhoneServer : ChatPhoneStart {
         Outcome.Failed(Failure.Unavailable(FeatureId("phoneFolder")))
 }
 
-/** Starting this phone's OpenCode after the person stopped it ("Start OpenCode"): no question first. */
+/** Starting this phone's OpenCode or restarting its agents' helper: no question first. */
 public interface ChatPhoneStart {
     public suspend fun start(profile: ProfileId): Outcome<Unit> =
         Outcome.Failed(Failure.Unavailable(FeatureId("startPhoneServer")))
+
+    /** Stops and starts the phone agents' helper again (Busy while an agent still works). */
+    public suspend fun restartAgentHelper(profile: ProfileId): Outcome<Unit> =
+        Outcome.Failed(Failure.Unavailable(FeatureId("restartAgentHelper")))
 }
 
 /** Issue 147: a conversation's folder in this phone's storage, as the side that works in it finds it now. */
