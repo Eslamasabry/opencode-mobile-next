@@ -183,11 +183,19 @@ class NativeAgentSetupJobs(
                 try {
                     synchronized(admission) {
                         check(admitted(owner)) { "unavailable" }
-                        runner.start(
-                            "agent-${UUID.randomUUID()}",
-                            specs,
-                            JSONObject().put("agentOwner", owner.raw).put("agentId", agent.raw),
-                            texts,
+                        handOffAgentStart(
+                            owner = owner,
+                            agent = agent,
+                            isRunning = { runner.running },
+                            runningJob = { currentRunningJob() },
+                            startRunner = { jobId ->
+                                runner.start(
+                                    jobId,
+                                    specs,
+                                    JSONObject().put("agentOwner", owner.raw).put("agentId", agent.raw),
+                                    texts,
+                                )
+                            },
                         )
                     }
                 } finally {
@@ -250,6 +258,16 @@ class NativeAgentSetupJobs(
 
     private fun status(): JSONObject? = runner.status()?.let(::JSONObject)
 
+    private fun currentRunningJob(): RunningAgentJob? =
+        status()?.let { snapshot ->
+            val params = snapshot.optJSONObject("params")
+            RunningAgentJob(
+                state = snapshot.optString("state"),
+                agentOwner = params?.optString("agentOwner")?.takeIf { it.isNotEmpty() },
+                agentId = params?.optString("agentId")?.takeIf { it.isNotEmpty() },
+            )
+        }
+
     /** The last failed job's fixed message, for Details; null when the last job did not fail. */
     fun lastFailureText(): String? =
         try {
@@ -291,4 +309,23 @@ class NativeAgentSetupJobs(
                 Outcome.Failed(Failure.Runtime(RuntimeProblem.Generic))
             }
         }
+
+    internal companion object {
+        internal data class RunningAgentJob(
+            val state: String,
+            val agentOwner: String?,
+            val agentId: String?,
+        )
+
+        internal fun handOffAgentStart(
+            owner: OwnerId,
+            agent: AgentId,
+            isRunning: () -> Boolean,
+            runningJob: () -> RunningAgentJob?,
+            startRunner: (jobId: String) -> Unit,
+        ): Outcome<Unit> {
+            startRunner("agent-${UUID.randomUUID()}")
+            return Outcome.Ok(Unit)
+        }
+    }
 }

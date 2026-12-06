@@ -48,6 +48,7 @@ import io.github.eslamasabry.oc.feature.phone.presentation.PhoneServerSource
 import io.github.eslamasabry.oc.feature.phonesetup.presentation.PhoneSetupDevice
 import io.github.eslamasabry.oc.feature.phonesetup.presentation.PhoneSetupJobs
 import io.github.eslamasabry.oc.ui.words.res.Res
+import io.github.eslamasabry.oc.ui.words.res.linuxSetupHostRefused
 import io.github.eslamasabry.oc.ui.words.res.phoneSetupNotificationChannel
 import io.github.eslamasabry.oc.ui.words.res.phoneSetupNotificationDone
 import io.github.eslamasabry.oc.ui.words.res.phoneSetupNotificationProgress
@@ -60,6 +61,7 @@ import io.github.eslamasabry.oc.ui.words.res.phoneSetupStageRetrying
 import io.github.eslamasabry.oc.ui.words.res.phoneSetupStageStarting
 import io.github.eslamasabry.oc.ui.words.res.phoneSetupStageUnpackingLinux
 import io.github.eslamasabry.oc.ui.words.res.setupProgressViewFailedTitle
+import io.github.eslamasabry.oc.ui.words.res.setupRbStatusUnreadable
 import io.github.eslamasabry.opencode_mobile.SetupRunner
 import java.security.SecureRandom
 import java.util.UUID
@@ -383,25 +385,81 @@ object PhoneSetupWiring {
 }
 
 /** SetupLinuxHost over android/linux: SetupRunner for jobs, the built-in Linux for checks. */
-private class RunnerSetupHost(
-    private val app: Application,
-    private val linux: LinuxHost,
+internal class RunnerSetupHost internal constructor(
     private val dispatchers: AppDispatchers,
-    private val payloadGuard: PhonePayloadGuard,
+    private val ops: RunnerHostOps,
+    private val log: (() -> String) -> Unit = { AppLog.tagged("PhoneSetup").w(it) },
 ) : SetupLinuxHost {
+    internal constructor(
+        app: Application,
+        linux: LinuxHost,
+        dispatchers: AppDispatchers,
+        payloadGuard: PhonePayloadGuard,
+    ) : this(
+        dispatchers = dispatchers,
+        ops =
+            RunnerHostOps(
+                linuxInstalled = { linux.presence() == LinuxPresence.Ready },
+                runScript = { script ->
+                    when (val run = linux.run(script, 600L)) {
+                        is Outcome.Ok ->
+                            Outcome.Ok(SetupRunResult(run.value.exitCode, run.value.output))
+                        is Outcome.Failed -> run
+                    }
+                },
+                readStatus = { SetupRunner.get(app).status() },
+                startRunner = { jobId, specs, params, words ->
+                    val json =
+                        JSONObject().apply {
+                            params.forEach { (id, values) -> put(id, JSONObject(values)) }
+                        }
+                    SetupRunner.get(app).start(jobId, specs, json, words)
+                },
+                beginMutation = {
+                    when (val reserved = payloadGuard.beginMutation(null)) {
+                        is Outcome.Failed -> reserved
+                        is Outcome.Ok -> Outcome.Ok(reserved.value::release)
+                    }
+                },
+                loadWords = {
+                    RunnerHostWords(
+                        labels =
+                            mapOf(
+                                "download" to getString(Res.string.phoneSetupStageDownloadingLinux),
+                                "unpack" to getString(Res.string.phoneSetupStageUnpackingLinux),
+                                "retry" to getString(Res.string.phoneSetupStageRetrying),
+                                "compat" to getString(Res.string.phoneSetupStageCompat),
+                            ),
+                        starting = getString(Res.string.phoneSetupStageStarting),
+                        texts =
+                            SetupRunner.Texts(
+                                channel = getString(Res.string.phoneSetupNotificationChannel),
+                                title = getString(Res.string.phoneSetupNotificationTitle),
+                                progress =
+                                    getString(Res.string.phoneSetupNotificationProgress, "{percent}"),
+                                done = getString(Res.string.phoneSetupNotificationDone),
+                                stopped = getString(Res.string.phoneSetupNotificationStopped),
+                            ),
+                        startRefused = getString(Res.string.linuxSetupHostRefused),
+                        statusRefused = getString(Res.string.setupRbStatusUnreadable),
+                    )
+                },
+            ),
+    )
+
     override suspend fun status(): HostReply<SetupLinuxStatus> =
-        HostReply.Ok(SetupLinuxStatus(installed = linux.presence() == LinuxPresence.Ready))
+        HostReply.Ok(SetupLinuxStatus(installed = ops.linuxInstalled()))
 
     override suspend fun run(script: String): HostReply<SetupRunResult> =
-        when (val run = linux.run(script, 600L)) {
-            is Outcome.Ok -> HostReply.Ok(SetupRunResult(run.value.exitCode, run.value.output))
+        when (val run = ops.runScript(script)) {
+            is Outcome.Ok -> HostReply.Ok(run.value)
             is Outcome.Failed -> HostReply.Refused("check could not run")
         }
 
     override suspend fun setupStatus(): HostReply<String?> =
         withContext(dispatchers.io) {
             try {
-                HostReply.Ok(SetupRunner.get(app).status())
+                HostReply.Ok(ops.readStatus())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -415,22 +473,7 @@ private class RunnerSetupHost(
         params: Map<String, Map<String, String>>,
         texts: SetupNotificationTexts,
     ): HostReply<Unit> {
-        val labels =
-            mapOf(
-                "download" to getString(Res.string.phoneSetupStageDownloadingLinux),
-                "unpack" to getString(Res.string.phoneSetupStageUnpackingLinux),
-                "retry" to getString(Res.string.phoneSetupStageRetrying),
-                "compat" to getString(Res.string.phoneSetupStageCompat),
-            )
-        val starting = getString(Res.string.phoneSetupStageStarting)
-        val words =
-            SetupRunner.Texts(
-                channel = getString(Res.string.phoneSetupNotificationChannel),
-                title = getString(Res.string.phoneSetupNotificationTitle),
-                progress = getString(Res.string.phoneSetupNotificationProgress, "{percent}"),
-                done = getString(Res.string.phoneSetupNotificationDone),
-                stopped = getString(Res.string.phoneSetupNotificationStopped),
-            )
+        val words = ops.loadWords()
         val specs = components.map { spec ->
             SetupRunner.Spec(
                 id = spec.id,
@@ -440,23 +483,21 @@ private class RunnerSetupHost(
                 weight = spec.weight,
                 skipped = spec.skipped,
                 version = spec.version,
-                stage = if (spec.id == SetupComponentIds.START) starting else spec.stage,
-                labels = spec.labels.mapValues { (key, value) -> labels[key] ?: value },
+                stage = if (spec.id == SetupComponentIds.START) words.starting else spec.stage,
+                labels = spec.labels.mapValues { (key, value) -> words.labels[key] ?: value },
                 data = spec.data,
                 agentUser = spec.agentUser,
             )
         }
-        val json =
-            JSONObject().apply { params.forEach { (id, values) -> put(id, JSONObject(values)) } }
-        val reservation =
-            when (val reserved = payloadGuard.beginMutation(null)) {
+        val release =
+            when (val reserved = ops.beginMutation()) {
                 is Outcome.Failed -> return HostReply.Refused("setup is busy")
                 is Outcome.Ok -> reserved.value
             }
         return try {
             withContext(dispatchers.io) {
                 try {
-                    SetupRunner.get(app).start(jobId, specs, json, words)
+                    ops.startRunner(jobId, specs, params, words.texts)
                     HostReply.Ok(Unit)
                 } catch (e: CancellationException) {
                     throw e
@@ -465,7 +506,29 @@ private class RunnerSetupHost(
                 }
             }
         } finally {
-            reservation.release()
+            release()
         }
     }
 }
+
+internal class RunnerHostOps(
+    val linuxInstalled: suspend () -> Boolean,
+    val runScript: suspend (String) -> Outcome<SetupRunResult>,
+    val readStatus: () -> String?,
+    val startRunner: (
+        String,
+        List<SetupRunner.Spec>,
+        Map<String, Map<String, String>>,
+        SetupRunner.Texts,
+    ) -> Unit,
+    val beginMutation: () -> Outcome<() -> Unit>,
+    val loadWords: suspend () -> RunnerHostWords,
+)
+
+internal data class RunnerHostWords(
+    val labels: Map<String, String>,
+    val starting: String,
+    val texts: SetupRunner.Texts,
+    val startRefused: String,
+    val statusRefused: String,
+)

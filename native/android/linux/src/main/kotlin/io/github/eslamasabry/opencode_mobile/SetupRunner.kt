@@ -46,7 +46,7 @@ object SetupDiskSpace {
  * A component the app found installed arrives as `skipped` and is only
  * recorded, so the checklist and the percent cover the whole job.
  */
-class SetupRunner private constructor(private val context: Context) {
+class SetupRunner private constructor(private val env: SetupRunnerEnv) {
     class Spec(
         val id: String,
         val script: String?,
@@ -71,9 +71,10 @@ class SetupRunner private constructor(private val context: Context) {
         val stopped: String,
     )
 
-    private val linux = BuiltinLinux.get(context)
-    private val file = File(linux.home, "setup.json")
-    val logFile = File(linux.home, "setup.log")
+    private val context: Context? = env.context
+    private val linux: BuiltinLinux by lazy(env.linux)
+    private val file = File(env.home, "setup.json")
+    val logFile = File(env.home, "setup.log")
 
     private val lock = Object()
     private var job: SetupJobState? = null
@@ -98,7 +99,7 @@ class SetupRunner private constructor(private val context: Context) {
         // that ran it is gone. Say so on disk before anyone reads it.
         read()?.let { stale ->
             if (stale.state == "running") {
-                stale.markInterrupted(System.currentTimeMillis())
+                stale.markInterrupted(env.clock())
                 job = stale
                 try {
                     synchronized(lock) { writeFile(stale, params) }
@@ -122,13 +123,13 @@ class SetupRunner private constructor(private val context: Context) {
     }
 
     fun start(jobId: String, specs: List<Spec>, params: JSONObject?, texts: Texts) {
-        synchronized(linux) {
+        synchronized(env.startLock) {
             synchronized(lock) {
                 if (worker?.isAlive == true) {
                     if (job?.jobId == jobId) return
                     error("A setup job is already running")
                 }
-                val now = System.currentTimeMillis()
+                val now = env.clock()
                 val state = SetupJobState(
                     jobId = jobId,
                     state = "running",
@@ -160,10 +161,10 @@ class SetupRunner private constructor(private val context: Context) {
                     throw error
                 }
                 lastNotifiedText = progressText(state.overall())
-                lastNotified = System.currentTimeMillis()
+                lastNotified = env.clock()
                 var workScope: SetupWorkScopes.Scope? = null
                 try {
-                    worker = startWorker(specs, texts) { workScope = it }
+                    worker = env.launchWorker?.invoke(specs, texts) ?: startWorker(specs, texts) { workScope = it }
                 } catch (_: Throwable) {
                     workScope?.let { linux.closeSetupWork(it) }
                     state.state = "failed"
@@ -171,7 +172,7 @@ class SetupRunner private constructor(private val context: Context) {
                     try { writeNow() } catch (_: SetupPersistenceException) { persistenceFailed() }
                     try { log?.close() } catch (_: Exception) { }
                     log = null
-                    try { SetupService.stop(context) } catch (_: Throwable) { }
+                    context?.let { try { SetupService.stop(it) } catch (_: Throwable) { } }
                     throw IllegalStateException("The phone setup could not start. Try again.")
                 }
             }
@@ -186,7 +187,7 @@ class SetupRunner private constructor(private val context: Context) {
         runCatching {
                 val scope = linux.prepareSetupWork()
                 prepared(scope)
-                SetupService.start(context, texts.channel, texts.title, lastNotifiedText)
+                SetupService.start(requireNotNull(context), texts.channel, texts.title, lastNotifiedText)
                 val job = { linux.withSetupWork(scope) { runJob(specs) } }
                 Thread(job, "oc-setup").apply { start() }
             }
@@ -342,20 +343,23 @@ class SetupRunner private constructor(private val context: Context) {
         }
         val ended = synchronized(lock) { job!!.state }
         val words = texts
-        try {
-            if (words == null || ended == "cancelled") {
-                SetupService.stop(context)
-            } else {
-                SetupService.finish(
-                    context,
-                    words.channel,
-                    if (ended == "done") words.done else words.stopped,
-                    done = ended == "done",
-                )
+        val ctx = context
+        if (ctx != null) {
+            try {
+                if (words == null || ended == "cancelled") {
+                    SetupService.stop(ctx)
+                } else {
+                    SetupService.finish(
+                        ctx,
+                        words.channel,
+                        if (ended == "done") words.done else words.stopped,
+                        done = ended == "done",
+                    )
+                }
+            } catch (_: Throwable) {
+                // Durable terminal truth is already stored; notification denial
+                // must never escape the worker and crash the foreground app.
             }
-        } catch (_: Throwable) {
-            // Durable terminal truth is already stored; notification denial
-            // must never escape the worker and crash the foreground app.
         }
         synchronized(lock) {
             try {
@@ -720,7 +724,7 @@ class SetupRunner private constructor(private val context: Context) {
         // A mutable job reference must never escape this lock to a writer.
         synchronized(lock) {
             val snapshot = job ?: return
-            snapshot.updatedAt = System.currentTimeMillis()
+            snapshot.updatedAt = env.clock()
             snapshot.logTail = tail.value()
             writeFile(snapshot, params)
             dirty = false
@@ -737,7 +741,7 @@ class SetupRunner private constructor(private val context: Context) {
         val text: String
         synchronized(lock) {
             val state = job ?: return
-            val now = System.currentTimeMillis()
+            val now = env.clock()
             if (state.state != "running" || now - lastNotified < NOTIFY_INTERVAL_MS) return
             text = progressText(state.overall())
             if (text == lastNotifiedText) return
@@ -745,7 +749,8 @@ class SetupRunner private constructor(private val context: Context) {
             lastNotifiedText = text
         }
         val words = texts ?: return
-        try { SetupService.update(context, words.channel, words.title, text) }
+        val ctx = context ?: return
+        try { SetupService.update(ctx, words.channel, words.title, text) }
         catch (_: Throwable) { /* Progress notifications are best effort. */ }
     }
 
@@ -756,7 +761,12 @@ class SetupRunner private constructor(private val context: Context) {
 
     private fun writeFile(state: SetupJobState, params: JSONObject?) {
         check(Thread.holdsLock(lock))
-        SetupPersistence.replace(file, setupJobJson(state, params).toString())
+        val text = setupJobJson(state, params).toString()
+        if (context != null) SetupPersistence.replace(file, text)
+        else {
+            file.parentFile?.mkdirs()
+            file.writeText(text)
+        }
     }
 
     private fun read(): SetupJobState? = try {
@@ -785,8 +795,50 @@ class SetupRunner private constructor(private val context: Context) {
 
         fun get(context: Context): SetupRunner =
             instance ?: synchronized(this) {
-                instance ?: SetupRunner(context.applicationContext).also { instance = it }
+                instance ?: SetupRunner(SetupRunnerEnv.of(context.applicationContext)).also { instance = it }
             }
+
+        internal fun forTest(
+            home: File,
+            clock: () -> Long = System::currentTimeMillis,
+            launchWorker: (List<Spec>, Texts) -> Thread,
+        ): SetupRunner = SetupRunner(SetupRunnerEnv.forTest(home, clock, launchWorker))
+    }
+}
+
+internal class SetupRunnerEnv(
+    val context: Context?,
+    val home: File,
+    val startLock: Any,
+    val linux: () -> BuiltinLinux,
+    val clock: () -> Long,
+    val launchWorker: ((List<SetupRunner.Spec>, SetupRunner.Texts) -> Thread)?,
+) {
+    companion object {
+        fun of(context: Context): SetupRunnerEnv {
+            val runtime = BuiltinLinux.get(context)
+            return SetupRunnerEnv(
+                context = context,
+                home = runtime.home,
+                startLock = runtime,
+                linux = { runtime },
+                clock = System::currentTimeMillis,
+                launchWorker = null,
+            )
+        }
+
+        fun forTest(
+            home: File,
+            clock: () -> Long,
+            launchWorker: (List<SetupRunner.Spec>, SetupRunner.Texts) -> Thread,
+        ): SetupRunnerEnv = SetupRunnerEnv(
+            context = null,
+            home = home,
+            startLock = Any(),
+            linux = { error("linux unavailable in unit test") },
+            clock = clock,
+            launchWorker = launchWorker,
+        )
     }
 }
 

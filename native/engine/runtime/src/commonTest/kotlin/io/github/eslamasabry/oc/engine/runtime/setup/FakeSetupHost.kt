@@ -2,6 +2,8 @@ package io.github.eslamasabry.oc.engine.runtime.setup
 
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
+import io.github.eslamasabry.oc.core.common.Redacted
+import io.github.eslamasabry.oc.core.common.RuntimeProblem
 import io.github.eslamasabry.oc.core.common.failed
 import io.github.eslamasabry.oc.core.common.ok
 import kotlinx.coroutines.CompletableDeferred
@@ -33,6 +35,8 @@ class FakeSetupHost(var installed: Boolean = true) : SetupJobHost {
     var checkError: Failure? = null
     var agentCheckError: Failure? = null
     var startError: Failure? = null
+    var refuseSecondWhileRunning: Boolean = false
+    var joinSecondWhileRunning: Boolean = false
 
     var job: MutableMap<String, Any?>? = null
     val started = mutableListOf<SetupJobStart>()
@@ -81,6 +85,16 @@ class FakeSetupHost(var installed: Boolean = true) : SetupJobHost {
 
     override suspend fun startSetup(job: SetupJobStart): Outcome<Unit> {
         startError?.let { return it.failed() }
+        val active = this.job
+        if (active != null && active["state"] == "running" && active["jobId"] != job.jobId) {
+            if (refuseSecondWhileRunning) {
+                return Failure.Runtime(
+                    RuntimeProblem.Generic,
+                    Redacted.shape(IllegalStateException("A setup job is already running")),
+                ).failed()
+            }
+            if (joinSecondWhileRunning) return Unit.ok()
+        }
         started += job
         this.job = mutableMapOf(
             "jobId" to job.jobId,

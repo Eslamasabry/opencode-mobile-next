@@ -844,4 +844,108 @@ class SetupEngineTest {
         assertEquals(setOf("python"), (engine.installedOptional() as Outcome.Ok).value)
         engine.dispose()
     }
+
+    // ---- B-SETUP-JOIN ------------------------------------------------------------------------------------------
+
+    private fun runningJobRecord(jobId: String): MutableMap<String, Any?> =
+        mutableMapOf(
+            "jobId" to jobId,
+            "state" to "running",
+            "current" to "opencode",
+            "order" to listOf("linux", "essentials", "node", "opencode", "start"),
+            "components" to
+                mutableMapOf(
+                    "linux" to mutableMapOf("state" to "done", "weight" to 15.0),
+                    "essentials" to mutableMapOf("state" to "done", "weight" to 60.0),
+                    "node" to mutableMapOf("state" to "done", "weight" to 20.0),
+                    "opencode" to
+                        mutableMapOf(
+                            "state" to "running",
+                            "weight" to 100.0,
+                            "stage" to "Checking that OpenCode starts",
+                        ),
+                    "start" to mutableMapOf("state" to "pending", "weight" to 15.0),
+                ),
+            "startedAt" to 1_000L,
+            "updatedAt" to 1_500L,
+            "error" to null,
+            "logTail" to "==> Checking that OpenCode starts\n",
+            "params" to mapOf("opencode" to mapOf("runtime" to "opencode2")),
+        )
+
+    @Test
+    fun `B-SETUP-JOIN-003 run while the host already runs a job joins it with no error`() = runTest {
+        // Case A: host refuses second start while a concurrent job started during checks.
+        val refusingHost = FakeSetupHost().apply {
+            holdChecks = CompletableDeferred()
+            refuseSecondWhileRunning = true
+        }
+        val refusingEngine = engine(host = refusingHost)
+        val firstRun = async { refusingEngine.run(emptySet()) }
+        runCurrent()
+        refusingHost.job = runningJobRecord("job-live-refused")
+        refusingHost.holdChecks!!.complete(Unit)
+        firstRun.await()
+        assertEquals(SetupState.Running, refusingEngine.progress.value.state)
+        assertEquals("job-live-refused", refusingEngine.progress.value.jobId)
+        assertNull(refusingEngine.progress.value.error)
+        assertFalse(refusingEngine.progress.value.logTail.contains("Exception"))
+        refusingEngine.dispose()
+
+        // Case B: host joins second start silently (returns Ok while keeping the live job id).
+        val joiningHost = FakeSetupHost().apply {
+            holdChecks = CompletableDeferred()
+            joinSecondWhileRunning = true
+        }
+        val joiningEngine = engine(host = joiningHost)
+        val secondRun = async { joiningEngine.run(emptySet()) }
+        runCurrent()
+        joiningHost.job = runningJobRecord("job-live-joined")
+        joiningHost.holdChecks!!.complete(Unit)
+        secondRun.await()
+        assertEquals(SetupState.Running, joiningEngine.progress.value.state)
+        assertEquals("job-live-joined", joiningEngine.progress.value.jobId)
+        assertNull(joiningEngine.progress.value.error)
+        joiningEngine.dispose()
+    }
+
+    @Test
+    fun `B-SETUP-JOIN-004 a refusal or failed record never puts a class name in user-visible text`() = runTest {
+        linux.startError =
+            Failure.Runtime(
+                RuntimeProblem.Generic,
+                Redacted.shape(IllegalStateException("A setup job is already running")),
+            )
+        val engine = engine()
+        engine.run(emptySet())
+        assertFalse(engine.progress.value.logTail.contains("Exception"), engine.progress.value.logTail)
+
+        linux.startError = null
+        linux.job =
+            mutableMapOf(
+                "jobId" to "job-failed-class-name",
+                "state" to "failed",
+                "current" to "opencode",
+                "order" to listOf("opencode"),
+                "components" to
+                    mutableMapOf(
+                        "opencode" to
+                            mutableMapOf(
+                                "state" to "failed",
+                                "weight" to 100.0,
+                                "error" to "IllegalStateException",
+                            )
+                    ),
+                "startedAt" to 1_000L,
+                "updatedAt" to 2_000L,
+                "error" to "IllegalStateException",
+                "logTail" to "==> Checking that OpenCode starts\n",
+                "params" to mapOf("opencode" to mapOf("runtime" to "opencode2")),
+            )
+        engine.restore()
+        assertEquals(SetupState.Failed, engine.progress.value.state)
+        assertTrue(engine.progress.value.logTail.contains("Checking that OpenCode starts"))
+        assertFalse(engine.progress.value.logTail.contains("Exception"), engine.progress.value.logTail)
+        engine.dispose()
+    }
 }
