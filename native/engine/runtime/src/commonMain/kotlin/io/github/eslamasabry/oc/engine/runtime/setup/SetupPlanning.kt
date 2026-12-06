@@ -273,6 +273,7 @@ public object SetupPlanning {
         )
     private const val STEP_STALLED_PREFIX = "[oc] Step stopped making progress"
     private const val LINUX_PROBE_FAILED = "Linux did not answer in normal or compatibility mode"
+    private val exceptionClassName = Regex("""\b(?:[A-Za-z0-9_]+(?:Exception|Throwable|Error)|Exception|Throwable)\b""")
 
     /** A failed component as values for its row and for the whole job (`describeSetupFailure`). */
     public fun describeFailure(
@@ -391,7 +392,11 @@ public object SetupPlanning {
                         .map { it.error } + record.error)
                     .mapNotNull { raw ->
                         StartStepKind.read(raw ?: "").second.trim()
-                            .takeIf { it.isNotEmpty() && !record.logTail.contains(it) }
+                            .takeIf {
+                                it.isNotEmpty() &&
+                                    !exceptionClassName.containsMatchIn(it) &&
+                                    !record.logTail.contains(it)
+                            }
                     }
                     .distinct()
             } else {

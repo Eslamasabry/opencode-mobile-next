@@ -332,6 +332,7 @@ public class SetupEngine(
             )
         val handed = guarded { host.startSetup(SetupJobStart(jobId, specs, params, texts)) }
         if (handed is Outcome.Failed) {
+            if (joinIfRunning()) return
             val error =
                 when {
                     SetupPlanning.isOwnershipFailure(handed.failure) -> SetupError.OwnershipUnknown
@@ -591,9 +592,28 @@ public class SetupEngine(
         if (jobRunning || foreground()) refresh()
     }
 
+    private suspend fun joinIfRunning(): Boolean {
+        val live = (read() as? Outcome.Ok)?.value?.takeIf { it.state == "running" } ?: return false
+        startingJobId = null
+        handedOver = live.jobId
+        show(live)
+        ensurePolling()
+        return true
+    }
+
+    private fun shouldIgnoreStale(current: SetupJobRecord): Boolean {
+        if (startingJobId == null || current.jobId == startingJobId) return false
+        if (handedOver == startingJobId && current.state == "running") {
+            startingJobId = null
+            handedOver = current.jobId
+            return false
+        }
+        return true
+    }
+
     private suspend fun refresh() {
         val current = (read() as? Outcome.Ok)?.value ?: return
-        if (startingJobId != null && current.jobId != startingJobId) return
+        if (shouldIgnoreStale(current)) return
         stopIfStepStuck(current)
         show(current)
         if (current.state == "running") {

@@ -88,6 +88,7 @@ public data class SetupJourneyUi(
         get() =
             !checking &&
                 !working &&
+                progress.state != SetupState.Running &&
                 options != null &&
                 failure == null &&
                 preflight?.supported != false &&
@@ -298,6 +299,7 @@ public class SetupJourneyViewModel(
     }
 
     override fun continueSetup() {
+        if (state.value.progress.state == SetupState.Running) return
         begin { source.resume() }
     }
 
