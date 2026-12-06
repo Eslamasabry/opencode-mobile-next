@@ -119,57 +119,84 @@ class TimelineScreenTest {
     @Test fun `C03 fork glyph does not flicker after an earlier scene`() {
         val savedLocale = Locale.getDefault()
         try {
-            // Earlier tests in the same JVM may leave an Arabic locale and a recent kit press recorded.
             Locale.setDefault(Locale.forLanguageTag("ar"))
-            diagKitUiTest("pre") { _ ->
-                setContent {
-                    KitTheme(platform = DesktopKitPlatform()) {
-                        KitSheetHost {
-                            KitRow("Earlier row", onClick = {})
-                        }
-                    }
-                }
-                onNodeWithText("Earlier row").performClick()
-            }
-            diagKitUiTest("post") { times ->
-                val selections = mutableListOf<Pair<String, Boolean>>()
-                val presenter = ChatPresenter(FakeChatWorld(), RecordingNavigator(), Immediate)
-                val actions = object : ChatActions by presenter {
-                    override fun timelineSelect(messageId: String, fork: Boolean) {
-                        selections += messageId to fork
-                    }
-                }
-                val entry = TimelineEntryUi("prompt", "row", true, "Fix checkout", null, true)
-                val timeline = TimelineUi("", persistentListOf(entry), false, false, null)
-                setContent {
-                    KitTheme(
-                        platform = DesktopKitPlatform(),
-                        appearance = KitAppearance(motion = MotionLevel.Off),
-                    ) {
-                        KitStandaloneRedaction {
-                            KitSheetHost {
-                                ChatTimelineSheet(timeline, actions)
-                            }
-                        }
-                    }
-                }
-                times += mainClock.currentTime
-                onNodeWithTag("timeline-fork-prompt", useUnmergedTree = true).performClick()
-                times += mainClock.currentTime
-                assertEquals(listOf("prompt" to true), selections)
-                onNodeWithTag("kit-menu").assertDoesNotExist()
-                onNodeWithTag("timeline-row-prompt").performClick()
-                times += mainClock.currentTime
-                assertEquals(listOf("prompt" to true, "prompt" to false), selections)
-            }
+            val a = probeForkScene("A")
+            runPreScene()
+            val pa = probeForkScene("PA")
+            Locale.setDefault(Locale.forLanguageTag("en"))
+            runPreScene()
+            val pe = probeForkScene("PE")
+            throw AssertionError("$origNote | $a | $pe | $pa")
         } finally {
             Locale.setDefault(savedLocale)
         }
     }
 
+    private fun runPreScene() {
+        kitUiTest {
+            setContent {
+                KitTheme(platform = DesktopKitPlatform()) {
+                    KitSheetHost {
+                        KitRow("Earlier row", onClick = {})
+                    }
+                }
+            }
+            onNodeWithText("Earlier row").performClick()
+        }
+    }
+
+    private fun probeForkScene(tag: String): String {
+        val times = mutableListOf<Long>()
+        var captured: List<RecordedFrame> = emptyList()
+        var status = "P"
+        try {
+            kitUiTest {
+                try {
+                    runForkScene(times)
+                } finally {
+                    captured = readFrames(this)
+                }
+            }
+        } catch (e: FlickerFailure) {
+            val f = e.findings.first()
+            status = "F(${f.rule}@${f.frame})"
+        }
+        return "$tag:$status/${captured.size}/${times.joinToString("-")}/${transientTrace(captured)}"
+    }
+
+    private fun KitUiTest.runForkScene(times: MutableList<Long>) {
+        val selections = mutableListOf<Pair<String, Boolean>>()
+        val presenter = ChatPresenter(FakeChatWorld(), RecordingNavigator(), Immediate)
+        val actions = object : ChatActions by presenter {
+            override fun timelineSelect(messageId: String, fork: Boolean) {
+                selections += messageId to fork
+            }
+        }
+        val entry = TimelineEntryUi("prompt", "row", true, "Fix checkout", null, true)
+        val timeline = TimelineUi("", persistentListOf(entry), false, false, null)
+        setContent {
+            KitTheme(
+                platform = DesktopKitPlatform(),
+                appearance = KitAppearance(motion = MotionLevel.Off),
+            ) {
+                KitStandaloneRedaction {
+                    KitSheetHost {
+                        ChatTimelineSheet(timeline, actions)
+                    }
+                }
+            }
+        }
+        times += mainClock.currentTime
+        onNodeWithTag("timeline-fork-prompt", useUnmergedTree = true).performClick()
+        times += mainClock.currentTime
+        assertEquals(listOf("prompt" to true), selections)
+        onNodeWithTag("kit-menu").assertDoesNotExist()
+        onNodeWithTag("timeline-row-prompt").performClick()
+        times += mainClock.currentTime
+        assertEquals(listOf("prompt" to true, "prompt" to false), selections)
+    }
+
     private fun diagKitUiTest(tag: String, block: suspend KitUiTest.(MutableList<Long>) -> Unit) {
-        val order = ++callOrder
-        val loc = Locale.getDefault().toLanguageTag()
         val times = mutableListOf<Long>()
         var captured: List<RecordedFrame> = emptyList()
         try {
@@ -181,14 +208,13 @@ class TimelineScreenTest {
                 }
             }
             if (tag == "orig") {
-                origNote = "orig[$loc] N=${captured.size} t=${times.joinToString("/")} ${forkTrace(captured)}"
+                origNote = "O:P/${captured.size}/${times.joinToString("-")}/${transientTrace(captured)}"
             }
         } catch (e: FlickerFailure) {
             val f = e.findings.first()
-            val trace = forkTrace(captured, f.label)
-            val t = times.joinToString("/")
-            val msg = "#$order $tag[$loc] N=${captured.size} t=$t ${f.rule}@${f.frame} $trace | $origNote"
-            throw AssertionError(msg, e)
+            val t = times.joinToString("-")
+            origNote = "O:F(${f.rule}@${f.frame})/${captured.size}/$t/${transientTrace(captured)}"
+            throw AssertionError(origNote, e)
         }
     }
 
@@ -201,28 +227,22 @@ class TimelineScreenTest {
             (fField.get(rec) as List<RecordedFrame>).toList()
         }.getOrDefault(emptyList())
 
-    private fun forkTrace(frames: List<RecordedFrame>, target: String? = null): String {
-        val byId = LinkedHashMap<String, MutableList<Int>>()
+    private fun transientTrace(frames: List<RecordedFrame>): String {
+        val byId = LinkedHashMap<Int, Pair<Boolean, MutableList<Int>>>()
         frames.forEach { fr ->
             fr.nodes.forEach { n ->
-                val hit =
-                    (target != null && n.label == target) ||
-                        n.tag == "timeline-fork-prompt" ||
-                        "Fork" in n.label ||
-                        "فرع" in n.label
-                if (hit) {
-                    val kind = if (n.isText) "T" else "F"
-                    val shortTag = if (n.tag == "timeline-fork-prompt") "fork" else (n.tag ?: "-")
-                    val key = "${n.id}$kind($shortTag)@${n.box.left.toInt()},${n.box.top.toInt()}"
-                    byId.getOrPut(key) { mutableListOf() }.add(fr.index)
-                }
+                byId.getOrPut(n.id) { n.isText to mutableListOf() }.second.add(fr.index)
             }
         }
-        return byId.entries.joinToString(",") { (k, fs) -> "$k:${fs.first()}..${fs.last()}(${fs.size})" }
+        val trans = byId.entries.filter { (_, p) -> p.second.size < frames.size }
+        if (trans.isEmpty()) return "none"
+        return trans.joinToString(",") { (_, p) ->
+            val kind = if (p.first) "T" else "F"
+            "$kind:${p.second.first()}..${p.second.last()}(${p.second.size})"
+        }
     }
 
     private companion object {
-        var callOrder = 0
-        var origNote = "none"
+        var origNote = "O:notrun"
     }
 }
