@@ -92,115 +92,120 @@ class NativeAgentSetupJobs(
         // The start phase holds the one install gate (the setup engine's checks hold it too): busy keeps the try.
         if (!payloads.installGate.tryLock()) return Outcome.Failed(Failure.Runtime(RuntimeProblem.SlotBusy))
         try {
-            return native {
-                check(admitted(owner)) { "unavailable" }
-                val descriptor = AgentCatalog.builtIn.byId(agent) ?: error("unavailable")
-                val estimate = guard.downloadBytesFor(descriptor) ?: error("unavailable")
-                val installed =
-                    descriptor.recipe?.artifacts?.values?.mapNotNull { it.installedBytes }?.maxOrNull()
-                val required = if (components.any { it.id == "agent-${agent.raw}" }) {
-                    requiredSetupFreeBytes(estimate, installed)
-                } else SetupDiskSpace.MIN_INSTALL_BYTES
-                check(app.filesDir.usableSpace >= required) { "storage" }
-                val lock =
-                    app.assets.open("agents/paseo-package-lock.json").bufferedReader().use {
-                        it.readText()
-                    }
-                val paseo =
-                    PaseoPhoneScripts.install(
-                        lock,
-                        object : PaseoLockCodec {
-                            override fun sha256Hex(bytes: ByteArray): String =
-                                MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") {
-                                    "%02x".format(it)
-                                }
+            val handed =
+                native {
+                    check(admitted(owner)) { "unavailable" }
+                    val descriptor = AgentCatalog.builtIn.byId(agent) ?: error("unavailable")
+                    val estimate = guard.downloadBytesFor(descriptor) ?: error("unavailable")
+                    val installed =
+                        descriptor.recipe?.artifacts?.values?.mapNotNull { it.installedBytes }?.maxOrNull()
+                    val required = if (components.any { it.id == "agent-${agent.raw}" }) {
+                        requiredSetupFreeBytes(estimate, installed)
+                    } else SetupDiskSpace.MIN_INSTALL_BYTES
+                    check(app.filesDir.usableSpace >= required) { "storage" }
+                    val lock =
+                        app.assets.open("agents/paseo-package-lock.json").bufferedReader().use {
+                            it.readText()
+                        }
+                    val paseo =
+                        PaseoPhoneScripts.install(
+                            lock,
+                            object : PaseoLockCodec {
+                                override fun sha256Hex(bytes: ByteArray): String =
+                                    MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") {
+                                        "%02x".format(it)
+                                    }
 
-                            override fun gzip(bytes: ByteArray): ByteArray =
-                                ByteArrayOutputStream().use { out ->
-                                    GZIPOutputStream(out).use { it.write(bytes) }
-                                    out.toByteArray()
-                                }
-                        },
-                    )
-                // Flutter ran each component's own check first: a step already in place is not run again (the Node
-                // download and Paseo's `npm ci` are the long ones). A check that cannot run leaves the step to run.
-                val inPlace =
-                    if (!linux.installed) emptySet()
-                    else
-                        PhoneAgentRules.satisfiedSteps(
-                            buildMap {
-                                AgentPackageStep.entries.forEach { put(it.id, it.check) }
-                                put("agent-node", PaseoPhoneScripts.nodeCheck)
-                                put("agent-paseo", PaseoPhoneScripts.check)
-                                put("agent-${agent.raw}", AgentPhoneScripts.check(descriptor))
-                            }.filterKeys { id -> components.any { it.id == id } }
-                        ) { script ->
-                            try {
-                                linux.run(script, 120, agentUser = true, logOutput = false).exitCode
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                null
-                            }
-                        }
-                val specs = components.map { component ->
-                    val packageStep = AgentPackageStep.entries.firstOrNull { it.id == component.id }
-                    val script = packageStep?.install ?:
-                        when (component.id) {
-                            "linux" -> null
-                            "agent-user" -> AgentPhoneScripts.bootstrapUser
-                            "agent-node" -> PaseoPhoneScripts.nodeInstall
-                            "agent-paseo" -> paseo
-                            "agent-${agent.raw}" -> AgentPhoneScripts.install(descriptor)
-                            else -> error("unavailable")
-                        }
-                    SetupRunner.Spec(
-                        id = component.id,
-                        script = script?.let(SetupPrelude::with),
-                        native = component.id == "linux",
-                        step = false,
-                        weight = 1.0,
-                        skipped = (component.id == "linux" && linux.installed) || component.id in inPlace,
-                        version = null,
-                        stage = packageNames[packageStep],
-                        labels = emptyMap(),
-                        data = buildMap {
-                            put("requiredFreeBytes", required.toString())
-                            if (packageStep != null) {
-                                val estimateBytes = if (component.id in inPlace) 0L else packageStep.downloadBytes
-                                put("downloadBytes", estimateBytes.toString())
-                            }
-                        },
-                        agentUser = component.agentUser,
-                    )
-                }
-                // Deletion revokes and drains the same admission lock before the profile sweep.
-                val mutation =
-                    when (val claim = payloads.beginMutation(owner)) {
-                        is Outcome.Failed -> error("busy")
-                        is Outcome.Ok -> claim.value
-                    }
-                try {
-                    synchronized(admission) {
-                        check(admitted(owner)) { "unavailable" }
-                        handOffAgentStart(
-                            owner = owner,
-                            agent = agent,
-                            isRunning = { runner.running },
-                            runningJob = { currentRunningJob() },
-                            startRunner = { jobId ->
-                                runner.start(
-                                    jobId,
-                                    specs,
-                                    JSONObject().put("agentOwner", owner.raw).put("agentId", agent.raw),
-                                    texts,
-                                )
+                                override fun gzip(bytes: ByteArray): ByteArray =
+                                    ByteArrayOutputStream().use { out ->
+                                        GZIPOutputStream(out).use { it.write(bytes) }
+                                        out.toByteArray()
+                                    }
                             },
                         )
+                    // Flutter ran each component's own check first: a step already in place is not run again (the Node
+                    // download and Paseo's `npm ci` are the long ones). A check that cannot run leaves the step to run.
+                    val inPlace =
+                        if (!linux.installed) emptySet()
+                        else
+                            PhoneAgentRules.satisfiedSteps(
+                                buildMap {
+                                    AgentPackageStep.entries.forEach { put(it.id, it.check) }
+                                    put("agent-node", PaseoPhoneScripts.nodeCheck)
+                                    put("agent-paseo", PaseoPhoneScripts.check)
+                                    put("agent-${agent.raw}", AgentPhoneScripts.check(descriptor))
+                                }.filterKeys { id -> components.any { it.id == id } }
+                            ) { script ->
+                                try {
+                                    linux.run(script, 120, agentUser = true, logOutput = false).exitCode
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    null
+                                }
+                            }
+                    val specs = components.map { component ->
+                        val packageStep = AgentPackageStep.entries.firstOrNull { it.id == component.id }
+                        val script = packageStep?.install ?:
+                            when (component.id) {
+                                "linux" -> null
+                                "agent-user" -> AgentPhoneScripts.bootstrapUser
+                                "agent-node" -> PaseoPhoneScripts.nodeInstall
+                                "agent-paseo" -> paseo
+                                "agent-${agent.raw}" -> AgentPhoneScripts.install(descriptor)
+                                else -> error("unavailable")
+                            }
+                        SetupRunner.Spec(
+                            id = component.id,
+                            script = script?.let(SetupPrelude::with),
+                            native = component.id == "linux",
+                            step = false,
+                            weight = 1.0,
+                            skipped = (component.id == "linux" && linux.installed) || component.id in inPlace,
+                            version = null,
+                            stage = packageNames[packageStep],
+                            labels = emptyMap(),
+                            data = buildMap {
+                                put("requiredFreeBytes", required.toString())
+                                if (packageStep != null) {
+                                    val estimateBytes = if (component.id in inPlace) 0L else packageStep.downloadBytes
+                                    put("downloadBytes", estimateBytes.toString())
+                                }
+                            },
+                            agentUser = component.agentUser,
+                        )
                     }
-                } finally {
-                    mutation.release()
+                    // Deletion revokes and drains the same admission lock before the profile sweep.
+                    val mutation =
+                        when (val claim = payloads.beginMutation(owner)) {
+                            is Outcome.Failed -> error("busy")
+                            is Outcome.Ok -> claim.value
+                        }
+                    try {
+                        synchronized(admission) {
+                            check(admitted(owner)) { "unavailable" }
+                            handOffAgentStart(
+                                owner = owner,
+                                agent = agent,
+                                isRunning = { runner.running },
+                                runningJob = { currentRunningJob() },
+                                startRunner = { jobId ->
+                                    runner.start(
+                                        jobId,
+                                        specs,
+                                        JSONObject().put("agentOwner", owner.raw).put("agentId", agent.raw),
+                                        texts,
+                                    )
+                                },
+                            )
+                        }
+                    } finally {
+                        mutation.release()
+                    }
                 }
+            return when (handed) {
+                is Outcome.Ok -> handed.value
+                is Outcome.Failed -> handed
             }
         } finally {
             payloads.installGate.unlock()

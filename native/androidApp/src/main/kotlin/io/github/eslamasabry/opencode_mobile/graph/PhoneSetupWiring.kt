@@ -388,7 +388,7 @@ object PhoneSetupWiring {
 internal class RunnerSetupHost internal constructor(
     private val dispatchers: AppDispatchers,
     private val ops: RunnerHostOps,
-    private val log: (() -> String) -> Unit = { AppLog.tagged("PhoneSetup").w(it) },
+    private val log: (() -> String) -> Unit = { message -> AppLog.tagged("PhoneSetup").w { message() } },
 ) : SetupLinuxHost {
     internal constructor(
         app: Application,

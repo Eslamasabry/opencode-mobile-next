@@ -72,7 +72,9 @@ class SetupRunnerStartTest {
             runner.start("job-2", listOf(spec("node")), JSONObject().put("run", "second"), texts)
             assertEquals(1, launches.get())
             assertTrue(runner.running)
-            val snapshot = JSONObject(assertNotNull(runner.status()))
+            val rawStatus = runner.status()
+            assertNotNull(rawStatus)
+            val snapshot = JSONObject(rawStatus!!)
             assertEquals("job-1", snapshot.getString("jobId"))
             assertEquals("running", snapshot.getString("state"))
             assertEquals("first", snapshot.getJSONObject("params").getString("run"))
@@ -104,7 +106,9 @@ class SetupRunnerStartTest {
             now = 2_000L
             runner.start("job-2", listOf(spec("node")), JSONObject().put("run", "second"), texts)
             assertEquals(2, launches.get())
-            val snapshot = JSONObject(assertNotNull(runner.status()))
+            val rawStatus = runner.status()
+            assertNotNull(rawStatus)
+            val snapshot = JSONObject(rawStatus!!)
             assertEquals("job-2", snapshot.getString("jobId"))
             assertEquals("second", snapshot.getJSONObject("params").getString("run"))
         } finally {
