@@ -49,10 +49,14 @@ internal class RunReconciler(
     private data class Run(val at: Long, val tier: Int = -1, val generation: Int = -1)
     private val runs = MutableStateFlow<Map<SessionId, Run>>(emptyMap())
     private val requests = Channel<Unit>(Channel.CONFLATED)
+    private var lastEventAt: Long? = null
 
     init {
         scope.launch(lane) {
-            events.all.collect { observe(it.event) }
+            events.all.collect {
+                lastEventAt = now()
+                observe(it.event)
+            }
         }
         scope.launch(lane) {
             combine(visible, events.status, events.connects) { v, s, n -> Triple(v, s, n) }
@@ -76,7 +80,8 @@ internal class RunReconciler(
                         if (result is Outcome.Failed && result.failure == io.github.eslamasabry.oc.core.common.Failure.Refused(io.github.eslamasabry.oc.core.common.RefusalReason.StaleScope)) return@collect
                         if (result !is Outcome.Ok) {
                             snapshot.keys.forEach { checked(it, null) }
-                            recovery.reconnectAfterRunCheck()
+                            val recent = lastEventAt?.let { now() - it in 0 until RECENT_EVENT_MS } == true
+                            if (!recent) recovery.reconnectAfterRunCheck()
                         } else {
                             snapshot.keys.forEach { id ->
                                 checked(id, result.value[id] == io.github.eslamasabry.oc.core.model.SessionStatus.Busy ||
@@ -127,5 +132,6 @@ internal class RunReconciler(
 
     private companion object {
         val STEPS = listOf(60_000L, 300_000L, 900_000L)
+        const val RECENT_EVENT_MS = 15_000L
     }
 }

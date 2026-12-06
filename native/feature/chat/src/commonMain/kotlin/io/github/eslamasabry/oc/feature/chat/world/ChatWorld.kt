@@ -75,6 +75,13 @@ public interface ChatWorld {
         get() = NoRetry
 
     /**
+     * Epoch ms when the last event for this conversation arrived (from the injected clock); null until one does.
+     * Keeps a false Offline/Connecting line off screen while this chat is actively delivering events.
+     */
+    public val lastEventAtMs: StateFlow<Long?>
+        get() = NoLastEvent
+
+    /**
      * Why the link stopped for good, when retrying cannot fix it (a rejected or missing password or
      * token): the connection line then offers Update password / Update token instead of Try now.
      */
@@ -134,6 +141,10 @@ public interface ChatWorld {
     /** Starts the phone agents' helper when it is not answering; Ok when it already is. */
     public suspend fun startAgentHelper(): Outcome<Unit> =
         Outcome.Failed(Failure.Unavailable(FeatureId("startAgentHelper")))
+
+    /** Stops and starts the phone agents' helper again; Busy when an agent still works. */
+    public suspend fun restartAgentHelper(): Outcome<Unit> =
+        Outcome.Failed(Failure.Unavailable(FeatureId("restartAgentHelper")))
 
     /** Optimistic prompt bubbles not yet in the transcript, oldest first (plan 09 §4.6). */
     public val pending: StateFlow<ImmutableList<PendingSend>>
@@ -618,6 +629,7 @@ private val NoParent: StateFlow<ConversationRef?> = kotlinx.coroutines.flow.Muta
 private val NoStop: StateFlow<Failure?> = kotlinx.coroutines.flow.MutableStateFlow(null)
 private val NoServerWait: StateFlow<ChatServerWait?> = kotlinx.coroutines.flow.MutableStateFlow(null)
 private val NoRetry: StateFlow<Long?> = kotlinx.coroutines.flow.MutableStateFlow(null)
+private val NoLastEvent: StateFlow<Long?> = kotlinx.coroutines.flow.MutableStateFlow(null)
 
 private val NoReadOnly = kotlinx.coroutines.flow.MutableStateFlow<ReadOnlyChat?>(null)
 

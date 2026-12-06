@@ -64,11 +64,7 @@ public object StatusPick {
         linkRefused: Boolean = false,
         retry: LinkRetryFacts = LinkRetryFacts.None,
     ): ChatStatusUi? {
-        when (link) {
-            ChatLink.Offline -> return retry.line(CONNECTION, ChatStatusKind.Offline)
-            ChatLink.Connecting -> return retry.line(CONNECTION, ChatStatusKind.Connecting)
-            ChatLink.Live -> Unit
-        }
+        connectionLine(link, retry)?.let { return it }
         // The newest bubble speaks for the sends; an older failure stays on its own bubble. One whose agent needs
         // setting up says so on its bubble only: Try again here would only fail again.
         pending
@@ -90,6 +86,15 @@ public object StatusPick {
             return ChatStatusUi(ACTION, ChatStatusKind.ActionFailed, actionFailure)
         if (linkRefused) return ChatStatusUi(LINK, ChatStatusKind.LinkRefused)
         return null
+    }
+
+    private fun connectionLine(link: ChatLink, retry: LinkRetryFacts): ChatStatusUi? {
+        if (retry.suppressesConnection) return null
+        return when (link) {
+            ChatLink.Offline -> retry.line(CONNECTION, ChatStatusKind.Offline)
+            ChatLink.Connecting -> retry.line(CONNECTION, ChatStatusKind.Connecting)
+            ChatLink.Live -> null
+        }
     }
 
     /**
@@ -689,10 +694,20 @@ public data class LinkRetryFacts(
     val stopped: io.github.eslamasabry.oc.core.common.Failure? = null,
     /** What the page waits for while its server is not ready (open while starting); null for nothing. */
     val serverWait: io.github.eslamasabry.oc.feature.chat.world.ChatServerWait? = null,
+    /** Epoch ms of the last event delivered for this conversation; null when none has arrived. */
+    val lastEventAtMs: Long? = null,
 ) {
     /** Whole seconds left, rounded up (Flutter `(left.inMilliseconds / 1000).ceil()`); never below 0. */
     public val secondsLeft: Int?
         get() = retryAtMs?.let { at -> ((at - nowMs).coerceAtLeast(0) + 999).div(1000).toInt() }
+
+    /** True while this chat delivered an event within [EVENT_GRACE_MS] of [nowMs]. */
+    public val recentEvent: Boolean
+        get() = lastEventAtMs?.let { nowMs - it in 0 until EVENT_GRACE_MS } == true
+
+    /** True when recent events of this chat suppress an Offline/Connecting banner. */
+    public val suppressesConnection: Boolean
+        get() = recentEvent && stopped == null && serverWait != ChatServerWait.StoppedByPerson
 
     public fun line(id: String, kind: ChatStatusKind): ChatStatusUi =
         ChatStatusUi(
@@ -707,6 +722,7 @@ public data class LinkRetryFacts(
 
     public companion object {
         public val None: LinkRetryFacts = LinkRetryFacts()
+        public const val EVENT_GRACE_MS: Long = 5_000L
     }
 }
 
