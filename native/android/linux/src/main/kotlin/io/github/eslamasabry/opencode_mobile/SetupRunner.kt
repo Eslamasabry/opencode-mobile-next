@@ -123,7 +123,8 @@ class SetupRunner private constructor(private val env: SetupRunnerEnv) {
     }
 
     fun start(jobId: String, specs: List<Spec>, params: JSONObject?, texts: Texts) {
-        synchronized(env.startLock) {
+        val linux = env.startLock
+        synchronized(linux) {
             synchronized(lock) {
                 if (worker?.isAlive == true) return
                 val now = env.clock()
@@ -163,7 +164,7 @@ class SetupRunner private constructor(private val env: SetupRunnerEnv) {
                 try {
                     worker = env.launchWorker?.invoke(specs, texts) ?: startWorker(specs, texts) { workScope = it }
                 } catch (_: Throwable) {
-                    workScope?.let { linux.closeSetupWork(it) }
+                    workScope?.let { this@SetupRunner.linux.closeSetupWork(it) }
                     state.state = "failed"
                     state.error = "The phone setup could not start. Try again."
                     try { writeNow() } catch (_: SetupPersistenceException) { persistenceFailed() }
