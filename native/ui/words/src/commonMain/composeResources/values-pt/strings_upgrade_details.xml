@@ -2,6 +2,7 @@
 <!-- Translated with native/tools/strings/translate; English is the source. -->
 <resources>
     <string name="tipMessageDetailsTitle">Detalhes da mensagem</string>
-    <string name="tipMessageDetails">Segure uma mensagem para ver Detalhes, ou use o botão Mais dela, para ver o modelo e o tempo.</string>
+    <string name="tipMessageDetails"
+    >Toque em uma mensagem e depois em Detalhes para ver o modelo e o tempo. Segure o texto para selecioná-lo.</string>
     <string name="tipBackReturnsTo">Voltar leva a %1$s, onde você parou.</string>
 </resources>

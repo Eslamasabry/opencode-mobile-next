@@ -661,7 +661,7 @@
     <string name="chatStartChangeCount__eq2">تغييران</string>
     <string name="chatStartLooking">جارٍ فحص المجلد…</string>
     <string name="chatStartServerFolder">مجلد الخادم</string>
-    <string name="chatStartTip">اكتب / للأوامر · اضغط مطولًا على رسالة لإجراءاتها</string>
+    <string name="chatStartTip">اكتب / للأوامر. اضغط على الرسالة لفتح قائمتها. اضغط مطولًا على النص لتحديده.</string>
     <string name="chatLoadingConversation">جارٍ تحميل المحادثة</string>
     <string name="chatLoadFailedBody">لم يضِع شيء. حاول مرة أخرى عندما يستجيب OpenCode.</string>
     <string name="chatSendFailed">لم تُرسَل رسالتك</string>
