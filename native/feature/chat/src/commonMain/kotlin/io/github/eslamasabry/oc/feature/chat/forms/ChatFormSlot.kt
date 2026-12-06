@@ -501,8 +501,11 @@ private object QuestionSheetHeight {
     private const val MIN_OPTION_TEXT_WIDTH_DP = 120f
     private const val FOOTER_HINT_DP = 22f
     private const val FOOTER_GAP_DP = 24f
-    private const val HEADER_FIXED_DP = 68f
-    private const val HEADER_SCALED_DP = 82f
+    private const val HEADER_FIXED_DP = 76f
+    private const val HEADER_LINE_DP = 32f
+    private const val HEADER_SUBTITLE_DP = 24f
+    private const val HEADER_CHAR_DP = 12f
+    private const val HEADER_CLOSE_DP = 56f
     private const val MIN_BODY_DP = 220f
     private const val NON_CHOICE_BODY_DP = 120f
     private const val TITLE_CHAR_DP = 8.4f
@@ -547,8 +550,13 @@ private object QuestionSheetHeight {
             } ?: tokens.rowHeightOne.toFloat()
         val frameScale = minOf(fontScale, FRAME_CAP)
         val footerDp = (FOOTER_HINT_DP + tokens.buttonHeight + FOOTER_GAP_DP) * frameScale
-        val maxBody = (windowHeightDp * SHEET_SHARE - (HEADER_FIXED_DP + HEADER_SCALED_DP * frameScale))
-            .coerceAtLeast(MIN_BODY_DP)
+        val headerW = (sheetW - 2f * FlutterKitTokens.RAIL - HEADER_CLOSE_DP).coerceAtLeast(MIN_OPTION_TEXT_WIDTH_DP)
+        val longestPrompt = FormRules.visible(form.spec).maxOfOrNull { it.label.length } ?: 0
+        val headerLines = ((longestPrompt * HEADER_CHAR_DP * frameScale + headerW - 1f) / headerW)
+            .toInt()
+            .coerceIn(1, MAX_OPTION_LINES)
+        val headerDp = HEADER_FIXED_DP + (headerLines * HEADER_LINE_DP + HEADER_SUBTITLE_DP) * frameScale
+        val maxBody = (windowHeightDp * SHEET_SHARE - headerDp).coerceAtLeast(MIN_BODY_DP)
         return minOf(tallest + footerDp, maxBody).dp
     }
 

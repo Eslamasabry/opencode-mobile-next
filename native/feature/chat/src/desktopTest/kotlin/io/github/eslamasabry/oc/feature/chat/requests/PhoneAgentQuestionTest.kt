@@ -555,6 +555,8 @@ class PhoneAgentQuestionTest {
                 onNodeWithText("Question 1 of 2").assertIsDisplayed()
                 onNodeWithText("Decline this request").assertIsDisplayed()
                 onNodeWithText("Next").assertIsDisplayed()
+                val declineBottom = onNodeWithText("Decline this request").getUnclippedBoundsInRoot().bottom.value
+                assertTrue(declineBottom <= HEIGHT / DENSITY - 8f, "Decline must not clip at text 1.3 ($declineBottom)")
                 picture("phone-question-1-text13")
             } finally {
                 h.closeAll()
