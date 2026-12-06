@@ -31,6 +31,11 @@ class AgentHelperRestartTest {
             calls += "startHelper"
             return startResult
         }
+
+        override suspend fun restartAgentHelper(): Outcome<Unit> {
+            calls += "restartHelper"
+            return startResult
+        }
     }
 
     private val world = HelperWorld().also { it.link.value = ChatLink.Offline }
@@ -46,7 +51,7 @@ class AgentHelperRestartTest {
     @Test
     fun `B-CHAT-AGENT-02 Restart agent starts the helper and then reconnects, without a confirm`() {
         presenter.restartAgent()
-        assertEquals(listOf("startHelper", "tryLinkNow"), world.calls)
+        assertEquals(listOf("restartHelper", "tryLinkNow"), world.calls)
         assertEquals(null, presenter.current().confirm)
     }
 
@@ -61,9 +66,9 @@ class AgentHelperRestartTest {
 
     @Test
     fun `B-CHAT-AGENT-04 a helper that will not start says so, reconnects nothing and offers the action again`() {
-        world.startResult = Outcome.Failed(Failure.Unavailable(FeatureId("startAgentHelper")))
+        world.startResult = Outcome.Failed(Failure.Unavailable(FeatureId("restartAgentHelper")))
         presenter.restartAgent()
-        assertEquals(listOf("startHelper"), world.calls)
+        assertEquals(listOf("restartHelper"), world.calls)
         val line = assertNotNull(presenter.current().status)
         assertEquals(ChatStatusKind.Offline, line.kind)
         assertTrue(line.agentFailed)

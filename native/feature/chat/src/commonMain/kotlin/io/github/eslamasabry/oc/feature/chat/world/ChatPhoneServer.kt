@@ -71,10 +71,14 @@ public interface ChatPhoneServer : ChatPhoneStart {
         Outcome.Failed(Failure.Unavailable(FeatureId("phoneFolder")))
 }
 
-/** Starting this phone's OpenCode after the person stopped it ("Start OpenCode"): no question first. */
+/** Starting this phone's OpenCode or restarting its agents' helper: no question first. */
 public interface ChatPhoneStart {
     public suspend fun start(profile: ProfileId): Outcome<Unit> =
         Outcome.Failed(Failure.Unavailable(FeatureId("startPhoneServer")))
+
+    /** Stops and starts the phone agents' helper again (Busy while an agent still works). */
+    public suspend fun restartAgentHelper(profile: ProfileId): Outcome<Unit> =
+        Outcome.Failed(Failure.Unavailable(FeatureId("restartAgentHelper")))
 }
 
 /** Issue 147: a conversation's folder in this phone's storage, as the side that works in it finds it now. */
