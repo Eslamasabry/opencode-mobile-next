@@ -50,7 +50,13 @@ public object PhoneAgentContext {
             "runs low. Avoid many parallel processes, file watchers and leftover " +
             "servers; stop what you start once it is not needed.\n" +
             "- Long builds (Gradle, the Android SDK, large installs) are slow here " +
-            "and may be stopped by Android: say so before starting one.\n"
+            "and may be stopped by Android: say so before starting one.\n" +
+            "- When you need the person to choose between options or clarify " +
+            "something, call the native `question` tool instead of listing " +
+            "numbered choices in plain text. Always offer an own-words option, " +
+            "put the recommended choice first and mark it `(Recommended)`, and " +
+            "ask one question at a time, waiting for the answer before asking " +
+            "the next.\n"
 
     /** The block for a server hosted in [host]. */
     public fun block(host: Host): String = "$BEGIN\n$INTRO${host.text}$REST$END\n"

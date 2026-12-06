@@ -64,6 +64,7 @@ public data class ChatFormUi(
     val ready: Boolean = false,
     val failure: Failure? = null,
     val notice: FormNotice? = null,
+    val step: Int = 0,
 )
 
 @SingleIn(AppScope::class)
@@ -94,6 +95,7 @@ internal constructor(
     private var sheet: PendingForm? = null
     private var sheetIdentity: String? = null
     private var draft: FormDraft = persistentMapOf()
+    private var step = 0
     private var ready = false
     private var failure: Failure? = null
     private var confirm = false
@@ -152,6 +154,7 @@ internal constructor(
         sheet = null
         sheetIdentity = null
         draft = persistentMapOf()
+        step = 0
         ready = false
         confirm = false
         failure = null
@@ -197,8 +200,15 @@ internal constructor(
             sheet = null
             sheetIdentity = null
             draft = persistentMapOf()
+            step = 0
             confirm = false
         }
+        val activeStep =
+            sheet?.takeIf { it.spec.isQuestion }?.let { active ->
+                val activeKeys = FormRules.evaluate(active.spec, draft).active
+                val maxIndex = (FormRules.visible(active.spec).count { it.key in activeKeys } - 1).coerceAtLeast(0)
+                step.coerceIn(0, maxIndex).also { step = it }
+            } ?: 0
         val form = pending.firstOrNull()
         mutable.value =
             ChatFormUi(
@@ -210,6 +220,7 @@ internal constructor(
                 ready,
                 failure,
                 connection?.forms?.notices?.value?.firstOrNull(),
+                activeStep,
             )
     }
 
@@ -221,6 +232,7 @@ internal constructor(
         val key = identity(form)
         sheetIdentity = key
         draft = memory[key] ?: FormRules.initialDraft(form.spec)
+        step = 0
         ready = memory.containsKey(key)
         confirm = false
         failure = null
@@ -263,6 +275,47 @@ internal constructor(
         draft = (draft + (key to value)).toImmutableMap()
         sheetIdentity?.let { memory[it] = draft }
         publish()
+        persistMultilineDraft(form)
+    }
+
+    public fun chooseQuestionOption(key: String, value: String) {
+        val form = sheet?.takeIf { current() && ready && forms().any { f -> matches(f, it) } } ?: return
+        val field = form.spec.fields.firstOrNull { it.key == key && !it.hidden }
+        val valid = field != null && field.kind == FieldKind.Select && field.options.any { it.value == value }
+        if (!valid) return
+        draft = (draft + (key to FormValue.Text(value))).toImmutableMap()
+        sheetIdentity?.let { memory[it] = draft }
+        if (form.spec.isQuestion) {
+            val evaluation = FormRules.evaluate(form.spec, draft)
+            val fields = FormRules.visible(form.spec).filter { it.key in evaluation.active }
+            if (key !in evaluation.problems && step < fields.lastIndex) step += 1
+        }
+        publish()
+        persistMultilineDraft(form)
+    }
+
+    public fun nextStep() {
+        val form =
+            sheet?.takeIf { current() && ready && it.spec.isQuestion && forms().any { f -> matches(f, it) } }
+                ?: return
+        val evaluation = FormRules.evaluate(form.spec, draft)
+        val fields = FormRules.visible(form.spec).filter { it.key in evaluation.active }
+        val currentField = fields.getOrNull(step)
+        if (currentField != null && currentField.key !in evaluation.problems && step < fields.lastIndex) {
+            step += 1
+            publish()
+        }
+    }
+
+    public fun previousStep() {
+        val form = sheet?.takeIf { current() && it.spec.isQuestion } ?: return
+        if (step > 0 && forms().any { matches(it, form) }) {
+            step -= 1
+            publish()
+        }
+    }
+
+    private fun persistMultilineDraft(form: PendingForm) {
         val stored =
             form.spec.fields
                 .filter {
@@ -292,6 +345,7 @@ internal constructor(
     public fun dismiss() {
         sheet = null
         sheetIdentity = null
+        step = 0
         confirm = false
         publish()
     }
@@ -367,6 +421,7 @@ internal constructor(
         bound = null
         sheet = null
         draft = persistentMapOf()
+        step = 0
         mutable.value = ChatFormUi()
     }
 }
