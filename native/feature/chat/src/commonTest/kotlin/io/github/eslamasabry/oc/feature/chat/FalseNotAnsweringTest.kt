@@ -18,8 +18,15 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 
 /**
  * The owner's phone, 2026-12-06: a chat that was working showed "isn't answering / trying again in 11 s / Try now"
@@ -40,7 +47,7 @@ class FalseNotAnsweringTest {
             get() = helper
         override val linkRetryAtMs = MutableStateFlow<Long?>(null)
         override val models = MutableStateFlow(ComposerModels(agent = "Antigravity"))
-        val lastEventAtMs = MutableStateFlow<Long?>(null)
+        override val lastEventAtMs = MutableStateFlow<Long?>(null)
 
         override fun tryLinkNow() {
             calls += "tryLinkNow"
@@ -51,7 +58,7 @@ class FalseNotAnsweringTest {
             return startResult
         }
 
-        suspend fun restartAgentHelper(): Outcome<Unit> {
+        override suspend fun restartAgentHelper(): Outcome<Unit> {
             calls += "restartHelper"
             return restartResult
         }
@@ -138,4 +145,31 @@ class FalseNotAnsweringTest {
         assertTrue(line.canRestartAgent)
         assertFalse(line.startingAgent)
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `B-CHAT-NOANS-09 states suppress the line for 5 s with no extra revisions then show it`() =
+        runTest {
+            val clock = TestClock(Instant.fromEpochMilliseconds(NOW))
+            val world = HelperWorld()
+            world.lastEventAtMs.value = NOW - 2_000
+            world.link.value = ChatLink.Offline
+            val presenter = ChatPresenter(world, RecordingNavigator(), Immediate, clock = clock)
+            val states =
+                presenter.states(backgroundScope, UnconfinedTestDispatcher(testScheduler), SharingStarted.Eagerly)
+            runCurrent()
+            assertNull(states.value.status, "within 5 s of last event: still suppressed")
+            val revWhileSuppressed = states.value.revision
+            clock.advance(2_000.milliseconds)
+            advanceTimeBy(2_000)
+            runCurrent()
+            assertNull(states.value.status, "at 4 s: still suppressed")
+            assertEquals(revWhileSuppressed, states.value.revision, "ticks inside the grace window bump nothing")
+            clock.advance(1_000.milliseconds)
+            advanceTimeBy(1_000)
+            runCurrent()
+            val line = assertNotNull(states.value.status, "at 5 s with no new events: line appears")
+            assertEquals(ChatStatusKind.Offline, line.kind)
+            assertTrue(line.canRestartAgent)
+        }
 }

@@ -251,6 +251,13 @@ public class ChatPresenter(
             .launchIn(scope)
         // A requests model that arrives later (a reconnect) takes the chat's Stop state too.
         world.requests.onEach { syncRunEnding() }.launchIn(scope)
+        world.link
+            .onEach { link ->
+                if (link == ChatLink.Live && local.value.agentFailed) {
+                    local.update { it.copy(agentFailed = false) }
+                }
+            }
+            .launchIn(scope)
         watchTurns(scope)
         // S30 story 3: what this server can background, read each time the chat goes live (Flutter reads it on
         // attach), so a reconnect to another server version is read again.
@@ -444,17 +451,51 @@ public class ChatPresenter(
             onThisPhone = world.serverOnThisPhone,
             stopped = world.linkStopped.value,
             serverWait = world.serverWait.value,
+            lastEventAtMs = world.lastEventAtMs.value.takeIf { clock != null },
         )
 
-    /** S24-CHAT: ticks once a second only while a retry is scheduled (Flutter's `_Ticker`). */
+    /**
+     * S24-CHAT: ticks once a second only while a retry is scheduled or a down link waits out the recent-event grace
+     * window (never while the link is live).
+     */
     private fun retryFacts(): Flow<LinkRetryFacts> {
-        val c = clock ?: return world.linkRetryAtMs.map { retryNow(it) }
-        return world.linkRetryAtMs.latest { at ->
-            factTicks(c, flowOf(at != null)).map { now ->
-                LinkRetryFacts(at, now, world.serverOnThisPhone, world.linkStopped.value)
+        val c =
+            clock
+                ?: return combine(world.linkRetryAtMs, world.linkStopped) { _, stopped ->
+                    LinkRetryFacts(onThisPhone = world.serverOnThisPhone, stopped = stopped)
+                }
+        return combine(world.link, world.linkRetryAtMs, world.linkStopped) { link, at, stopped ->
+                Triple(link, at, stopped)
+            }
+            .distinctUntilChanged()
+            .latest { (link, at, stopped) ->
+                if (link == ChatLink.Live) {
+                    flowOf(LinkRetryFacts(onThisPhone = world.serverOnThisPhone))
+                } else {
+                    downRetryFacts(c, at, stopped)
+                }
+            }
+    }
+
+    private fun downRetryFacts(c: Clock, at: Long?, stopped: Failure?): Flow<LinkRetryFacts> =
+        world.lastEventAtMs.latest { lastEvent ->
+            val grace =
+                lastEvent != null &&
+                    c.now().toEpochMilliseconds() - lastEvent in 0 until LinkRetryFacts.EVENT_GRACE_MS
+            val ticking = MutableStateFlow(at != null || grace)
+            factTicks(c, ticking).map { now ->
+                val facts =
+                    LinkRetryFacts(
+                        retryAtMs = at,
+                        nowMs = now,
+                        onThisPhone = world.serverOnThisPhone,
+                        stopped = stopped,
+                        lastEventAtMs = lastEvent,
+                    )
+                if (at == null && !facts.recentEvent) ticking.value = false
+                facts
             }
         }
-    }
 
     /** A connection line on the phone agents' server carries the helper's facts (Restart agent, starting, failed). */
     /**
@@ -1053,7 +1094,7 @@ public class ChatPresenter(
 
     override fun restartAgent() {
         if (!world.serverIsAgentHelper) return
-        startHelperThen(::reconnectNow)
+        runHelperThen(world::restartAgentHelper, ::reconnectNow)
     }
 
     /**
@@ -1062,10 +1103,14 @@ public class ChatPresenter(
      */
     private fun startHelperThen(next: () -> Unit) {
         if (!world.serverIsAgentHelper || world.link.value == ChatLink.Live) return next()
+        runHelperThen(world::startAgentHelper, next)
+    }
+
+    private fun runHelperThen(action: suspend () -> Outcome<Unit>, next: () -> Unit) {
         if (local.value.startingAgent) return
         local.update { it.copy(startingAgent = true, agentFailed = false) }
         launcher.launch {
-            val started = world.startAgentHelper()
+            val started = action()
             local.update { it.copy(startingAgent = false, agentFailed = started is Outcome.Failed) }
             if (started is Outcome.Ok) next()
         }
