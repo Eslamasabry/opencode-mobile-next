@@ -103,6 +103,10 @@ class SavedServerBannerTest {
             assertTrue(shows("The agents on this phone didn't start"), "a failed start says so at $it")
             assertTrue(!shows("Claude Code"), "no Claude Code when the agent is not known at $it")
         }
+        page(ChatStatusUi("offline", ChatStatusKind.Offline, retryInSeconds = 5, canRestartAgent = true), null) {
+            assertTrue(shows("The agents on this phone did not answer."), "unknown agent: the phone's agents at $it")
+            assertTrue(!shows("Claude Code"), "no Claude Code when the agent is not known yet at $it")
+        }
     }
 
     @Test
@@ -161,7 +165,8 @@ class SavedServerBannerTest {
                 waitForIdle()
                 shown = true
                 waitForIdle()
-                savePicture("gemini-connection-details-360-text-$scale")
+                // "00-" sorts first, so the render pull's cap keeps both scales.
+                savePicture("00-after-gemini-connection-details-360-text-$scale")
                 onNode(hasText(RESTART_AGENTS) and hasAnyAncestor(hasTestTag("kit-sheet")), useUnmergedTree = true)
                     .assertExists("the details sheet names the phone's agents at $scale")
                 assertTrue(!shows("Claude Code"), "no Claude Code in the details of a Gemini conversation at $scale")
