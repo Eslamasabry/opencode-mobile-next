@@ -9,7 +9,7 @@ import io.github.eslamasabry.oc.ui.kit.KitAction
 import io.github.eslamasabry.oc.ui.kit.KitText
 import io.github.eslamasabry.oc.ui.kit.modal.KitSheet
 import io.github.eslamasabry.oc.ui.words.res.Res
-import io.github.eslamasabry.oc.ui.words.res.connectionRestartAgent
+import io.github.eslamasabry.oc.ui.words.res.chatsNewPhoneFolderRestartAgentsAction
 import io.github.eslamasabry.oc.ui.words.res.connectionRestartPhoneServer
 import io.github.eslamasabry.oc.ui.words.res.e7BannerCheckingExplanation
 import io.github.eslamasabry.oc.ui.words.res.e7BannerLost
@@ -44,8 +44,10 @@ internal fun ConnectionDetailsSheet(
                 }),
         tertiary =
             listOfNotNull(
+                // The helper runs every agent of this phone: the action names the phone's agents, as the line does
+                // (owner 2026-12-05: a Gemini conversation's details offered "Restart Claude Code").
                 if (line?.canRestartAgent == true && !reconnecting)
-                    KitAction(stringResource(Res.string.connectionRestartAgent), {
+                    KitAction(stringResource(Res.string.chatsNewPhoneFolderRestartAgentsAction), {
                         onDismiss()
                         actions.restartAgent()
                     })
