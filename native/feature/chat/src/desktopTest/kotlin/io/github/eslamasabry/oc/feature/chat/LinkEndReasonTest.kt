@@ -108,7 +108,7 @@ class LinkEndReasonTest {
         motion: MotionLevel = MotionLevel.Off,
         check: KitUiTest.(scale: Float) -> Unit,
     ) {
-        for (scale in listOf(1f, 1.3f))
+        for (scale in listOf(1f, 1.3f)) try {
             kitUiTest(360, 800) {
                 val scene = ChatScene()
                 var shown by mutableStateOf(false)
@@ -124,6 +124,10 @@ class LinkEndReasonTest {
                 waitForIdle()
                 check(scale)
             }
+        } catch (e: io.github.eslamasabry.oc.ui.gate.flicker.FlickerFailure) {
+            // TEMPORARY diagnostic: the check prints only the first line of a failure.
+            throw AssertionError("DIAG scale $scale: " + e.findings.joinToString(" | ").replace('\n', ' '))
+        }
     }
 
     @Test
