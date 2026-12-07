@@ -181,6 +181,8 @@ public data class ChatStatusUi(
     /** A stale model replaced before sending: its old and replacement display names. */
     val oldModel: String? = null,
     val newModel: String? = null,
+    /** Why the link last ended or a read on it failed; the connection details show it under Details. */
+    val linkEnd: io.github.eslamasabry.oc.core.domain.LinkEndReason? = null,
 )
 
 /** A receipt check is only a read. Its timestamp is intentionally not persisted. */

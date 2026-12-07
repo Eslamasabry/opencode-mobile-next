@@ -696,6 +696,8 @@ public data class LinkRetryFacts(
     val serverWait: io.github.eslamasabry.oc.feature.chat.world.ChatServerWait? = null,
     /** Epoch ms of the last event delivered for this conversation; null when none has arrived. */
     val lastEventAtMs: Long? = null,
+    /** Why the link last ended, for the connection details' Details fold; null = the line as before. */
+    val linkEnd: io.github.eslamasabry.oc.core.domain.LinkEndReason? = null,
 ) {
     /** Whole seconds left, rounded up (Flutter `(left.inMilliseconds / 1000).ceil()`); never below 0. */
     public val secondsLeft: Int?
@@ -718,6 +720,7 @@ public data class LinkRetryFacts(
             retryInSeconds = secondsLeft.takeUnless { serverWait == ChatServerWait.StoppedByPerson },
             canRestart = onThisPhone,
             serverWait = serverWait,
+            linkEnd = linkEnd,
         )
 
     public companion object {

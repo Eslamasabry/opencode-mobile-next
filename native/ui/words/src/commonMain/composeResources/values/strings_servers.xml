@@ -508,4 +508,12 @@
     <string name="serverDetailsAccessDenied">The server refused access. Check which account can use this server.</string>
     <string name="serverDetailsFixSignIn">Fix sign-in</string>
     <string name="serverDetailsLastAttempt">Last connection attempt: %1$s</string>
+    <string name="linkEndStreamClosed">The server ended the live connection. The app reconnects on its own.</string>
+    <string name="linkEndStreamSilent">The server sent nothing for %1$s s, so the app reconnected.</string>
+    <string name="linkEndCheckRefused">The server could not answer the status check.</string>
+    <string name="linkEndCheckSilent">The server did not answer the status check in %1$s s.</string>
+    <string name="linkEndCheckReconnected">The status check failed after %1$s s, so the app reconnected.</string>
+    <string name="linkEndHistoryRefused">The server could not send this conversation's messages.</string>
+    <string name="linkEndHistorySilent">The server did not send this conversation's messages in %1$s s.</string>
+    <string name="linkEndAt">This happened at %1$s.</string>
 </resources>

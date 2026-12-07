@@ -6620,6 +6620,14 @@ libraryNoModel	22cd2d85d2
 libraryProvidersTitle	2e075e739e
 librarySettingsTitle	1dfb67011c
 libraryTerminalTitle	1be19e247b
+linkEndAt	346b851426
+linkEndCheckReconnected	5ebda84441
+linkEndCheckRefused	6511a0a872
+linkEndCheckSilent	4b08bbd7e3
+linkEndHistoryRefused	2877944c50
+linkEndHistorySilent	025530567b
+linkEndStreamClosed	b9291262ec
+linkEndStreamSilent	1f43b614c8
 linux:native_chip_pending	6c11921941
 linux:native_chip_running	9cd806baf3
 linux:native_live_channel	039d0b1e08
