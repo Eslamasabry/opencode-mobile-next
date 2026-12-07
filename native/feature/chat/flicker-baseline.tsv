@@ -186,6 +186,18 @@ FastTypingKeepsEveryLetterTest.A1-TYPE-002 sixty letters typed as a keyboard rew
 GoToScheduleScreenTest.B-163 Go to lists Schedule a prompt and choosing it opens the scheduled prompts	FIRST	#kit-menu	23
 GoToScheduleScreenTest.B-163 Go to lists Schedule a prompt and choosing it opens the scheduled prompts	JUMP	#kit-menu	23
 GoToScheduleScreenTest.B-163 Go to lists Schedule a prompt and choosing it opens the scheduled prompts	JUMP	#kit-menu-glyph	23
+LeakedQuestionScreenTest.B-CHAT-981 a leaked question shows header, question, options and descriptions, no markup	FIRST	#chat-turn-footer	1
+LeakedQuestionScreenTest.B-CHAT-981 a leaked question shows header, question, options and descriptions, no markup	JUMP	#chat-turn-footer	1
+LeakedQuestionScreenTest.B-CHAT-981 the leaked question fits at 360 dp with text 1_3	FIRST	#chat-turn-footer	1
+LeakedQuestionScreenTest.B-CHAT-981 the leaked question fits at 360 dp with text 1_3	JUMP	#chat-turn-footer	1
+LeakedQuestionScreenTest.B-CHAT-982 in an older turn the options are listed and a tap sends nothing	FIRST	#chat-turn-footer	1
+LeakedQuestionScreenTest.B-CHAT-982 in an older turn the options are listed and a tap sends nothing	JUMP	#chat-turn-footer	1
+LeakedQuestionScreenTest.B-CHAT-982 tapping an option sends its label alone, once	FIRST	#chat-turn-footer	1
+LeakedQuestionScreenTest.B-CHAT-982 tapping an option sends its label alone, once	JUMP	#chat-turn-footer	1
+LeakedQuestionScreenTest.B-CHAT-983 a broken payload stays text	FIRST	#chat-turn-footer	1
+LeakedQuestionScreenTest.B-CHAT-983 a broken payload stays text	JUMP	#chat-turn-footer	1
+LeakedQuestionScreenTest.B-CHAT-984 an ordinary message with angle brackets or JSON is untouched	FIRST	#chat-turn-footer	1
+LeakedQuestionScreenTest.B-CHAT-984 an ordinary message with angle brackets or JSON is untouched	JUMP	#chat-turn-footer	1
 PermissionAnswersScreenTest.B-CHAT-REV3-008 the Details sheet answers with its own Allow once, which allows and closes it	ABA	Details	6
 PermissionAnswersScreenTest.B-CHAT-REV3-008 the Details sheet answers with its own Allow once, which allows and closes it	DOUBLE	Details	6
 PermissionAnswersScreenTest.B-CHAT-REV3-008 the Details sheet answers with its own Allow once, which allows and closes it	DOUBLE	Edit ⁦e#.txt⁩?	6
