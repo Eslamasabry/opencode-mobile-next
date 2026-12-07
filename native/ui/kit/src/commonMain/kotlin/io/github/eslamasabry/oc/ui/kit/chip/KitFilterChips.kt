@@ -395,6 +395,9 @@ private class ChipLine(
  * Motion: the fade follows the scroll (class Follow)
  * Replaces: KitFilterChips, KitFilterChip (lib/ui/kit/kit_filter_chips.dart)
  */
+// Old findings whose signature moved with the endClear parameter (composable part; LongParameterList retired for
+// @Composable in the 3.0.1 rule-set review); the body is the one chip line, tested through KitFilterChipsFlickerTest.
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
 public fun KitFilterChips(
     modifier: Modifier = Modifier,
@@ -450,7 +453,9 @@ public fun KitFilterChips(
     // A line running to the screen's edge (bleed, beside the server pill) that rests whole or asks [endClear] stops its
     // last chip the page gutter inside that edge at its end; the clip still reaches the edge for mid-slide chips.
     val gutter = kitPageGutter()
-    val endMargin = if (!onPane && !endOnGutter && bleed && (wantWhole || endClear)) gutter else 0.dp
+    val onPage = !onPane && !endOnGutter
+    val asksEndMargin = bleed && (wantWhole || endClear)
+    val endMargin = if (onPage && asksEndMargin) gutter else 0.dp
     val line = remember(wantWhole) { ChipLine(Space.S2.dp, FilterChipsRules.MIN_PEEK_DP.dp, wantWhole) }
     val density = LocalDensity.current
     if (wantWhole) {

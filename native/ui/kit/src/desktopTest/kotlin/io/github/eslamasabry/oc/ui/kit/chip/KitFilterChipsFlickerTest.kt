@@ -404,6 +404,7 @@ class KitFilterChipsFlickerTest {
         }
     }
 
+    @Suppress("LongParameterList") // composable part; rule retired for @Composable in the 3.0.1 rule-set review
     @androidx.compose.runtime.Composable
     private fun phoneHeaderRow(
         style: Style,
