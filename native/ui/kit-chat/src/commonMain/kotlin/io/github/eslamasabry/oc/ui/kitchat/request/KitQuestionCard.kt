@@ -78,7 +78,7 @@ public fun KitQuestionCard(
             )
         }
         KitText(question, role = TypeRole.Body, kind = KitTextKind.Reading)
-        KitText(summary, role = TypeRole.Secondary, tone = TextTone.Secondary)
+        if (summary.isNotBlank()) KitText(summary, role = TypeRole.Secondary, tone = TextTone.Secondary)
         if (inPlace) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.S1.dp)) {
                 shown.forEach { option ->
