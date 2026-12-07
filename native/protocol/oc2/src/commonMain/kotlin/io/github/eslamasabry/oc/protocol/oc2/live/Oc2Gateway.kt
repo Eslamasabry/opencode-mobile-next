@@ -505,14 +505,9 @@ internal class Oc2Gateway(
                 StreamInputs(
                     visibility = spec.visibility,
                     reconnectAllowed = spec.reconnectAllowed,
+                    onEnd = ::streamEnded,
                 ),
-            ) { end ->
-                noteLinkEnd(
-                    LinkEndReason.stream(
-                        linkKind, end.stalled, end.tookMs, end.failure, end.error, clock.now().toEpochMilliseconds(),
-                    )
-                )
-            }
+            )
         loop = live
         stream =
             spec.scope.launch(dispatchers.default) {
@@ -1347,6 +1342,13 @@ internal class Oc2Gateway(
 
     override fun noteLinkEnd(reason: LinkEndReason) {
         linkEnds.note(reason)
+    }
+
+    /** One try of the event stream ended: it names itself (owner 2026-12-06). */
+    private fun streamEnded(end: StreamEnd) {
+        val cause = LinkEndReason.causeOf(end.failure, end.error)
+        val at = clock.now().toEpochMilliseconds()
+        noteLinkEnd(LinkEndReason.stream(linkKind, end.stalled, end.tookMs, cause, at))
     }
 
     override suspend fun sessionStatuses(): Outcome<ImmutableMap<SessionId, SessionStatus>> =

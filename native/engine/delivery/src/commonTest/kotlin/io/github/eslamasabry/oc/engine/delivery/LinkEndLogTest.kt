@@ -25,6 +25,8 @@ import io.github.eslamasabry.oc.core.net.stream.EventStreamLoop
 import io.github.eslamasabry.oc.core.net.stream.SseBody
 import io.github.eslamasabry.oc.core.net.stream.SseConnectResult
 import io.github.eslamasabry.oc.core.net.stream.SseConnector
+import io.github.eslamasabry.oc.core.net.stream.StreamEnd
+import io.github.eslamasabry.oc.core.net.stream.StreamInputs
 import io.github.eslamasabry.oc.core.net.stream.StreamPlan
 import io.github.eslamasabry.oc.core.security.HostClass
 import io.github.eslamasabry.oc.core.security.RedactingWriter
@@ -92,6 +94,11 @@ class LinkEndLogTest {
             SseConnectResult.Ended
         }
         val clock = clock()
+        val onEnd = { end: StreamEnd ->
+            val cause = LinkEndReason.causeOf(end.failure, end.error)
+            val at = clock.now().toEpochMilliseconds()
+            notes.note(LinkEndReason.stream(BackendKind.OpenCode2, end.stalled, end.tookMs, cause, at))
+        }
         val loop =
             EventStreamLoop(
                 connector,
@@ -99,14 +106,8 @@ class LinkEndLogTest {
                 NetworkGate(UnknownNetworkStatus),
                 clock,
                 Random(7),
-            ) { end ->
-                notes.note(
-                    LinkEndReason.stream(
-                        BackendKind.OpenCode2, end.stalled, end.tookMs, end.failure, end.error,
-                        clock.now().toEpochMilliseconds(),
-                    )
-                )
-            }
+                StreamInputs(onEnd = onEnd),
+            )
         backgroundScope.launch { loop.signals().collect { } }
         runCurrent()
     }

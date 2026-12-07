@@ -89,7 +89,7 @@ internal class RunReconciler(
                             snapshot.keys.forEach { checked(it, null) }
                             val recent = lastEventAt?.let { now() - it in 0 until RECENT_EVENT_MS } == true
                             if (!recent) {
-                                recovery.noteLinkEnd(check.copy(who = LinkEndWho.AppDecision, atMs = now()))
+                                recovery.noteLinkEnd(check.reconnected(now()))
                                 recovery.reconnectAfterRunCheck()
                             }
                         } else {
@@ -136,7 +136,7 @@ internal class RunReconciler(
     /** Why the status check failed: the server's answer, or no answer within the app's own limit ([failed] null). */
     private fun checkFailed(failed: Outcome.Failed?, took: Long): LinkEndReason =
         if (failed == null)
-            LinkEndReason.of(
+            LinkEndReason(
                 recovery.linkKind, LinkAsk.StatusCheck, "no answer in ${RUN_CHECK_MS}ms", took,
                 LinkEndWho.AppTimeout, now(),
             )

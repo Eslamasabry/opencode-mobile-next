@@ -50,22 +50,28 @@ public enum class LinkAsk(public val wire: String) {
 
 /**
  * Why a chat link ended or a read on it failed (owner 2026-12-06: the link must name its own end). [got] is a status
- * code or an exception class with its message, never an address, URL, query, header or token: [of] cleans it, and
- * [line] cleans it again. [tookMs] is how long the ask ran; [atMs] when it ended (epoch ms).
+ * code or an exception class with its message, never an address, URL, query, header or token: the constructor
+ * cleans what it is given ([clean]). [tookMs] is how long the ask ran; [atMs] when it ended (epoch ms).
  */
-public data class LinkEndReason(
-    val link: BackendKind,
-    val ask: LinkAsk,
-    val got: String,
-    val tookMs: Long,
-    val who: LinkEndWho,
-    val atMs: Long,
+public class LinkEndReason(
+    public val link: BackendKind,
+    public val ask: LinkAsk,
+    got: String,
+    public val tookMs: Long,
+    public val who: LinkEndWho,
+    public val atMs: Long,
 ) {
+    public val got: String = clean(got)
+
     /** The one log line, also the technical line of the Details fold. */
     public val line: String
-        get() =
-            "link ended: link=${link.name.lowercase()} ask=${ask.wire} got=${clean(got)} took=${tookMs}ms " +
-                "who=${who.wire}"
+        get() = "link ended: link=${link.name.lowercase()} ask=${ask.wire} got=$got took=${tookMs}ms who=${who.wire}"
+
+    /** The same failure, now the app's decision to reconnect at [atMs]. */
+    public fun reconnected(atMs: Long): LinkEndReason =
+        LinkEndReason(link, ask, got, tookMs, LinkEndWho.AppDecision, atMs)
+
+    override fun toString(): String = line
 
     /** [line] as the Details fold shows it. */
     public val technical: Redacted get() = redactor.details(line)
@@ -86,40 +92,42 @@ public data class LinkEndReason(
         private val SPACE = Regex("""\s+""")
         private const val ADDRESS = "<address>"
 
-        /** A reason whose [got] is already cleaned. */
-        public fun of(link: BackendKind, ask: LinkAsk, got: String, tookMs: Long, who: LinkEndWho, atMs: Long):
-            LinkEndReason = LinkEndReason(link, ask, clean(got), tookMs, who, atMs)
-
-        /** The event stream's end: [stalled] is the app's silence limit, anything else the server's doing. */
+        /**
+         * The event stream's end: [stalled] is the app's silence limit, anything else the server's doing. [cause] is
+         * the refusal or read error ([causeOf]); none means the server closed the stream.
+         */
         public fun stream(
             link: BackendKind,
             stalled: Boolean,
             tookMs: Long,
-            failure: Failure?,
-            error: Throwable?,
+            cause: String?,
             atMs: Long,
         ): LinkEndReason {
             val got =
                 when {
-                    failure != null -> describe(failure)
-                    error != null -> describe(error)
+                    cause != null -> cause
                     stalled -> "no data in ${tookMs}ms"
                     else -> "stream closed"
                 }
             val who = if (stalled) LinkEndWho.AppTimeout else LinkEndWho.Server
-            return of(link, LinkAsk.Events, got, tookMs, who, atMs)
+            return LinkEndReason(link, LinkAsk.Events, got, tookMs, who, atMs)
         }
 
+        /** A stream try's refusal or read error, described ([describe]); null when it had neither. */
+        public fun causeOf(failure: Failure?, error: Throwable?): String? =
+            failure?.let { describe(it) } ?: error?.let { describe(it) }
+
         /** A failed read: a timeout of the app's own HTTP limits is the app's, any other failure the server's. */
-        public fun failed(link: BackendKind, ask: LinkAsk, failure: Failure, tookMs: Long, atMs: Long): LinkEndReason =
-            of(
-                link,
-                ask,
-                describe(failure),
-                tookMs,
-                if (failure is Failure.TimedOut) LinkEndWho.AppTimeout else LinkEndWho.Server,
-                atMs,
-            )
+        public fun failed(
+            link: BackendKind,
+            ask: LinkAsk,
+            failure: Failure,
+            tookMs: Long,
+            atMs: Long,
+        ): LinkEndReason {
+            val who = if (failure is Failure.TimedOut) LinkEndWho.AppTimeout else LinkEndWho.Server
+            return LinkEndReason(link, ask, describe(failure), tookMs, who, atMs)
+        }
 
         /** A failure by shape: its kind, its status or why, and its already redacted details. */
         public fun describe(failure: Failure): String {

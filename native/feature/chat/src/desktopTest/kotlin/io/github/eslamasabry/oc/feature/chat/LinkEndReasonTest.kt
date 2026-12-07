@@ -244,7 +244,7 @@ class LinkEndReasonTest {
         const val AT = 1_796_566_323_000L
         val DROPPED = ChatStatusUi("offline", ChatStatusKind.Offline, retryInSeconds = 5, canRestartAgent = true)
         val REASON =
-            LinkEndReason.of(
+            LinkEndReason(
                 BackendKind.OpenCode2, LinkAsk.StatusCheck, "no answer in 10000ms", 10_000, LinkEndWho.AppDecision, AT,
             )
         const val SENTENCE = "The status check failed after 10 s, so the app reconnected."
