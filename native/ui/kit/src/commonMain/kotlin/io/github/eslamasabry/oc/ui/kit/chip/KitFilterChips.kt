@@ -411,6 +411,12 @@ public fun KitFilterChips(
      * Left to right only; a right-to-left line keeps the plain scroll.
      */
     restWhole: Boolean = false,
+    /**
+     * A [bleed] line that runs to the screen's edge (the home's chips beside the server pill) stops its last chip the
+     * page gutter inside that edge once it is scrolled to its end, as a line with [restWhole] does. Mid-slide chips
+     * still run to the edge: the clip reaches it.
+     */
+    endClear: Boolean = false,
     chips: @Composable RowScope.() -> Unit,
 ) {
     val tokens = LocalKitTokens.current

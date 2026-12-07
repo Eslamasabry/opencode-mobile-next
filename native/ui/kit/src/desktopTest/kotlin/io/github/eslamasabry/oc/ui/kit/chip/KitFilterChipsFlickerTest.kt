@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -310,11 +311,106 @@ class KitFilterChipsFlickerTest {
         }
     }
 
+    @Test
+    fun `B-KIT-CHIP-026 the last chip stops 16 dp inside the edge at the line's end`() {
+        for (style in listOf(Style.Solid, Style.Glass)) {
+            for ((scale, labels) in listOf(1f to PHONE_LABELS, LARGE_FONT_SCALE to PHONE_LABELS_LARGE)) {
+                verifyEndGap(EndCase(style, scale, labels, EndWay.Scroll, restWhole = true, endClear = false))
+                verifyEndGap(EndCase(style, scale, labels, EndWay.TapThenScroll, restWhole = true, endClear = false))
+                verifyEndGap(EndCase(style, scale, labels, EndWay.Scroll, restWhole = false, endClear = true))
+                verifyNearlyFitRest(style, scale)
+            }
+        }
+    }
+
+    private enum class EndWay { Scroll, TapThenScroll }
+
+    private class EndCase(
+        val style: Style,
+        val fontScale: Float,
+        val labels: List<String>,
+        val way: EndWay,
+        val restWhole: Boolean,
+        val endClear: Boolean,
+    ) {
+        override fun toString(): String =
+            "360dp style=$style scale=$fontScale way=$way restWhole=$restWhole endClear=$endClear"
+    }
+
+    private fun verifyEndGap(case: EndCase) {
+        runDesktopComposeUiTest(PHONE_W_PX, PHONE_H_PX) {
+            setContent {
+                phoneHeaderRow(
+                    case.style,
+                    case.fontScale,
+                    case.labels,
+                    restWhole = case.restWhole,
+                    endClear = case.endClear,
+                )
+            }
+            settleLine()
+            if (case.way == EndWay.TapThenScroll) tapCuesUntilGone("$case")
+            onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange), useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.ScrollBy) { it(SCROLL_TO_END_PX, 0f) }
+            settleLine()
+            val last = case.labels.last()
+            val chip = onNode(hasContentDescription(last), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val line = onNodeWithTag("kit-filter-chips").fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                chip.right <= END_GAP_RIGHT_PX + EDGE_PX_SLACK,
+                "$case at the line's end: $last ends at ${chip.right}px, past ${END_GAP_RIGHT_PX}px (344 dp)",
+            )
+            assertTrue(
+                chip.left >= line.left - EDGE_PX_SLACK && chip.right <= line.right + EDGE_PX_SLACK,
+                "$case at the line's end: $last $chip not whole in $line",
+            )
+        }
+    }
+
+    /** A '+N' line whose chips nearly fit: no chip rests in the last 16 dp before the edge, whatever the last label. */
+    private fun verifyNearlyFitRest(style: Style, fontScale: Float) {
+        var last by mutableStateOf(NEARLY_FIT_LAST.take(1))
+        runDesktopComposeUiTest(PHONE_W_PX, PHONE_H_PX) {
+            setContent { phoneHeaderRow(style, fontScale, listOf(NEARLY_FIT_FIRST, last)) }
+            for (length in 1..NEARLY_FIT_LAST.length) {
+                last = NEARLY_FIT_LAST.take(length)
+                settleLine()
+                for (label in listOf(NEARLY_FIT_FIRST, last)) {
+                    val chip =
+                        onNode(hasContentDescription(label), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                    assertTrue(
+                        chip.right <= END_GAP_RIGHT_PX + EDGE_PX_SLACK,
+                        "360dp style=$style scale=$fontScale at rest: '$label' ends at ${chip.right}px, " +
+                            "past ${END_GAP_RIGHT_PX}px (344 dp)",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun ComposeUiTest.settleLine() {
+        waitForIdle()
+        mainClock.advanceTimeBy(SETTLE_MS * 2)
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.tapCuesUntilGone(tag: String) {
+        var taps = 0
+        while (onAllNodes(hasText("+", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
+            assertTrue(taps < MAX_CUE_TAPS, "$tag: '+N' still shown after $taps taps")
+            onAllNodes(hasText("+", substring = true), useUnmergedTree = true).onLast().performClick()
+            settleLine()
+            taps++
+        }
+    }
+
     @androidx.compose.runtime.Composable
     private fun phoneHeaderRow(
         style: Style,
         fontScale: Float,
         labels: List<String>,
+        restWhole: Boolean = true,
+        endClear: Boolean = false,
         onShadowReachPx: (Float) -> Unit = {},
     ) {
         CompositionLocalProvider(LocalDensity provides Density(PHONE_DENSITY, fontScale)) {
@@ -335,7 +431,7 @@ class KitFilterChipsFlickerTest {
                         Box(Modifier.height(DIVIDER_H_DP.dp)) { KitDivider(vertical = true) }
                         Spacer(Modifier.width(Space.S2.dp))
                         Box(Modifier.weight(1f).testTag("chip-slot")) {
-                            KitFilterChips(bleed = true, restWhole = true) {
+                            KitFilterChips(bleed = true, restWhole = restWhole, endClear = endClear) {
                                 for ((idx, label) in labels.withIndex()) {
                                     KitChip(
                                         label = label,
@@ -546,5 +642,15 @@ class KitFilterChipsFlickerTest {
         const val END_TAIL_MAX_PX = 36f
         const val WALK_FRAMES = 12
         const val SETTLE_MS = 500L
+
+        /** 344 dp at density 2: the 360 dp window less the 16 dp page gutter. */
+        const val END_GAP_RIGHT_PX = 688f
+        const val MAX_CUE_TAPS = 4
+        const val NEARLY_FIT_FIRST = "All"
+
+        /** Grown a letter at a time, so the line passes through "all chips just fit" on its way to a '+N' line. */
+        const val NEARLY_FIT_LAST = "Waiting on you to answer"
+        val PHONE_LABELS = listOf("All projects", "All connections", "Running 1")
+        val PHONE_LABELS_LARGE = listOf("site", "All connections", "Running 1")
     }
 }
