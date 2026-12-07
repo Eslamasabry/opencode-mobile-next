@@ -291,6 +291,10 @@ The conversation itself: how events become transcript rows, tool and step displa
 | B-CHAT-122 | An approval ask is worded from the request alone: short shell commands show words and project, long ones the family their pattern saves or 'a command', OC2 apply_patch lists every path, OC1 edit shows file name and diff size, absolute paths read relative to the project, and Delete only when every file is deleted. | unit | - |
 | B-CHAT-123 | The approval ask appears correctly in the chat. | screenshot | E2E-06 |
 | B-CHAT-124 | Web search never runs on discovery: results need review and explicit confirmation, sources stage as immutable snapshots rejecting overflow, multiple providers require a choice, and scope switch or provider invalidation discards pending state without a new query. | integration | - |
+| B-CHAT-981 | A settled reply holding a leaked question call (an `invoke` tag, a `questions` parameter tag, a JSON array) shows its prose, each question's header and question, and every option with its description; no markup or JSON shows. | screenshot | - |
+| B-CHAT-982 | Tapping an option of a leaked question in the newest finished turn sends its label alone as the reply, once; in an older turn, or while a reply runs or a send is pending, the options only list. | screenshot | - |
+| B-CHAT-983 | A leaked question whose payload is broken or cut (or has 1 or 5 options, or misses a field) stays the reply's text exactly as before, without a crash. | screenshot | - |
+| B-CHAT-984 | An ordinary reply with angle brackets or JSON in it (no invoke and questions tags) is drawn unchanged, with no question card. | screenshot | - |
 
 ## AGENT: Agents and backends: Paseo, Codex, ACP, AI Team, memory node, handoff
 
