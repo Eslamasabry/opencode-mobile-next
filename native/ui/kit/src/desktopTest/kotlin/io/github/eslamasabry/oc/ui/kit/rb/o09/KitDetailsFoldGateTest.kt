@@ -5,20 +5,39 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.core.common.Redacted
 import io.github.eslamasabry.oc.core.common.RedactorApi
+import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
+import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.design.type.TextTone
 import io.github.eslamasabry.oc.ui.design.type.TypeRole
 import io.github.eslamasabry.oc.ui.gate.FlutterGoldenGate
 import io.github.eslamasabry.oc.ui.gate.FlutterGoldenGate.Frame
+import io.github.eslamasabry.oc.ui.gate.flicker.FlickerMode
+import io.github.eslamasabry.oc.ui.gate.flicker.KitUiOptions
+import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
+import io.github.eslamasabry.oc.ui.kit.FakeKitPlatform
+import io.github.eslamasabry.oc.ui.kit.InWindow
+import io.github.eslamasabry.oc.ui.kit.KitAction
 import io.github.eslamasabry.oc.ui.kit.KitText
+import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.modal.KitSheet
 import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHost
 import io.github.eslamasabry.oc.ui.kit.rb.o06.FlutterCapture
@@ -33,7 +52,7 @@ import kotlin.test.Test
  * test/goldens/kit/kit_details_fold_golden_test.dart: every scene of the fold on a `surface1` panel (`_openOnPanel`,
  * a page with 16 dp around a panel of 18 dp corners and 16 dp inside), the fold in a sheet, and the raw-error sheet.
  */
-@OptIn(RedactorApi::class)
+@OptIn(RedactorApi::class, ExperimentalTestApi::class)
 class KitDetailsFoldGateTest {
     private val values = listOf(
         KitTechnicalValue("Address", Redacted("100.64.0.3:4096"), spoken = "100.64.0.3, port 4096"),
@@ -148,6 +167,67 @@ class KitDetailsFoldGateTest {
                 )
             }
         }
+    }
+
+    /**
+     * B-NET-007 (2026-12-07): a fold opened in a bottom sheet at text 1.3 with motion on. Its Copy all, uncovered first
+     * by a reveal that grew from the bottom, snapped 30 dp in one frame (JUMP #kit-details-copy-all). It now moves with
+     * the reveal's own progress, frame by frame.
+     */
+    @Test
+    fun `B-KIT-566 a fold opened in a sheet at text 1_3 moves its Copy all with the reveal`() =
+        kitUiTest(SHEET_W, SHEET_H, options = KitUiOptions(mode = FlickerMode.Fail)) {
+            var shown by mutableStateOf(false)
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(1f, LARGE_TEXT)) {
+                    KitTheme(
+                        appearance = KitAppearance(motion = MotionLevel.Calm),
+                        platform = FakeKitPlatform(),
+                        localeTag = "en",
+                        stillFrame = true,
+                    ) {
+                        InWindow(SHEET_W, SHEET_H) { DroppedLinkSheet(shown) }
+                    }
+                }
+            }
+            waitForIdle()
+            shown = true
+            waitForIdle()
+            onNodeWithTag("kit-details-toggle").performClick()
+            waitForIdle()
+            onNodeWithTag("kit-details-copy-all", useUnmergedTree = true).assertExists()
+        }
+
+    /** A connection sheet with actions under its body, so the sheet grows upward while the fold opens. */
+    @Composable private fun DroppedLinkSheet(shown: Boolean) {
+        KitSheetHost(Modifier.fillMaxSize()) {
+            KitSheet(
+                visible = shown,
+                onDismissRequest = {},
+                title = "Connection lost",
+                primary = KitAction("Try again", {}),
+                tertiary = listOf(KitAction("Restart the phone’s agents", {}), KitAction("Switch server", {})),
+            ) {
+                KitText("What you see may be stale until the server is reachable again.", tone = TextTone.Secondary)
+                KitDetailsFold(
+                    label = "Details",
+                    copyLabel = "Copy all",
+                    notes = listOf(
+                        "The status check failed after 10 s, so the app reconnected.",
+                        "This happened at 2:12 PM.",
+                    ),
+                    text = Redacted(LONG_DETAIL),
+                )
+            }
+        }
+    }
+
+    private companion object {
+        const val SHEET_W = 360
+        const val SHEET_H = 800
+        const val LARGE_TEXT = 1.3f
+        const val LONG_DETAIL =
+            "link ended: link=opencode2 ask=status-check got=no answer in 10000ms took=10000ms who=app decision"
     }
 
     @Test fun matrix() {
