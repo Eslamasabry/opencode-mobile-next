@@ -62,6 +62,8 @@ import io.github.eslamasabry.oc.feature.chat.cards.ChatTurnCards
 import io.github.eslamasabry.oc.feature.chat.presentation.CodeCopy
 import io.github.eslamasabry.oc.feature.chat.presentation.FenceText
 import io.github.eslamasabry.oc.feature.chat.presentation.LiveTurnUi
+import io.github.eslamasabry.oc.feature.chat.presentation.LeakedQuestion
+import io.github.eslamasabry.oc.feature.chat.presentation.LeakedQuestions
 import io.github.eslamasabry.oc.feature.chat.presentation.LongTable
 import io.github.eslamasabry.oc.feature.chat.presentation.ReceiptCheckResult
 import io.github.eslamasabry.oc.feature.chat.presentation.ReceiptCheckUi
@@ -562,6 +564,9 @@ internal fun ChatTranscriptList(
     val listFacts = remember(rows) { rowFacts.of(rows) }
     val unique = listFacts.unique
     val tables = listFacts.tables
+    val leaked = listFacts.leaked
+    // B-CHAT-982: a leaked question answers with a tap only in the newest turn, with no reply running or send waiting.
+    val leakedAnswerable = live == null && pending.isEmpty()
     val lastBlocks = remember(unique) { lastBlockKeys(unique) }
     val newestPrompt = unique.firstOrNull { it is PromptRow }?.key
     // B8: the newest turn's footer carries "Send again" when its reply was cut off before any words.
@@ -900,7 +905,9 @@ internal fun ChatTranscriptList(
               ) {
                 // The turn's rhythm (Flutter kit_turn.dart:484-516): the rows above stand apart as Flutter's turn.
                 val gap = turnGap(row, unique.getOrNull(index + 1))
-                if (gap > 0) Spacer(Modifier.height(gap.dp))
+                // B-CHAT-981: a leaked question's part is drawn whole by its oldest row; the others draw nothing.
+                val leakedRow = reply != null && row is BlockRow && row.key in leaked
+                if (gap > 0 && !(leakedRow && leaked[row.key] == null)) Spacer(Modifier.height(gap.dp))
                 // Keep the engine's item indices: a folded source has an empty item, not a removed
                 // list
                 // position.
@@ -914,9 +921,18 @@ internal fun ChatTranscriptList(
                 // No early return here: leaving a composable lambda half way makes the runtime unwind its
                 // groups by marker, and a list item that prefetch composes in pieces crashed doing that.
                 if (source !in facts.reading.hiddenPartKeys) {
-                // A table longer than one chunk is drawn whole by its first chunk; its later chunks
-                // draw nothing.
-                if (reply != null && row is BlockRow && row.key in tables) {
+                if (leakedRow) {
+                    val question = leaked[row.key]
+                    if (question != null && reply != null)
+                        LeakedQuestionCards(
+                            row.key,
+                            question,
+                            reply,
+                            answerable = leakedAnswerable && row.turnId == unique.firstOrNull()?.turnId,
+                        )
+                } else if (reply != null && row is BlockRow && row.key in tables) {
+                    // A table longer than one chunk is drawn whole by its first chunk; its later chunks
+                    // draw nothing.
                     val whole = tables[row.key]
                     if (whole != null)
                         ChatRow(
@@ -1035,6 +1051,8 @@ internal class TranscriptRowFacts {
         val tables: Map<String, String?>,
         private val copyable: Set<String>,
         private val liveCopyable: Set<String> = emptySet(),
+        /** B-CHAT-981: settled text parts holding a leaked question call ([LeakedQuestions.of]). */
+        val leaked: Map<String, LeakedQuestion?> = emptyMap(),
     ) {
         /** The turn's reply has words, so its footer offers Copy reply. */
         fun copyable(turnId: String): Boolean = turnId in liveCopyable || turnId in copyable
@@ -1047,6 +1065,7 @@ internal class TranscriptRowFacts {
         val unique: Boolean,
         val tables: Map<String, String?>,
         val copyable: Set<String>,
+        val leaked: Map<String, LeakedQuestion?>,
     )
 
     private var settled: Settled? = null
@@ -1066,6 +1085,7 @@ internal class TranscriptRowFacts {
         val seen = HashSet<String>(liveCount * 2)
         for (row in live) if (!seen.add(row.key) || row.key in split.keys) return full(rows)
         val liveTables = LongTable.of(live)
+        val liveLeaked = LeakedQuestions.of(live)
         val copyable = HashSet<String>()
         for (row in live) if (row is BlockRow && row.text.isNotBlank()) copyable += row.turnId
         return Facts(
@@ -1073,6 +1093,7 @@ internal class TranscriptRowFacts {
             if (liveTables.isEmpty()) split.tables else split.tables + liveTables,
             split.copyable,
             copyable,
+            if (liveLeaked.isEmpty()) split.leaked else split.leaked + liveLeaked,
         )
     }
 
@@ -1089,7 +1110,8 @@ internal class TranscriptRowFacts {
             if (row is BlockRow && row.text.isNotBlank()) copyable += row.turnId
         }
         visits += 2L * source.size
-        return Settled(source, keys, unique, LongTable.of(view), copyable).also { settled = it }
+        return Settled(source, keys, unique, LongTable.of(view), copyable, LeakedQuestions.of(view))
+            .also { settled = it }
     }
 
     /** Every row walked: no settled list from the engine, or a key repeats. */
@@ -1099,7 +1121,7 @@ internal class TranscriptRowFacts {
         val copyable = HashSet<String>()
         for (row in unique) if (row is BlockRow && row.text.isNotBlank()) copyable += row.turnId
         visits += rows.size + 2L * unique.size
-        return Facts(unique, tables, copyable)
+        return Facts(unique, tables, copyable, leaked = LeakedQuestions.of(unique))
     }
 
     /** The newest footer of a turn that has its reply's facts ([metadata]): it teaches where the details are. */
@@ -2058,7 +2080,7 @@ private fun failedModelSuggestion(
  * Plan 09 R13 column (as the kit's reply block): 700 dp cap, the row gap only where the block does
  * not continue.
  */
-private fun Modifier.replyColumn(continued: Boolean, continues: Boolean): Modifier =
+internal fun Modifier.replyColumn(continued: Boolean, continues: Boolean): Modifier =
     fillMaxWidth()
         .widthIn(max = 700.dp)
         .padding(
