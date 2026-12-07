@@ -334,6 +334,10 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
     }
     override val linkStopped: StateFlow<Failure?> = mutableStopped.asStateFlow()
 
+    /** The connection's latest link-end reason (kept after it closes, when the line needs it most). */
+    private val mutableLinkEnd = MutableStateFlow<LinkEndReason?>(null)
+    override val linkEnd: StateFlow<LinkEndReason?> = mutableLinkEnd.asStateFlow()
+
     override fun tryLinkNow() {
         currentAttached()?.gateway?.events?.retryNow()
     }
@@ -1435,6 +1439,12 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                         publishVoiceConversation()
                     }
                 },
+                // Why the link last ended, as the connection keeps it; a connection with none leaves the last one.
+                scope.launch(registry.mainContext) {
+                    gateway.facet<RunRecoveryGateway>()?.lastLinkEnd?.collect { end ->
+                        if (end != null) mutableLinkEnd.value = end
+                    }
+                },
                 scope.launch(registry.mainContext) {
                     gateway.events.connects.collect { n ->
                         if (n > connects) {
@@ -1683,6 +1693,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         val reason = LinkEndReason.failed(link, LinkAsk.History, failure, startedAt?.let { at - it } ?: 0L, at)
         val keeper = gateway.facet<RunRecoveryGateway>()
         if (keeper != null) keeper.noteLinkEnd(reason) else LinkEndLog.write(reason)
+        mutableLinkEnd.value = reason
     }
 
     private suspend fun readHistory(

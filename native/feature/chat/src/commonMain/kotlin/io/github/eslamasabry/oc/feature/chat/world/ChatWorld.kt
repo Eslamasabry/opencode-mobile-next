@@ -95,6 +95,13 @@ public interface ChatWorld {
     public val serverWait: StateFlow<ChatServerWait?>
         get() = NoServerWait
 
+    /**
+     * Why this conversation's link last ended, or a read on it failed, with its time (owner 2026-12-06); null while
+     * nothing has gone wrong. The connection line carries it into the details sheet's Details fold.
+     */
+    public val linkEnd: StateFlow<io.github.eslamasabry.oc.core.domain.LinkEndReason?>
+        get() = NoLinkEnd
+
     /** The conversation that delegated this one (a subagent's child session); null for a top-level one. */
     public val parent: StateFlow<ConversationRef?>
         get() = NoParent
@@ -630,6 +637,8 @@ private val NoStop: StateFlow<Failure?> = kotlinx.coroutines.flow.MutableStateFl
 private val NoServerWait: StateFlow<ChatServerWait?> = kotlinx.coroutines.flow.MutableStateFlow(null)
 private val NoRetry: StateFlow<Long?> = kotlinx.coroutines.flow.MutableStateFlow(null)
 private val NoLastEvent: StateFlow<Long?> = kotlinx.coroutines.flow.MutableStateFlow(null)
+private val NoLinkEnd: StateFlow<io.github.eslamasabry.oc.core.domain.LinkEndReason?> =
+    kotlinx.coroutines.flow.MutableStateFlow(null)
 
 private val NoReadOnly = kotlinx.coroutines.flow.MutableStateFlow<ReadOnlyChat?>(null)
 

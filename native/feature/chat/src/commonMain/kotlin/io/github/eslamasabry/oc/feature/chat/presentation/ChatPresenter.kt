@@ -234,6 +234,8 @@ public class ChatPresenter(
                 .combine(retryFacts()) { i, r -> i.copy(retry = r) }
                 // Open while starting: what the page waits for, said on the connection line.
                 .combine(world.serverWait) { i, w -> i.copy(retry = i.retry.copy(serverWait = w)) }
+                // Why the link last ended: the connection line carries it into the details sheet's Details fold.
+                .combine(world.linkEnd) { i, e -> i.copy(retry = i.retry.copy(linkEnd = e)) }
                 .combine(setUpChanges()) { i, _ -> i }
                 // B-458: the phone agents' sign-in as it is now; the stopped turns follow it.
                 .combine(signInChanges()) { i, s ->
@@ -453,6 +455,7 @@ public class ChatPresenter(
             stopped = world.linkStopped.value,
             serverWait = world.serverWait.value,
             lastEventAtMs = world.lastEventAtMs.value.takeIf { clock != null },
+            linkEnd = world.linkEnd.value,
         )
 
     /**
