@@ -170,7 +170,9 @@ public fun KitDetailsFold(
     }
     Column(modifier.kitMaxWidth(CapRole.Reading).fillMaxWidth().testTag("kit-details-fold")) { // F: lib/ui/kit/kit_details_fold.dart:121
         FoldToggle(label = label.ifBlank { stringResource(Res.string.kitDetails) }, expanded = open, onTap = toggle)
-        KitReveal(open) {
+        // Pinned at its top: Copy all, last in the fold, follows the reveal frame by frame and is uncovered in the
+        // spring's slow tail, never snapped whole in its first steps (B-KIT-566: a 30 dp jump at text 1.3 in a sheet).
+        KitReveal(open, from = Alignment.Top) {
             DetailsContent(values, notes, text?.text, wholeText = false, copyLabel, showAllLabel, child)
         }
     }
