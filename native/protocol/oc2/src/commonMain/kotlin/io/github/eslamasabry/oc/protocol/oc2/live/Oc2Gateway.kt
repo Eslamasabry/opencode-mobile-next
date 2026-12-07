@@ -1335,6 +1335,14 @@ internal class Oc2Gateway(
 
     override fun reconnectAfterRunCheck() { loop?.connectionFailed() }
 
+    private val linkEnds = LinkEndNotes()
+    override val linkKind: BackendKind = BackendKind.OpenCode2
+    override val lastLinkEnd: StateFlow<LinkEndReason?> = linkEnds.last
+
+    override fun noteLinkEnd(reason: LinkEndReason) {
+        linkEnds.note(reason)
+    }
+
     override suspend fun sessionStatuses(): Outcome<ImmutableMap<SessionId, SessionStatus>> =
         read("/session/active") { root ->
             val obj = data(root) as? JsonObject ?: return@read null

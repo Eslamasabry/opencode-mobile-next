@@ -46,6 +46,18 @@ public class StreamInputs(
 )
 
 /**
+ * How one try of the stream ended, for the owner's log only (the loop never acts on it): [stalled] = no byte for the
+ * stall limit; [failure] = the try was refused or could not connect; [error] = the read failed; none = the server
+ * closed the body. [tookMs] runs from the try's start to its end.
+ */
+public class StreamEnd(
+    public val stalled: Boolean,
+    public val tookMs: Long,
+    public val failure: Failure? = null,
+    public val error: Throwable? = null,
+)
+
+/**
  * One event stream with reconnect (plan 04 §6.2; port of Flutter `Api2EventStream`).
  *
  * Timing (all under the injected [clock] and the caller's dispatcher, so tests run it in virtual time):
@@ -82,6 +94,9 @@ public class StreamInputs(
  * The resume cursor ([ResumeMode.LastEventId]) moves only after the collector has taken the frame: a frame whose
  * hand-over was cancelled (network change, [retryNow]) is asked for again on the next try (review w1-core-net MAJOR 9).
  * One collector at a time.
+ *
+ * [onEnd] hears once per try that failed, stalled or was closed by the server (never a retry, network change, hiding
+ * or a [connectionFailed] asked by the app, which its asker reports); it changes nothing the loop does.
  */
 public class EventStreamLoop(
     private val connector: SseConnector,
@@ -90,6 +105,7 @@ public class EventStreamLoop(
     private val clock: Clock,
     private val random: Random,
     private val inputs: StreamInputs = StreamInputs(),
+    private val onEnd: (StreamEnd) -> Unit = {},
 ) {
     private val policy: BackoffPolicy get() = plan.policy
     private val hostClass: HostClass get() = plan.hostClass

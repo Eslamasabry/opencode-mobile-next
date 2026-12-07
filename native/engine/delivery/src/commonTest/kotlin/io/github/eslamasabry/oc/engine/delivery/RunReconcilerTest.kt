@@ -4,7 +4,10 @@ import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.core.common.pace.Visibility
+import io.github.eslamasabry.oc.core.domain.LinkEndNotes
+import io.github.eslamasabry.oc.core.domain.LinkEndReason
 import io.github.eslamasabry.oc.core.domain.RunRecoveryGateway
+import io.github.eslamasabry.oc.core.model.BackendKind
 import io.github.eslamasabry.oc.core.domain.events.GatewayEnvelope
 import io.github.eslamasabry.oc.core.domain.events.GatewayEvent
 import io.github.eslamasabry.oc.core.domain.events.GatewayEvents
@@ -50,6 +53,10 @@ class RunReconcilerTest {
                 return answer
             }
             override fun reconnectAfterRunCheck() { reconnects++ }
+            private val notes = LinkEndNotes()
+            override val linkKind = BackendKind.OpenCode2
+            override val lastLinkEnd = notes.last
+            override fun noteLinkEnd(reason: LinkEndReason) = notes.note(reason)
         }
         init {
             RunReconciler(recovery, events, visibility, { test.testScheduler.currentTime }, test.backgroundScope,
