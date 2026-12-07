@@ -158,7 +158,7 @@ public object FilterChipsRules {
      * is ever drawn for a frame.
      */
     internal fun planWhole(metrics: WholeMetrics, budget: WholeBudget): WholePlan {
-        val fullInner = budget.innerBudget(budget.totalWidth)
+        val fullInner = budget.innerBudget(budget.totalWidth, false)
         if (metrics.sizes.isEmpty()) return WholePlan(true, 0, 0, fullInner, fullInner)
         // Lower-bound pre-pass using minCueWidth (KitChip's minTarget floor) avoids subcomposing throwaway cue
         // probes on narrow widths or intermediate counts before measuring the real KitChip measurables.
@@ -214,7 +214,8 @@ private fun resolveWholePass(
     val reserved =
         cueSpace(counts.first, widths.beforeWidth, budget.cueGap) +
             cueSpace(counts.second, widths.afterWidth, budget.cueGap)
-    val availInner = budget.innerBudget((budget.totalWidth - reserved).coerceAtLeast(0))
+    // Only a window with no "+N" after it reaches the line's end, so only it keeps the end margin.
+    val availInner = budget.innerBudget((budget.totalWidth - reserved).coerceAtLeast(0), counts.second == 0)
     if (metrics.firstVisibleSize() + metrics.startPad > availInner + WHOLE_HALF_PX) {
         return WholePlan(whole = false, before = 0, after = 0, availInner = fullInner, clippedWidth = fullInner)
     }
@@ -262,7 +263,8 @@ internal class WholeBudget(
     val totalWidth: Int,
     val cueGap: Int,
     val minCueWidth: Int,
-    val innerBudget: (Int) -> Int,
+    /** The inner width for an outer width; the second argument is true when the window reaches the line's end. */
+    val innerBudget: (Int, Boolean) -> Int,
     val beforeCueWidth: (Int) -> Int,
     val afterCueWidth: (Int) -> Int,
 )
@@ -784,8 +786,8 @@ private fun SubcomposeMeasureScope.buildWholeHook(
     val capPx = CapRole.Reading.capDp?.dp?.roundToPx() ?: Int.MAX_VALUE
     val startPadPx = config.insets.startPad.toPx()
     val minCuePx = config.minCueWidthDp.roundToPx()
-    // With an end margin, a resting chip ends that margin inside the screen's edge: the end's shadow room lies past the
-    // edge, so it leaves the budget too.
+    // With an end margin, a resting window that reaches the line's end ends that margin inside the screen's edge (the
+    // end's shadow room lies past the edge, so it leaves the budget too); a window with a "+N" after it keeps it all.
     val endMarginPx = config.insets.endMargin.roundToPx().coerceAtLeast(0)
     val endKeepPx = if (endMarginPx > 0) endMarginPx + config.insets.growEnd.roundToPx().coerceAtLeast(0) else 0
     return { innerPlaceableW, hasBound ->
@@ -807,9 +809,10 @@ private fun SubcomposeMeasureScope.buildWholeHook(
                     clippedWidth = innerPlaceableW,
                 )
             } else {
-                val budget: (Int) -> Int = { outerW ->
+                val budget: (Int, Boolean) -> Int = { outerW, reachesEnd ->
                     val innerMax = (minOf(outerW, capPx) - panePadPx).coerceAtLeast(0) + shadowExtraPx
-                    minOf(innerPlaceableW, (innerMax - endKeepPx).coerceAtLeast(0))
+                    val keep = if (reachesEnd) endKeepPx else 0
+                    minOf(innerPlaceableW, (innerMax - keep).coerceAtLeast(0))
                 }
                 val metrics = WholeMetrics(config.line.sizes, config.line.gapPx, startPadPx, scrollPx)
                 val wholeBudget = WholeBudget(totalOuterW, gapPx, minCuePx, budget, cues.beforeWidth, cues.afterWidth)
