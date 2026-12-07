@@ -57,6 +57,8 @@ import io.github.eslamasabry.oc.engine.delivery.ConnectionDelivery
 import io.github.eslamasabry.oc.engine.requests.ConnectionRequests
 import io.github.eslamasabry.oc.engine.transcript.TranscriptAccessors
 import io.github.eslamasabry.oc.engine.transcript.TranscriptEngine
+import io.github.eslamasabry.oc.core.model.StreamStatus
+import io.github.eslamasabry.oc.feature.chat.presentation.ChatPresenter
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatStatusKind
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatStatusUi
 import io.github.eslamasabry.oc.feature.chat.rb.o42.ChatScene
@@ -69,6 +71,7 @@ import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
 import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHost
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -245,6 +248,43 @@ class LinkEndReasonTest {
             assertTrue(part in line, "'$part' in: $line")
         assertTrue("127.0.0.1" !in line && "4096" !in line, "no address in: $line")
         assertEquals(LinkAsk.History, gateway.lastLinkEnd.value?.ask, "the connection keeps the reason")
+        world.detach()
+    }
+
+    /**
+     * The real path the sheet reads: a link ends on the connection (its gateway notes why, as Oc2Gateway does when a
+     * stream try ends, and its stream says Reconnecting), the chat world and the presenter carry it, and the
+     * connection line the details sheet opens from holds the reason. With no reason the line is today's line.
+     */
+    @Test
+    fun `B-NET-010 a link that ends reaches the chat's connection line through the presenter`() = runTest {
+        val ref = ConversationRef(ProfileId("laptop"), SessionId("s"))
+        val profile =
+            ServerProfile(
+                ref.profileId, "Laptop", BackendKind.OpenCode2, ServerOrigin("http", "127.0.0.1", 4096),
+                ProfileTrust(null, null), false, null,
+            )
+        val sessions = listOf(Session(ref.sessionId, time = SessionTime(idleMs = 20)))
+        val gateway = FailingHistory(FakeServerGateway(sessions), failure = null)
+        val registry = registry(gateway)
+        registry.open(profile)
+        val world = GraphChatWorld(ref, registry)
+        world.attach()
+        runCurrent()
+        val presenter = ChatPresenter(world, RecordingNavigator(), Immediate)
+        val states = presenter.states(backgroundScope, StandardTestDispatcher(testScheduler), SharingStarted.Eagerly)
+        gateway.base.events.status.value = StreamStatus.Reconnecting(1, null)
+        runCurrent()
+        val before = presenter.current().status
+        assertEquals(ChatStatusKind.Connecting, before?.kind, "the link is down: $before")
+        assertEquals(null, before?.linkEnd, "no reason yet: today's line")
+        gateway.noteLinkEnd(LinkEndReason.stream(BackendKind.OpenCode2, true, 45_000, null, AT))
+        runCurrent()
+        for (line in listOf(presenter.current().status, states.value.status)) {
+            assertEquals(ChatStatusKind.Connecting, line?.kind, "the same line: $line")
+            assertEquals(LinkEndWho.AppTimeout, line?.linkEnd?.who, "the line carries why the link ended: $line")
+            assertEquals(LinkAsk.Events, line?.linkEnd?.ask)
+        }
         world.detach()
     }
 
