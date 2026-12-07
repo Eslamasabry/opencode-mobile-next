@@ -532,4 +532,12 @@
     <string name="serverDetailsAccessDenied">رفض الخادم الوصول. تحقق من الحساب المسموح له باستخدام هذا الخادم.</string>
     <string name="serverDetailsFixSignIn">إصلاح تسجيل الدخول</string>
     <string name="serverDetailsLastAttempt">آخر محاولة اتصال: %1$s</string>
+    <string name="linkEndStreamClosed">أنهى الخادم الاتصال المباشر. يعيد التطبيق الاتصال تلقائيًا.</string>
+    <string name="linkEndStreamSilent">لم يرسل الخادم شيئًا خلال %1$s ث، لذا أعاد التطبيق الاتصال.</string>
+    <string name="linkEndCheckRefused">تعذّر على الخادم الرد على فحص الحالة.</string>
+    <string name="linkEndCheckSilent">لم يرد الخادم على فحص الحالة خلال %1$s ث.</string>
+    <string name="linkEndCheckReconnected">فشل فحص الحالة بعد %1$s ث، لذا أعاد التطبيق الاتصال.</string>
+    <string name="linkEndHistoryRefused">تعذّر على الخادم إرسال رسائل هذه المحادثة.</string>
+    <string name="linkEndHistorySilent">لم يرسل الخادم رسائل هذه المحادثة خلال %1$s ث.</string>
+    <string name="linkEndAt">حدث هذا في %1$s.</string>
 </resources>
