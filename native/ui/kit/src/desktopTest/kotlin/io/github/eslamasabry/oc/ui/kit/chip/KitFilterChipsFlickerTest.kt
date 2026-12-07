@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -55,6 +56,8 @@ import io.github.eslamasabry.oc.ui.kit.foundation.KitDivider
 import io.github.eslamasabry.oc.ui.kit.foundation.KitLayoutMarks
 import io.github.eslamasabry.oc.ui.kit.foundation.kitShadowReach
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
+import java.io.File
+import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.test.Test
@@ -388,6 +391,38 @@ class KitFilterChipsFlickerTest {
         }
     }
 
+    @Test
+    fun `B-KIT-CHIP-027 the home's line at its end ends on the edge without endClear and 16 dp inside with it`() {
+        for (style in listOf(Style.Solid, Style.Glass)) {
+            for ((scale, labels) in listOf(1f to PHONE_LABELS, LARGE_FONT_SCALE to PHONE_LABELS_LARGE)) {
+                for (endClear in listOf(false, true)) pictureLineEnd(style, scale, labels, endClear)
+            }
+        }
+    }
+
+    /** The home's header line scrolled to its end, saved for a person to compare (build/renders, pulled back). */
+    private fun pictureLineEnd(style: Style, fontScale: Float, labels: List<String>, endClear: Boolean) {
+        val tag = "360dp style=$style scale=$fontScale endClear=$endClear"
+        runDesktopComposeUiTest(PHONE_W_PX, PHONE_H_PX) {
+            setContent { phoneHeaderRow(style, fontScale, labels, restWhole = false, endClear = endClear) }
+            settleLine()
+            onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange), useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.ScrollBy) { it(SCROLL_TO_END_PX, 0f) }
+            settleLine()
+            val name = "chip-end-${if (endClear) "after" else "before"}-${style.name.lowercase()}-t" +
+                (fontScale * SCALE_NAME).roundToInt()
+            val file = File("build/renders/$name.png").apply { parentFile.mkdirs() }
+            ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", file)
+            val chip = onNode(hasContentDescription(labels.last()), useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            val want = if (endClear) END_GAP_RIGHT_PX else PHONE_W_PX.toFloat()
+            assertTrue(
+                abs(chip.right - want) <= EDGE_PX_SLACK,
+                "$tag: ${labels.last()} ends at ${chip.right}px, not ${want}px",
+            )
+        }
+    }
+
     private fun ComposeUiTest.settleLine() {
         waitForIdle()
         mainClock.advanceTimeBy(SETTLE_MS * 2)
@@ -648,6 +683,7 @@ class KitFilterChipsFlickerTest {
         /** 344 dp at density 2: the 360 dp window less the 16 dp page gutter. */
         const val END_GAP_RIGHT_PX = 688f
         const val MAX_CUE_TAPS = 4
+        const val SCALE_NAME = 10f
         const val NEARLY_FIT_FIRST = "All"
 
         /** Grown a letter at a time, so the line passes through "all chips just fit" on its way to a '+N' line. */
