@@ -229,7 +229,7 @@ class LinkEndLogTest {
         val line = capture.net.single().message
         for (secret in listOf("host", "token", "abc123", "?", "4096"))
             assertTrue(secret !in line, "'$secret' in: $line")
-        assertTrue(line.says("got=IllegalStateException", "who=server"), line)
+        assertTrue("got=IllegalStateException" in line && "who=server" in line, line)
     }
 
     @Test
