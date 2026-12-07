@@ -190,7 +190,7 @@ LeakedQuestionScreenTest.B-CHAT-981 a leaked question shows header, question, op
 LeakedQuestionScreenTest.B-CHAT-981 a leaked question shows header, question, options and descriptions, no markup	JUMP	#chat-turn-footer	1
 LeakedQuestionScreenTest.B-CHAT-981 the leaked question fits at 360 dp with text 1_3	FIRST	#chat-turn-footer	1
 LeakedQuestionScreenTest.B-CHAT-981 the leaked question fits at 360 dp with text 1_3	JUMP	#chat-turn-footer	1
-LeakedQuestionScreenTest.B-CHAT-982 in an older turn the options are listed and a tap sends nothing	FIRST	#chat-turn-footer	1
+LeakedQuestionScreenTest.B-CHAT-982 in an older turn the options are listed and a tap sends nothing	FIRST	Ok.	26
 LeakedQuestionScreenTest.B-CHAT-982 in an older turn the options are listed and a tap sends nothing	JUMP	#chat-turn-footer	1
 LeakedQuestionScreenTest.B-CHAT-982 tapping an option sends its label alone, once	FIRST	#chat-turn-footer	1
 LeakedQuestionScreenTest.B-CHAT-982 tapping an option sends its label alone, once	JUMP	#chat-turn-footer	1
