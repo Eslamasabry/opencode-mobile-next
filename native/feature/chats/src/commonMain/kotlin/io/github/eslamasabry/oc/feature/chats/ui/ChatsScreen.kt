@@ -930,8 +930,9 @@ private fun ConnectionStatusPill(
 @Composable
 private fun Filters(state: ChatsUi, actions: ChatsActions, bleed: Boolean = false) {
     // At 360 dp the last chip peeks under the end fade and the line scrolls sideways, like every other filter line
-    // (owner's lead, 2026-12-04): never an opaque "+N" pill that hides which filters there are.
-    KitFilterChips(bleed = bleed) {
+    // (owner's lead, 2026-12-04): never an opaque "+N" pill that hides which filters there are. At the line's end the
+    // last chip stops the page gutter inside the screen's edge (endClear), never on it.
+    KitFilterChips(bleed = bleed, endClear = bleed) {
         HomeFilterChips(state, actions)
         val runningNow = state.runningShown
         KitChip(

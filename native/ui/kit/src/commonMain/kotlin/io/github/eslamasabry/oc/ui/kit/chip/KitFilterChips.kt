@@ -447,6 +447,10 @@ public fun KitFilterChips(
     val startPad = restStart + growStart
     val endPad = restEnd + growEnd
     val wantWhole = restWhole && LocalLayoutDirection.current == LayoutDirection.Ltr
+    // A line running to the screen's edge (bleed, beside the server pill) that rests whole or asks [endClear] stops its
+    // last chip the page gutter inside that edge at its end; the clip still reaches the edge for mid-slide chips.
+    val gutter = kitPageGutter()
+    val endMargin = if (!onPane && !endOnGutter && bleed && (wantWhole || endClear)) gutter else 0.dp
     val line = remember(wantWhole) { ChipLine(Space.S2.dp, FilterChipsRules.MIN_PEEK_DP.dp, wantWhole) }
     val density = LocalDensity.current
     if (wantWhole) {
@@ -563,7 +567,7 @@ public fun KitFilterChips(
                 Modifier.horizontalScroll(scroll)
                     .kitScrollCue("edge fade")
                     .semantics { if (line.wholeActive) this[KitLayoutMarks.RestsWhole] = "filter chips" }
-                    .padding(start = startPad, end = endPad, top = room, bottom = room)
+                    .padding(start = startPad, end = endPad + endMargin, top = room, bottom = room)
                     // Inside the padding, in the same pass that lays the chips out: the room kept after the last chip.
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints)
@@ -590,6 +594,7 @@ public fun KitFilterChips(
                         paneEnd = if (onPane) paneEdge else 0.dp,
                         growStart = growStart,
                         growEnd = growEnd,
+                        endMargin = endMargin,
                     ),
                 onFirst = { scope.launch { scroll.animateScrollTo(0) } },
                 onMore = { hidden ->
@@ -598,7 +603,7 @@ public fun KitFilterChips(
                     val revealInsets = with(density) {
                         RevealInsets(
                             startPadPx = startPad.toPx(),
-                            endPadPx = endPad.toPx(),
+                            endPadPx = (endPad + endMargin).toPx(),
                             growStartPx = growStart.toPx(),
                             growEndPx = growEnd.toPx(),
                         )
@@ -627,6 +632,8 @@ private class WholeInsets(
     val paneEnd: Dp,
     val growStart: Dp,
     val growEnd: Dp,
+    /** The page gutter kept after the last chip at the screen's edge ([KitFilterChips] `endClear`), else 0. */
+    val endMargin: Dp,
 )
 
 private class WholeChipsConfig(
@@ -772,6 +779,10 @@ private fun SubcomposeMeasureScope.buildWholeHook(
     val capPx = CapRole.Reading.capDp?.dp?.roundToPx() ?: Int.MAX_VALUE
     val startPadPx = config.insets.startPad.toPx()
     val minCuePx = config.minCueWidthDp.roundToPx()
+    // With an end margin, a resting chip ends that margin inside the screen's edge: the end's shadow room lies past the
+    // edge, so it leaves the budget too.
+    val endMarginPx = config.insets.endMargin.roundToPx().coerceAtLeast(0)
+    val endKeepPx = if (endMarginPx > 0) endMarginPx + config.insets.growEnd.roundToPx().coerceAtLeast(0) else 0
     return { innerPlaceableW, hasBound ->
         val plan =
             if (config.line.expanded) {
@@ -793,7 +804,7 @@ private fun SubcomposeMeasureScope.buildWholeHook(
             } else {
                 val budget: (Int) -> Int = { outerW ->
                     val innerMax = (minOf(outerW, capPx) - panePadPx).coerceAtLeast(0) + shadowExtraPx
-                    minOf(innerPlaceableW, innerMax)
+                    minOf(innerPlaceableW, (innerMax - endKeepPx).coerceAtLeast(0))
                 }
                 val metrics = WholeMetrics(config.line.sizes, config.line.gapPx, startPadPx, scrollPx)
                 val wholeBudget = WholeBudget(totalOuterW, gapPx, minCuePx, budget, cues.beforeWidth, cues.afterWidth)

@@ -503,9 +503,11 @@ class KitFilterChipsFlickerTest {
             lb.left >= lineEnd.left - EDGE_PX_SLACK && lb.right <= lineEnd.right + EDGE_PX_SLACK,
             "$tag at scroll end: Running 1 $lb not whole in $lineEnd",
         )
+        val runningEnd =
+            onNode(hasContentDescription("Running 1"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue(
-            lineEnd.right - lb.right <= END_TAIL_MAX_PX,
-            "$tag at scroll end: Running 1 $lb should sit near right edge of $lineEnd",
+            abs(runningEnd.right - END_GAP_RIGHT_PX) <= EDGE_PX_SLACK,
+            "$tag at scroll end: Running 1 $runningEnd should end 16 dp inside the edge, at ${END_GAP_RIGHT_PX}px",
         )
         val mapEnd = onRoot().captureToImage().toPixelMap()
         assertEdgeCleared(mapEnd, lineEnd, atStart = true, label = "$tag scroll end start")
@@ -639,7 +641,6 @@ class KitFilterChipsFlickerTest {
         const val MID_START_FRAC = 0.35f
         const val MID_END_FRAC = 0.65f
         const val SCROLL_TO_END_PX = 10_000f
-        const val END_TAIL_MAX_PX = 36f
         const val WALK_FRAMES = 12
         const val SETTLE_MS = 500L
 
