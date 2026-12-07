@@ -175,7 +175,7 @@ class LeakedQuestionScreenTest {
         const val MARKUP_START = 8
 
         /** The issue's leaked call: a question tool call typed into the reply as text. */
-        val MARKUP: String =
+        const val MARKUP: String =
             "<|SQML| invoke>\n" +
                 "<|SQML| parameter name=\"questions\">" +
                 "[{\"header\": \"Gravar GDD\", \"question\": \"Posso gravar o GDD?\", \"options\": " +
