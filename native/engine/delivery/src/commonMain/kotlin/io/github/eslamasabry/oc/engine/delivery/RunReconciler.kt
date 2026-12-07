@@ -6,6 +6,9 @@ import dev.zacsweers.metro.Multibinds
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.core.common.pace.Visibility
+import io.github.eslamasabry.oc.core.domain.LinkAsk
+import io.github.eslamasabry.oc.core.domain.LinkEndReason
+import io.github.eslamasabry.oc.core.domain.LinkEndWho
 import io.github.eslamasabry.oc.core.domain.RunRecoveryGateway
 import io.github.eslamasabry.oc.core.domain.events.GatewayEvent
 import io.github.eslamasabry.oc.core.domain.events.GatewayEvents
@@ -75,13 +78,20 @@ internal class RunReconciler(
                                 tier = maxOf(run.tier, STEPS.indexOfLast { at - run.at >= it }),
                             )
                         }
-                        val result = withTimeoutOrNull(10_000) { recovery.reconcileRuns(snapshot.keys) }
+                        val started = now()
+                        val result = withTimeoutOrNull(RUN_CHECK_MS) { recovery.reconcileRuns(snapshot.keys) }
+                        val took = now() - started
                         if (visible.value != Visibility.Foreground) return@collect
                         if (result is Outcome.Failed && result.failure == io.github.eslamasabry.oc.core.common.Failure.Refused(io.github.eslamasabry.oc.core.common.RefusalReason.StaleScope)) return@collect
                         if (result !is Outcome.Ok) {
+                            val check = checkFailed(result as? Outcome.Failed, took)
+                            recovery.noteLinkEnd(check)
                             snapshot.keys.forEach { checked(it, null) }
                             val recent = lastEventAt?.let { now() - it in 0 until RECENT_EVENT_MS } == true
-                            if (!recent) recovery.reconnectAfterRunCheck()
+                            if (!recent) {
+                                recovery.noteLinkEnd(check.copy(who = LinkEndWho.AppDecision, atMs = now()))
+                                recovery.reconnectAfterRunCheck()
+                            }
                         } else {
                             snapshot.keys.forEach { id ->
                                 checked(id, result.value[id] == io.github.eslamasabry.oc.core.model.SessionStatus.Busy ||
@@ -123,6 +133,15 @@ internal class RunReconciler(
         }
     }
 
+    /** Why the status check failed: the server's answer, or no answer within the app's own limit ([failed] null). */
+    private fun checkFailed(failed: Outcome.Failed?, took: Long): LinkEndReason =
+        if (failed == null)
+            LinkEndReason.of(
+                recovery.linkKind, LinkAsk.StatusCheck, "no answer in ${RUN_CHECK_MS}ms", took,
+                LinkEndWho.AppTimeout, now(),
+            )
+        else LinkEndReason.failed(recovery.linkKind, LinkAsk.StatusCheck, failed.failure, took, now())
+
     fun running(id: SessionId, busy: Boolean) {
         scope.launch(lane) {
             if (!busy) runs.value -= id
@@ -133,5 +152,6 @@ internal class RunReconciler(
     private companion object {
         val STEPS = listOf(60_000L, 300_000L, 900_000L)
         const val RECENT_EVENT_MS = 15_000L
+        const val RUN_CHECK_MS = 10_000L
     }
 }

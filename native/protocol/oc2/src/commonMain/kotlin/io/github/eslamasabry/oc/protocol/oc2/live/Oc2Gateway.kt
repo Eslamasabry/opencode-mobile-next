@@ -506,7 +506,13 @@ internal class Oc2Gateway(
                     visibility = spec.visibility,
                     reconnectAllowed = spec.reconnectAllowed,
                 ),
-            )
+            ) { end ->
+                noteLinkEnd(
+                    LinkEndReason.stream(
+                        linkKind, end.stalled, end.tookMs, end.failure, end.error, clock.now().toEpochMilliseconds(),
+                    )
+                )
+            }
         loop = live
         stream =
             spec.scope.launch(dispatchers.default) {

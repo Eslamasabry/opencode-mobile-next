@@ -1,5 +1,6 @@
 package io.github.eslamasabry.oc.core.domain
 
+import io.github.eslamasabry.oc.core.common.AppLog
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.Redacted
@@ -158,7 +159,21 @@ public class LinkEndNotes {
 
     public val last: StateFlow<LinkEndReason?> = latest.asStateFlow()
 
+    /** Keeps [reason] and writes its one warn line. */
     public fun note(reason: LinkEndReason) {
         latest.value = reason
+        LinkEndLog.write(reason)
+    }
+}
+
+/**
+ * The ONE writer of link-end lines: tag `net`, warn, through AppLog's redacting root (so also into the problem
+ * report's ring). The line holds no address, URL, query, header or token ([LinkEndReason.line]).
+ */
+public object LinkEndLog {
+    private val log = AppLog.tagged("net")
+
+    public fun write(reason: LinkEndReason) {
+        log.w { reason.line }
     }
 }
