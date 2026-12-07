@@ -258,6 +258,15 @@ class LinkEndReasonTest {
      */
     @Test
     fun `B-NET-010 a link that ends reaches the chat's connection line through the presenter`() = runTest {
+        // Its own root writer: AppLog keeps lines written before an install and hands them to the next one.
+        val entries = mutableListOf<LogEntry>()
+        val sink =
+            object : LogSink {
+                override fun write(entry: LogEntry) {
+                    entries += entry
+                }
+            }
+        AppLog.install(RedactingWriter(Redactor(), listOf(sink)), Severity.Debug)
         val ref = ConversationRef(ProfileId("laptop"), SessionId("s"))
         val profile =
             ServerProfile(
@@ -285,6 +294,7 @@ class LinkEndReasonTest {
             assertEquals(LinkEndWho.AppTimeout, line?.linkEnd?.who, "the line carries why the link ended: $line")
             assertEquals(LinkAsk.Events, line?.linkEnd?.ask)
         }
+        assertEquals(1, entries.count { it.tag == "net" }, "the end wrote its one line: $entries")
         world.detach()
     }
 
