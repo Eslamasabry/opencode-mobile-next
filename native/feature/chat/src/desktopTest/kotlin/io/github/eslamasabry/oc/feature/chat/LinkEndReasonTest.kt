@@ -63,6 +63,7 @@ import io.github.eslamasabry.oc.feature.chat.rb.o42.ChatScene
 import io.github.eslamasabry.oc.feature.chat.ui.ConnectionDetailsSheet
 import io.github.eslamasabry.oc.feature.chat.world.ChatGraphAccessors
 import io.github.eslamasabry.oc.feature.chat.world.GraphChatWorld
+import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.gate.flicker.KitUiTest
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
 import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHost
@@ -97,14 +98,22 @@ class LinkEndReasonTest {
     private fun KitUiTest.shows(words: String): Boolean =
         onAllNodesWithText(words, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
-    /** The connection details sheet for [line], opened as the line's ⋯ opens it (closed, then shown). */
-    private fun details(line: ChatStatusUi, check: KitUiTest.(scale: Float) -> Unit) {
+    /**
+     * The connection details sheet for [line], opened as the line's ⋯ opens it (closed, then shown). A test that opens
+     * the fold draws with [motion] on, as a person has it: with motion off the fold opens in one frame by design, which
+     * the frame recorder reads as a jump of every row above it (as SendFailedButtonsTest says).
+     */
+    private fun details(
+        line: ChatStatusUi,
+        motion: MotionLevel = MotionLevel.Off,
+        check: KitUiTest.(scale: Float) -> Unit,
+    ) {
         for (scale in listOf(1f, 1.3f))
             kitUiTest(360, 800) {
                 val scene = ChatScene()
                 var shown by mutableStateOf(false)
                 setContent {
-                    E20Scene(scale = scale) {
+                    E20Scene(scale = scale, motion = motion) {
                         KitSheetHost(Modifier.fillMaxSize()) {
                             ConnectionDetailsSheet(shown, line, scene.actions, onDismiss = { shown = false })
                         }
@@ -119,7 +128,7 @@ class LinkEndReasonTest {
 
     @Test
     fun `B-NET-007 the connection details say why the link ended under a Details fold, closed at first`() =
-        details(DROPPED.copy(linkEnd = REASON)) { scale ->
+        details(DROPPED.copy(linkEnd = REASON), MotionLevel.Calm) { scale ->
             assertTrue(shows("Details"), "the fold is there at $scale")
             assertTrue(!shows(SENTENCE), "the fold starts closed at $scale")
             onNode(hasTestTag("kit-details-toggle"), useUnmergedTree = true).performClick()
