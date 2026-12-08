@@ -167,6 +167,15 @@ class DriftTest {
         val findings = Drift.check(Drift.Inputs.forRepo(repo))
         assertEquals("", findings.joinToString("\n") { "${it.kind} ${it.locale} ${it.name}: ${it.detail}" })
     }
+
+    @Test
+    fun `B-L10N-010 the AI Team restart words have Arabic`() {
+        val repo = Fixture.repoRoot ?: error("run through Gradle: the test needs the repository")
+        val text = repo.resolve(Paths.WORDS).resolve("values-ar/strings_team.xml").readText()
+        for (key in listOf("phoneTeamFailRestartBody", "phoneTeamWhyRestart")) {
+            assertTrue("name=\"$key\"" in text, key)
+        }
+    }
 }
 
 /** Keeping copy that `:ui:words` gained after the conversion (new copy goes into the XML only, plan 06 §13.3). */
