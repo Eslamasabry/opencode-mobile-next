@@ -22,6 +22,7 @@ import io.github.eslamasabry.oc.engine.delivery.receipts.CommandReceipt
 import io.github.eslamasabry.oc.engine.delivery.receipts.CommandReceiptController
 import io.github.eslamasabry.oc.engine.delivery.receipts.CommandReceiptState
 import io.github.eslamasabry.oc.engine.delivery.receipts.DispatchProof
+import io.github.eslamasabry.oc.engine.delivery.receipts.DispatchScope
 import io.github.eslamasabry.oc.engine.delivery.receipts.PendingCommandJournal
 import io.github.eslamasabry.oc.engine.delivery.receipts.PendingCommandJournals
 import kotlin.concurrent.Volatile
@@ -799,27 +800,19 @@ public class OfflineQueue(
         if (!link.capabilities.offlinePromptQueue) return
         val origin = link.scope
         val profile = origin.profileId
-        fun eligible(e: QueuedPrompt) =
-            e.profileId == profile &&
-                !e.dispatched &&
-                (e.id in explicitResends || policy.allowsQueuedSends(profile))
         var sent = 0
         try {
             reconcileReceipts(link)
             for (entry in queue().toList()) {
-                if (!eligible(entry)) continue
+                if (!eligible(entry, profile)) continue
                 val explicit = entry.id in explicitResends
-                fun allowed(): Boolean =
-                    linkOf(profile)?.epoch === link.epoch &&
-                        link.scope == origin &&
-                        profile !in closedProfiles &&
-                        (explicit || policy.allowsQueuedSends(profile))
+                val allowed = { mayFlush(link, origin, explicit) }
                 if (!allowed()) break
                 val transport = link.awaitActionTransport()
                 changes.withLock {}
                 if (!allowed() || transport is Outcome.Failed || !link.connected) break
                 if (queue().none { it.id == entry.id && !it.dispatched }) continue
-                when (sendOne(link, entry, explicit, ::allowed)) {
+                when (sendOne(link, entry, explicit, allowed)) {
                     Step.Sent -> sent += 1
                     Step.Next -> Unit
                     Step.Stop -> break
@@ -829,13 +822,25 @@ public class OfflineQueue(
             inFlight = null
             if (sent > 0) {
                 // B-190 queue_flush: how many went, how many of this server's are still waiting (count ranges only).
-                HealthFlow().queueFlush(sent, failed = queue().count(::eligible))
+                HealthFlow().queueFlush(sent, failed = queue().count { eligible(it, profile) })
                 lastFlushed = sent
                 lastSkipped = countForOtherProfiles(profile)
                 flushRevision += 1
             }
             publish()
         }
+    }
+
+    private fun eligible(e: QueuedPrompt, profile: ProfileId): Boolean =
+        e.profileId == profile && !e.dispatched && (e.id in explicitResends || policy.allowsQueuedSends(profile))
+
+    /** The flush through [link] may go on: the same connection and folder, the server open, sending allowed. */
+    private fun mayFlush(link: SendLink, origin: DispatchScope, explicit: Boolean): Boolean {
+        val profile = origin.profileId
+        return linkOf(profile)?.epoch === link.epoch &&
+            link.scope == origin &&
+            profile !in closedProfiles &&
+            (explicit || policy.allowsQueuedSends(profile))
     }
 
     private enum class Step {

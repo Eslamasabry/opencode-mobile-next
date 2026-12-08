@@ -7,7 +7,6 @@ import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Multibinds
 import dev.zacsweers.metro.SingleIn
-import io.github.eslamasabry.oc.core.common.AppCoroutineScope
 import io.github.eslamasabry.oc.core.common.AppDispatchers
 import io.github.eslamasabry.oc.core.common.ConnectionCoroutineScope
 import io.github.eslamasabry.oc.core.common.ConnectionScope
@@ -85,8 +84,8 @@ public class DeliveryStorage(
     public val offlineQueue: StateFlow<OfflineQueue?> = shared
 
     /**
-     * B-500: the one offline queue, made on first use with the caller's clock, lanes and [scope] (pass the app's
-     * scope: the queue outlives every connection). Later callers get the same instance.
+     * B-500: the one offline queue, made on first use with the caller's clock, lanes and [scope]. The app makes it
+     * at once in its own scope (the queue outlives every connection); later callers get the same instance.
      */
     public fun openOfflineQueue(clock: Clock, scope: CoroutineScope, dispatchers: AppDispatchers): OfflineQueue {
         shared.value?.let { return it }
@@ -147,8 +146,6 @@ public class ConnectionDelivery(
     private val interactiveSendChecks: Set<InteractiveSendCheck> = emptySet(),
     private val reporting: Reporting = NoReporting,
     recoveryVisibility: Set<RunRecoveryVisibility> = emptySet(),
-    /** B-500: the app's scope, where the one offline queue lives (fixtures without it lend this connection's). */
-    appScope: AppCoroutineScope = AppCoroutineScope(scope.coroutineContext),
 ) {
     private val profileId = profile.id
     private val tracing: PromptTracing? = tracers.firstOrNull()?.forConnection(profile.id.raw)
@@ -202,7 +199,7 @@ public class ConnectionDelivery(
      * waiting prompts until the connection ends.
      */
     public val queue: OfflineQueue? = storage?.let {
-        it.openOfflineQueue(clock, appScope, dispatchers).also { shared ->
+        it.openOfflineQueue(clock, scope, dispatchers).also { shared ->
             val detach = shared.attach(profile.id, connection)
             scope.coroutineContext[Job]?.invokeOnCompletion { detach() }
         }

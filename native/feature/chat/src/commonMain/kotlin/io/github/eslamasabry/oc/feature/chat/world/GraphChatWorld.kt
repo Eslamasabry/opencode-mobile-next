@@ -2601,10 +2601,8 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
             return Outcome.Failed(failure)
         }
         val id = nextLocalId++
-        if (mutableLoad.value !is ChatLoad.Live) {
-            val waiting = waitingQueue() ?: return Outcome.Failed(Failure.Busy(BusyKind.Starting))
-            return sendWithoutConnection(waiting, id, text, draftFiles, again)
-        }
+        if (mutableLoad.value !is ChatLoad.Live)
+            return waitingQueue()?.let { sendWithoutConnection(it, id, text, draftFiles, again) } ?: starting()
         val draft = mutableDraft.value
         if (!draft.ready) return Outcome.Failed(Failure.Busy(BusyKind.Starting))
         if (draft.failure != null) return Outcome.Failed(draft.failure)
@@ -2667,12 +2665,30 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
      * server never reached, or a page still loading, answers as before.
      */
     private fun waitingQueue(): io.github.eslamasabry.oc.engine.delivery.queue.OfflineQueue? {
-        if (currentAttached() != null || mutableLoad.value !is ChatLoad.Failed) return null
-        val storage = deliveryStorage ?: return null
-        if (!io.github.eslamasabry.oc.engine.delivery.LastQueueAbility.read(storage.store, ref.profileId)) return null
-        val made = storage.offlineQueue.value
-        val time = clock ?: return made
-        return made ?: storage.openOfflineQueue(time, registry.appScope, registry.appDispatchers)
+        val storage =
+            deliveryStorage?.takeIf {
+                currentAttached() == null &&
+                    mutableLoad.value is ChatLoad.Failed &&
+                    io.github.eslamasabry.oc.engine.delivery.LastQueueAbility.read(it.store, ref.profileId)
+            }
+        val time = clock
+        return storage?.offlineQueue?.value
+            ?: if (storage != null && time != null)
+                storage.openOfflineQueue(time, registry.appScope, registry.appDispatchers)
+            else null
+    }
+
+    private fun starting(): Outcome<Unit> = Outcome.Failed(Failure.Busy(BusyKind.Starting))
+
+    /** Why the draft cannot be sent now, or null when it can. */
+    private fun draftRefusal(): Failure? {
+        val draft = mutableDraft.value
+        return when {
+            !draft.ready -> Failure.Busy(BusyKind.Starting)
+            draft.failure != null -> draft.failure
+            draft.sendBlocked -> Failure.Refused(RefusalReason.DispatchUncertain)
+            else -> null
+        }
     }
 
     /**
@@ -2686,34 +2702,44 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         draftFiles: Boolean,
         again: List<PromptAttachment>,
     ): Outcome<Unit> {
-        val draft = mutableDraft.value
-        if (!draft.ready) return Outcome.Failed(Failure.Busy(BusyKind.Starting))
-        if (draft.failure != null) return Outcome.Failed(draft.failure)
-        if (draft.sendBlocked) return Outcome.Failed(Failure.Refused(RefusalReason.DispatchUncertain))
+        val refused = draftRefusal()
+        if (refused != null) return Outcome.Failed(refused)
         val owner = draftSession
         val captured = if (draftFiles) owner?.captureSubmission() else null
         val submission = captured?.takeIf { it.text.trim() == text.trim() }
         if (captured != null && submission == null) owner?.releaseSubmission(captured)
-        if (draftFiles && submission == null) return Outcome.Failed(Failure.Refused(RefusalReason.StaleScope))
-        val files = submission?.attachments ?: again
-        try {
-            if (text.isBlank() && files.isEmpty())
-                return Outcome.Failed(Failure.Refused(RefusalReason.DispatchUncertain))
-            val request =
-                io.github.eslamasabry.oc.engine.delivery.SendRequest(
-                    ref,
-                    text,
-                    attachments = Mentions.resolveFileMentions(text, files).toImmutableList(),
-                )
-            val queued = queue.queueWithoutConnection(request)
-            if (queued is Outcome.Failed) return queued
-            submission?.let {
-                draftSubmissions[id] = it
-                acknowledgedDraft(id)
+        return if (draftFiles && submission == null) Outcome.Failed(Failure.Refused(RefusalReason.StaleScope))
+        else
+            try {
+                queueWords(queue, id, text, submission?.attachments ?: again, submission)
+            } finally {
+                if (submission != null) owner?.releaseSubmission(submission)
             }
-            return Outcome.Ok(Unit)
-        } finally {
-            if (submission != null) owner?.releaseSubmission(submission)
+    }
+
+    private suspend fun queueWords(
+        queue: io.github.eslamasabry.oc.engine.delivery.queue.OfflineQueue,
+        id: Long,
+        text: String,
+        files: List<PromptAttachment>,
+        submission: DraftSubmission?,
+    ): Outcome<Unit> {
+        if (text.isBlank() && files.isEmpty()) return Outcome.Failed(Failure.Refused(RefusalReason.DispatchUncertain))
+        val request =
+            io.github.eslamasabry.oc.engine.delivery.SendRequest(
+                ref,
+                text,
+                attachments = Mentions.resolveFileMentions(text, files).toImmutableList(),
+            )
+        return when (val queued = queue.queueWithoutConnection(request)) {
+            is Outcome.Failed -> queued
+            is Outcome.Ok -> {
+                submission?.let {
+                    draftSubmissions[id] = it
+                    acknowledgedDraft(id)
+                }
+                Outcome.Ok(Unit)
+            }
         }
     }
 

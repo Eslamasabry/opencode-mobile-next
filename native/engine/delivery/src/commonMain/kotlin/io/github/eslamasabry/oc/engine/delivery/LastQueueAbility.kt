@@ -8,7 +8,7 @@ import io.github.eslamasabry.oc.core.common.failed
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.core.common.ok
 import io.github.eslamasabry.oc.core.data.kv.KeyValueStore
-import io.github.eslamasabry.oc.core.data.kv.bool
+import io.github.eslamasabry.oc.core.data.kv.string
 import io.github.eslamasabry.oc.core.data.lane.WriterLanes
 import io.github.eslamasabry.oc.engine.delivery.queue.OfflineQueue
 import io.github.eslamasabry.oc.engine.delivery.queue.QueueRefusal
@@ -22,13 +22,17 @@ import io.github.eslamasabry.oc.engine.delivery.queue.QueuedPrompt
 public object LastQueueAbility {
     public const val PREFIX: String = "oc.queuesOffline."
 
-    public fun read(store: KeyValueStore, profile: ProfileId): Boolean = store.bool(PREFIX + profile.raw) == true
+    private const val YES = "yes"
+    private const val NO = "no"
+
+    public fun read(store: KeyValueStore, profile: ProfileId): Boolean = store.string(PREFIX + profile.raw) == YES
 
     /** Saves what a connected server said, on that server's own lane (closed when the server is removed). */
     internal suspend fun remember(store: KeyValueStore, lanes: WriterLanes, profile: ProfileId, queues: Boolean) {
         val key = PREFIX + profile.raw
-        if (store.bool(key) == queues) return
-        store.commit(lanes.forProfile(profile)) { putBool(key, queues) }
+        val value = if (queues) YES else NO
+        if (store.string(key) == value) return
+        store.commit(lanes.forProfile(profile)) { putString(key, value) }
     }
 }
 
