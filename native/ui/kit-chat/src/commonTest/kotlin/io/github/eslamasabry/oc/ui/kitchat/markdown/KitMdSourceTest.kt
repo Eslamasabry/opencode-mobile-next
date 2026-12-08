@@ -60,6 +60,16 @@ class KitMdSourceTest {
     }
 
     @Test
+    fun `B-CHAT-059 a picture whose words only repeat its path is titled by its file name, never the path`() {
+        val hash = "0123456789abcdef".repeat(4) + ".png"
+        val line = "![/tmp/shots/shot-1.png](/tmp/shots/shot-1.png) ![/tmp/shots/$hash](/tmp/shots/$hash)"
+        val pics = assertIs<KitMdBlock.Pictures>(KitMdSource.blocks("r", line, false).single()).pictures
+        assertEquals("shot-1.png", pics[0].label, "the file's name, not the path the alt repeated")
+        assertNull(pics[1].label, "a content hash names nothing: the host titles it by the file's name")
+        assertEquals("/tmp/shots/$hash", pics[1].path)
+    }
+
+    @Test
     fun `B-CHAT-059 a server picture inside a sentence keeps its words and opens the viewer`() {
         val b = KitMdSource.blocks("r", "See ![Screenshot](/tmp/result.png) and **this** here", false)
         val inl = assertIs<KitMdBlock.Prose>(b.single()).inlines
