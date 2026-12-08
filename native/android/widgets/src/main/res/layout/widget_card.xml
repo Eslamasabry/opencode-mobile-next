@@ -76,6 +76,12 @@
             android:layout_height="match_parent" android:layout_marginEnd="10dp" android:gravity="center"
             android:fontFamily="sans-serif-medium" android:textSize="15sp" android:maxLines="1" android:ellipsize="end"
             android:background="@drawable/widget_btn_mint_dark" android:textColor="#FF03140B" />
+        <!-- Deny sits beside Allow on a wide card; a narrow card has no room for it. -->
+        <TextView android:id="@+id/wc_deny" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="match_parent" android:layout_marginEnd="10dp" android:gravity="center"
+            android:fontFamily="sans-serif-medium" android:textSize="15sp" android:maxLines="1" android:ellipsize="end"
+            android:text="@string/widget_v2_deny" android:visibility="gone"
+            android:background="@drawable/widget_btn_outline_dark" android:textColor="#FFF3F3F1" />
         <LinearLayout android:id="@+id/wc_open" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="match_parent" android:gravity="center"
             android:background="@drawable/widget_btn_outline_dark">

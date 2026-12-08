@@ -60,6 +60,10 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import io.github.eslamasabry.oc.ui.design.text.TextScalePolicy
@@ -334,6 +338,8 @@ public fun KitTopBar(
     // branch line or the subtitle starts under the title's first letter, one left edge for both.
     val back = hasBack
     val titleRole = TopBarTitle.role(switcher = onTitleTap != null)
+    // B-KIT-029: the side a Close bar's title words start on (their own direction): their extra room never moves them.
+    val wordsRtl = hasClose && titleReadsRtl(title)
     val titleRow: @Composable () -> Unit = {
         Row(
             Modifier.padding(start = Space.S2.dp, end = if (oneRowBack && barFit.tight) 0.dp else Space.S2.dp),
@@ -347,6 +353,7 @@ public fun KitTopBar(
             KitText(
                 title,
                 Modifier.weight(1f, fill = false)
+                    .then(if (hasClose) Modifier.wholeLineRoom(wordsRtl) else Modifier)
                     .semantics { heading() }
                     // A pushed page's title starts on the 56 dp text rail beside Back (Flutter), not on the content edge.
                     .then(if (oneRowBack) Modifier else Modifier.kitContentEdge("bar-title")).kitGrowPageTitle()
@@ -359,7 +366,8 @@ public fun KitTopBar(
                 // E-4: a conversation's title reads in its own direction, so its "…" closes the words.
                 ownDirection = true,
             )
-            if (onTitleTap != null) KitExitGlyph(ExitGlyph.Chevron, colors.text2)
+            if (onTitleTap != null)
+                KitExitGlyph(ExitGlyph.Chevron, colors.text2, Modifier.testTag("kit-top-bar-chevron"))
         }
     }
     Column(
@@ -941,6 +949,60 @@ private fun Modifier.tuckedTarget(by: androidx.compose.ui.unit.Dp): Modifier =
         val placeable = measurable.measure(constraints)
         layout(placeable.width, (placeable.height - 2 * inset).coerceAtLeast(0)) { placeable.place(0, -inset) }
     }
+
+/**
+ * B-KIT-029: a Close bar's title words are laid out in their measured line plus [TITLE_LINE_SLACK] (never past the
+ * room), while the title's box stays as wide as the measured line. In a loose box text is laid out at its measured
+ * one-line width, and at a fractional size with tracking (text 1.3: 20.8 sp, -0.22 sp) that width falls a fraction of
+ * a pixel short of the line itself, so a short title ("Port 5173") broke onto two lines, or ended in "…" in the
+ * capsule, beside an empty bar. The box keeps its width, so what follows it (a switcher's chevron) stays where it
+ * was; a title wider than its room still gets the whole room and wraps there, as before. The words keep the edge they
+ * start on ([wordsRtl]: their own direction, which may differ from the bar's), so the extra room lies after their
+ * end and a title that already fit sits exactly where it did.
+ */
+private fun Modifier.wholeLineRoom(wordsRtl: Boolean): Modifier =
+    layout { measurable, constraints ->
+        if (!constraints.hasBoundedWidth) {
+            val p = measurable.measure(constraints)
+            layout(p.width, p.height) { p.placeRelative(0, 0) }
+        } else {
+            val words = measurable.maxIntrinsicWidth(Constraints.Infinity)
+            val box = words.coerceIn(constraints.minWidth, constraints.maxWidth)
+            // The extra room stops where the words can use it: never past the reading cap KitText keeps them in, so
+            // where that cap binds (a long title in a wide bar) the words' box is exactly the title box, as before.
+            val usable = maxOf(box, minOf(constraints.maxWidth, TITLE_WORDS_CAP.roundToPx()))
+            val line = (words + TITLE_LINE_SLACK.roundToPx()).coerceIn(box, usable)
+            val p = measurable.measure(constraints.copy(minWidth = line))
+            // Placed in absolute terms: LTR words start on the box's left edge, RTL words end on its right one.
+            layout(box, p.height) { p.place(if (wordsRtl) box - p.width else 0, 0) }
+        }
+    }
+
+/**
+ * Whether [title]'s words read right to left as its frame text lays them out (their own direction, the bar's where
+ * they have no strong letter): the same answer the title's line gives, measured once per title and direction.
+ */
+@Composable
+private fun titleReadsRtl(title: String): Boolean {
+    val direction = LocalLayoutDirection.current
+    val measurer = rememberTextMeasurer()
+    return remember(title, direction, measurer) {
+        val words = kitTitleLine(title)
+        if (words.isEmpty()) {
+            direction == LayoutDirection.Rtl
+        } else {
+            val style = TextStyle(textDirection = TextDirection.Content)
+            measurer.measure(words, style, maxLines = 1, layoutDirection = direction)
+                .getParagraphDirection(0) == ResolvedTextDirection.Rtl
+        }
+    }
+}
+
+/** How far past its measured line a title's words may run: more than rounding and tracking fall short by. */
+private val TITLE_LINE_SLACK = 2.dp
+
+/** The widest a title's words are laid out: KitText's reading cap (CapRole.Reading, start-aligned). */
+private val TITLE_WORDS_CAP = io.github.eslamasabry.oc.ui.design.layout.Layout.READING_WIDTH.dp
 
 /** [by] of room before the content, only where the content takes a width: an empty row takes none of it. */
 private fun Modifier.stepWhereDrawn(by: androidx.compose.ui.unit.Dp): Modifier =

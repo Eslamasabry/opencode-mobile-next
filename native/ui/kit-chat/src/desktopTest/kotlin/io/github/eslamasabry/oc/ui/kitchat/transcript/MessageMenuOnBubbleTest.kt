@@ -22,7 +22,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -91,8 +91,9 @@ class MessageMenuOnBubbleTest {
 
     private fun ComposeUiTest.panel(): Rect = onNodeWithTag("kit-menu").fetchSemanticsNode().boundsInWindow
 
+    // Issue 163: a hold on the words now selects them; a tap opens the message menu, on the same face.
     private fun ComposeUiTest.holdPrompt() {
-        onNodeWithText(prompt, useUnmergedTree = true).performTouchInput { longClick(center) }
+        onNodeWithText(prompt, useUnmergedTree = true).performTouchInput { click(center) }
         waitForIdle()
     }
 

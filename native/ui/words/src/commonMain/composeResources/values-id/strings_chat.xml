@@ -560,7 +560,8 @@
     <string name="chatStartChangeCount__eq2">%1$d perubahan</string>
     <string name="chatStartLooking">Melihat isi folder…</string>
     <string name="chatStartServerFolder">Folder server</string>
-    <string name="chatStartTip">Ketik / untuk perintah · tekan lama pesan untuk aksinya</string>
+    <string name="chatStartTip"
+    >Ketik / untuk perintah. Ketuk pesan untuk membuka menunya. Tekan lama teks untuk memilihnya.</string>
     <string name="chatLoadingConversation">Memuat percakapan</string>
     <string name="chatLoadFailedBody">Tidak ada yang hilang. Coba lagi saat OpenCode menjawab.</string>
     <string name="chatSendFailed">Pesan Anda tidak terkirim</string>
@@ -784,7 +785,7 @@
     <string name="chatFreeModelNote">Model gratis, lebih lambat</string>
     <string name="chatFreeModelAddKey">Tambahkan kunci Anda</string>
     <string name="chatUiCompactConfirmTitle">Persingkat percakapan ini?</string>
-    <string name="chatUiCompactConfirmBody">Mempersingkat mengganti pesan sebelumnya dengan ringkasan pendek untuk menghemat ruang. Tidak dapat dibatalkan.</string>
+    <string name="chatUiCompactConfirmBody">Mempersingkat riwayat percakapan ini menjadi ringkasan agar agen dapat melanjutkan; pesan Anda tetap terlihat.</string>
     <string name="chatUiCompactConfirmAction">Persingkat percakapan</string>
     <string name="kitTurnReconnecting">Koneksi terputus. Menyambung ulang untuk mengambil sisa balasan ini.</string>
     <string name="kitTurnLiveSending">Mengirim</string>

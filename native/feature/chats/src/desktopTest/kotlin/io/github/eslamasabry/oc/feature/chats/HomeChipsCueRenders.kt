@@ -16,6 +16,9 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithTag
@@ -55,8 +58,8 @@ import kotlinx.collections.immutable.toImmutableList
 
 /**
  * Home at 360 dp (Solid and Glass, text 1.0 and 1.3): the filter line rests with no "+N" pill, the chip cut at the end
- * peeking under the end fade, and scrolled to its end shows Running whole. Writes 8 PNGs (rest, end) into
- * `build/home-chips-cue/` for visual review.
+ * peeking under the end fade, and scrolled to its end shows Running whole, 16 dp inside the screen's edge. Writes 8
+ * PNGs (rest, end) into `build/renders/home-chips-cue/` for visual review (the render pull copies them back).
  */
 @OptIn(ExperimentalTestApi::class)
 class HomeChipsCueRenders {
@@ -129,7 +132,7 @@ class HomeChipsCueRenders {
     }
 
     private fun capturePair(tag: String, style: Style, fontScale: Float, project: String? = null) {
-        val out = File("build/home-chips-cue").also { it.mkdirs() }
+        val out = File("build/renders/home-chips-cue").also { it.mkdirs() }
         val previous = Locale.getDefault()
         Locale.setDefault(Locale.forLanguageTag("en"))
         try {
@@ -199,8 +202,11 @@ class HomeChipsCueRenders {
         val cues = onAllNodes(hasText("+", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
         assertTrue(cues.isEmpty(), "$tag end: +N cue must not reappear when scrolled to end")
         val line = onNodeWithTag("kit-filter-chips").fetchSemanticsNode().boundsInRoot
+        val inLine = hasAnyAncestor(hasTestTag("kit-filter-chips"))
         val last =
-            onAllNodes(hasText("Running", substring = true), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+            onAllNodes(hasContentDescription("Running", substring = true) and inLine, useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .firstOrNull()
         assertTrue(last != null, "$tag end: Running chip missing")
         val lb = last.boundsInRoot
         assertTrue(
@@ -208,8 +214,8 @@ class HomeChipsCueRenders {
             "$tag end: Running chip $lb not whole inside $line",
         )
         assertTrue(
-            line.right - lb.right <= END_TAIL_MAX_PX,
-            "$tag end: Running chip $lb should sit near right edge of $line",
+            lb.right <= END_GAP_RIGHT_PX + EDGE_SLACK,
+            "$tag end: Running chip $lb should stop 16 dp inside the screen's edge (${END_GAP_RIGHT_PX}px)",
         )
         val scroller = findScroller(onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes())
         val range = scroller.config[SemanticsProperties.HorizontalScrollAxisRange]
@@ -280,7 +286,9 @@ class HomeChipsCueRenders {
         const val EDGE_REF_Y_PX = 2f
         const val EDGE_CLEAR_DIFF = 0.06f
         const val SCROLL_TO_END_PX = 10_000f
-        const val END_TAIL_MAX_PX = 36f
+
+        /** 344 dp at density 2: the 360 dp screen less the 16 dp page gutter. */
+        const val END_GAP_RIGHT_PX = 688f
         val PLUS_N = Regex("\\+\\d+")
     }
 }

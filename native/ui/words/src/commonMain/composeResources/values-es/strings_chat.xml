@@ -340,7 +340,8 @@
     <string name="chatStartChangeCount__eq2">%1$d cambios</string>
     <string name="chatStartLooking">Mirando la carpeta…</string>
     <string name="chatStartServerFolder">Carpeta del servidor</string>
-    <string name="chatStartTip">Escribe / para ver los comandos · mantén pulsado un mensaje para ver sus acciones</string>
+    <string name="chatStartTip"
+    >Escribe / para comandos. Toca un mensaje para abrir su menú. Mantén pulsado el texto para seleccionarlo.</string>
     <string name="chatLoadingConversation">Cargando la conversación</string>
     <string name="chatLoadFailedBody">No se perdió nada. Inténtalo de nuevo cuando OpenCode responda.</string>
     <string name="chatSendFailed">Tu mensaje no se envió</string>
@@ -532,7 +533,7 @@
     <string name="chatUiSendPromptAgain">Enviar otra vez</string>
     <string name="demoNoCommands">La demo no tiene comandos: envía el mensaje de ejemplo para ver una revisión de cambios.</string>
     <string name="chatUiCompactConfirmTitle">¿Compactar esta conversación?</string>
-    <string name="chatUiCompactConfirmBody">Compactar reemplaza los mensajes anteriores con un resumen corto para ahorrar espacio. No se puede deshacer.</string>
+    <string name="chatUiCompactConfirmBody">Compacta el historial de esta conversación en un resumen para que el agente pueda continuar; tus mensajes siguen visibles.</string>
     <string name="chatUiCompactConfirmAction">Compactar conversación</string>
     <string name="kitTurnReconnecting">Se perdió la conexión. Reconectando para recibir el resto de esta respuesta.</string>
     <string name="kitTurnLiveSending">Enviando</string>

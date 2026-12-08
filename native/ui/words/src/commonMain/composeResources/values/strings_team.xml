@@ -1408,6 +1408,8 @@
     <string name="phoneTeamStateTerminalsClosed">Open terminals were closed.</string>
     <string name="phoneTeamWhyUnsafe">The check that keeps the team's copy of your code separate from the agents did not pass.</string>
     <string name="phoneTeamWhyEngine">The team's engine stopped or did not answer while it was starting.</string>
+    <string name="phoneTeamFailRestartBody">Something started earlier is still running on this phone. Restart your phone, then tap Start again.</string>
+    <string name="phoneTeamWhyRestart">The team can't start safely while that is still running.</string>
     <string name="phoneTeamWhyStop">OpenCode or a terminal did not close when asked.</string>
     <string name="phoneTeamWhyServer">OpenCode did not answer after it was started again.</string>
     <string name="phoneTeamWhyNotReady">The team's engine answered but said it cannot run work yet.</string>

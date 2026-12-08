@@ -26,4 +26,21 @@
     <string name="connectionCheckSkipped">لم يُفحص لأن خطوة سابقة تحتاج إلى معالجة.</string>
     <string name="connectionCheckTrust">راجع أمان الاتصال بهذا الخادم قبل الفحص مجددًا.</string>
     <string name="connectionCheckChanged">تغيّر الخادم المحفوظ. أغلق هذا الفحص وافتحه مجددًا.</string>
+    <string name="connectionCheckOffline">هذا الهاتف غير متصل بالشبكة. شغّل الواي فاي أو بيانات الجوال، ثم افحص مجددًا.</string>
+    <string name="connectionCheckNameNotFound">تعذّر العثور على اسم الخادم. تحقّق من كتابة العنوان.</string>
+    <string name="connectionCheckTailnetName">تعذّر العثور على اسم Tailscale. تحقّق من اتصال Tailscale على هذا الهاتف، ثم افحص مجددًا.</string>
+    <string name="connectionCheckRefused">أجاب الكمبيوتر، لكن لا شيء قبل الاتصال. شغّل الخادم وتحقّق من المنفذ.</string>
+    <string name="connectionCheckNoRoute">لا يمكن لهذا الهاتف الوصول إلى ذلك العنوان. تحقّق من اتصال الجهازين بالشبكة نفسها.</string>
+    <string name="connectionCheckTailnetUnreachable">تعذّر الوصول إلى عنوان Tailscale هذا. تحقّق من اتصال Tailscale على هذا الهاتف وعلى كمبيوتر الخادم، ومن تشغيل الخادم.</string>
+    <string name="connectionCheckTimedOut">لم يُجب الخادم في الوقت المحدد. تحقّق من أن كمبيوتره مستيقظ ومتصل بالإنترنت.</string>
+    <string name="connectionCheckReset">انقطع الاتصال قبل أن يُجيب الخادم. افحص مجددًا.</string>
+    <string name="connectionCheckCertChanged">شهادة أمان الخادم ليست هي التي وثقت بها. عدّل هذا الخادم وراجعها.</string>
+    <string name="connectionCheckCertExpired">شهادة أمان الخادم خارج تواريخ صلاحيتها. جدّدها، أو تحقّق من تاريخ هذا الهاتف.</string>
+    <string name="connectionCheckCertUntrusted">لا يثق هذا الهاتف بشهادة أمان الخادم. عدّل هذا الخادم لمراجعتها.</string>
+    <string name="connectionCheckHostNotAllowed">لا يسمح الخادم باسم العنوان هذا. أضفه إلى المضيفين المسموح لهم في الخادم.</string>
+    <string name="connectionCheckForbidden">رفض الخادم هذا الحساب. تحقّق من كلمة المرور أو الرمز المحفوظ.</string>
+    <string name="serverDetailsConnection">الاتصال</string>
+    <string name="serverDetailsNotChecked">لم يُفحص بعد</string>
+    <string name="serverDetailsHealthy">يمكن الوصول إليه</string>
+    <string name="serverDetailsLastChecked">آخر فحص</string>
 </resources>

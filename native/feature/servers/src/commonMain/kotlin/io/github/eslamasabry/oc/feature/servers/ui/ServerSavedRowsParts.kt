@@ -115,12 +115,13 @@ internal fun serverMenuItems(
 internal fun plainServerVersion(raw: String): String =
     Regex("""\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?""").find(raw)?.value ?: raw.trim()
 
-/** The Details sheet of a saved server row: its address, version and project folder. */
+/** The Details sheet of a saved server row: its address, version, folder and connection check. */
 @Composable
 internal fun ServerDetailsSheet(
     state: ServersUi,
     names: Map<ProfileId, String>,
     detailsFor: ProfileId?,
+    actions: ServersActions,
     onClose: () -> Unit,
 ) {
     val details = state.servers.firstOrNull { it.id == detailsFor }
@@ -144,6 +145,7 @@ internal fun ServerDetailsSheet(
                 KitText(stringResource(Res.string.codexProjectFolder), role = TypeRole.Label)
                 KitMonoText(directory)
             }
+            ServerDetailsDiagnostics(it, state, actions, onClose)
         }
     }
 }

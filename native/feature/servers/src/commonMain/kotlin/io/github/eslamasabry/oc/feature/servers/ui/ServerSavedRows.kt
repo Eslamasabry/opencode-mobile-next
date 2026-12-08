@@ -92,7 +92,7 @@ internal fun ServerSavedRows(
             )
         }
     }
-    ServerDetailsSheet(state, names, detailsFor) { detailsFor = null }
+    ServerDetailsSheet(state, names, detailsFor, actions) { detailsFor = null }
 }
 
 /**

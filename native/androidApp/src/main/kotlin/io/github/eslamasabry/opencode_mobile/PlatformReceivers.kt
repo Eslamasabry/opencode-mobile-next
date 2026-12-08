@@ -19,6 +19,9 @@ import kotlinx.coroutines.launch
 /** Allow once / Reject from a permission or question alert, bound to the exact pending request. */
 class CodingActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // B-AGENT-031: a permission's Allow once or Deny runs in the service's short foreground job, which also works
+        // after Android closed the app; every other tap (and a refused start) is answered here.
+        if (BackgroundConnectionService.startShadePermission(context, intent)) return
         val hub = context.platformHub
         val pending = goAsync()
         hub.scope.launch {

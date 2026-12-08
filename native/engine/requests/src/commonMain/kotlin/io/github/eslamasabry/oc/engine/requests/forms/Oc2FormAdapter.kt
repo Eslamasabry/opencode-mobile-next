@@ -23,18 +23,31 @@ public object Oc2FormAdapter {
     public const val GLOBAL_SESSION: String = "global"
 
     private const val SHORT_TEXT_MAX = 120
+    private val RECOMMENDED_PREFIX = Regex("^\\s*\\(\\s*recommended\\s*\\)\\s*", RegexOption.IGNORE_CASE)
+    private val RECOMMENDED_SUFFIX = Regex("\\s*\\(\\s*recommended\\s*\\)\\s*$", RegexOption.IGNORE_CASE)
 
     public fun adapt(form: WireForm): FormSpec {
         val metadata = form.metadata
+        val isQuestion = metadata?.string("kind") == "question"
+        val owner =
+            if (form.sessionId.raw == GLOBAL_SESSION) FormOwner.Connection
+            else FormOwner.Session(form.sessionId)
+        val fields =
+            form.fields
+                .mapNotNull { wire ->
+                    val parsed = field(wire.raw) ?: return@mapNotNull null
+                    if (isQuestion) adaptQuestionField(parsed, wire.raw) else parsed
+                }
+                .toImmutableList()
         return FormSpec(
             id = form.id,
-            owner = if (form.sessionId.raw == GLOBAL_SESSION) FormOwner.Connection else FormOwner.Session(form.sessionId),
+            owner = owner,
             title = form.title.orEmpty(),
             description = metadata?.string("description"),
-            fields = form.fields.mapNotNull { field(it.raw) }.toImmutableList(),
+            fields = fields,
             submitLabel = metadata?.string("submitLabel"),
             revision = FormRevision.of(form),
-            isQuestion = metadata?.string("kind") == "question",
+            isQuestion = isQuestion,
         )
     }
 
@@ -105,6 +118,28 @@ public object Oc2FormAdapter {
             url = raw.string("url"),
         )
     }
+
+    private fun adaptQuestionField(field: FieldSpec, raw: JsonObject): FieldSpec {
+        val isChoice = field.kind == FieldKind.Select || field.kind == FieldKind.MultiSelect
+        val rawRecommended =
+            (raw["options"] as? JsonArray)
+                .orEmpty()
+                .mapNotNull { option ->
+                    val o = option as? JsonObject
+                    if (o?.bool("recommended") == true) o.string("value") else null
+                }
+                .toSet()
+        val (recommended, others) =
+            field.options.partition { opt -> opt.value in rawRecommended || hasRecommendedMarker(opt.label) }
+        return field.copy(
+            options = (recommended + others).toImmutableList(),
+            default = if (!field.hidden && isChoice) null else field.default,
+            custom = raw.bool("custom") ?: isChoice,
+        )
+    }
+
+    private fun hasRecommendedMarker(label: String): Boolean =
+        RECOMMENDED_PREFIX.containsMatchIn(label) || RECOMMENDED_SUFFIX.containsMatchIn(label)
 
     /** A wire value as a typed answer; objects and mixed lists have no typed form and read as absent. */
     internal fun value(element: JsonElement): FormValue? =

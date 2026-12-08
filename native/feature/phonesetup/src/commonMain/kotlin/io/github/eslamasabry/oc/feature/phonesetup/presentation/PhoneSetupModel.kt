@@ -141,7 +141,6 @@ public class PhoneSetupModel(
         }
     }
 
-    private val stepsStarted = mutableSetOf<String>()
     private var polling = false
 
     init {
@@ -188,8 +187,8 @@ public class PhoneSetupModel(
                 val progress = engine.progress.value
                 show(progress)
                 val jobId = progress.jobId
-                if (jobId != null && SetupJourney.stepDue(progress) && stepsStarted.add(jobId)) {
-                    scope.launch { jobs.finishStep(jobId, SetupJourney.openCodeChanged(progress)) }
+                if (jobId != null && SetupJourney.stepDue(progress) && engine.claimStep(jobId)) {
+                    scope.launch { runStep(jobId, SetupJourney.openCodeChanged(progress)) }
                 }
                 if (progress.state != SetupState.Running) return
                 jobs.pause()
@@ -197,6 +196,20 @@ public class PhoneSetupModel(
             }
         } finally {
             polling = false
+        }
+    }
+
+    /**
+     * Runs the claimed app-run step. A page closed before the step returned gives its claim back, so another page
+     * may run it; a step that returned keeps it (one run per job across every page).
+     */
+    private suspend fun runStep(jobId: String, openCodeChanged: Boolean) {
+        var returned = false
+        try {
+            jobs.finishStep(jobId, openCodeChanged)
+            returned = true
+        } finally {
+            if (!returned) engine.releaseStep(jobId)
         }
     }
 

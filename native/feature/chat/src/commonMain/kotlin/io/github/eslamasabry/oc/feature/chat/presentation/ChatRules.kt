@@ -3,20 +3,25 @@ package io.github.eslamasabry.oc.feature.chat.presentation
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.engine.transcript.state.BlockRow
 import io.github.eslamasabry.oc.engine.transcript.state.FooterRow
+import io.github.eslamasabry.oc.engine.transcript.state.NewestFirst
 import io.github.eslamasabry.oc.engine.transcript.state.PromptRow
 import io.github.eslamasabry.oc.engine.transcript.state.RowKind
 import io.github.eslamasabry.oc.feature.chat.world.ChatServerWait
 import io.github.eslamasabry.oc.engine.transcript.state.RunFacts
 import io.github.eslamasabry.oc.engine.transcript.state.RunOutcome
+import io.github.eslamasabry.oc.engine.transcript.state.SearchText
 import io.github.eslamasabry.oc.engine.transcript.state.ThoughtRow
 import io.github.eslamasabry.oc.engine.transcript.state.TranscriptRow
+import io.github.eslamasabry.oc.engine.transcript.state.TranscriptState
 import io.github.eslamasabry.oc.feature.chat.world.ChatLink
 import io.github.eslamasabry.oc.feature.chat.world.ChatLoad
 import io.github.eslamasabry.oc.feature.chat.world.PendingSend
 import io.github.eslamasabry.oc.feature.chat.world.PendingState
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toPersistentList
 
 /*
  * The chat screen's pure rules. Each is O(the side table) or O(one turn) except where it says otherwise; none parses
@@ -59,11 +64,7 @@ public object StatusPick {
         linkRefused: Boolean = false,
         retry: LinkRetryFacts = LinkRetryFacts.None,
     ): ChatStatusUi? {
-        when (link) {
-            ChatLink.Offline -> return retry.line(CONNECTION, ChatStatusKind.Offline)
-            ChatLink.Connecting -> return retry.line(CONNECTION, ChatStatusKind.Connecting)
-            ChatLink.Live -> Unit
-        }
+        connectionLine(link, retry)?.let { return it }
         // The newest bubble speaks for the sends; an older failure stays on its own bubble. One whose agent needs
         // setting up says so on its bubble only: Try again here would only fail again.
         pending
@@ -85,6 +86,15 @@ public object StatusPick {
             return ChatStatusUi(ACTION, ChatStatusKind.ActionFailed, actionFailure)
         if (linkRefused) return ChatStatusUi(LINK, ChatStatusKind.LinkRefused)
         return null
+    }
+
+    private fun connectionLine(link: ChatLink, retry: LinkRetryFacts): ChatStatusUi? {
+        if (retry.suppressesConnection) return null
+        return when (link) {
+            ChatLink.Offline -> retry.line(CONNECTION, ChatStatusKind.Offline)
+            ChatLink.Connecting -> retry.line(CONNECTION, ChatStatusKind.Connecting)
+            ChatLink.Live -> null
+        }
     }
 
     /**
@@ -131,25 +141,14 @@ public data class FoundHits(val query: String?, val hits: ImmutableList<FindHit>
  */
 public object TranscriptFind {
     public fun search(
-        state: io.github.eslamasabry.oc.engine.transcript.state.TranscriptState,
+        state: TranscriptState,
         query: String,
     ): ImmutableList<FindHit> {
         val q = query.trim()
         if (q.isEmpty()) return persistentListOf()
         val extra = state.searchText.groupBy { it.rowKey }
         val hits = ArrayList<FindHit>()
-        for (row in state.rows.asReversed()) {
-            val sources = extra[row.key]
-            if (sources == null) hits += search(listOf(row), q)
-            else
-                for (source in sources) {
-                    var at = source.text.indexOf(q, ignoreCase = true)
-                    while (at >= 0) {
-                        hits += FindHit(row.key, at, at + q.length, source.sourceId)
-                        at = source.text.indexOf(q, at + q.length, ignoreCase = true)
-                    }
-                }
-        }
+        for (row in state.rows.asReversed()) appendRowHits(row, extra[row.key], q, hits)
         return hits.toImmutableList()
     }
 
@@ -157,19 +156,35 @@ public object TranscriptFind {
         val q = query.trim()
         if (q.isEmpty()) return persistentListOf()
         val hits = ArrayList<FindHit>()
-        for (i in rows.indices.reversed()) {
-            val row = rows[i]
-            val text = searchable(row) ?: continue
-            var at = text.indexOf(q, 0, ignoreCase = true)
-            while (at >= 0) {
-                hits += FindHit(row.key, at, at + q.length)
-                at = text.indexOf(q, at + q.length, ignoreCase = true)
-            }
-        }
+        for (i in rows.indices.reversed()) appendRowHits(rows[i], null, q, hits)
         return hits.toImmutableList()
     }
 
-    private fun searchable(row: TranscriptRow): String? =
+    internal fun appendRowHits(
+        row: TranscriptRow,
+        sources: List<SearchText>?,
+        q: String,
+        out: MutableList<FindHit>,
+    ) {
+        if (sources == null) {
+            val text = searchable(row) ?: return
+            var at = text.indexOf(q, 0, ignoreCase = true)
+            while (at >= 0) {
+                out += FindHit(row.key, at, at + q.length)
+                at = text.indexOf(q, at + q.length, ignoreCase = true)
+            }
+            return
+        }
+        for (source in sources) {
+            var at = source.text.indexOf(q, ignoreCase = true)
+            while (at >= 0) {
+                out += FindHit(row.key, at, at + q.length, source.sourceId)
+                at = source.text.indexOf(q, at + q.length, ignoreCase = true)
+            }
+        }
+    }
+
+    internal fun searchable(row: TranscriptRow): String? =
         when (row) {
             is PromptRow -> row.text
             is BlockRow -> row.text
@@ -184,7 +199,12 @@ public object TranscriptFind {
      */
     public fun keep(hits: List<FindHit>, key: FindHit?, cursor: Int): Int {
         if (hits.isEmpty()) return -1
-        val kept = if (key == null) -1 else hits.indexOf(key)
+        val kept =
+            when {
+                key == null -> -1
+                hits is IndexedFindHits -> hits.indexOfHit(key)
+                else -> hits.indexOf(key)
+            }
         return if (kept >= 0) kept else cursor.coerceIn(0, hits.size - 1)
     }
 
@@ -192,14 +212,218 @@ public object TranscriptFind {
      * Which match of its own text the hit at [cursor] is: how many hits of the same row and text come before it
      * (0 for the first). The transcript marks that match, counted the same way in what it draws.
      */
-    public fun ordinalOf(hits: List<FindHit>, cursor: Int): Int {
-        val hit = hits.getOrNull(cursor) ?: return 0
-        return hits.subList(0, cursor).count { it.rowKey == hit.rowKey && it.sourceId == hit.sourceId }
-    }
+    public fun ordinalOf(hits: List<FindHit>, cursor: Int): Int =
+        if (hits is IndexedFindHits) hits.ordinalAt(cursor)
+        else {
+            val hit = hits.getOrNull(cursor)
+            if (hit == null) 0
+            else hits.subList(0, cursor).count { it.rowKey == hit.rowKey && it.sourceId == hit.sourceId }
+        }
 
     /** Next (+1) or previous (-1), wrapping (Flutter `_navigateFind`). */
     public fun step(size: Int, cursor: Int, by: Int): Int =
         if (size == 0) -1 else ((cursor + by) % size + size) % size
+}
+
+/** Shared helper for reading the newest turn's tail of [TranscriptState.searchText] in O(live). */
+internal object SearchTailIndex {
+    @Suppress("UNCHECKED_CAST")
+    fun settledRowsOf(rows: ImmutableList<TranscriptRow>): PersistentList<TranscriptRow>? =
+        (rows as? NewestFirst<*>)?.settled as? PersistentList<TranscriptRow>
+
+    /**
+     * Splits [state.searchText] into settled prefix `[0, boundary)` and live tail `[boundary, size)`.
+     * Returns `-1` when a settled entry appears after a non-settled entry.
+     */
+    fun settledBoundary(state: TranscriptState, settledSize: Int): Int {
+        val search = state.searchText
+        var boundary = 0
+        var sawLive = false
+        for (i in 0 until search.size) {
+            val pos = state.positions[search[i].rowKey]
+            val inSettled = pos != null && pos < settledSize
+            if (inSettled) {
+                if (sawLive) return -1
+                boundary = i + 1
+            } else {
+                sawLive = true
+            }
+        }
+        return boundary
+    }
+
+    /** Reads only the live tail `[boundary, size)`, or returns null if the settled prefix invariant failed. */
+    fun readLiveTail(
+        state: TranscriptState,
+        settledSize: Int,
+        boundary: Int,
+        lastSettledEntry: SearchText?,
+    ): List<SearchText>? {
+        val search = state.searchText
+        val validHeader =
+            boundary >= 0 &&
+                search.size >= boundary &&
+                (boundary == 0 || search[boundary - 1] == lastSettledEntry)
+        if (!validHeader) return null
+        val tailSize = search.size - boundary
+        val out = ArrayList<SearchText>(tailSize)
+        var ok = true
+        for (i in boundary until search.size) {
+            val entry = search[i]
+            val pos = state.positions[entry.rowKey]
+            if (pos != null && pos < settledSize) {
+                ok = false
+                break
+            }
+            out += entry
+        }
+        return if (ok) out else null
+    }
+}
+
+/** Immutable Find hit list with O(1) settled hit lookup and ordinal calculation. */
+internal class IndexedFindHits(
+    private val all: PersistentList<FindHit>,
+    private val settled: SettledFindIndex,
+) : AbstractList<FindHit>(), ImmutableList<FindHit> {
+    override val size: Int
+        get() = all.size
+
+    override fun get(index: Int): FindHit = all[index]
+
+    override fun subList(fromIndex: Int, toIndex: Int): ImmutableList<FindHit> =
+        all.subList(fromIndex, toIndex)
+
+    fun indexOfHit(key: FindHit): Int = settled.index[key] ?: liveIndexOf(key)
+
+    private fun liveIndexOf(key: FindHit): Int {
+        var found = -1
+        for (i in settled.hits.size until all.size) {
+            if (all[i] == key) {
+                found = i
+                break
+            }
+        }
+        return found
+    }
+
+    fun ordinalAt(cursor: Int): Int =
+        when {
+            cursor !in 0 until all.size -> 0
+            cursor < settled.hits.size -> settled.ordinals[cursor]
+            else -> {
+                val hit = all[cursor]
+                var count = settled.keySourceCounts[hit.rowKey to hit.sourceId] ?: 0
+                for (i in settled.hits.size until cursor) {
+                    val prior = all[i]
+                    if (prior.rowKey == hit.rowKey && prior.sourceId == hit.sourceId) count++
+                }
+                count
+            }
+        }
+
+    override fun equals(other: Any?): Boolean =
+        (other is IndexedFindHits && all === other.all) || super.equals(other)
+
+    override fun hashCode(): Int = super.hashCode()
+}
+
+internal class SettledFindIndex(
+    val settledRows: PersistentList<TranscriptRow>,
+    val query: String,
+    val searchBoundary: Int,
+    val lastSettledSearch: SearchText?,
+    val hits: PersistentList<FindHit>,
+) {
+    val index: Map<FindHit, Int>
+    val ordinals: IntArray
+    val keySourceCounts: Map<Pair<String, String>, Int>
+
+    init {
+        val byHit = HashMap<FindHit, Int>(hits.size)
+        val ord = IntArray(hits.size)
+        val counts = HashMap<Pair<String, String>, Int>()
+        for (i in 0 until hits.size) {
+            val h = hits[i]
+            if (h !in byHit) byHit[h] = i
+            val pair = h.rowKey to h.sourceId
+            val c = counts[pair] ?: 0
+            ord[i] = c
+            counts[pair] = c + 1
+        }
+        index = byHit
+        ordinals = ord
+        keySourceCounts = counts
+    }
+}
+
+/** Per-lane Find cache that reuses settled hits while [NewestFirst.settled] and query stay the same. */
+internal class IncrementalFindCache {
+    private var cached: SettledFindIndex? = null
+
+    fun search(state: TranscriptState, query: String): ImmutableList<FindHit> {
+        val q = query.trim()
+        val settledRows = if (q.isEmpty()) null else SearchTailIndex.settledRowsOf(state.rows)
+        val result =
+            when {
+                q.isEmpty() -> persistentListOf()
+                settledRows == null -> fallback(state, query)
+                else -> searchIncremental(state, settledRows, query, q)
+            }
+        return result
+    }
+
+    private fun searchIncremental(
+        state: TranscriptState,
+        settledRows: PersistentList<TranscriptRow>,
+        query: String,
+        q: String,
+    ): ImmutableList<FindHit> {
+        val current =
+            cached?.takeIf { it.settledRows === settledRows && it.query == q }
+                ?: buildSettled(state, settledRows, q)?.also { cached = it }
+        val liveTail =
+            current?.let {
+                SearchTailIndex.readLiveTail(state, settledRows.size, it.searchBoundary, it.lastSettledSearch)
+            }
+        if (current == null || liveTail == null) return fallback(state, query)
+        val liveExtra = if (liveTail.isEmpty()) emptyMap() else liveTail.groupBy { it.rowKey }
+        val liveCount = state.rows.size - settledRows.size
+        val liveHits = ArrayList<FindHit>()
+        for (i in liveCount - 1 downTo 0) {
+            val row = state.rows[i]
+            TranscriptFind.appendRowHits(row, liveExtra[row.key], q, liveHits)
+        }
+        val all = if (liveHits.isEmpty()) current.hits else current.hits.addAll(liveHits)
+        return IndexedFindHits(all, current)
+    }
+
+    private fun fallback(state: TranscriptState, query: String): ImmutableList<FindHit> {
+        cached = null
+        return TranscriptFind.search(state, query)
+    }
+
+    private fun buildSettled(
+        state: TranscriptState,
+        settledRows: PersistentList<TranscriptRow>,
+        q: String,
+    ): SettledFindIndex? {
+        val boundary = SearchTailIndex.settledBoundary(state, settledRows.size)
+        if (boundary < 0) return null
+        val extra = HashMap<String, MutableList<SearchText>>()
+        var lastSearch: SearchText? = null
+        for (i in 0 until boundary) {
+            val entry = state.searchText[i]
+            extra.getOrPut(entry.rowKey) { ArrayList() }.add(entry)
+            lastSearch = entry
+        }
+        val hits = ArrayList<FindHit>()
+        for (i in 0 until settledRows.size) {
+            val row = settledRows[i]
+            TranscriptFind.appendRowHits(row, extra[row.key], q, hits)
+        }
+        return SettledFindIndex(settledRows, q, boundary, lastSearch, hits.toPersistentList())
+    }
 }
 
 /** One action list per message for every way in (plan 09 §6.6), in menu order, destructive last. */
@@ -470,10 +694,22 @@ public data class LinkRetryFacts(
     val stopped: io.github.eslamasabry.oc.core.common.Failure? = null,
     /** What the page waits for while its server is not ready (open while starting); null for nothing. */
     val serverWait: io.github.eslamasabry.oc.feature.chat.world.ChatServerWait? = null,
+    /** Epoch ms of the last event delivered for this conversation; null when none has arrived. */
+    val lastEventAtMs: Long? = null,
+    /** Why the link last ended, for the connection details' Details fold; null = the line as before. */
+    val linkEnd: io.github.eslamasabry.oc.core.domain.LinkEndReason? = null,
 ) {
     /** Whole seconds left, rounded up (Flutter `(left.inMilliseconds / 1000).ceil()`); never below 0. */
     public val secondsLeft: Int?
         get() = retryAtMs?.let { at -> ((at - nowMs).coerceAtLeast(0) + 999).div(1000).toInt() }
+
+    /** True while this chat delivered an event within [EVENT_GRACE_MS] of [nowMs]. */
+    public val recentEvent: Boolean
+        get() = lastEventAtMs?.let { nowMs - it in 0 until EVENT_GRACE_MS } == true
+
+    /** True when recent events of this chat suppress an Offline/Connecting banner. */
+    public val suppressesConnection: Boolean
+        get() = recentEvent && stopped == null && serverWait != ChatServerWait.StoppedByPerson
 
     public fun line(id: String, kind: ChatStatusKind): ChatStatusUi =
         ChatStatusUi(
@@ -484,10 +720,12 @@ public data class LinkRetryFacts(
             retryInSeconds = secondsLeft.takeUnless { serverWait == ChatServerWait.StoppedByPerson },
             canRestart = onThisPhone,
             serverWait = serverWait,
+            linkEnd = linkEnd,
         )
 
     public companion object {
         public val None: LinkRetryFacts = LinkRetryFacts()
+        public const val EVENT_GRACE_MS: Long = 5_000L
     }
 }
 

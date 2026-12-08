@@ -4,7 +4,10 @@ import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.core.common.pace.Visibility
+import io.github.eslamasabry.oc.core.domain.LinkEndNotes
+import io.github.eslamasabry.oc.core.domain.LinkEndReason
 import io.github.eslamasabry.oc.core.domain.RunRecoveryGateway
+import io.github.eslamasabry.oc.core.model.BackendKind
 import io.github.eslamasabry.oc.core.domain.events.GatewayEnvelope
 import io.github.eslamasabry.oc.core.domain.events.GatewayEvent
 import io.github.eslamasabry.oc.core.domain.events.GatewayEvents
@@ -50,6 +53,10 @@ class RunReconcilerTest {
                 return answer
             }
             override fun reconnectAfterRunCheck() { reconnects++ }
+            private val notes = LinkEndNotes()
+            override val linkKind = BackendKind.OpenCode2
+            override val lastLinkEnd = notes.last
+            override fun noteLinkEnd(reason: LinkEndReason) = notes.note(reason)
         }
         init {
             RunReconciler(recovery, events, visibility, { test.testScheduler.currentTime }, test.backgroundScope,
@@ -87,6 +94,24 @@ class RunReconcilerTest {
             assertEquals(1, f.reads); assertEquals(1, f.reconnects)
             f.events.emit(GatewayEvent.RunEnded(sid, RunOutcome.Idle)); runCurrent()
         }
+    }
+    @Test fun `B-CHAT-NOANS-01 a failed run check never drops a stream that is delivering`() = runTest {
+        val f = Fixture(this)
+        f.answer = Outcome.Failed(Failure.TimedOut())
+        f.events.emit(GatewayEvent.RunStarted(sid)); runCurrent()
+        advanceTimeBy(2_000); runCurrent()
+        f.events.connects.value++; runCurrent() // a new generation asks for a check now
+        assertEquals(1, f.reads)
+        assertEquals(0, f.reconnects, "an event of this stream arrived 2 s ago: it is answering")
+    }
+    @Test fun `B-CHAT-NOANS-01 a failed run check on a silent stream still asks the reconnect policy`() = runTest {
+        val f = Fixture(this)
+        f.answer = Outcome.Failed(Failure.TimedOut())
+        f.events.emit(GatewayEvent.RunStarted(sid)); runCurrent()
+        advanceTimeBy(20_000); runCurrent()
+        f.events.connects.value++; runCurrent()
+        assertEquals(1, f.reads)
+        assertEquals(1, f.reconnects, "nothing for 20 s: the stream really is not answering")
     }
     @Test fun `B-435 hidden app makes no checks and cancels an in flight read`() = runTest {
         val f = Fixture(this)

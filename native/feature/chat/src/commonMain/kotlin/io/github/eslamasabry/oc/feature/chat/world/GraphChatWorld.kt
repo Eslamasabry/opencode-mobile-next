@@ -16,7 +16,11 @@ import io.github.eslamasabry.oc.core.common.RefusalReason
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.core.common.ids.MessageId
 import io.github.eslamasabry.oc.core.common.ids.SessionId
+import io.github.eslamasabry.oc.core.domain.LinkAsk
+import io.github.eslamasabry.oc.core.domain.LinkEndLog
+import io.github.eslamasabry.oc.core.domain.LinkEndReason
 import io.github.eslamasabry.oc.core.domain.ReadOnlySessionsGateway
+import io.github.eslamasabry.oc.core.domain.RunRecoveryGateway
 import io.github.eslamasabry.oc.core.domain.ServerGateway
 import io.github.eslamasabry.oc.core.domain.ServerOperationsGateway
 import io.github.eslamasabry.oc.core.domain.SessionSelectionGateway
@@ -254,6 +258,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
     private val mutableCaps = MutableStateFlow(ServerCapabilities())
     private val mutableLink = MutableStateFlow(ChatLink.Connecting)
     private val mutableRetryAt = MutableStateFlow<Long?>(null)
+    private val mutableLastEventAtMs = MutableStateFlow<Long?>(null)
     private val mutableParent = MutableStateFlow<ConversationRef?>(null)
     private val mutableStopped = MutableStateFlow<Failure?>(null)
     private val mutablePending = MutableStateFlow<ImmutableList<PendingSend>>(persistentListOf())
@@ -319,6 +324,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
     override val capabilities: StateFlow<ServerCapabilities> = mutableCaps.asStateFlow()
     override val link: StateFlow<ChatLink> = mutableLink.asStateFlow()
     override val linkRetryAtMs: StateFlow<Long?> = mutableRetryAt.asStateFlow()
+    override val lastEventAtMs: StateFlow<Long?> = mutableLastEventAtMs.asStateFlow()
     override val parent: StateFlow<ConversationRef?> = mutableParent.asStateFlow()
 
     override suspend fun conversationTitle(other: ConversationRef): String? {
@@ -327,6 +333,10 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         return (a.graph.session.reads.session(other.sessionId) as? Outcome.Ok)?.value?.title
     }
     override val linkStopped: StateFlow<Failure?> = mutableStopped.asStateFlow()
+
+    /** The connection's latest link-end reason (kept after it closes, when the line needs it most). */
+    private val mutableLinkEnd = MutableStateFlow<LinkEndReason?>(null)
+    override val linkEnd: StateFlow<LinkEndReason?> = mutableLinkEnd.asStateFlow()
 
     override fun tryLinkNow() {
         currentAttached()?.gateway?.events?.retryNow()
@@ -368,6 +378,10 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
     override suspend fun startAgentHelper(): Outcome<Unit> =
         phoneServer?.takeIf { it.isAgentHelper(ref.profileId) }?.startAgentHelper(ref.profileId)
             ?: Outcome.Failed(Failure.Unavailable(FeatureId("startAgentHelper")))
+
+    override suspend fun restartAgentHelper(): Outcome<Unit> =
+        phoneServer?.takeIf { it.isAgentHelper(ref.profileId) }?.restartAgentHelper(ref.profileId)
+            ?: Outcome.Failed(Failure.Unavailable(FeatureId("restartAgentHelper")))
 
     override suspend fun startPhoneServer(): Outcome<Unit> =
         phoneServer?.takeIf { it.runsHere(ref.profileId) }?.start(ref.profileId)
@@ -1084,11 +1098,14 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         publishShown()
         mutableReadOnly.value = null
         mutableParent.value = null
+        mutableLastEventAtMs.value = null
         feedKeeper.reset()
         nextCursor = null
         mutableOlder.value = false
         knownUserPrompts.clear()
         if (graph == null) {
+            mutableStopped.value = null
+            mutableRetryAt.value = null
             mutableLink.value = ChatLink.Offline
             // This phone's server: the app opens its connection by itself (after a start or an update), so the page
             // waits for it instead of failing. A computer's lost connection says so at once, as before.
@@ -1105,6 +1122,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
             autoReopenJob?.cancel()
             autoReopenJob = null
         }
+        mutableStopped.value = null
         mutableRetryAt.value = null
         val gateway = (graph as ChatGraphAccessors).chatGateway
         refreshReadOnly(gateway)
@@ -1385,7 +1403,13 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                                 (event is CoreEvent.InboxChanged && event.sessionId == sid)
                         )
                             reconcilePendingReceipts()
-                        bridge.event(event)?.let(handle::submit)
+                        val bridged = bridge.event(event)
+                        if (bridged != null || isSessionEvent(event, sid)) {
+                            val at = clock?.now()?.toEpochMilliseconds()
+                                ?: envelope.receivedAtMs.takeIf { it > 0L }
+                            if (at != null) mutableLastEventAtMs.value = at
+                        }
+                        bridged?.let(handle::submit)
                         if (event is CoreEvent.RunEnded && event.sessionId == sid) {
                             // A turn may have made or removed files: the root listing is read again when next needed.
                             rootListing = null
@@ -1407,12 +1431,18 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                 },
                 scope.launch(registry.mainContext) {
                     gateway.events.status.collect {
-                        // Before the link flips, so the line that appears already knows why.
+                        // Clear/set reason and retry schedule before the link flips so Connected leaves neither behind.
                         mutableStopped.value = (it as? StreamStatus.Stopped)?.failure
-                        mutableLink.value = linkOf(it)
                         mutableRetryAt.value = retryAtOf(it)
+                        mutableLink.value = linkOf(it)
                         feedKeeper.link(mutableLink.value)
                         publishVoiceConversation()
+                    }
+                },
+                // Why the link last ended, as the connection keeps it; a connection with none leaves the last one.
+                scope.launch(registry.mainContext) {
+                    gateway.facet<RunRecoveryGateway>()?.lastLinkEnd?.collect { end ->
+                        if (end != null) mutableLinkEnd.value = end
                     }
                 },
                 scope.launch(registry.mainContext) {
@@ -1472,6 +1502,8 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
             autoReopenJob = null
         }
         mutableRetryAt.value = null
+        mutableStopped.value = null
+        mutableLastEventAtMs.value = null
         endWait()
         mutableServerWait.value = null
         attached?.handle?.let(::keepLastKnown)
@@ -1646,6 +1678,24 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         publishVoiceConversation()
     }
 
+    /**
+     * A failed history read names itself (owner 2026-12-06): one warn line, kept on its connection for the Details
+     * fold. The app's own refusals (a moved scope, a closing profile) are not the link's end and write nothing.
+     */
+    private fun noteHistoryFailed(
+        gateway: ServerGateway,
+        link: io.github.eslamasabry.oc.core.model.BackendKind,
+        failure: Failure,
+        startedAt: Long?,
+    ) {
+        if (failure is Failure.Refused) return
+        val at = clock?.now()?.toEpochMilliseconds() ?: 0L
+        val reason = LinkEndReason.failed(link, LinkAsk.History, failure, startedAt?.let { at - it } ?: 0L, at)
+        val keeper = gateway.facet<RunRecoveryGateway>()
+        if (keeper != null) keeper.noteLinkEnd(reason) else LinkEndLog.write(reason)
+        mutableLinkEnd.value = reason
+    }
+
     private suspend fun readHistory(
         gateway: ServerGateway,
         handle: TranscriptHandle,
@@ -1692,6 +1742,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         // Issue 147: this conversation is open: its history may be read in full, also where reading it starts the
         // agent's process (Paseo); list rows and previews never do.
         a.graph.session.server.facet<io.github.eslamasabry.oc.core.domain.HistoryOpenGateway>()?.historyOpened(sid)
+        val readStarted = clock?.now()?.toEpochMilliseconds()
         val read =
             if (boundary == null)
                 a.graph.session.reads.tail(sid, cursor = cursor, limit = HISTORY_PAGE)
@@ -1752,6 +1803,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                 Outcome.Ok(Unit)
             }
             is Outcome.Failed -> {
+                noteHistoryFailed(gateway, a.graph.profile.backend, page.failure, readStarted)
                 // Issue 147: a phone agent's conversation its agent cannot take up again stays readable from the kept
                 // page, and its message box offers to continue in a new conversation.
                 // A read that only says "not ready yet" is no verdict: the agent was not tried yet.
@@ -3702,6 +3754,29 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
 
 private fun isAutoReopenFailure(failure: Failure): Boolean =
     failure is Failure.Network || failure is Failure.TimedOut || failure is Failure.ComputerDidNotAnswer
+
+private fun isSessionEvent(event: CoreEvent, sid: SessionId): Boolean =
+    when (event) {
+        is CoreEvent.SessionUpserted -> event.session.id == sid
+        is CoreEvent.SessionChanged -> event.sessionId == sid
+        is CoreEvent.SessionSelection -> event.sessionId == sid
+        is CoreEvent.SessionUsage -> event.sessionId == sid
+        is CoreEvent.RunRetrying -> event.sessionId == sid
+        is CoreEvent.RevertChanged -> event.sessionId == sid
+        is CoreEvent.InboxChanged -> event.sessionId == sid
+        else -> isRequestEvent(event, sid)
+    }
+
+private fun isRequestEvent(event: CoreEvent, sid: SessionId): Boolean =
+    when (event) {
+        is CoreEvent.PermissionAsked -> event.request.sessionId == sid
+        is CoreEvent.PermissionSettled -> event.sessionId == sid
+        is CoreEvent.QuestionAsked -> event.question.sessionId == sid
+        is CoreEvent.QuestionSettled -> event.sessionId == sid
+        is CoreEvent.FormCreated -> event.form.sessionId == sid
+        is CoreEvent.FormSettled -> event.sessionId == sid
+        else -> false
+    }
 
 /**
  * 20 MB of picture as base64 (Flutter's attachment cap); a bigger file is not opened in the chat.

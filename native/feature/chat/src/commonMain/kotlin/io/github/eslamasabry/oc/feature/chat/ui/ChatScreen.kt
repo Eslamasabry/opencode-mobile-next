@@ -50,6 +50,7 @@ import io.github.eslamasabry.oc.feature.chat.composer.ComposerTarget
 import io.github.eslamasabry.oc.feature.chat.composer.ComposerQuote
 import io.github.eslamasabry.oc.feature.chat.composer.InsertRequest
 import io.github.eslamasabry.oc.feature.chat.composer.PictureRequest
+import io.github.eslamasabry.oc.ui.kit.content.image.KitGalleryFailure
 import io.github.eslamasabry.oc.ui.kit.content.image.KitGalleryPicture
 import io.github.eslamasabry.oc.ui.kit.content.image.KitImageGallery
 import io.github.eslamasabry.oc.ui.kit.content.image.KitPngEncoder
@@ -69,6 +70,7 @@ import io.github.eslamasabry.oc.feature.chat.presentation.ChatStatusKind
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatStatusUi
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatUi
 import io.github.eslamasabry.oc.feature.chat.presentation.MessageAction
+import io.github.eslamasabry.oc.feature.chat.presentation.PictureProblem
 import io.github.eslamasabry.oc.feature.chat.presentation.PictureUi
 import io.github.eslamasabry.oc.feature.chat.presentation.ReceiptCheckResult
 import io.github.eslamasabry.oc.feature.chat.presentation.ReplyFailureKind
@@ -133,6 +135,11 @@ import io.github.eslamasabry.oc.ui.kitchat.image.KitPictureView
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMarkdownActions
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMdBlock
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectableText
+import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectionAction
+import io.github.eslamasabry.oc.ui.kitchat.markdown.KitSelectionHost
+import io.github.eslamasabry.oc.ui.kitchat.markdown.LocalKitSelectionCopy
+import io.github.eslamasabry.oc.ui.kitchat.markdown.LocalKitSelectionHost
+import io.github.eslamasabry.oc.ui.kitchat.markdown.LocalKitSelectionQuote
 import io.github.eslamasabry.oc.ui.kitchat.stream.KitMotionLevel
 import io.github.eslamasabry.oc.ui.kitchat.stream.KitPromptLiftHost
 import io.github.eslamasabry.oc.ui.kitchat.stream.rememberRevealRegistry
@@ -169,7 +176,10 @@ import io.github.eslamasabry.oc.ui.words.res.chatFeelOpenLinkTitle
 import io.github.eslamasabry.oc.ui.words.res.chatFeelPicture
 import io.github.eslamasabry.oc.ui.words.res.chatFeelPictureFailed
 import io.github.eslamasabry.oc.ui.words.res.chatFeelPictureLoading
-import io.github.eslamasabry.oc.ui.words.res.chatFeelPictureOnServer
+import io.github.eslamasabry.oc.ui.words.res.filesReasonDenied
+import io.github.eslamasabry.oc.ui.words.res.filesReasonDeniedBody
+import io.github.eslamasabry.oc.ui.words.res.filesReasonMissing
+import io.github.eslamasabry.oc.ui.words.res.filesReasonMissingBody
 import io.github.eslamasabry.oc.ui.words.res.chatFeelPictureOnWeb
 import io.github.eslamasabry.oc.ui.words.res.chatFeelQuote
 import io.github.eslamasabry.oc.ui.words.res.chatFeelSelectText
@@ -230,7 +240,9 @@ import io.github.eslamasabry.oc.ui.words.res.commonRetry
 import io.github.eslamasabry.oc.ui.words.res.chatStopAfterStepPending
 import io.github.eslamasabry.oc.ui.words.res.chatStopAfterStepPrompt
 import io.github.eslamasabry.oc.ui.words.res.connectionReconnectingQuiet
-import io.github.eslamasabry.oc.ui.words.res.connectionAgentStartFailed
+import io.github.eslamasabry.oc.ui.words.res.agentNotAnsweringPhone
+import io.github.eslamasabry.oc.ui.words.res.chatsHomeAgentsUnreachable
+import io.github.eslamasabry.oc.ui.words.res.chatsNewPhoneFolderRestartAgentsAction
 import io.github.eslamasabry.oc.ui.words.res.connectionAgentStarting
 import io.github.eslamasabry.oc.ui.words.res.connectStartingPhone
 import io.github.eslamasabry.oc.ui.words.res.connectAgentNeedsSignIn
@@ -242,11 +254,9 @@ import io.github.eslamasabry.oc.ui.words.res.stageStartingAgent
 import io.github.eslamasabry.oc.ui.words.res.stageStartingHelper
 import io.github.eslamasabry.oc.ui.words.res.stageStartingLinux
 import io.github.eslamasabry.oc.ui.words.res.stageStartingOpenCode
-import io.github.eslamasabry.oc.ui.words.res.connectionRestartAgent
 import io.github.eslamasabry.oc.ui.words.res.connectionRestartPhoneServer
 import io.github.eslamasabry.oc.ui.words.res.phoneServerCardStartOpenCode
 import io.github.eslamasabry.oc.ui.words.res.phoneStoppedByYou
-import io.github.eslamasabry.oc.ui.words.res.workServerNotAnswering
 import io.github.eslamasabry.oc.ui.words.res.connectionTryNow
 import io.github.eslamasabry.oc.ui.words.res.chatUiDelegatedSession
 import io.github.eslamasabry.oc.ui.words.res.chatUiOpenParentSession
@@ -1207,6 +1217,23 @@ public fun ChatScreen(
                                                 }
                                             },
                                         LocalInPlaceRequests provides inPlaceRequests,
+                                        // Issue 163: a held message's words, Copy through the chat's one masked copy
+                                        // and Quote into the message box's quote.
+                                        LocalKitSelectionCopy provides
+                                            run {
+                                                val label = stringResource(Res.string.kitCopy)
+                                                remember(label, actions) {
+                                                    KitSelectionAction(label, actions::copyText)
+                                                }
+                                            },
+                                        LocalKitSelectionQuote provides
+                                            run {
+                                                val label = stringResource(Res.string.chatFeelQuote)
+                                                remember(label, actions) {
+                                                    KitSelectionAction(label, actions::quoteSelection)
+                                                }
+                                            },
+                                        LocalKitSelectionHost provides remember { KitSelectionHost() },
                                         // A send refused while an undo waits: its row opens the undo's review, as
                                         // the staged line does (that line hides while the keyboard is up).
                                         LocalUndoReview provides
@@ -1393,10 +1420,19 @@ public fun ChatScreen(
                 if (shown != null && encodePng != null && shown.gallery.isNotEmpty()) {
                     // S24-CHAT story 3 (Flutter `chat_gallery.dart`): every server picture of the
                     // conversation, a swipe apart; Edit marks one up, Send puts it in the draft.
+                    // B-CHAT-059: a page that could not be read says why (gone, not allowed) by the read's problem.
+                    val failureWords = pictureFailureWords()
                     val pages =
-                        remember(shown.id) {
+                        remember(shown.id, failureWords) {
                             shown.gallery.map { g ->
-                                KitGalleryPicture(g.path, g.name) { actions.readPicture(g.path) }
+                                KitGalleryPicture(
+                                    g.path,
+                                    g.name,
+                                    load = { actions.readPicture(g.path) },
+                                    failure = {
+                                        actions.pictureProblem(g.path)?.let { failureWords.page(it, g.path) }
+                                    },
+                                )
                             }
                         }
                     KitImageGallery(
@@ -1537,9 +1573,47 @@ private fun CodeReaderSheet(code: KitMdBlock.Code?, actions: ChatActions, onClos
     }
 }
 
+/**
+ * B-CHAT-059: the words for a picture that could not be read, by why: gone, not allowed, or anything else. A lost
+ * connection has no [PictureProblem] and keeps the viewer's connection words.
+ */
+private data class PictureFailureWords(
+    val missing: String,
+    val missingBody: String,
+    val denied: String,
+    val deniedBody: String,
+    val other: String,
+) {
+    fun title(problem: PictureProblem): String =
+        when (problem) {
+            PictureProblem.Missing -> missing
+            PictureProblem.Denied -> denied
+            PictureProblem.Other -> other
+        }
+
+    /** A gallery page's words; anything else names the file it could not show. */
+    fun page(problem: PictureProblem, path: String): KitGalleryFailure =
+        when (problem) {
+            PictureProblem.Missing -> KitGalleryFailure(missing, missingBody)
+            PictureProblem.Denied -> KitGalleryFailure(denied, deniedBody)
+            PictureProblem.Other -> KitGalleryFailure(other, path.substringAfterLast('/'))
+        }
+}
+
+@Composable
+private fun pictureFailureWords(): PictureFailureWords =
+    PictureFailureWords(
+        missing = stringResource(Res.string.filesReasonMissing),
+        missingBody = stringResource(Res.string.filesReasonMissingBody),
+        denied = stringResource(Res.string.filesReasonDenied),
+        deniedBody = stringResource(Res.string.filesReasonDeniedBody),
+        other = stringResource(Res.string.chatFeelPictureFailed),
+    )
+
 /** P12-CHAT-FEEL: a reply's server picture, pinch to zoom; Back or Done closes it. */
 @Composable
 private fun PictureSheet(picture: PictureUi?, actions: ChatActions) {
+    val failureWords = pictureFailureWords()
     KitSheet(
         visible = picture != null,
         onDismissRequest = actions::closePicture,
@@ -1557,7 +1631,7 @@ private fun PictureSheet(picture: PictureUi?, actions: ChatActions) {
                     },
                 description = picture.name,
                 loadingLabel = stringResource(Res.string.chatFeelPictureLoading),
-                failedLabel = stringResource(Res.string.chatFeelPictureFailed),
+                failedLabel = picture.problem?.let(failureWords::title) ?: failureWords.other,
             )
         }
     }
@@ -1741,12 +1815,18 @@ private fun connectionLine(
                 io.github.eslamasabry.oc.feature.chat.world.ChatServerWait.StartingOpenCode -> stringResource(Res.string.stageStartingOpenCode)
                 io.github.eslamasabry.oc.feature.chat.world.ChatServerWait.StartingHelper -> stringResource(Res.string.stageStartingHelper)
                 io.github.eslamasabry.oc.feature.chat.world.ChatServerWait.OpeningConversation -> stringResource(Res.string.stageOpeningConversation)
+                // An agent start is always this phone's: unnamed, it is the phone's agents starting.
                 io.github.eslamasabry.oc.feature.chat.world.ChatServerWait.StartingAgent ->
                     if (agentName != null) stringResource(Res.string.stageStartingAgent, agentName)
-                    else stringResource(Res.string.launchUiSessionWaiting)
+                    else stringResource(Res.string.connectionAgentStarting)
+                // The saved-server sentence is a saved computer's alone; This phone (its OpenCode or its agents'
+                // helper) opens the conversation (owner 2026-12-05: a This phone chat said "the saved server").
                 io.github.eslamasabry.oc.feature.chat.world.ChatServerWait.Connecting ->
-                    if (agentName != null) stringResource(Res.string.chatConnectingToAgent, agentName)
-                    else stringResource(Res.string.launchUiSessionWaiting)
+                    when {
+                        agentName != null -> stringResource(Res.string.chatConnectingToAgent, agentName)
+                        line.canRestart || line.canRestartAgent -> stringResource(Res.string.stageOpeningConversation)
+                        else -> stringResource(Res.string.launchUiSessionWaiting)
+                    }
             },
             id = "chat-status-${line.id}",
             more = listOf(details, changeServer),
@@ -1766,18 +1846,22 @@ private fun connectionLine(
             working = true,
             wait = KitWaitKind.Warming,
         )
+    // The helper runs every agent of this phone (Claude Code, Gemini, Codex…): its action and failure name the
+    // phone's agents, and not answering names the conversation's own agent when it is known (owner 2026-12-05: a
+    // Gemini conversation read "Claude Code isn't answering").
     val restartAgent =
         if (line.canRestartAgent)
             KitLineAction(
-                stringResource(Res.string.connectionRestartAgent),
+                stringResource(Res.string.chatsNewPhoneFolderRestartAgentsAction),
                 actions::restartAgent,
                 testTag = "chat-connection-restart-agent",
             )
         else null
     val message =
-        if (line.agentFailed) stringResource(Res.string.connectionAgentStartFailed)
+        if (line.agentFailed) stringResource(Res.string.chatsHomeAgentsUnreachable)
         else if (line.canRestartAgent && offline)
-            stringResource(Res.string.workServerNotAnswering, "Claude Code")
+            if (agentName != null) stringResource(Res.string.agentNotAnsweringPhone, agentName)
+            else stringResource(Res.string.chatSendPhoneHelperNoAnswer)
         else
         stringResource(
             when {
@@ -2041,7 +2125,6 @@ private fun rememberReplyMarkdownActions(
     val openFullCode = stringResource(Res.string.terminalOpenFull, "\u0000")
     val copy = stringResource(Res.string.kitCopy)
     val picture = stringResource(Res.string.chatFeelPicture)
-    val onServer = stringResource(Res.string.chatFeelPictureOnServer, "\u0000")
     val onWeb = stringResource(Res.string.chatFeelPictureOnWeb, "\u0000")
     return remember(
         actions,
@@ -2054,7 +2137,6 @@ private fun rememberReplyMarkdownActions(
         openFullCode,
         copy,
         picture,
-        onServer,
         onWeb,
     ) {
         KitMarkdownActions(
@@ -2081,9 +2163,10 @@ private fun rememberReplyMarkdownActions(
             openFilePictures = true,
             readPicture = actions::readPicture,
             pictureScope = actions.pictureScope,
+            // B-CHAT-059: a picture with no words of its own is titled by its file's name, never the whole path.
             pictureLabel = { p ->
                 p.label
-                    ?: p.path?.let { onServer.replace("\u0000", it) }
+                    ?: p.path?.substringAfterLast('/')?.takeIf { it.isNotEmpty() }
                     ?: p.host?.let { onWeb.replace("\u0000", it) }
                     ?: picture
             },

@@ -15,9 +15,9 @@ private const val COMMAND_MAX_LINES = 2
 /**
  * The adaptive card (widget_card.xml), every size from 2x2 up. It shows the one thing that
  * matters now, in this order: a request that needs the person (the question, the exact command,
- * Allow once where the widget can answer it, else Open); a working turn (its title and one live
- * line); else the last conversation and a quiet New conversation field. Taller sizes add the
- * other conversations as rows; nothing else changes with the size.
+ * Allow once, and Deny on a wide card, where the widget can answer it, else Open); a working
+ * turn (its title and one live line); else the last conversation and a quiet New conversation
+ * field. Taller sizes add the other conversations as rows; nothing else changes with the size.
  */
 internal class WidgetCardBinder(private val env: WidgetRowEnv, private val text: WidgetRowText) {
     private val g = env.g
@@ -84,6 +84,8 @@ internal class WidgetCardBinder(private val env: WidgetRowEnv, private val text:
         v.setInt(R.id.wc_mic_icon, "setColorFilter", g.subtle)
         v.setInt(R.id.wc_allow, "setBackgroundResource", g.mintBg)
         v.setTextColor(R.id.wc_allow, g.onPrimary)
+        v.setInt(R.id.wc_deny, "setBackgroundResource", g.outlineBg)
+        v.setTextColor(R.id.wc_deny, g.text)
         v.setInt(R.id.wc_open, "setBackgroundResource", g.outlineBg)
         v.setTextColor(R.id.wc_open_text, g.text)
         v.setInt(R.id.wc_open_arrow, "setColorFilter", g.text)
@@ -142,26 +144,48 @@ internal class WidgetCardBinder(private val env: WidgetRowEnv, private val text:
         val stale = m.lead == WidgetLayoutPolicy.Lead.WORKING && !m.ticking && !env.settings
         v.show(R.id.wc_buttons, needs || team || stale)
         v.show(R.id.wc_field, !(needs || team || stale))
-        if (needs || team || stale) answers(v, m, needs && commandShown && m.can("allowOnce"), team, narrow)
+        if (needs || team || stale) answers(v, m, Answers.of(m, needs && commandShown, team, narrow), narrow)
         else quietField(v, m)
     }
 
-    /** Allow once (or the AI Team step) in mint, Open beside it; Open alone when the widget cannot answer. */
-    private fun answers(v: RemoteViews, m: WidgetRowModel, allow: Boolean, team: Boolean, narrow: Boolean) {
+    private class Answers(val allow: Boolean, val deny: Boolean, val team: Boolean) {
+        companion object {
+            /** Deny only beside Allow, and only where three answers fit: never on a narrow card. */
+            fun of(m: WidgetRowModel, answerable: Boolean, team: Boolean, narrow: Boolean): Answers {
+                val allow = answerable && m.can("allowOnce")
+                return Answers(allow, allow && !narrow && m.can("reject"), team)
+            }
+        }
+    }
+
+    /**
+     * Allow once (or the AI Team step) in mint, Deny beside Allow on a wide card, then Open; Open
+     * alone when the widget cannot answer.
+     */
+    private fun answers(v: RemoteViews, m: WidgetRowModel, a: Answers, narrow: Boolean) {
+        val allow = a.allow
+        val team = a.team
         v.show(R.id.wc_allow, allow || team)
+        v.show(R.id.wc_deny, a.deny)
         if (allow) {
             v.setTextViewText(R.id.wc_allow,
                 env.str(if (narrow) R.string.widget_v2_allow_short else R.string.widget_v2_allow))
             v.setContentDescription(R.id.wc_allow, env.str(R.string.widget_allow_for, m.title))
             v.setOnClickPendingIntent(R.id.wc_allow, env.action(m, "allowOnce"))
+            if (a.deny) {
+                v.setTextViewText(R.id.wc_deny, env.str(R.string.widget_v2_deny))
+                v.setContentDescription(R.id.wc_deny, env.str(R.string.widget_deny_for, m.title))
+                v.setOnClickPendingIntent(R.id.wc_deny, env.action(m, "reject"))
+            }
         } else if (team) {
             v.setTextViewText(R.id.wc_allow, env.str(
                 if (m.teamAction == "approvePlan") R.string.widget_v2_approve else R.string.widget_v2_resume))
             v.setOnClickPendingIntent(R.id.wc_allow, env.action(m, m.teamAction))
         }
-        // Open names its target to a screen reader; the arrow says it on narrow cards too.
+        // Open names its target to a screen reader; the arrow says it on narrow cards too, and
+        // gives its room to Deny.
         v.setContentDescription(R.id.wc_open, env.str(R.string.widget_v2_open_chat))
-        v.show(R.id.wc_open_arrow, !(narrow && (allow || team)))
+        v.show(R.id.wc_open_arrow, !(narrow && (allow || team)) && !a.deny)
         v.setOnClickPendingIntent(R.id.wc_open, env.open(m.session))
     }
 

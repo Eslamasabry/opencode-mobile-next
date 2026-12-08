@@ -17,7 +17,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -154,7 +154,8 @@ class QuoteSelectedTextRenders {
                 }
             }
             waitForIdle()
-            onNodeWithText(PROMPT, useUnmergedTree = true).performTouchInput { longClick() }
+            // Issue 163: a tap opens the message menu; a hold now selects the words where they stand.
+            onNodeWithText(PROMPT, useUnmergedTree = true).performTouchInput { click() }
             waitForIdle()
             act { name ->
                 waitForIdle()

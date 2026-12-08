@@ -186,6 +186,14 @@ The conversation itself: how events become transcript rows, tool and step displa
 | B-CHAT-025 | Preview links are recognized for localhost, 127.0.0.1, 0.0.0.0 and ::1 with a port, keeping path, query and https; other links are left alone. | unit | - |
 | B-CHAT-026 | Scanning conversation text finds links in prose and drops trailing punctuation; recent previews are newest first, one per port, capped. | unit | - |
 | B-CHAT-027 | A preview opens against the right host: on the phone as loopback (0.0.0.0 written as 127.0.0.1), for a remote server on its host with the link's port and a 0.0.0.0 note, keeping the link scheme; an agent on the phone opens on the phone; with no server, a private lease or no host it is blocked with a reason. | unit | - |
+| B-CHAT-580 | Drawing on a preview page is offered only when the conversation accepts picture attachments and a conversation ref is present. | unit | - |
+| B-CHAT-581 | Finishing a preview drawing attaches it and sends one PNG data-URL attachment (`preview-<port>.png`) with required words, clearing both after success; blank words send nothing and plain sends carry no attachments. | unit | - |
+| B-CHAT-582 | A failed send or restart confirmation keeps the attached drawing, and picture changes are ignored while sending. | unit | - |
+| B-CHAT-583 | Closing the markup editor keeps any earlier attached drawing, finishing a new drawing replaces it, and Remove drops it. | unit | - |
+| B-CHAT-584 | A failed or empty page capture leaves the editor closed and shows a plain-language capture failure notice. | unit | - |
+| B-CHAT-585 | When the preview's server scope retires, any open editor, attached drawing and draw capability are dropped. | unit | - |
+| B-CHAT-586 | The preview menu shows "Draw on this page" only when the page is showing, Ready, drawing is allowed, a PNG encoder is available, and not sending; selecting it captures the page. | unit | - |
+| B-CHAT-587 | The markup editor opens over the preview with pen drawing, undo, clear, Done and Close, and an attached picture shows a plain-language notice with Remove. | unit | - |
 | B-CHAT-028 | A form request's schema is captured as a frozen copy; its revision covers every constraint and nested metadata, ignores key order but keeps value types; the identity key separates every scope part without delimiter collisions. | unit | - |
 | B-CHAT-029 | Card payload validation gives the same accept/reject and normalized output on every implementation (shared corpus), and rejects cycles, non-JSON, non-finite numbers and broken Unicode safely. | contract | - |
 | B-CHAT-030 | Only executed, identified, non-synthetic tool parts are admitted as cards; input previews are not. | unit | - |
@@ -217,7 +225,7 @@ The conversation itself: how events become transcript rows, tool and step displa
 | B-CHAT-056 | Code block copy, keyword highlighting (unknown language and oversize fall back plain), fill mode and overflow behave. | screenshot | - |
 | B-CHAT-057 | Context ring: under 70% calm, 70-94% warning, 95%+ full; percent is whole, floored, clamped 0-100. | unit | - |
 | B-CHAT-058 | Diff view parses patches (counts, numbers, hunks), folds unchanged text keeping 3 context lines, treats after-only as an added file, finds separate changes; mode follows box width; files, selection, states and overflow work. | unit | - |
-| B-CHAT-059 | Markdown pictures: scanner tells pictures from links and inline code, never shows a stored attachment id as a name, handles brackets in descriptions and several per line, trims empty or 'Image' descriptions, tells server path from web address, picture inside a link opens the link, picture still being written is held back; speech, measuring and copy use the description. | unit | - |
+| B-CHAT-059 | Markdown pictures: scanner tells pictures from links and inline code, never shows a stored attachment id as a name, handles brackets in descriptions and several per line, trims empty or 'Image' descriptions, tells server path from web address, picture inside a link opens the link, picture still being written is held back; speech, measuring and copy use the description. A phone agent's pictures outside the project are read only when its reply names them, titled by file name, and a missing or refused one says so. | unit | - |
 | B-CHAT-060 | Markdown shows a streaming caret, and text-to-speech prose drops fences, tables and link targets. | unit | E2E-05 |
 | B-CHAT-061 | Message parts: prompt bubble shows text without marks and counts path chips, has a menu, thoughts, notices, markers and a note under the prompt, readable in light and dark. | screenshot | - |
 | B-CHAT-062 | Step timeline draws the line and rail, tool rows and thoughts on the rail; step preview of a new file shows every line added capped at six, a fitting file has no more, a patch starts at its first change with one line of context, before/after pairs show signs without numbers, empty patch shows nothing; stays fine at large text. | unit | - |
@@ -283,6 +291,11 @@ The conversation itself: how events become transcript rows, tool and step displa
 | B-CHAT-122 | An approval ask is worded from the request alone: short shell commands show words and project, long ones the family their pattern saves or 'a command', OC2 apply_patch lists every path, OC1 edit shows file name and diff size, absolute paths read relative to the project, and Delete only when every file is deleted. | unit | - |
 | B-CHAT-123 | The approval ask appears correctly in the chat. | screenshot | E2E-06 |
 | B-CHAT-124 | Web search never runs on discovery: results need review and explicit confirmation, sources stage as immutable snapshots rejecting overflow, multiple providers require a choice, and scope switch or provider invalidation discards pending state without a new query. | integration | - |
+| B-CHAT-179 | Shorten asks first, runs once, failure in plain words: opening the confirm sends nothing, confirming shortens once (a second confirm does not send again), a server without the ability offers no confirm, a running shortening shows "Shortening conversation…", and a failure shows the plain action-failed line. | unit | - |
+| B-CHAT-981 | A settled reply holding a leaked question call (an `invoke` tag, a `questions` parameter tag, a JSON array) shows its prose, each question's header and question, and every option with its description; no markup or JSON shows. | screenshot | - |
+| B-CHAT-982 | Tapping an option of a leaked question in the newest finished turn sends its label alone as the reply, once; in an older turn, or while a reply runs or a send is pending, the options only list. | screenshot | - |
+| B-CHAT-983 | A leaked question whose payload is broken or cut (or has 1 or 5 options, or misses a field) stays the reply's text exactly as before, without a crash. | screenshot | - |
+| B-CHAT-984 | An ordinary reply with angle brackets or JSON in it (no invoke and questions tags) is drawn unchanged, with no question card. | screenshot | - |
 
 ## AGENT: Agents and backends: Paseo, Codex, ACP, AI Team, memory node, handoff
 
@@ -746,6 +759,7 @@ Parsing and talking to servers: the generated OpenCode 1 client, the handwritten
 | B-PROTO-125 | Web search uses scoped Basic transport, no history mutation; rejects other response locations; a 503 discards remote error copy and marks unavailable; malformed catalogs/responses fail closed; empty or excessive queries never reach the server. | contract | - |
 | B-PROTO-126 | The websearch.updated event becomes a payload-free freshness signal. | contract | - |
 | B-PROTO-127 | Run identity ignores OC2 timeline records and counts only real prompts. | unit | - |
+| B-PROTO-179 | OpenCode 2 can shorten a conversation and reports its progress: it advertises the ability, sends one POST /session/{id}/compact in the active location (a 2xx is accepted, a refusal a failure), and the started, ended and failed compaction events make the chat re-read the conversation while deltas do not. | contract | - |
 
 ## STATE: Stored state: profiles, drafts, queues, schedules, read state
 

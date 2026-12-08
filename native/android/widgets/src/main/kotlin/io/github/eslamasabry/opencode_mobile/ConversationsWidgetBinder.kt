@@ -20,7 +20,7 @@ import org.json.JSONObject
 
 /**
  * The Conversations widget (widget_conversations.xml, the 4x2 entry). The top item is the one that
- * matters now: a request that needs you (its ask, the exact command, Allow / Reply / Open), else a
+ * matters now: a request that needs you (its ask, the exact command, Allow / Deny / Open), else a
  * working turn (title, "Working · project · step · 3 min"), else the last conversation. The next
  * conversations follow as one-line rows, as many as the height holds. Allow keeps the card's rule:
  * only a command shown whole may be allowed from the home screen, and the tap goes through the same
@@ -52,10 +52,13 @@ internal class ConversationsWidgetBinder(
             return v
         }
         val inner = frame.widthDp - SIDE_PADDING_DP
+        // Deny needs room for three answers, counted in text widths so large text drops it too.
+        val fontScale = env.context.resources.configuration.fontScale.coerceAtLeast(1f)
+        val wide = frame.widthDp / fontScale >= DENY_WIDTH_DP
         v.setOnClickPendingIntent(R.id.cv_hero, env.open(hero.session))
         val heroHeight =
             when (hero.lead) {
-                WidgetLayoutPolicy.Lead.NEEDS_YOU -> needs(v, hero, inner)
+                WidgetLayoutPolicy.Lead.NEEDS_YOU -> needs(v, hero, inner, wide)
                 WidgetLayoutPolicy.Lead.WORKING -> working(v, hero)
                 else -> last(v, hero)
             }
@@ -65,6 +68,8 @@ internal class ConversationsWidgetBinder(
         if (
             hero.request && !readableApproval(v, frame, hero.ask?.optString("file").isNullOrBlank())
         ) {
+            // Not readable whole: no answer from here. Deny leaves with Allow and Reply returns.
+            answers(v, hero, false, wide)
             v.show(R.id.cv_allow_hit, false)
             v.setOnClickPendingIntent(R.id.cv_allow_hit, null)
         }
@@ -117,7 +122,7 @@ internal class ConversationsWidgetBinder(
         v.setTextColor(R.id.cv_ask, g.text)
         v.setInt(R.id.cv_allow, "setBackgroundResource", g.amberBg)
         v.setTextColor(R.id.cv_allow, g.onAmber)
-        for (id in listOf(R.id.cv_reply, R.id.cv_open)) {
+        for (id in listOf(R.id.cv_deny, R.id.cv_reply, R.id.cv_open)) {
             v.setInt(id, "setBackgroundResource", g.pillBg)
             v.setTextColor(id, g.text)
         }
@@ -128,7 +133,7 @@ internal class ConversationsWidgetBinder(
      * "● Needs you · project · Run this command?", the command in mono, then the answers. A
      * question without a command reads as the title instead. Returns the hero's height in dp.
      */
-    private fun needs(v: RemoteViews, m: WidgetRowModel, innerDp: Float): Int {
+    private fun needs(v: RemoteViews, m: WidgetRowModel, innerDp: Float, wide: Boolean): Int {
         val (word, color) = needsWord(m)
         val question = m.ask?.optString("q").orEmpty().ifBlank { m.title }
         val command = m.ask?.optString("file").orEmpty()
@@ -154,19 +159,29 @@ internal class ConversationsWidgetBinder(
             height +=
                 ConversationsWidgetPlan.askHeight(commandLines.coerceAtMost(MAX_COMMAND_LINES))
         }
-        answers(v, m, command.isBlank() || commandLines <= MAX_COMMAND_LINES)
+        answers(v, m, command.isBlank() || commandLines <= MAX_COMMAND_LINES, wide)
         return height + BUTTONS_DP
     }
 
     /**
-     * Allow (only what can be read whole here; a longer command is answered in the app) or the AI
-     * Team step, then Reply and Open.
+     * Allow (only what can be read whole here; a longer command is answered in the app), then Deny
+     * in Reply's place when the widget is [wide] enough, else the AI Team step or Reply; then
+     * Open. A question has no Allow: Reply and Open take it to the app.
      */
-    private fun answers(v: RemoteViews, m: WidgetRowModel, readable: Boolean) {
+    private fun answers(v: RemoteViews, m: WidgetRowModel, readable: Boolean, wide: Boolean) {
         val allow = m.request && readable && m.can("allowOnce")
+        val deny = allow && wide && m.can("reject")
         val team = m.teamAction.isNotBlank() && m.can(m.teamAction)
         v.show(R.id.cv_buttons, true)
         v.show(R.id.cv_allow_hit, allow || team)
+        v.show(R.id.cv_deny_hit, deny)
+        v.setTextViewText(R.id.cv_deny, env.str(R.string.widget_v2_deny))
+        if (deny) {
+            v.setContentDescription(R.id.cv_deny_hit, env.str(R.string.widget_deny_for, m.title))
+            v.setOnClickPendingIntent(R.id.cv_deny_hit, env.action(m, "reject"))
+        } else {
+            v.setOnClickPendingIntent(R.id.cv_deny_hit, null)
+        }
         // The touch area is the 48dp frame around each pill; its spoken name says which
         // conversation it acts on.
         if (allow) {
@@ -188,7 +203,7 @@ internal class ConversationsWidgetBinder(
         }
         // Reply opens the conversation ready to type (composer focused, keyboard up), where the
         // whole ask and its context are; Open just opens it.
-        val reply = m.session.optJSONObject("team") == null
+        val reply = !deny && m.session.optJSONObject("team") == null
         v.show(R.id.cv_reply_hit, reply)
         v.setTextViewText(R.id.cv_reply, env.str(R.string.widget_reply))
         if (reply) {
@@ -302,6 +317,8 @@ internal class ConversationsWidgetBinder(
         const val MAX_COMMAND_LINES = 2
         const val META_DP = 20
         const val BUTTONS_DP = 51
+        /** Allow, Deny and Open side by side need this width in text widths. */
+        const val DENY_WIDTH_DP = 290f
     }
 }
 

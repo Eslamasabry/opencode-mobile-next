@@ -161,7 +161,8 @@
     <string name="chatStartChangeCount__eq2">%1$d alterações</string>
     <string name="chatStartLooking">Olhando a pasta…</string>
     <string name="chatStartServerFolder">Pasta do servidor</string>
-    <string name="chatStartTip">Digite / para ver os comandos · toque e segure uma mensagem para ver as ações</string>
+    <string name="chatStartTip"
+    >Digite / para ver os comandos. Toque na mensagem para abrir o menu. Segure o texto para selecioná-lo.</string>
     <string name="chatLoadFailedBody">Nada foi perdido. Tente novamente quando o OpenCode responder.</string>
     <string name="chatSendFailed">Sua mensagem não foi enviada</string>
     <string name="chatSendFailedKept">Ela voltou para o campo de mensagem.</string>
@@ -887,7 +888,7 @@
     <string name="chatFreeModelNote">Modelo gratuito, mais lento</string>
     <string name="chatFreeModelAddKey">Adicionar sua chave</string>
     <string name="chatUiCompactConfirmTitle">Resumir esta conversa?</string>
-    <string name="chatUiCompactConfirmBody">Resumir troca as mensagens anteriores por um resumo curto para economizar espaço. Não dá para desfazer.</string>
+    <string name="chatUiCompactConfirmBody">Resume o histórico desta conversa para que o agente possa continuar; suas mensagens continuam visíveis.</string>
     <string name="chatUiCompactConfirmAction">Resumir conversa</string>
     <string name="kitTurnLiveStop">Parar resposta</string>
     <string name="chatNoReplyCameBack">Nenhuma resposta voltou</string>

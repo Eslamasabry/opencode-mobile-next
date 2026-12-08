@@ -505,6 +505,7 @@ internal class Oc2Gateway(
                 StreamInputs(
                     visibility = spec.visibility,
                     reconnectAllowed = spec.reconnectAllowed,
+                    onEnd = ::streamEnded,
                 ),
             )
         loop = live
@@ -1335,6 +1336,21 @@ internal class Oc2Gateway(
 
     override fun reconnectAfterRunCheck() { loop?.connectionFailed() }
 
+    private val linkEnds = LinkEndNotes()
+    override val linkKind: BackendKind = BackendKind.OpenCode2
+    override val lastLinkEnd: StateFlow<LinkEndReason?> = linkEnds.last
+
+    override fun noteLinkEnd(reason: LinkEndReason) {
+        linkEnds.note(reason)
+    }
+
+    /** One try of the event stream ended: it names itself (owner 2026-12-06). */
+    private fun streamEnded(end: StreamEnd) {
+        val cause = LinkEndReason.causeOf(end.failure, end.error)
+        val at = clock.now().toEpochMilliseconds()
+        noteLinkEnd(LinkEndReason.stream(linkKind, end.stalled, end.tookMs, cause, at))
+    }
+
     override suspend fun sessionStatuses(): Outcome<ImmutableMap<SessionId, SessionStatus>> =
         read("/session/active") { root ->
             val obj = data(root) as? JsonObject ?: return@read null
@@ -2057,6 +2073,14 @@ internal class Oc2Gateway(
             BackgroundWorkResult.Requested
         }
 
+    /**
+     * B-PROTO-179: `POST /session/{id}/compact` in the active location with an empty body (the server picks the
+     * model and steers the compaction in by default). A 2xx means accepted, not finished: the compaction events
+     * make the chat read the conversation again.
+     */
+    override suspend fun compactSession(id: SessionId, model: ModelRef): Outcome<Unit> =
+        json("/session/${sid(id)}/compact", HttpMethod.Post, JsonObject(emptyMap()), locationQuery()).map {}
+
     override suspend fun startManagedShell(
         command: String,
         directory: String,
@@ -2688,7 +2712,7 @@ internal class Oc2Gateway(
                 globalSessionSearch = true,
                 sessionDiff = false,
                 sessionFork = true,
-                sessionCompact = false,
+                sessionCompact = true,
                 persistentPermissionGrants = false,
                 permissionRequests = true,
                 savedPermissionList = true,

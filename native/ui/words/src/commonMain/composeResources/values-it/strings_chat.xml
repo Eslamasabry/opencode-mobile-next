@@ -604,7 +604,8 @@
     <string name="chatStartChangeCount__eq2">%1$d modifiche</string>
     <string name="chatStartLooking">Analisi della cartella…</string>
     <string name="chatStartServerFolder">Cartella del server</string>
-    <string name="chatStartTip">Digita / per i comandi · tieni premuto un messaggio per le sue azioni</string>
+    <string name="chatStartTip"
+    >Digita / per i comandi. Tocca un messaggio per aprirne il menu. Tieni premuto il testo per selezionarlo.</string>
     <string name="chatLoadingConversation">Caricamento della conversazione</string>
     <string name="chatLoadFailedBody">Non si perde nulla. Riprova quando OpenCode risponde.</string>
     <string name="chatSendFailed">Il messaggio non è stato inviato</string>
@@ -866,7 +867,7 @@
     <string name="chatFreeModelNote">Modello gratuito, più lento</string>
     <string name="chatFreeModelAddKey">Aggiungi la tua chiave</string>
     <string name="chatUiCompactConfirmTitle">Accorciare questa conversazione?</string>
-    <string name="chatUiCompactConfirmBody">Accorciare sostituisce i messaggi precedenti con un breve riepilogo per risparmiare spazio. Non è annullabile.</string>
+    <string name="chatUiCompactConfirmBody">Accorcia la cronologia di questa conversazione in un riepilogo, così l'agente può continuare; i tuoi messaggi restano visibili.</string>
     <string name="chatUiCompactConfirmAction">Accorcia conversazione</string>
     <string name="kitTurnReconnecting">Connessione persa. Riconnessione in corso per ricevere il resto di questa risposta.</string>
     <string name="kitTurnLiveSending">Invio</string>

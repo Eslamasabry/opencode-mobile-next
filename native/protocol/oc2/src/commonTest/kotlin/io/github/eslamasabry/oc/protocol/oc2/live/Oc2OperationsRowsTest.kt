@@ -107,6 +107,24 @@ class Oc2OperationsRowsTest {
     }
 
     @Test
+    fun `B-PROTO-179 OpenCode 2 shortens a conversation with one compact request and a refusal fails`() = runTest {
+        assertTrue(Oc2Gateway.Capabilities.sessionCompact, "OpenCode 2 offers Shorten conversation")
+        val session = io.github.eslamasabry.oc.core.common.ids.SessionId("ses_a1")
+        val server = RowServer(location = demo) { json("""{"data":{"id":"inb_1","type":"compaction"}}""") }
+        assertEquals(Outcome.Ok(Unit), server.gateway.compactSession(session, ModelRef("anthropic", "opus-4")))
+        val post = server.seen.single()
+        assertEquals("POST", post.method)
+        assertEquals("/api/session/ses_a1/compact", post.path)
+        assertEquals("/root/projects/demo", post.query["location[directory]"])
+        assertEquals(obj("{}"), post.json, "no model and no delivery: the server steers it by default")
+        server.gateway.close()
+
+        val refused = RowServer(location = demo) { json("""{"error":"nope"}""", HttpStatusCode.InternalServerError) }
+        assertIs<Outcome.Failed>(refused.gateway.compactSession(session, ModelRef("anthropic", "opus-4")))
+        refused.gateway.close()
+    }
+
+    @Test
     fun `B-PROTO-035 git init posts vcs init for git in the active location and 409 counts as done`() = runTest {
         val ok = RowServer(location = demo) { respond("", HttpStatusCode.NoContent) }
         assertEquals(Outcome.Ok(Unit), ok.gateway.initializeGitRepository())

@@ -459,6 +459,15 @@ public class CodexGateway(
 
     override fun reconnectAfterRunCheck(): Unit { transport.connectionFailed() }
 
+    private val linkEnds = io.github.eslamasabry.oc.core.domain.LinkEndNotes()
+    override val linkKind: io.github.eslamasabry.oc.core.model.BackendKind =
+        io.github.eslamasabry.oc.core.model.BackendKind.Codex
+    override val lastLinkEnd: StateFlow<io.github.eslamasabry.oc.core.domain.LinkEndReason?> = linkEnds.last
+
+    override fun noteLinkEnd(reason: io.github.eslamasabry.oc.core.domain.LinkEndReason) {
+        linkEnds.note(reason)
+    }
+
     override suspend fun sessionStatuses(): Outcome<ImmutableMap<SessionId, SessionStatus>> =
         onLane {
             statuses.entries.associate { SessionId(it.key) to it.value }.toImmutableMap()

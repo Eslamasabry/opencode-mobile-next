@@ -87,7 +87,7 @@ public fun TeamSetupScreen(state: TeamSetupUi, actions: TeamSetupActions) {
                     item(key = "why") {
                         val proof = state.proof?.let { proofLine(it) }
                         KitNotice(
-                            whyWords(state.problem, proof != null),
+                            whyWords(state.problem, proof != null, state.needsPhoneRestart),
                             Modifier.testTag("team-setup-why"),
                             notes = listOfNotNull(proof),
                         )
@@ -175,14 +175,10 @@ private fun SetupHeader(state: TeamSetupUi, actions: TeamSetupActions) {
 private fun problemWords(state: TeamSetupUi): Pair<String, String> {
     val problem = state.problem ?: SetupProblem.Engine
     val base =
-        when (problem) {
-            SetupProblem.Unsafe -> Res.string.phoneTeamFailUnsafeTitle to Res.string.phoneTeamFailUnsafeBody
-            SetupProblem.Engine -> Res.string.phoneTeamFailEngineTitle to Res.string.phoneTeamFailEngineBody
-            SetupProblem.StopFailed -> Res.string.phoneTeamFailStopTitle to Res.string.phoneTeamFailStopBody
-            SetupProblem.ServerStart -> Res.string.phoneTeamFailServerTitle to Res.string.phoneTeamFailServerBody
-            SetupProblem.NotReady -> Res.string.phoneTeamFailNotReadyTitle to Res.string.phoneTeamFailNotReadyBody
-            SetupProblem.Declined -> Res.string.phoneTeamFailDeclinedTitle to Res.string.phoneTeamFailDeclinedBody
-            SetupProblem.NoServer -> Res.string.phoneTeamFailNoServerTitle to Res.string.phoneTeamFailNoServerBody
+        if (state.needsPhoneRestart) {
+            stringResource(Res.string.phoneTeamFailEngineTitle) to stringResource(Res.string.phoneTeamFailRestartBody)
+        } else {
+            problemTexts(problem)
         }
     val server =
         if (problem == SetupProblem.Unsafe || problem == SetupProblem.Engine || problem == SetupProblem.StopFailed) {
@@ -198,15 +194,32 @@ private fun problemWords(state: TeamSetupUi): Pair<String, String> {
         }
     val terminals =
         if (state.terminalsClosed && !state.calm) stringResource(Res.string.phoneTeamStateTerminalsClosed) else null
-    val body = listOfNotNull(stringResource(base.second), server, terminals).joinToString(" ")
-    return stringResource(base.first) to body
+    val body = listOfNotNull(base.second, server, terminals).joinToString(" ")
+    return base.first to body
+}
+
+/** The title and first body sentence of each kind of failure. */
+@Composable
+private fun problemTexts(problem: SetupProblem): Pair<String, String> {
+    val (title, body) =
+        when (problem) {
+            SetupProblem.Unsafe -> Res.string.phoneTeamFailUnsafeTitle to Res.string.phoneTeamFailUnsafeBody
+            SetupProblem.Engine -> Res.string.phoneTeamFailEngineTitle to Res.string.phoneTeamFailEngineBody
+            SetupProblem.StopFailed -> Res.string.phoneTeamFailStopTitle to Res.string.phoneTeamFailStopBody
+            SetupProblem.ServerStart -> Res.string.phoneTeamFailServerTitle to Res.string.phoneTeamFailServerBody
+            SetupProblem.NotReady -> Res.string.phoneTeamFailNotReadyTitle to Res.string.phoneTeamFailNotReadyBody
+            SetupProblem.Declined -> Res.string.phoneTeamFailDeclinedTitle to Res.string.phoneTeamFailDeclinedBody
+            SetupProblem.NoServer -> Res.string.phoneTeamFailNoServerTitle to Res.string.phoneTeamFailNoServerBody
+        }
+    return stringResource(title) to stringResource(body)
 }
 
 /** The one sentence under a failure that says why, before the technical code (Dart `phoneTeamDetailsText`). */
 @Composable
-private fun whyWords(problem: SetupProblem?, proofFound: Boolean): String =
+private fun whyWords(problem: SetupProblem?, proofFound: Boolean, needsPhoneRestart: Boolean): String =
     stringResource(
-        if (proofFound) Res.string.phoneTeamWhyUnsafe
+        if (needsPhoneRestart) Res.string.phoneTeamWhyRestart
+        else if (proofFound) Res.string.phoneTeamWhyUnsafe
         else
             when (problem) {
                 SetupProblem.Unsafe -> Res.string.phoneTeamWhyUnsafe

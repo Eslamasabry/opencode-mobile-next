@@ -166,7 +166,8 @@
     <string name="chatStartChangeCount__eq2">%1$d изменения</string>
     <string name="chatStartLooking">Просматриваем папку…</string>
     <string name="chatStartServerFolder">Папка сервера</string>
-    <string name="chatStartTip">Введите /, чтобы вызвать команды · удерживайте сообщение, чтобы увидеть действия</string>
+    <string name="chatStartTip"
+    >Введите / для команд. Нажмите на сообщение, чтобы открыть меню. Нажмите и удерживайте текст для выделения.</string>
     <string name="chatLoadFailedBody">Ничего не потеряно. Повторите, когда OpenCode ответит.</string>
     <string name="chatSendFailed">Сообщение не отправлено</string>
     <string name="chatSendFailedKept">Оно вернулось в поле ввода.</string>
@@ -925,7 +926,7 @@
     <string name="chatFreeModelNote">Бесплатная модель, медленнее</string>
     <string name="chatFreeModelAddKey">Добавить свой ключ</string>
     <string name="chatUiCompactConfirmTitle">Сократить этот чат?</string>
-    <string name="chatUiCompactConfirmBody">При сокращении ранние сообщения заменяются короткой сводкой, чтобы освободить место. Это нельзя отменить.</string>
+    <string name="chatUiCompactConfirmBody">Сокращает историю этого чата до сводки, чтобы агент мог продолжить; ваши сообщения останутся видны.</string>
     <string name="chatUiCompactConfirmAction">Сократить чат</string>
     <string name="kitTurnLiveStop">Остановить ответ</string>
     <string name="chatNoReplyCameBack">Ответа нет</string>

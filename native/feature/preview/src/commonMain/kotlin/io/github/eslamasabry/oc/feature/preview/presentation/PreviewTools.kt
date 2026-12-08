@@ -7,6 +7,9 @@ import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.FeatureId
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
+import io.github.eslamasabry.oc.core.model.PromptAttachment
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
 /** One explicit preview request uses the captured conversation's own durable send path. */
 public enum class PreviewSent {
@@ -19,6 +22,8 @@ public enum class PreviewSent {
 public interface PreviewTools {
     public fun canAsk(ref: ConversationRef): Boolean
 
+    public fun canAttach(ref: ConversationRef): Boolean = false
+
     public fun canReadLogs(ref: ConversationRef?): Boolean
 
     public fun delivery(ref: ConversationRef): PreviewSent = PreviewSent.Now
@@ -27,6 +32,7 @@ public interface PreviewTools {
         ref: ConversationRef,
         text: String,
         allowRestart: Boolean,
+        attachments: ImmutableList<PromptAttachment> = persistentListOf(),
     ): Outcome<PreviewSent>
 
     public suspend fun readLogs(ref: ConversationRef?, port: Int): Outcome<String>
@@ -43,6 +49,7 @@ public class NoPreviewTools : PreviewTools {
         ref: ConversationRef,
         text: String,
         allowRestart: Boolean,
+        attachments: ImmutableList<PromptAttachment>,
     ): Outcome<PreviewSent> = Outcome.Failed(Failure.Unavailable(FeatureId("previewConversation")))
 
     override suspend fun readLogs(ref: ConversationRef?, port: Int): Outcome<String> =

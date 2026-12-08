@@ -153,9 +153,10 @@ public object KitMdSource {
             PictureKind.Inert -> if (p.hasDescription) KitPicture(p.alt) else null
         }
 
+    /** B-CHAT-059: alt words that only repeat the path describe nothing, so the file's name stands instead. */
     private fun label(p: MarkdownPicture): String? =
         when {
-            p.hasDescription -> p.alt
+            p.hasDescription && p.alt != p.path && p.alt != p.target -> p.alt
             p.hasMeaningfulName -> p.fileName
             else -> null
         }

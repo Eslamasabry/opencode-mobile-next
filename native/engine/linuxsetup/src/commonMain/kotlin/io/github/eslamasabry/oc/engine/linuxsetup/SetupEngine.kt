@@ -1,6 +1,7 @@
 package io.github.eslamasabry.oc.engine.linuxsetup
 
 import io.github.eslamasabry.oc.core.security.Redactor
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -21,6 +22,12 @@ public sealed interface SetupInventory {
 
 /** Why [SetupEngine.run] refused before anything ran. */
 public data class SetupRunRefusal(val code: String)
+
+/** Details of a start the runner refused with nothing running: plain words, never the host's own text. */
+private const val START_REFUSED = "The phone setup could not start. Try again."
+
+/** Details when setup.json or the Linux status could not be read before a start. */
+private const val STATUS_UNREADABLE = "The phone could not read the setup's state. Try again."
 
 /**
  * The phone setup engine's portable core (port of ChannelSetupEngine in lib/builtin/setup/setup_engine.dart): starting
@@ -59,63 +66,120 @@ public class SetupEngine(
 
     // ---- start ---------------------------------------------------------------------------------------------------
 
+    /** The run() still going: a second start waits for it instead of handing a second job to the phone. */
+    private var inFlight: CompletableDeferred<Unit>? = null
+
+    /** The app-run steps a page has claimed, by job id: one page runs a job's "Start OpenCode" step. */
+    private val claimedSteps = mutableSetOf<String>()
+
     /**
-     * Starts (or continues) a job for [ids] plus what they depend on. A running job is watched, never restarted.
-     * Unexpected failures publish a failed job whose Details are redacted; they are never thrown at the caller.
+     * Starts (or continues) a job for [ids] plus what they depend on. A running job is watched, never restarted; a
+     * start while another run() is unfinished joins it (one job, one hand-over) and returns when it ends.
+     * Unexpected failures publish a failed job whose Details are plain words; they are never thrown at the caller.
      */
     public suspend fun run(ids: Set<String>, params: Map<String, Map<String, String>> = emptyMap()): SetupRunRefusal? {
-        val read = host.setupStatus()
-        if (read is HostReply.Refused) {
-            failStart(read.code ?: read.message, "setup_status_invalid")
-            return null
-        }
-        val text = (read as HostReply.Ok).value
-        val last = SetupJobRecord.parse(text)
-        if (text != null && last == null) {
-            failStart(null, "setup_status_invalid")
-            return null
-        }
-        if (last == null) {
-            val status = host.status()
-            if (status is HostReply.Refused) {
-                failStart(status.code ?: status.message, "setup_status_invalid")
-                return null
-            }
-        }
-        if (last != null && last.state == "running") {
-            show(last)
-            return null
-        }
-        val effective = effectiveJobParams(params, last)
-        val job =
+        val running = inFlight
+        if (running != null) {
+            running.await()
+        } else {
+            val mine = CompletableDeferred<Unit>()
+            inFlight = mine
             try {
-                expandSelection(components(effective), ids)
-            } catch (error: RuntimeException) {
-                val details = redactor.redact("${error::class.simpleName}: ${error.message}")
-                log { "setup: start failed $details" }
-                failStart(null, details)
-                return null
+                startOrWatch(ids, params)
+            } finally {
+                inFlight = null
+                mine.complete(Unit)
             }
+        }
+        return null
+    }
+
+    /** Claims the app-run step of [jobId] for one page: false when another page already runs it. */
+    public fun claimStep(jobId: String): Boolean = claimedSteps.add(jobId)
+
+    /** Gives a claim back: the page running the step closed before it returned, so another page may run it. */
+    public fun releaseStep(jobId: String) {
+        claimedSteps.remove(jobId)
+    }
+
+    /** Why setup.json or the Linux status could not be read before a start; [code] is the host's code, if any. */
+    private class Unreadable(val code: String?)
+
+    private suspend fun startOrWatch(ids: Set<String>, params: Map<String, Map<String, String>>) {
+        val (last, unreadable) = readLastJob()
+        when {
+            unreadable != null -> failStart(unreadable.code, STATUS_UNREADABLE)
+            last != null && last.state == "running" -> show(last)
+            else -> startJob(ids, effectiveJobParams(params, last))
+        }
+    }
+
+    /** The last job on the phone, and why it could not be read (then nothing may start). */
+    private suspend fun readLastJob(): Pair<SetupJobRecord?, Unreadable?> {
+        val read = host.setupStatus()
+        val text = (read as? HostReply.Ok)?.value
+        val record = SetupJobRecord.parse(text)
+        val unreadable =
+            when {
+                read is HostReply.Refused -> Unreadable(read.code ?: read.message)
+                text != null && record == null -> Unreadable(null)
+                record == null -> (host.status() as? HostReply.Refused)?.let { Unreadable(it.code ?: it.message) }
+                else -> null
+            }
+        return record to unreadable
+    }
+
+    private suspend fun startJob(ids: Set<String>, effective: Map<String, Map<String, String>>) {
+        val job = selection(effective, ids) ?: return
         jobComponents = job
         val jobId = "setup-${clock.now().toEpochMilliseconds()}"
         resetFloors(jobId)
         emitLocal(jobId, job.associate { it.id to ComponentProgress(it.id, ComponentState.Checking) })
         val checks = check(job, requireComplete = false) ?: emptyMap()
-        val after =
-            job.associate { component ->
-                val check = checks[component.id]
-                component.id to
-                    if (check?.ok == true) {
-                        ComponentProgress(component.id, ComponentState.Skipped, version = check.version)
-                    } else {
-                        ComponentProgress(component.id, ComponentState.Pending)
-                    }
-            }
-        emitLocal(jobId, after)
+        emitLocal(jobId, afterChecks(job, checks))
         val specs = planSetupJob(components(effective), ids, checks, effective, wrapper, titles).specs
-        val handed = host.startSetup(jobId, specs, effective, texts)
-        if (handed is HostReply.Refused) failStart(handed.code, redactor.redact(handed.message))
-        return null
+        handOver(jobId, specs, effective)
+    }
+
+    /** The job for [ids]; null (and a failed start) when the registry could not be expanded. */
+    private fun selection(effective: Map<String, Map<String, String>>, ids: Set<String>): List<SetupComponent>? =
+        try {
+            expandSelection(components(effective), ids)
+        } catch (error: RuntimeException) {
+            val details = redactor.redact("${error::class.simpleName}: ${error.message}")
+            log { "setup: start failed $details" }
+            failStart(null, START_REFUSED)
+            null
+        }
+
+    private fun afterChecks(job: List<SetupComponent>, checks: Map<String, SetupCheckResult>) =
+        job.associate { component ->
+            val check = checks[component.id]
+            component.id to
+                if (check?.ok == true) {
+                    ComponentProgress(component.id, ComponentState.Skipped, version = check.version)
+                } else {
+                    ComponentProgress(component.id, ComponentState.Pending)
+                }
+        }
+
+    /**
+     * Hands the job to the runner. The runner takes one job at a time: when it refused because a job is already
+     * running (another start got there first), that job is shown as running, never as failed.
+     */
+    private suspend fun handOver(
+        jobId: String,
+        specs: List<SetupRunnerSpec>,
+        effective: Map<String, Map<String, String>>,
+    ) {
+        val handed = host.startSetup(jobId, specs, effective, texts) as? HostReply.Refused ?: return
+        val now = SetupJobRecord.parse((host.setupStatus() as? HostReply.Ok)?.value)
+        if (now != null && now.state == "running") {
+            show(now)
+        } else {
+            log { "setup: start refused ${redactor.redact(handed.message)}" }
+            failStart(handed.code, START_REFUSED)
+        }
     }
 
     private fun failStart(code: String?, details: String) {
@@ -184,16 +248,24 @@ public class SetupEngine(
 
     // ---- restore ----------------------------------------------------------------------------------------------------
 
-    /** Reads the persisted job (after an app restart) into [progress]. A job gone from disk is no longer shown. */
+    /**
+     * Reads the persisted job (after an app restart) into [progress]. A job gone from disk is no longer shown. While a
+     * run() is unfinished it owns [progress], so nothing changes (checked again after the read, which suspends).
+     */
     public suspend fun restore() {
+        if (inFlight != null) return
         val read = host.setupStatus() as? HostReply.Ok ?: return
-        val record = SetupJobRecord.parse(read.value)
-        if (record == null) {
+        if (inFlight == null) showRead(read.value)
+    }
+
+    private fun showRead(text: String?) {
+        val record = SetupJobRecord.parse(text)
+        if (record != null) {
+            show(record)
+        } else {
             val held = state.value.state
             if (held != SetupState.Idle && held != SetupState.Running) publish(SetupProgress.Idle)
-            return
         }
-        show(record)
     }
 
     private fun show(record: SetupJobRecord) {

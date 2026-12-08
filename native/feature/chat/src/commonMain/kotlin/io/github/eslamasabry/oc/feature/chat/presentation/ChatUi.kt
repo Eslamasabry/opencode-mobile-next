@@ -1,6 +1,7 @@
 package io.github.eslamasabry.oc.feature.chat.presentation
 
 import io.github.eslamasabry.oc.core.common.Failure
+import io.github.eslamasabry.oc.core.common.MediaProblem
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.engine.transcript.state.TranscriptRow
 import io.github.eslamasabry.oc.feature.chat.world.PendingSend
@@ -181,6 +182,8 @@ public data class ChatStatusUi(
     /** A stale model replaced before sending: its old and replacement display names. */
     val oldModel: String? = null,
     val newModel: String? = null,
+    /** Why the link last ended or a read on it failed; the connection details show it under Details. */
+    val linkEnd: io.github.eslamasabry.oc.core.domain.LinkEndReason? = null,
 )
 
 /** A receipt check is only a read. Its timestamp is intentionally not persisted. */
@@ -430,11 +433,62 @@ public class PictureUi(
     public val id: Long,
     public val name: String,
     public val bytes: ByteArray?,
-    public val failed: Boolean,
+    /** Set once a read ended without the picture; null while it reads or once read. */
+    public val failure: PictureFailure?,
     /** S24-CHAT story 3: every server picture of the conversation, to swipe between; [index] is this one. */
     public val gallery: List<GalleryPicture> = emptyList(),
     public val index: Int = 0,
-)
+) {
+    public val failed: Boolean get() = failure != null
+
+    /** B-CHAT-059: why it could not be read; null while it reads, once read, or when the connection failed. */
+    public val problem: PictureProblem? get() = failure?.problem
+}
+
+/** A picture read that ended without the picture; [problem] is null when the connection failed. */
+public class PictureFailure(public val problem: PictureProblem?)
+
+/** B-CHAT-059: why a picture could not be read, in the file's own terms. A lost connection is none of these. */
+public enum class PictureProblem {
+    /** Moved or deleted. */
+    Missing,
+
+    /** The server, the phone or the app's own rules would not let it be read. */
+    Denied,
+
+    /** Anything else (too big, not a picture the viewer reads). */
+    Other;
+
+    public companion object {
+        /** The problem a failed read names; null for a network failure, which keeps the connection words. */
+        public fun of(failure: Failure): PictureProblem? =
+            when (failure) {
+                is Failure.Network -> null
+                is Failure.NotFound -> Missing
+                is Failure.Media -> ofMedia(failure.problem)
+                is Failure.Rejected -> ofStatus(failure.status)
+                else -> Other
+            }
+
+        private fun ofMedia(problem: MediaProblem): PictureProblem =
+            when (problem) {
+                MediaProblem.FileMissing -> Missing
+                MediaProblem.FileDenied -> Denied
+                else -> Other
+            }
+
+        private fun ofStatus(status: Int?): PictureProblem =
+            when (status) {
+                HTTP_NOT_FOUND, HTTP_GONE -> Missing
+                HTTP_FORBIDDEN -> Denied
+                else -> Other
+            }
+    }
+}
+
+private const val HTTP_FORBIDDEN = 403
+private const val HTTP_NOT_FOUND = 404
+private const val HTTP_GONE = 410
 
 /**
  * One message's words in a sheet where any part of them can be selected (Flutter's selectable
@@ -704,6 +758,9 @@ public interface ChatActions {
 
     /** A server image thumbnail uses the same bounded, identity-fenced read as the viewer. */
     public suspend fun readPicture(path: String): ByteArray? = null
+
+    /** B-CHAT-059: why the last [readPicture] of [path] failed; null when it did not, or the connection did. */
+    public fun pictureProblem(path: String): PictureProblem? = null
 
     /** The profile that owns [readPicture]'s pictures: the kit keeps their thumbnails under it. Null: memory only. */
     public val pictureScope: String?

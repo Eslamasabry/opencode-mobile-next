@@ -13,6 +13,9 @@ kotlin {
         implementation(project(":core:domain"))
         api(project(":core:data")) // DeliveryStorage exposes the adopted store and writer lanes
     }
+    sourceSets.commonTest.dependencies {
+        implementation(project(":core:net")) // LinkEndLogTest drives the event stream loop
+    }
     sourceSets.getByName("desktopTest").dependencies {
         implementation(kotlin("test-junit"))
     }

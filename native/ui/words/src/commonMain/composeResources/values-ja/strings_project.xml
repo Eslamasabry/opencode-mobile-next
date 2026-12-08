@@ -933,4 +933,8 @@
     <string name="agentIsolatedCancel">待機を停止</string>
     <string name="agentElsewhereCounts">待機中%1$d · 実行中%2$d · 失敗%3$d</string>
     <string name="agentElsewhereStale">更新を待機中</string>
+    <string name="devPreviewDraw">このページに描く</string>
+    <string name="devPreviewDrawAttached">印を付けた画像がメッセージと一緒に送信されます</string>
+    <string name="devPreviewDrawRemove">画像を削除</string>
+    <string name="devPreviewDrawFailed">ページの画像を撮影できませんでした。もう一度お試しください。</string>
 </resources>

@@ -43,6 +43,23 @@ public class StreamInputs(
     public val reconnectAllowed: StateFlow<Boolean> = MutableStateFlow(true),
     /** Battery Saver is on: a background-watching loop retries at the slow pace at once. */
     public val batterySaver: StateFlow<Boolean> = MutableStateFlow(false),
+    /**
+     * Hears once per try that failed, stalled or was closed by the server (never a retry, network change, hiding or a
+     * [EventStreamLoop.connectionFailed] asked by the app, which its asker reports); it changes nothing the loop does.
+     */
+    public val onEnd: (StreamEnd) -> Unit = {},
+)
+
+/**
+ * How one try of the stream ended, for the owner's log only (the loop never acts on it): [stalled] = no byte for the
+ * stall limit; [failure] = the try was refused or could not connect; [error] = the read failed; none = the server
+ * closed the body. [tookMs] runs from the try's start to its end.
+ */
+public class StreamEnd(
+    public val stalled: Boolean,
+    public val tookMs: Long,
+    public val failure: Failure? = null,
+    public val error: Throwable? = null,
 )
 
 /**
@@ -81,7 +98,7 @@ public class StreamInputs(
  * A body that ends cleanly flushes its trailing frame; a body that fails or stalls discards the partial frame.
  * The resume cursor ([ResumeMode.LastEventId]) moves only after the collector has taken the frame: a frame whose
  * hand-over was cancelled (network change, [retryNow]) is asked for again on the next try (review w1-core-net MAJOR 9).
- * One collector at a time.
+ * One collector at a time. [StreamInputs.onEnd] hears how each try ended, for the owner's log.
  */
 public class EventStreamLoop(
     private val connector: SseConnector,
@@ -118,7 +135,11 @@ public class EventStreamLoop(
     /** Cold: collecting runs the loop; cancelling the collector cancels the request and stops it. */
     public fun signals(): Flow<StreamSignal> = channelFlow { run() }.buffer(Channel.RENDEZVOUS)
 
-    private enum class End { Clean, Failed, Stalled, RetryNow, NetworkChanged, Idle }
+    /** [Asked]: [connectionFailed] closed the stream; it backs off as [Failed] does, but its asker reports it. */
+    private enum class End { Clean, Failed, Stalled, RetryNow, NetworkChanged, Idle, Asked }
+
+    /** The exception of the last failed read, for [StreamInputs.onEnd]; only the loop's collector touches it. */
+    private var readError: Throwable? = null
 
     private enum class Wake { Timer, RetryNow, NetworkChanged, Visible, Idle, Disallowed }
 
@@ -153,6 +174,7 @@ public class EventStreamLoop(
             val networkAtStart = gate.currentNetworkId()
             var connectedAt: Long? = null
             var end: End? = null
+            val startedAt = now()
             val result = connector.connect(lastEventId.takeIf { resume == ResumeMode.LastEventId }) { body ->
                 generation += 1
                 val gen = generation
@@ -163,6 +185,7 @@ public class EventStreamLoop(
                 end = readUntilEnd(body, gen, networkAtStart) { id -> lastEventId = id }
             }
             if (result is SseConnectResult.Failed) mutableLastFailure.value = result.failure
+            reportEnd(result, end, now() - startedAt)
             if (result is SseConnectResult.Failed && result.stop) {
                 send(StreamSignal.Status(StreamStatus.Stopped(result.failure)))
                 // Not drained first: a retryNow sent while the refused request was in flight (a password saved
@@ -203,6 +226,20 @@ public class EventStreamLoop(
                 }
             }
         }
+    }
+
+    /** Tells [StreamInputs.onEnd] how this try ended: refused, failed, stalled or closed by the server. */
+    private fun reportEnd(result: SseConnectResult, end: End?, tookMs: Long) {
+        val report =
+            when {
+                result is SseConnectResult.Failed -> StreamEnd(stalled = false, tookMs, failure = result.failure)
+                end == End.Stalled -> StreamEnd(stalled = true, tookMs)
+                end == End.Failed -> StreamEnd(stalled = false, tookMs, error = readError)
+                end == End.Clean -> StreamEnd(stalled = false, tookMs)
+                else -> null
+            }
+        readError = null
+        report?.let(inputs.onEnd)
     }
 
     /** N4-D21: no scheduled try. Returns the attempt count for the next try: one by [retryNow], or all when allowed. */
@@ -265,7 +302,7 @@ public class EventStreamLoop(
         val reader = async { pump(body, generation, onId) }
         val interrupts = buildList {
             add(async { retry.receive(); End.RetryNow })
-            add(async { failed.receive(); End.Failed })
+            add(async { failed.receive(); End.Asked })
             add(async { visibility.first { it == Visibility.HiddenIdle }; End.Idle }) // PB-53: 0 open streams
             if (gated) add(async { awaitAllowedNetworkChange(networkAtStart); End.NetworkChanged })
         }
@@ -286,7 +323,9 @@ public class EventStreamLoop(
                     withTimeoutOrNull(policy.stallTimeoutMs) { body.read(buffer) }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Throwable) {
+                } catch (expected: Throwable) {
+                    // a dropped body is expected; its class and message go into the owner's log line, cleaned there
+                    readError = expected
                     parser.discardPartial() // a frame cut mid-write is discarded
                     return End.Failed
                 }

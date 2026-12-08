@@ -560,7 +560,7 @@
     <string name="chatStartChangeCount__eq2">%1$d thay đổi</string>
     <string name="chatStartLooking">Đang xem thư mục…</string>
     <string name="chatStartServerFolder">Thư mục máy chủ</string>
-    <string name="chatStartTip">Gõ / để dùng lệnh · nhấn giữ một tin nhắn để xem thao tác</string>
+    <string name="chatStartTip">Gõ / để dùng lệnh. Chạm vào tin nhắn để mở menu. Nhấn giữ văn bản để chọn.</string>
     <string name="chatLoadingConversation">Đang tải cuộc trò chuyện</string>
     <string name="chatLoadFailedBody">Không mất gì cả. Hãy thử lại khi OpenCode phản hồi.</string>
     <string name="chatSendFailed">Tin nhắn của bạn chưa được gửi</string>
@@ -784,7 +784,7 @@
     <string name="chatFreeModelNote">Mô hình miễn phí, chậm hơn</string>
     <string name="chatFreeModelAddKey">Thêm khóa của bạn</string>
     <string name="chatUiCompactConfirmTitle">Rút gọn cuộc trò chuyện này?</string>
-    <string name="chatUiCompactConfirmBody">Rút gọn sẽ thay các tin nhắn trước đó bằng một bản tóm tắt ngắn để tiết kiệm chỗ. Không thể hoàn tác.</string>
+    <string name="chatUiCompactConfirmBody">Rút gọn lịch sử cuộc trò chuyện này thành một bản tóm tắt để tác nhân có thể tiếp tục; tin nhắn của bạn vẫn hiển thị.</string>
     <string name="chatUiCompactConfirmAction">Rút gọn cuộc trò chuyện</string>
     <string name="kitTurnReconnecting">Mất kết nối. Đang kết nối lại để nhận phần còn lại của phản hồi.</string>
     <string name="kitTurnLiveSending">Đang gửi</string>

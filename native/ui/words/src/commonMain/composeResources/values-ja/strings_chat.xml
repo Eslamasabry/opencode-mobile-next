@@ -149,7 +149,7 @@
     <string name="chatStartChangeCount__eq2">%1$d件の変更</string>
     <string name="chatStartLooking">フォルダを確認しています…</string>
     <string name="chatStartServerFolder">サーバーのフォルダ</string>
-    <string name="chatStartTip">/ を入力するとコマンド · メッセージを長押しすると操作</string>
+    <string name="chatStartTip">コマンドは / を入力。メッセージはタップでメニューを開き、テキストは長押しで選択できます。</string>
     <string name="chatLoadFailedBody">失われたものはありません。OpenCodeが応答したら、もう一度お試しください。</string>
     <string name="chatSendFailed">メッセージを送信できませんでした</string>
     <string name="chatSendFailedKept">入力欄に戻してあります。</string>
@@ -911,7 +911,7 @@
     <string name="chatFreeModelNote">無料モデル（低速）</string>
     <string name="chatFreeModelAddKey">キーを追加</string>
     <string name="chatUiCompactConfirmTitle">この会話を短縮しますか？</string>
-    <string name="chatUiCompactConfirmBody">短縮すると、以前のメッセージが短い要約に置き換わって容量を節約できます。元に戻すことはできません。</string>
+    <string name="chatUiCompactConfirmBody">この会話の履歴を要約に短縮して、エージェントが作業を続けられるようにします。送ったメッセージは表示されたままです。</string>
     <string name="chatUiCompactConfirmAction">会話を短縮</string>
     <string name="kitTurnLiveStop">返信を停止</string>
     <string name="chatNoReplyCameBack">返信がありませんでした</string>

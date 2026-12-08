@@ -653,7 +653,15 @@ public class FileDiffPresenter(
         if (anchor == null || text.isNullOrBlank()) return
         val raw =
             state.value.diff
-                ?.let { CommentLines.range(CommentResolve.diffFile(it), anchor.side, anchor.start, anchor.end) }
+                ?.let { diff ->
+                    val whole = CommentResolve.diffFile(diff)
+                    val fromHunk =
+                        anchor.hunk
+                            ?.let { ReviewHunks.split(whole).getOrNull(it)?.file }
+                            ?.let { CommentLines.range(it, anchor.side, anchor.start, anchor.end) }
+                            ?.takeIf { it.isNotEmpty() }
+                    fromHunk ?: CommentLines.range(whole, anchor.side, anchor.start, anchor.end)
+                }
                 .orEmpty()
         r.book.add(anchor, text, raw)
     }

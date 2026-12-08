@@ -12,6 +12,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -32,8 +33,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * server and connects.
  *
  * Confined to one serial lane: every call and [scope] must run on the same serial dispatcher. A
- * second [run] while one is starting returns at once (Flutter's `_starting`), and [cancel] never
- * waits for a start that is still checking.
+ * second [run] while one is starting joins it (waits for it; one job is handed over), and [cancel]
+ * never waits for a start that is still checking.
  *
  * Not ported here: the process budget wait (`:engine:runtime` budget owns it; the binding admits
  * before calling [run]).
@@ -83,6 +84,9 @@ public class SetupEngine(
     private val floors = mutableMapOf<String, Double>()
     private var floorsJob: String? = null
     private var starting = false
+
+    /** The run() still going: a second start waits for it instead of returning at once or starting another job. */
+    private var inFlight: CompletableDeferred<Unit>? = null
     private var startingJobId: String? = null
     private var cancelRequested = false
     private var localFirstSetup = false
@@ -146,47 +150,66 @@ public class SetupEngine(
         ids: Set<String>,
         params: Map<String, Map<String, String>> = emptyMap(),
     ) {
-        if (starting) return
-        starting = true
-        cancelRequested = false
-        try {
-            val last =
-                when (val read = read()) {
-                    is Outcome.Failed -> {
-                        failStart(readError(read.failure))
-                        return
-                    }
-                    is Outcome.Ok -> read.value
+        val running = inFlight
+        if (running != null) {
+            // A second start joins the first: it waits for it, and leaves its Stop request alone.
+            running.await()
+        } else {
+            val mine = CompletableDeferred<Unit>()
+            inFlight = mine
+            starting = true
+            cancelRequested = false
+            try {
+                startOrWatch(ids, params)
+            } finally {
+                starting = false
+                startingJobId = null
+                inFlight = null
+                mine.complete(Unit)
+            }
+        }
+    }
+
+    private suspend fun startOrWatch(ids: Set<String>, params: Map<String, Map<String, String>>) {
+        when (val read = readBeforeStart()) {
+            is Outcome.Failed -> failStart(readError(read.failure))
+            is Outcome.Ok -> {
+                val last = read.value
+                if (last != null && last.state == "running") {
+                    // Already running (the app came back to it): watch, do not restart.
+                    show(last)
+                    ensurePolling()
+                } else {
+                    startValid(ids, params, last)
                 }
-            if (last == null) {
-                // An unreadable host must never be mistaken for a fresh setup.
-                val status =
-                    withTimeoutOrNull(readTimeout) { guarded { host.linuxInstalled() } }
-                        ?: Failure.TimedOut().failed()
-                if (status is Outcome.Failed) {
-                    failStart(readError(status.failure))
-                    return
-                }
             }
-            if (last != null && last.state == "running") {
-                // Already running (the app came back to it): watch, do not restart.
-                show(last)
-                ensurePolling()
-                return
+        }
+    }
+
+    /** setup.json and, with no job on it, whether Linux answers: an unreadable host is never a fresh setup. */
+    private suspend fun readBeforeStart(): Outcome<SetupJobRecord?> {
+        val read = read()
+        if (read !is Outcome.Ok || read.value != null) return read
+        val status =
+            withTimeoutOrNull(readTimeout) { guarded { host.linuxInstalled() } } ?: Failure.TimedOut().failed()
+        return if (status is Outcome.Failed) status else read
+    }
+
+    private suspend fun startValid(
+        ids: Set<String>,
+        params: Map<String, Map<String, String>>,
+        last: SetupJobRecord?,
+    ) {
+        val effective =
+            if (SetupPlanning.validParams(params, redact, allowLegacy = true)) {
+                SetupPlanning.effectiveJobParams(params, last)
+            } else {
+                null
             }
-            if (!SetupPlanning.validParams(params, redact, allowLegacy = true)) {
-                failStart(SetupError.HostRefused)
-                return
-            }
-            val effective = SetupPlanning.effectiveJobParams(params, last)
-            if (!SetupPlanning.validParams(effective, redact)) {
-                failStart(SetupError.HostRefused)
-                return
-            }
+        if (effective != null && SetupPlanning.validParams(effective, redact)) {
             start(ids, effective)
-        } finally {
-            starting = false
-            startingJobId = null
+        } else {
+            failStart(SetupError.HostRefused)
         }
     }
 
@@ -332,14 +355,9 @@ public class SetupEngine(
             )
         val handed = guarded { host.startSetup(SetupJobStart(jobId, specs, params, texts)) }
         if (handed is Outcome.Failed) {
-            val error =
-                when {
-                    SetupPlanning.isOwnershipFailure(handed.failure) -> SetupError.OwnershipUnknown
-                    (handed.failure as? Failure.Runtime)?.problem ==
-                        RuntimeProblem.SetupPersistence -> SetupError.PersistenceFailure
-                    else -> SetupError.HostRefused
-                }
-            emitLocal(jobId, afterChecks(job, checks), job, SetupState.Failed, error)
+            if (!joinedRunning(handed.failure)) {
+                emitLocal(jobId, afterChecks(job, checks), job, SetupState.Failed, startError(handed.failure))
+            }
             return
         }
         handedOver = jobId
@@ -350,6 +368,36 @@ public class SetupEngine(
         } finally {
             ensurePolling()
         }
+    }
+
+    private fun startError(failure: Failure): SetupError =
+        when {
+            SetupPlanning.isOwnershipFailure(failure) -> SetupError.OwnershipUnknown
+            (failure as? Failure.Runtime)?.problem == RuntimeProblem.SetupPersistence -> SetupError.PersistenceFailure
+            else -> SetupError.HostRefused
+        }
+
+    /**
+     * The runner takes one job at a time: when it refused the hand-over and setup.json now holds a running job
+     * (another start got there first), that job is shown and followed, never failed. An ownership failure stays a
+     * failure. True when the start joined a running job.
+     */
+    private suspend fun joinedRunning(failure: Failure): Boolean {
+        val running =
+            if (SetupPlanning.isOwnershipFailure(failure)) {
+                null
+            } else {
+                (read() as? Outcome.Ok)?.value?.takeIf { it.state == "running" }
+            }
+        if (running != null) {
+            startingJobId = null
+            handedOver = running.jobId
+            show(running)
+            // A cancel that came while the job was being handed over.
+            if (cancelRequested) guarded { host.cancelSetup() }
+            ensurePolling()
+        }
+        return running != null
     }
 
     /** Ends a start that broke before the runner had the job as a failed job. */

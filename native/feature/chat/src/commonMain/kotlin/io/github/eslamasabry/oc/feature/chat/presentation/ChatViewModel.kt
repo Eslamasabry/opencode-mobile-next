@@ -418,6 +418,8 @@ public class ChatViewModel(
 
     override suspend fun readPicture(path: String): ByteArray? = presenter.readPicture(path)
 
+    override fun pictureProblem(path: String): PictureProblem? = presenter.pictureProblem(path)
+
     override val pictureScope: String get() = presenter.pictureScope
 
     override fun openPicture(path: String, name: String): Unit = presenter.openPicture(path, name)

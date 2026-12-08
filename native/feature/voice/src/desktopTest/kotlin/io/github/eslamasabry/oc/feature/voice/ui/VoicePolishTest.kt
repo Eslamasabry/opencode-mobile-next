@@ -121,7 +121,7 @@ class VoicePolishTest {
         runComposeUiTest {
             show(state, presenter)
             onAllNodesWithText("Holding the mic never sends by itself", substring = true).assertCountEquals(0)
-            for (words in listOf("Sends after a short pause", "More natural and works offline")) {
+            for (words in listOf("Stops after a pause", "More natural and works offline")) {
                 val lines = onNode(hasText(words, substring = true), useUnmergedTree = true).fetchSemanticsNode().layout().lineCount
                 assertTrue(lines <= 2, "\"$words…\" takes $lines lines")
             }

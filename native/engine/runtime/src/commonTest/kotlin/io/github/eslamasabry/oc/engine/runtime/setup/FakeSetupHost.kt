@@ -2,6 +2,7 @@ package io.github.eslamasabry.oc.engine.runtime.setup
 
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
+import io.github.eslamasabry.oc.core.common.RuntimeProblem
 import io.github.eslamasabry.oc.core.common.failed
 import io.github.eslamasabry.oc.core.common.ok
 import kotlinx.coroutines.CompletableDeferred
@@ -33,6 +34,9 @@ class FakeSetupHost(var installed: Boolean = true) : SetupJobHost {
     var checkError: Failure? = null
     var agentCheckError: Failure? = null
     var startError: Failure? = null
+
+    /** When set, startSetup finds a job of this id already running: it is written to setup.json and the start fails. */
+    var startFindsRunning: String? = null
 
     var job: MutableMap<String, Any?>? = null
     val started = mutableListOf<SetupJobStart>()
@@ -80,7 +84,8 @@ class FakeSetupHost(var installed: Boolean = true) : SetupJobHost {
     }
 
     override suspend fun startSetup(job: SetupJobStart): Outcome<Unit> {
-        startError?.let { return it.failed() }
+        val refused = startError ?: startFindsRunning?.let(::writeRunning)
+        if (refused != null) return refused.failed()
         started += job
         this.job = mutableMapOf(
             "jobId" to job.jobId,
@@ -102,6 +107,18 @@ class FakeSetupHost(var installed: Boolean = true) : SetupJobHost {
             "params" to job.params,
         )
         return Unit.ok()
+    }
+
+    /** setup.json now holds a running job [id] that another start handed over: the runner refuses a second one. */
+    private fun writeRunning(id: String): Failure {
+        job = mutableMapOf(
+            "jobId" to id,
+            "state" to "running",
+            "current" to "python",
+            "order" to listOf("python"),
+            "components" to mutableMapOf("python" to mutableMapOf<String, Any?>("state" to "running")),
+        )
+        return Failure.Runtime(RuntimeProblem.Generic)
     }
 
     override suspend fun cancelSetup(): Outcome<Unit> {
