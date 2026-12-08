@@ -911,7 +911,7 @@
     <string name="chatFreeModelNote">無料モデル（低速）</string>
     <string name="chatFreeModelAddKey">キーを追加</string>
     <string name="chatUiCompactConfirmTitle">この会話を短縮しますか？</string>
-    <string name="chatUiCompactConfirmBody">この会話の履歴を要約に短縮して、エージェントが作業を続けられるようにします。あなたのメッセージは表示されたままです。</string>
+    <string name="chatUiCompactConfirmBody">この会話の履歴を要約に短縮して、エージェントが作業を続けられるようにします。送ったメッセージは表示されたままです。</string>
     <string name="chatUiCompactConfirmAction">会話を短縮</string>
     <string name="kitTurnLiveStop">返信を停止</string>
     <string name="chatNoReplyCameBack">返信がありませんでした</string>
