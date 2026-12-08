@@ -1596,4 +1596,6 @@
     <string name="chatActivityVerbUpdatedPlan">حدّث الخطة</string>
     <string name="chatActivityVerbUsed">استخدم</string>
     <string name="chatActivityFailedExit">فشل، رمز الخروج %1$s</string>
+    <string name="chatActivityHandedTo">سلّم «%1$s» إلى %2$s</string>
+    <string name="chatActivityHandedToHelper">سلّم «%1$s» إلى مساعد</string>
 </resources>

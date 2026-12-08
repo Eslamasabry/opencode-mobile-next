@@ -1279,4 +1279,6 @@
     <string name="chatActivityVerbUpdatedPlan">計画を更新</string>
     <string name="chatActivityVerbUsed">使用</string>
     <string name="chatActivityFailedExit">失敗（終了コード%1$s）</string>
+    <string name="chatActivityHandedTo">「%1$s」を%2$sに依頼</string>
+    <string name="chatActivityHandedToHelper">「%1$s」をヘルパーに依頼</string>
 </resources>

@@ -36,7 +36,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -65,7 +64,9 @@ public data class KitActivityHeading(override val key: String, val text: String?
 /**
  * One step: [actor] (strong) [verb] (quiet), then [subject] or [chip], [time] at the end. [lane] 0 is the main line;
  * [opensLane] branches a helper's lane out of it; [closesLanes] join back here: into this row's dot when it sits on the
- * main line, else from this row's dot down to the main line. [failed] turns the dot to the failure tone.
+ * main line, else from this row's dot down to the main line. [failed] turns the dot to the failure tone; [failure]
+ * words a failure chip after [chip] ("checkout ran [./gradlew test] [Failed]"). [strong] is a name inside [verb] drawn
+ * in the actor's strong weight ("handed “Set up the plans” to **checkout**").
  */
 @Immutable
 public data class KitActivityEvent(
@@ -79,6 +80,8 @@ public data class KitActivityEvent(
     val opensLane: Int? = null,
     val closesLanes: Set<Int> = emptySet(),
     val failed: Boolean = false,
+    val failure: String? = null,
+    val strong: String? = null,
 ) : KitActivityItem
 
 /** A helper's words on its lane, folded to two lines. */
@@ -141,6 +144,8 @@ private const val LINE_START = 7f
 private const val LANE_STEP = 11f
 private const val GUTTER = 36
 private const val LINE_HEIGHT = 1.4f
+private const val FSI = 0x2068
+private const val PDI = 0x2069
 private const val DOT_RADIUS = 3.5f
 private const val STROKE = 1.5f
 private const val LANE_ALPHA = 0.85f
@@ -270,7 +275,6 @@ private fun Header(title: String, subtitle: String?, count: String) {
                     role = TypeRole.Secondary,
                     tone = TextTone.Secondary,
                     kind = KitTextKind.Frame,
-                    maxLines = 1,
                     ownDirection = true,
                 )
             }
@@ -308,14 +312,15 @@ private fun EventWords(event: KitActivityEvent, anchor: Modifier) {
     val strong = type.style(TypeRole.RowTitle).fontWeight
 
     // First-strong isolate ... pop directional isolate: the words take their own direction inside the sentence.
-    fun isolated(words: String): String = "⁨$words⁩"
+    fun isolated(words: String): String = "${Char(FSI)}$words${Char(PDI)}"
     // One sentence: the actor strong, the verb and its subject quiet; it wraps as words, never cut.
     val sentence =
-        remember(event.actor, event.verb, event.subject, colors, strong) {
+        remember(event, colors, strong) {
             buildAnnotatedString {
                 // A name or a subject in another script keeps its own direction (isolated), so a Latin command in
                 // an Arabic sentence is not scrambled.
-                withStyle(SpanStyle(color = colors.text1, fontWeight = strong)) { append(isolated(event.actor)) }
+                val name = SpanStyle(color = colors.text1, fontWeight = strong)
+                withStyle(name) { append(isolated(event.actor)) }
                 withStyle(SpanStyle(color = colors.text2)) {
                     append(" ")
                     append(event.verb)
@@ -324,6 +329,10 @@ private fun EventWords(event: KitActivityEvent, anchor: Modifier) {
                         append(isolated(it))
                     }
                 }
+                // A helper named inside the verb reads in the same strong weight as the actor.
+                val named = event.strong.orEmpty()
+                val at = if (named.isEmpty()) -1 else toAnnotatedString().text.lastIndexOf(named)
+                if (at >= 0) addStyle(name, at, at + named.length)
             }
         }
     val body = type.style(TypeRole.Body)
@@ -343,6 +352,7 @@ private fun EventWords(event: KitActivityEvent, anchor: Modifier) {
             // It reads in the app's direction, as the row does.
             BasicText(sentence, style = body)
             event.chip?.let { Chip(it) }
+            event.failure?.let { Chip(KitActivityChip.Failure(it)) }
         }
         event.time?.let {
             Spacer(Modifier.width(Space.S2.dp))
@@ -391,21 +401,16 @@ private fun Chip(chip: KitActivityChip) {
     val fill = if (failure) colors.attentionSurface else colors.hairline
     val type = LocalKitTypography.current
 
-    // A long name or command stays on one line and gives way in the middle, so both of its ends still read.
+    // A long name or command is never cut (the owner's rule): it wraps inside its one chip, whole.
     @Composable
     fun ChipWords(text: String, role: TypeRole) {
-        BasicText(
-            text,
-            style = type.style(role).copy(color = colors.text1),
-            maxLines = 1,
-            overflow = TextOverflow.MiddleEllipsis,
-        )
+        BasicText(text, style = type.style(role).copy(color = colors.text1))
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S1.dp)) {
         // A path or a command reads left to right in every language.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
-                // The chip gives way (its name shortens in the middle); the counts after it never do.
+                // The chip gives way (its words wrap inside it); the counts after it keep their one line.
                 Modifier.weight(1f, fill = false).testTag("kit-activity-chip").background(fill, shape)
                     .padding(horizontal = Space.S2.dp, vertical = Space.S1.dp / 2),
                 verticalAlignment = Alignment.CenterVertically,

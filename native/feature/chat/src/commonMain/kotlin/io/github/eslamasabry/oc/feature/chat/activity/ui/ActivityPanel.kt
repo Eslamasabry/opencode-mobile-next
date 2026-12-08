@@ -23,6 +23,8 @@ import io.github.eslamasabry.oc.ui.kitchat.activity.KitActivityTimeline
 import io.github.eslamasabry.oc.ui.words.res.Res
 import io.github.eslamasabry.oc.ui.words.res.chatActivityEventCount
 import io.github.eslamasabry.oc.ui.words.res.chatActivityFailedExit
+import io.github.eslamasabry.oc.ui.words.res.chatActivityHandedTo
+import io.github.eslamasabry.oc.ui.words.res.chatActivityHandedToHelper
 import io.github.eslamasabry.oc.ui.words.res.chatActivityHelper
 import io.github.eslamasabry.oc.ui.words.res.chatActivityTitle
 import io.github.eslamasabry.oc.ui.words.res.chatActivityVerbEdited
@@ -93,23 +95,61 @@ private fun kitItem(row: ActivityRow, nowMs: Long): KitActivityItem =
     when (row) {
         is ActivityRow.Group -> KitActivityHeading(row.key, row.heading)
         is ActivityRow.Note -> KitActivityNote(row.key, row.lane, row.text)
-        is ActivityRow.Event -> {
-            val chip = row.chip?.let { kitChip(it) }
-            KitActivityEvent(
-                key = row.key,
-                lane = row.lane,
-                actor = actor(row),
-                verb = verbWords(row.verb),
-                // A file or command chip already names the subject; a failure chip leaves it to the words.
-                subject = row.subject.takeIf { chip == null || chip is KitActivityChip.Failure },
-                chip = chip,
-                time = row.timeMs?.let { kitLocalTime(it, nowMs) },
-                opensLane = row.opensLane,
-                closesLanes = setOfNotNull(row.closesLane),
-                failed = row.failed,
-            )
-        }
+        is ActivityRow.Event -> eventItem(row, nowMs)
     }
+
+@Composable
+private fun eventItem(row: ActivityRow.Event, nowMs: Long): KitActivityEvent {
+    // A failed step keeps its file or command as its one chip; the failure chip follows it (lead 12-08).
+    val chip =
+        when (val c = row.chip) {
+            is ActivityChip.File -> KitActivityChip.File(c.name, c.added, c.removed)
+            is ActivityChip.Command -> KitActivityChip.Command(c.text)
+            is ActivityChip.Failure -> subjectChip(row)
+            null -> null
+        }
+    val task = row.subject.takeIf { row.verb == ActivityVerb.HandedOff }
+    return KitActivityEvent(
+        key = row.key,
+        lane = row.lane,
+        actor = actor(row),
+        verb = if (task == null) verbWords(row.verb) else handedWords(task, row.helper),
+        // A chip or the hand-off sentence already names the subject.
+        subject = row.subject.takeIf { chip == null && task == null },
+        chip = chip,
+        time = row.timeMs?.let { kitLocalTime(it, nowMs) },
+        opensLane = row.opensLane,
+        closesLanes = setOfNotNull(row.closesLane),
+        failed = row.failed,
+        failure = (row.chip as? ActivityChip.Failure)?.let { failureWords(it) },
+        strong = row.helper.takeIf { task != null },
+    )
+}
+
+/** 'handed “Set up the plans” to checkout': the task quoted, the helper by its name (in the strong weight). */
+@Composable
+private fun handedWords(task: String, helper: String?): String =
+    if (helper == null) {
+        stringResource(Res.string.chatActivityHandedToHelper, isolated(task))
+    } else {
+        stringResource(Res.string.chatActivityHandedTo, isolated(task), isolated(helper))
+    }
+
+/** The words take their own direction inside the sentence (a Latin task in an Arabic one). */
+private fun isolated(words: String): String = "${Char(FSI)}$words${Char(PDI)}"
+
+private const val FSI = 0x2068
+private const val PDI = 0x2069
+
+/** The chip a failed step keeps: its command, or its file. */
+private fun subjectChip(row: ActivityRow.Event): KitActivityChip? {
+    val subject = row.subject ?: return null
+    return when (row.verb) {
+        ActivityVerb.Ran -> KitActivityChip.Command(subject)
+        ActivityVerb.Read, ActivityVerb.Edited, ActivityVerb.Wrote -> KitActivityChip.File(subject, null, null)
+        else -> null
+    }
+}
 
 /** Who did the step: the main agent on lane 0 (its hand-off too), else the helper by its name. */
 @Composable
@@ -120,16 +160,9 @@ private fun actor(row: ActivityRow.Event): String =
     }
 
 @Composable
-private fun kitChip(chip: ActivityChip): KitActivityChip =
-    when (chip) {
-        is ActivityChip.File -> KitActivityChip.File(chip.name, chip.added, chip.removed)
-        is ActivityChip.Command -> KitActivityChip.Command(chip.text)
-        is ActivityChip.Failure ->
-            KitActivityChip.Failure(
-                chip.exitCode?.let { stringResource(Res.string.chatActivityFailedExit, it.toString()) }
-                    ?: stringResource(Res.string.kitToolFailed),
-            )
-    }
+private fun failureWords(chip: ActivityChip.Failure): String =
+    chip.exitCode?.let { stringResource(Res.string.chatActivityFailedExit, it.toString()) }
+        ?: stringResource(Res.string.kitToolFailed)
 
 @Composable
 private fun verbWords(verb: ActivityVerb): String =

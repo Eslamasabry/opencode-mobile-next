@@ -1471,4 +1471,6 @@
     <string name="chatActivityVerbUpdatedPlan">обновил план</string>
     <string name="chatActivityVerbUsed">использовал</string>
     <string name="chatActivityFailedExit">Ошибка, код выхода %1$s</string>
+    <string name="chatActivityHandedTo">передал «%1$s» помощнику %2$s</string>
+    <string name="chatActivityHandedToHelper">передал «%1$s» помощнику</string>
 </resources>

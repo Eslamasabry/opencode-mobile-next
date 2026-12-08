@@ -1281,4 +1281,6 @@
     <string name="chatActivityVerbUpdatedPlan">memperbarui rencana</string>
     <string name="chatActivityVerbUsed">memakai</string>
     <string name="chatActivityFailedExit">Gagal, kode keluar %1$s</string>
+    <string name="chatActivityHandedTo">menyerahkan “%1$s” ke %2$s</string>
+    <string name="chatActivityHandedToHelper">menyerahkan “%1$s” ke asisten</string>
 </resources>

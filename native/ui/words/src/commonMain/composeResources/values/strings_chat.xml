@@ -1358,6 +1358,10 @@
     <string name="chatActivityVerbUpdatedPlan">updated the plan</string>
     <!-- After who did it, then the tool's name. -->
     <string name="chatActivityVerbUsed">used</string>
+    <!-- After who did it: the agent gave a task (%1$s, the task's own words, quoted) to a helper agent named %2$s. -->
+    <string name="chatActivityHandedTo">handed “%1$s” to %2$s</string>
+    <!-- After who did it: the agent gave a task (%1$s, quoted) to a helper agent that has no name. -->
+    <string name="chatActivityHandedToHelper">handed “%1$s” to a helper</string>
     <!-- A failed command's chip, with its exit code (a code, not a count). -->
     <string name="chatActivityFailedExit">Failed, exit %1$s</string>
 </resources>

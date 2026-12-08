@@ -90,8 +90,6 @@ internal fun activityRows(
 ): List<ActivityRow> = ActivityBuilder(childMessages, finishedChildren).apply { turns.forEach(::turn) }.rows
 
 private const val MAX_LANE = 2
-private const val HEADING_WORDS = 6
-private val WHITESPACE = Regex("\\s+")
 
 /** A background helper whose lane stays open until its end notice names [callId] or [taskId]. */
 private class OpenHelper(val lane: Int, val name: String?, val callId: String, val taskId: String?)
@@ -243,16 +241,11 @@ private fun timeOf(tool: ToolState?, m: MessageWithParts): Long? = tool?.started
 private fun helperName(facts: ToolFacts): String? =
     facts.titleArgs.firstOrNull().takeIf { facts.phrase == ToolPhrase.AgentType }
 
-/** The first line of the person's own words, at most [HEADING_WORDS] words. */
-private fun heading(turn: LedgerTurn): String? {
-    val words =
-        turn.messages.firstOrNull()?.parts
-            ?.firstOrNull { it.type == PartType.Text && !it.synthetic && it.text.isNotBlank() }
-            ?.text?.trim()?.lineSequence()?.first()?.trim()?.split(WHITESPACE)
-            ?: return null
-    val cut = words.size > HEADING_WORDS
-    return words.take(HEADING_WORDS).joinToString(" ") + if (cut) "…" else ""
-}
+/** The first line of the person's own words, whole (the owner's rule: nothing is cut; it wraps instead). */
+private fun heading(turn: LedgerTurn): String? =
+    turn.messages.firstOrNull()?.parts
+        ?.firstOrNull { it.type == PartType.Text && !it.synthetic && it.text.isNotBlank() }
+        ?.text?.trim()?.lineSequence()?.first()?.trim()
 
 /** Whether a helper's launch said it goes on in the background. */
 private fun isBackground(tool: ToolState): Boolean =

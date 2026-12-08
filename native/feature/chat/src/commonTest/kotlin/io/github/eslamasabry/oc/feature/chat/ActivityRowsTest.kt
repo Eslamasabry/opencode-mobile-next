@@ -197,7 +197,7 @@ class ActivityRowsTest {
     }
 
     @Test
-    fun `B-CHAT-ACT-004 one group per person's message, headed by at most six words of its first line`() {
+    fun `B-CHAT-ACT-004 one group per person's message, headed by its whole first line`() {
         val rows =
             activityRows(
                 turns(
@@ -212,7 +212,8 @@ class ActivityRowsTest {
             )
         val groups = rows.filterIsInstance<ActivityRow.Group>()
         assertEquals(listOf("head", "u1", "u3"), groups.map { it.key }, "a turn with no step gives nothing")
-        assertEquals(listOf(null, "Ship the pricing page for the…", "Run it"), groups.map { it.heading })
+        // The first line whole: nothing is cut (lead 12-08); the panel wraps it.
+        assertEquals(listOf(null, "Ship the pricing page for the new plans", "Run it"), groups.map { it.heading })
         assertTrue(rows.first() is ActivityRow.Group)
     }
 
@@ -277,7 +278,7 @@ class ActivityRowsTest {
         val rows = activityRows(f.turns, f.childMessages, f.finishedChildren)
         val group = rows.first() as ActivityRow.Group
         assertEquals(ActivityFixtures.RECORDED_PROMPT, group.key)
-        assertEquals("Use a background subagent to add…", group.heading)
+        assertEquals("Use a background subagent to add a function multiply", group.heading)
         val events = rows.events()
         assertEquals(listOf(ActivityVerb.HandedOff, ActivityVerb.Finished, ActivityVerb.Read), events.map { it.verb })
         assertEquals("general", events[0].helper)

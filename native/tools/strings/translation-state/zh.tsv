@@ -1548,6 +1548,8 @@ cardsStatusRestart	fa2a0d45cd
 cardsStatusUnavailable	bd52e7a23e
 chatActivityEventCount	d0405081e5
 chatActivityFailedExit	4567092a03
+chatActivityHandedTo	d1d50fbdeb
+chatActivityHandedToHelper	3a7c29e47a
 chatActivityHelper	66c636396d
 chatActivityTitle	c58b479d6d
 chatActivityVerbEdited	e4423d159f

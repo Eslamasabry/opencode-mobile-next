@@ -1280,4 +1280,6 @@
     <string name="chatActivityVerbUpdatedPlan">đã cập nhật kế hoạch</string>
     <string name="chatActivityVerbUsed">đã dùng</string>
     <string name="chatActivityFailedExit">Thất bại, mã thoát %1$s</string>
+    <string name="chatActivityHandedTo">đã giao “%1$s” cho %2$s</string>
+    <string name="chatActivityHandedToHelper">đã giao “%1$s” cho trợ lý</string>
 </resources>

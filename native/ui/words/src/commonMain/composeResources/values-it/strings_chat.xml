@@ -1408,4 +1408,6 @@
     <string name="chatActivityVerbUpdatedPlan">ha aggiornato il piano</string>
     <string name="chatActivityVerbUsed">ha usato</string>
     <string name="chatActivityFailedExit">Non riuscito, codice di uscita %1$s</string>
+    <string name="chatActivityHandedTo">ha affidato «%1$s» a %2$s</string>
+    <string name="chatActivityHandedToHelper">ha affidato «%1$s» a un assistente</string>
 </resources>

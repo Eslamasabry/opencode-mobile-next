@@ -3,6 +3,7 @@ package io.github.eslamasabry.oc.feature.chat
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -36,11 +37,33 @@ class ActivityPanelTest {
             panel(f)
             // A helper that finished well merges back without a row of its own; a failed one keeps its row.
             val events = rowsOf(f).count { it is ActivityRow.Event && (it.verb != ActivityVerb.Finished || it.failed) }
-            for (words in listOf("Activity", f.title, "Ship the pricing page for the…", "Failed, exit 1")) {
+            val heading = "Ship the pricing page for the new plans"
+            for (words in listOf("Activity", f.title, heading, "Failed, exit 1")) {
                 onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode()
             }
             onNodeWithText("$events events", useUnmergedTree = true).fetchSemanticsNode()
             for (words in listOf("ran", "Failed", "checkout", "Agent")) seen(words)
+            // A failed command keeps its one code chip, then the failure chip (lead 12-08).
+            onNodeWithText("npm test -- pricing", useUnmergedTree = true).fetchSemanticsNode()
+            onNodeWithText("./gradlew :feature:checkout:test", useUnmergedTree = true).fetchSemanticsNode()
+        }
+
+    @Test
+    fun `B-CHAT-ACT-007 nothing but the folded note is cut at 360 dp and text 1_3`() =
+        kitUiTest(360, 4000) {
+            panel(ActivityFixtures.sample, scale = 1.3f)
+            val texts =
+                onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .filter { it.config.getOrNull(SemanticsProperties.TestTag) != "kit-activity-note" }
+            val cut =
+                texts.mapNotNull { n ->
+                    val layouts = mutableListOf<TextLayoutResult>()
+                    n.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                    layouts.firstOrNull()?.takeIf { it.hasVisualOverflow }?.layoutInput?.text?.text
+                }
+            assertTrue(texts.size > 10, "the panel's words were found: ${texts.size}")
+            assertTrue(cut.isEmpty(), "cut words: $cut")
         }
 
     private fun KitUiTest.seen(words: String) =
@@ -53,12 +76,15 @@ class ActivityPanelTest {
     fun `B-CHAT-ACT-007 the recorded conversation reads its helper and its file`() =
         kitUiTest(412, 900) {
             panel(ActivityFixtures.recorded)
-            for (words in listOf("2 events", "Use a background subagent to add…", "calc.py")) {
+            for (words in listOf("2 events", "Use a background subagent to add a function multiply", "calc.py")) {
                 onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode()
             }
             val handOff = onNodeWithText("Add multiply function to calc.py", substring = true, useUnmergedTree = true)
             val words = handOff.fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
-            assertTrue("handed work to a helper" in words, "one sentence names the hand-off and its task: $words")
+            // 'Agent handed “Add multiply function to calc.py” to general' (lead 12-08), direction marks aside.
+            val plain = words.filter { it.code != FSI && it.code != PDI }
+            val expected = "Agent handed “Add multiply function to calc.py” to general"
+            assertEquals(expected, plain, "the hand-off names its task and its helper")
         }
 
     @Test
@@ -88,5 +114,9 @@ class ActivityPanelTest {
     private companion object {
         /** Minutes after the recording, so every time reads the same on any machine's clock. */
         const val NOW = 1_789_004_000_000L
+
+        /** The isolate marks around a name or a task inside a sentence. */
+        const val FSI = 0x2068
+        const val PDI = 0x2069
     }
 }
