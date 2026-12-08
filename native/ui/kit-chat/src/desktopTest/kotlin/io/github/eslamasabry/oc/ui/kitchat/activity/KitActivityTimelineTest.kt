@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -92,7 +93,9 @@ class KitActivityTimelineTest {
                 onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode()
             }
             // One sentence per row: the actor, the verb and its subject read together.
-            onNodeWithText("Agent ran npm test -- pricing", useUnmergedTree = true).fetchSemanticsNode()
+            val sentence = onNodeWithText("npm test -- pricing", substring = true, useUnmergedTree = true)
+            val words = sentence.fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
+            assertTrue("Agent" in words && " ran " in words, "actor and verb in the same sentence: $words")
             onNodeWithText("Failed, exit 1", useUnmergedTree = true).fetchSemanticsNode()
             onNodeWithText("+184 −8", useUnmergedTree = true).fetchSemanticsNode()
         }

@@ -1,6 +1,7 @@
 package io.github.eslamasabry.oc.feature.chat
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -55,8 +56,9 @@ class ActivityPanelTest {
             for (words in listOf("2 events", "Use a background subagent to add…", "calc.py")) {
                 onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode()
             }
-            val handOff = "Agent handed work to a helper Add multiply function to calc.py"
-            onNodeWithText(handOff, useUnmergedTree = true).fetchSemanticsNode()
+            val handOff = onNodeWithText("Add multiply function to calc.py", substring = true, useUnmergedTree = true)
+            val words = handOff.fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
+            assertTrue("handed work to a helper" in words, "one sentence names the hand-off and its task: $words")
         }
 
     @Test

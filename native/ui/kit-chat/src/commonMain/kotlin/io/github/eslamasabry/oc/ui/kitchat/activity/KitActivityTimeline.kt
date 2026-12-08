@@ -306,17 +306,22 @@ private fun EventWords(event: KitActivityEvent, anchor: Modifier) {
     val colors = LocalKitColors.current
     val type = LocalKitTypography.current
     val strong = type.style(TypeRole.RowTitle).fontWeight
+
+    // First-strong isolate ... pop directional isolate: the words take their own direction inside the sentence.
+    fun isolated(words: String): String = "⁨$words⁩"
     // One sentence: the actor strong, the verb and its subject quiet; it wraps as words, never cut.
     val sentence =
         remember(event.actor, event.verb, event.subject, colors, strong) {
             buildAnnotatedString {
-                withStyle(SpanStyle(color = colors.text1, fontWeight = strong)) { append(event.actor) }
+                // A name or a subject in another script keeps its own direction (isolated), so a Latin command in
+                // an Arabic sentence is not scrambled.
+                withStyle(SpanStyle(color = colors.text1, fontWeight = strong)) { append(isolated(event.actor)) }
                 withStyle(SpanStyle(color = colors.text2)) {
                     append(" ")
                     append(event.verb)
                     event.subject?.let {
                         append(" ")
-                        append(it)
+                        append(isolated(it))
                     }
                 }
             }
@@ -420,15 +425,18 @@ private fun Chip(chip: KitActivityChip) {
                         )
                 }
             }
-        }
-        if (chip is KitActivityChip.File) {
-            val counts = listOfNotNull(chip.added?.let { "+$it" }, chip.removed?.let { "−$it" }).joinToString(" ")
-            if (counts.isNotEmpty()) {
+            // +N −N belong to the file: they read left to right, on one line, right after it.
+            val counts =
+                (chip as? KitActivityChip.File)?.let { f ->
+                    listOfNotNull(f.added?.let { "+$it" }, f.removed?.let { "−$it" }).joinToString(" ")
+                }
+            if (!counts.isNullOrEmpty()) {
                 KitText(
                     counts,
                     role = TypeRole.Body,
                     tone = TextTone.Secondary,
                     kind = KitTextKind.Frame,
+                    maxLines = 1,
                     tabular = true,
                 )
             }
