@@ -296,6 +296,8 @@ The conversation itself: how events become transcript rows, tool and step displa
 | B-CHAT-982 | Tapping an option of a leaked question in the newest finished turn sends its label alone as the reply, once; in an older turn, or while a reply runs or a send is pending, the options only list. | screenshot | - |
 | B-CHAT-983 | A leaked question whose payload is broken or cut (or has 1 or 5 options, or misses a field) stays the reply's text exactly as before, without a crash. | screenshot | - |
 | B-CHAT-984 | An ordinary reply with angle brackets or JSON in it (no invoke and questions tags) is drawn unchanged, with no question card. | screenshot | - |
+| B-CHAT-985 | OpenCode: a send after the stream drops waits as one queued entry, goes out once on reconnect. | unit | - |
+| B-CHAT-986 | OpenCode: a send in a chat opened offline waits in `oc.offlineQueue`, goes out once on connect. | unit | - |
 
 ## AGENT: Agents and backends: Paseo, Codex, ACP, AI Team, memory node, handoff
 
