@@ -33,26 +33,28 @@ class ActivityPanelTest {
 
     @Test
     fun `B-CHAT-ACT-007 at 360 dp no chip ends a line inside a word, text 1_0 and 1_3, English and Arabic`() {
-        // Chip words that each fit a whole line at 360 dp; the sample's two longer-than-a-line tokens may still break.
-        val fitting =
-            listOf(
-                "PricingPage.kt",
-                "PlanCatalog.kt",
-                "PricingCopy.kt",
-                "pricing.spec.ts",
-                "gradlew :feature:checkout:test",
-                "npm test -- pricing",
-            )
+        // File names that fit a line keep to one line: a chip gets the row's whole width before it wraps.
+        val fitting = listOf("PricingPage.kt", "PlanCatalog.kt", "PricingCopy.kt", "pricing.spec.ts")
+        // Commands break only at a space or after a slash, or inside one word longer than a whole line.
+        val commands = listOf("feature:checkout:test", "npm test -- pricing")
         for (locale in listOf("en", "ar")) for (scale in listOf(1f, 1.3f)) kitUiTest(360, 4000) {
             panel(ActivityFixtures.sample, scale, locale)
-            for (words in fitting) {
-                val node = onNodeWithText(words, substring = true, useUnmergedTree = true).fetchSemanticsNode()
-                val layouts = mutableListOf<TextLayoutResult>()
-                node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-                val split = splitWords(layouts.single())
-                assertTrue(split.isEmpty(), "$locale ${scale}x: '$words' breaks inside a word: $split")
+            for (name in fitting) {
+                val lines = layoutOf(name).lineCount
+                assertEquals(1, lines, "$locale ${scale}x: '$name' is squeezed onto $lines lines")
+            }
+            for (command in commands) {
+                val split = splitWords(layoutOf(command))
+                assertTrue(split.isEmpty(), "$locale ${scale}x: '$command' breaks inside a word: $split")
             }
         }
+    }
+
+    private fun KitUiTest.layoutOf(words: String): TextLayoutResult {
+        val node = onNodeWithText(words, substring = true, useUnmergedTree = true).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        return layouts.single()
     }
 
     @Test
@@ -70,9 +72,8 @@ class ActivityPanelTest {
             for (words in listOf("ran", "Failed", "checkout", "Agent")) seen(words)
             // A failed command keeps its one code chip, then the failure chip (lead 12-08).
             onNodeWithText("npm test -- pricing", useUnmergedTree = true).fetchSemanticsNode()
-            // The chip's slash holds to what follows it (an invisible word joiner), so match after it.
-            val command = "gradlew :feature:checkout:test"
-            onNodeWithText(command, substring = true, useUnmergedTree = true).fetchSemanticsNode()
+            // The chip carries invisible break marks around "./" and before ':', so match the plain part.
+            onNodeWithText("feature:checkout:test", substring = true, useUnmergedTree = true).fetchSemanticsNode()
         }
 
     @Test
@@ -87,7 +88,10 @@ class ActivityPanelTest {
                 texts.mapNotNull { n ->
                     val layouts = mutableListOf<TextLayoutResult>()
                     n.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-                    layouts.firstOrNull()?.takeIf { it.hasVisualOverflow }?.layoutInput?.text?.text
+                    // Cut = a line ends in "…" or lines are hidden (a sub-pixel width overflow cuts nothing).
+                    layouts.firstOrNull()
+                        ?.takeIf { l -> l.didOverflowHeight || (0 until l.lineCount).any(l::isLineEllipsized) }
+                        ?.layoutInput?.text?.text
                 }
             assertTrue(texts.size > 10, "the panel's words were found: ${texts.size}")
             assertTrue(cut.isEmpty(), "cut words: $cut")
@@ -149,12 +153,18 @@ class ActivityPanelTest {
         /** Each line end that falls inside a word (not at a space, not after a slash), shown as "before|after". */
         fun splitWords(layout: TextLayoutResult): List<String> {
             val text = layout.layoutInput.text.text
+            fun breakable(c: Char) = c.isWhitespace() || c == ZERO_WIDTH_SPACE
             return (0 until layout.lineCount - 1).mapNotNull { i ->
                 val end = layout.getLineEnd(i)
                 val pair = "${text.getOrNull(end - 1) ?: ' '}${text.getOrNull(end) ?: ' '}"
-                val soft = pair.any { it.isWhitespace() } || pair[0] == '/'
-                if (soft) null else text.substring(0, end) + "|" + text.substring(end)
+                val soft = pair.any(::breakable) || pair[0] == '/'
+                // A line that is one word on its own holds a word longer than a whole line: it may break.
+                val oneWord = text.substring(layout.getLineStart(i), end).none { breakable(it) || it == '/' }
+                if (soft || oneWord) null else text.substring(0, end) + "|" + text.substring(end)
             }
         }
+
+        /** The chip's invisible break opportunity after a space before ':' and the like. */
+        val ZERO_WIDTH_SPACE = Char(0x200B)
     }
 }

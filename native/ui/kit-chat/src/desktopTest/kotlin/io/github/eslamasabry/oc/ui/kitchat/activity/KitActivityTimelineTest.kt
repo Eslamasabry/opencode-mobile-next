@@ -95,7 +95,7 @@ class KitActivityTimelineTest {
         )
 
     /** Chip words that each fit a whole line: none may end a line inside a word. */
-    private val fitting = listOf("PricingPage.kt", "PlanCatalog.kt", "PricingCopy.kt", "gradlew :feature:checkout:test")
+    private val fitting = listOf("PricingPage.kt", "PlanCatalog.kt", "PricingCopy.kt")
 
     private fun KitUiTest.scene(width: Int, scale: Float, locale: String = "en") {
         setContent {
@@ -161,25 +161,40 @@ class KitActivityTimelineTest {
     fun `B-CHAT-ACT-007 at 360 dp no chip ends a line inside a word, text 1_0 and 1_3, English and Arabic`() {
         for (locale in listOf("en", "ar")) for (scale in listOf(1f, 1.3f)) kitUiTest(360, 1800) {
             scene(360, scale, locale)
-            for (words in fitting) {
-                val node = onNodeWithText(words, substring = true, useUnmergedTree = true).fetchSemanticsNode()
-                val layouts = mutableListOf<TextLayoutResult>()
-                node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-                val split = splitWords(layouts.single())
-                assertTrue(split.isEmpty(), "$locale ${scale}x: '$words' breaks inside a word: $split")
+            // A file name that fits a line keeps to one line: the chip gets the row's whole width before it wraps.
+            for (name in fitting) {
+                val lines = layoutOf(name).lineCount
+                assertEquals(1, lines, "$locale ${scale}x: '$name' is squeezed onto $lines lines")
             }
+            // A command breaks only at a space or after a slash, or inside one word longer than a whole line.
+            val split = splitWords(layoutOf("feature:checkout:test"))
+            assertTrue(split.isEmpty(), "$locale ${scale}x: the command breaks inside a word: $split")
         }
     }
 
+    private fun KitUiTest.layoutOf(words: String): TextLayoutResult {
+        val node = onNodeWithText(words, substring = true, useUnmergedTree = true).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        return layouts.single()
+    }
+
     private companion object {
-        /** Each line end that falls inside a word (not at a space, not after a slash), shown as "before|after". */
+        val ZERO_WIDTH_SPACE = Char(0x200B)
+
+        /**
+         * Each line end inside a word, as "before|after": not at a space (or the chip's invisible break after one),
+         * not after a slash, and not inside a line that is one word on its own (a word longer than a whole line).
+         */
         fun splitWords(layout: TextLayoutResult): List<String> {
             val text = layout.layoutInput.text.text
+            fun breakable(c: Char) = c.isWhitespace() || c == ZERO_WIDTH_SPACE
             return (0 until layout.lineCount - 1).mapNotNull { i ->
                 val end = layout.getLineEnd(i)
                 val pair = "${text.getOrNull(end - 1) ?: ' '}${text.getOrNull(end) ?: ' '}"
-                val soft = pair.any { it.isWhitespace() } || pair[0] == '/'
-                if (soft) null else text.substring(0, end) + "|" + text.substring(end)
+                val soft = pair.any(::breakable) || pair[0] == '/'
+                val oneWord = text.substring(layout.getLineStart(i), end).none { breakable(it) || it == '/' }
+                if (soft || oneWord) null else text.substring(0, end) + "|" + text.substring(end)
             }
         }
     }

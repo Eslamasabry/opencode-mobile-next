@@ -153,6 +153,10 @@ private const val LINE_HEIGHT = 1.4f
 private const val FSI = 0x2068
 private const val PDI = 0x2069
 private const val WORD_JOINER = 0x2060
+private const val ZERO_WIDTH_SPACE = 0x200B
+
+/** A space followed by a mark line breaking will not break before. */
+private val NO_BREAK_BEFORE = Regex(" (?=[:;,.!?/\\])}])")
 private const val DOT_RADIUS = 3.5f
 private const val STROKE = 1.5f
 private const val LANE_ALPHA = 0.85f
@@ -468,9 +472,13 @@ private fun Chip(chip: KitActivityChip) {
 
     // A long name or command is never cut (the owner's rule): it wraps inside its one chip, whole, at spaces or after
     // a slash; "./" holds to what follows it (an invisible word joiner, not spoken), so "./gradlew" stays whole.
+    // Line breaking never breaks before ':' (or ';', ',', '.', '/') even after a space, which made
+    // "./gradlew :feature:x" one unbreakable word: an invisible break opportunity after such a space gives it back.
     @Composable
     fun ChipWords(text: String, role: TypeRole) {
-        BasicText(text.replace("./", "./${Char(WORD_JOINER)}"), style = type.style(role).copy(color = colors.text1))
+        val joined = text.replace("./", "./${Char(WORD_JOINER)}")
+        val shown = joined.replace(NO_BREAK_BEFORE, " ${Char(ZERO_WIDTH_SPACE)}")
+        BasicText(shown, style = type.style(role).copy(color = colors.text1))
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S1.dp)) {
         // A path or a command reads left to right in every language.
