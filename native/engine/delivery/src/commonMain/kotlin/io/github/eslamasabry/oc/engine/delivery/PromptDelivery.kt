@@ -311,6 +311,21 @@ public class PromptDelivery(
     public suspend fun sendInsteadOfDraft(request: SendRequest): Outcome<LocalSendId> =
         withContext(queue.lane) { perform(request, putBack = false) }
 
+    /**
+     * B-CHAT-989: the undo check before a send could not reach a server the stream still shows connected, so no
+     * request went out. A plain prompt on a server with the offline queue waits there for the next reconnect's
+     * flush (which checks staged undo again); anything else keeps [unreached].
+     */
+    internal suspend fun queueUnreached(request: SendRequest, unreached: Failure): Outcome<LocalSendId> =
+        withContext(queue.lane) {
+            val kind =
+                if (request.promptOnly || request.attachments.isNotEmpty()) TypedKind.Prompt
+                else TypedKind.of(request.typedText.trim())
+            val link = currentLink(request.ref)
+            if (kind !is TypedKind.Prompt || link?.capabilities?.offlinePromptQueue != true) unreached.failed()
+            else offline(request, kind, link)
+        }
+
     /** Texts of dispatched, not-confirmed sends: the draft never restores one (09 §10.8). */
     public fun unconfirmedTexts(ref: ConversationRef): Set<String> = queue.unconfirmedTexts(ref)
 
