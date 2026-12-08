@@ -84,17 +84,8 @@ class FakeSetupHost(var installed: Boolean = true) : SetupJobHost {
     }
 
     override suspend fun startSetup(job: SetupJobStart): Outcome<Unit> {
-        startError?.let { return it.failed() }
-        startFindsRunning?.let { id ->
-            this.job = mutableMapOf(
-                "jobId" to id,
-                "state" to "running",
-                "current" to "python",
-                "order" to listOf("python"),
-                "components" to mutableMapOf("python" to mutableMapOf<String, Any?>("state" to "running")),
-            )
-            return Failure.Runtime(RuntimeProblem.Generic).failed()
-        }
+        val refused = startError ?: startFindsRunning?.let(::writeRunning)
+        if (refused != null) return refused.failed()
         started += job
         this.job = mutableMapOf(
             "jobId" to job.jobId,
@@ -116,6 +107,18 @@ class FakeSetupHost(var installed: Boolean = true) : SetupJobHost {
             "params" to job.params,
         )
         return Unit.ok()
+    }
+
+    /** setup.json now holds a running job [id] that another start handed over: the runner refuses a second one. */
+    private fun writeRunning(id: String): Failure {
+        job = mutableMapOf(
+            "jobId" to id,
+            "state" to "running",
+            "current" to "python",
+            "order" to listOf("python"),
+            "components" to mutableMapOf("python" to mutableMapOf<String, Any?>("state" to "running")),
+        )
+        return Failure.Runtime(RuntimeProblem.Generic)
     }
 
     override suspend fun cancelSetup(): Outcome<Unit> {

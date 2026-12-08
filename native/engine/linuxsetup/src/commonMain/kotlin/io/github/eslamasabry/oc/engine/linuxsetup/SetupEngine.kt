@@ -255,14 +255,17 @@ public class SetupEngine(
     public suspend fun restore() {
         if (inFlight != null) return
         val read = host.setupStatus() as? HostReply.Ok ?: return
-        if (inFlight != null) return
-        val record = SetupJobRecord.parse(read.value)
-        if (record == null) {
+        if (inFlight == null) showRead(read.value)
+    }
+
+    private fun showRead(text: String?) {
+        val record = SetupJobRecord.parse(text)
+        if (record != null) {
+            show(record)
+        } else {
             val held = state.value.state
             if (held != SetupState.Idle && held != SetupState.Running) publish(SetupProgress.Idle)
-            return
         }
-        show(record)
     }
 
     private fun show(record: SetupJobRecord) {
