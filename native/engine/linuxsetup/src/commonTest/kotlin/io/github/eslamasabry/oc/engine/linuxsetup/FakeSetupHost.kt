@@ -20,6 +20,9 @@ internal class FakeSetupHost : SetupLinuxHost {
     val startedParams = mutableListOf<Map<String, Map<String, String>>>()
     val statusReads = mutableListOf<String>()
 
+    /** When set, startSetup answers with this instead of starting (it may write [job] first, as the runner does). */
+    var startAnswer: (suspend FakeSetupHost.() -> HostReply<Unit>)? = null
+
     override suspend fun status(): HostReply<SetupLinuxStatus> =
         statusRefusal ?: HostReply.Ok(SetupLinuxStatus(installed = installed))
 
@@ -50,6 +53,7 @@ internal class FakeSetupHost : SetupLinuxHost {
         params: Map<String, Map<String, String>>,
         texts: SetupNotificationTexts,
     ): HostReply<Unit> {
+        startAnswer?.let { return it() }
         started.add(jobId to components)
         startedParams.add(params)
         return HostReply.Ok(Unit)

@@ -405,7 +405,8 @@ private class RunnerSetupHost(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                HostReply.Refused(e::class.simpleName ?: "status")
+                AppLog.tagged("PhoneSetup").w { "setup status ${e::class.simpleName}" }
+                HostReply.Refused("The phone could not read the setup's state. Try again.")
             }
         }
 
@@ -450,7 +451,8 @@ private class RunnerSetupHost(
             JSONObject().apply { params.forEach { (id, values) -> put(id, JSONObject(values)) } }
         val reservation =
             when (val reserved = payloadGuard.beginMutation(null)) {
-                is Outcome.Failed -> return HostReply.Refused("setup is busy")
+                is Outcome.Failed ->
+                    return HostReply.Refused("The phone is busy with another task. Wait a moment and try again.")
                 is Outcome.Ok -> reserved.value
             }
         return try {
@@ -461,7 +463,8 @@ private class RunnerSetupHost(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    HostReply.Refused(e::class.simpleName ?: "start")
+                    AppLog.tagged("PhoneSetup").w { "setup start ${e::class.simpleName}" }
+                    HostReply.Refused("The phone setup could not start. Try again.")
                 }
             }
         } finally {

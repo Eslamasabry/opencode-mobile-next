@@ -26,6 +26,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -259,5 +260,33 @@ class PhoneSetupModelTest {
         model.stop()
         settle()
         assertEquals(1, rig.jobs.cancels)
+    }
+
+    @Test
+    fun `B-LINUX-218 two Set up pages on one job run the Start OpenCode step once`() = runTest {
+        val rig = Rig(this, roomy)
+        rig.host.statusJson =
+            job("running", "start", c("linux", "done") + "," + c("opencode", "done") + "," + c("start", "running"))
+        val first = rig.model(backgroundScope)
+        val second = rig.model(backgroundScope)
+        settle()
+        assertEquals(1, rig.jobs.steps.size, "the app-run step runs once for the job, whichever page shows it")
+        val shown = assertNotNull(first.state.value.progress).jobId
+        assertEquals(shown, assertNotNull(second.state.value.progress).jobId)
+    }
+
+    @Test
+    fun `B-LINUX-218 a start after the job ended hands over a new job with a new id`() = runTest {
+        val rig = Rig(this, roomy)
+        rig.host.nextAfterStart = job("running", "linux", c("linux", "running"))
+        rig.engine.run(setOf("linux"))
+        val first = assertNotNull(rig.engine.progress.value.jobId)
+        rig.host.statusJson = job("done", null, c("linux", "done")).replace("JOB", first)
+        rig.engine.restore()
+        assertEquals(SetupState.Done, rig.engine.progress.value.state)
+        rig.clock.millis += 60_000
+        rig.engine.run(setOf("linux"))
+        assertEquals(2, rig.host.started.size, "a new job is handed to the phone")
+        assertNotEquals(first, rig.engine.progress.value.jobId)
     }
 }
