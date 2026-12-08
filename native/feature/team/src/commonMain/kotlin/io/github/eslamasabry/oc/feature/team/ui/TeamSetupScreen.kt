@@ -42,6 +42,7 @@ import io.github.eslamasabry.oc.ui.kit.state.KitStepState
 import io.github.eslamasabry.oc.ui.kit.text.KitDurationStyle
 import io.github.eslamasabry.oc.ui.kit.text.kitElapsedSecondsMinutes
 import io.github.eslamasabry.oc.ui.words.res.*
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -87,7 +88,7 @@ public fun TeamSetupScreen(state: TeamSetupUi, actions: TeamSetupActions) {
                     item(key = "why") {
                         val proof = state.proof?.let { proofLine(it) }
                         KitNotice(
-                            whyWords(state.problem, proof != null),
+                            whyWords(state.problem, proof != null, state.needsPhoneRestart),
                             Modifier.testTag("team-setup-why"),
                             notes = listOfNotNull(proof),
                         )
@@ -175,15 +176,8 @@ private fun SetupHeader(state: TeamSetupUi, actions: TeamSetupActions) {
 private fun problemWords(state: TeamSetupUi): Pair<String, String> {
     val problem = state.problem ?: SetupProblem.Engine
     val base =
-        when (problem) {
-            SetupProblem.Unsafe -> Res.string.phoneTeamFailUnsafeTitle to Res.string.phoneTeamFailUnsafeBody
-            SetupProblem.Engine -> Res.string.phoneTeamFailEngineTitle to Res.string.phoneTeamFailEngineBody
-            SetupProblem.StopFailed -> Res.string.phoneTeamFailStopTitle to Res.string.phoneTeamFailStopBody
-            SetupProblem.ServerStart -> Res.string.phoneTeamFailServerTitle to Res.string.phoneTeamFailServerBody
-            SetupProblem.NotReady -> Res.string.phoneTeamFailNotReadyTitle to Res.string.phoneTeamFailNotReadyBody
-            SetupProblem.Declined -> Res.string.phoneTeamFailDeclinedTitle to Res.string.phoneTeamFailDeclinedBody
-            SetupProblem.NoServer -> Res.string.phoneTeamFailNoServerTitle to Res.string.phoneTeamFailNoServerBody
-        }
+        if (state.needsPhoneRestart) Res.string.phoneTeamFailEngineTitle to Res.string.phoneTeamFailRestartBody
+        else problemTexts(problem)
     val server =
         if (problem == SetupProblem.Unsafe || problem == SetupProblem.Engine || problem == SetupProblem.StopFailed) {
             stringResource(
@@ -202,11 +196,24 @@ private fun problemWords(state: TeamSetupUi): Pair<String, String> {
     return stringResource(base.first) to body
 }
 
+/** The title and body of each kind of failure. */
+private fun problemTexts(problem: SetupProblem): Pair<StringResource, StringResource> =
+    when (problem) {
+        SetupProblem.Unsafe -> Res.string.phoneTeamFailUnsafeTitle to Res.string.phoneTeamFailUnsafeBody
+        SetupProblem.Engine -> Res.string.phoneTeamFailEngineTitle to Res.string.phoneTeamFailEngineBody
+        SetupProblem.StopFailed -> Res.string.phoneTeamFailStopTitle to Res.string.phoneTeamFailStopBody
+        SetupProblem.ServerStart -> Res.string.phoneTeamFailServerTitle to Res.string.phoneTeamFailServerBody
+        SetupProblem.NotReady -> Res.string.phoneTeamFailNotReadyTitle to Res.string.phoneTeamFailNotReadyBody
+        SetupProblem.Declined -> Res.string.phoneTeamFailDeclinedTitle to Res.string.phoneTeamFailDeclinedBody
+        SetupProblem.NoServer -> Res.string.phoneTeamFailNoServerTitle to Res.string.phoneTeamFailNoServerBody
+    }
+
 /** The one sentence under a failure that says why, before the technical code (Dart `phoneTeamDetailsText`). */
 @Composable
-private fun whyWords(problem: SetupProblem?, proofFound: Boolean): String =
+private fun whyWords(problem: SetupProblem?, proofFound: Boolean, needsPhoneRestart: Boolean): String =
     stringResource(
-        if (proofFound) Res.string.phoneTeamWhyUnsafe
+        if (needsPhoneRestart) Res.string.phoneTeamWhyRestart
+        else if (proofFound) Res.string.phoneTeamWhyUnsafe
         else
             when (problem) {
                 SetupProblem.Unsafe -> Res.string.phoneTeamWhyUnsafe

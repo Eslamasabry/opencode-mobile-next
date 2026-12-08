@@ -59,6 +59,8 @@ public data class TeamSetupUi(
     val proof: SetupProof? = null,
     /** `proot` or `landlock` once the run is done and the engine named it. */
     val protection: String? = null,
+    /** Something started earlier still runs on the phone (`restart_required`): only a phone restart clears it. */
+    val needsPhoneRestart: Boolean = false,
 ) {
     /** The run stopped for a reason that is the person's choice or a missing server: calm, not a failure. */
     val calm: Boolean
@@ -186,8 +188,17 @@ public object TeamSetupPresent {
             details = state.details?.takeIf { state.phase == SetupPhase.Failed && state.problem !in CALM }?.let(redact),
             proof = state.details?.takeIf { state.phase == SetupPhase.Failed }?.let { SetupProof.parse(it) },
             protection = state.boundaryTier?.takeIf { state.phase == SetupPhase.Done && (it == "proot" || it == "landlock") },
+            needsPhoneRestart = needsPhoneRestart(state),
         )
     }
+
+    /** The engine refused because something left running blocks it; any code after the first `;` is extra. */
+    private fun needsPhoneRestart(state: SetupState): Boolean =
+        state.phase == SetupPhase.Failed &&
+            (state.problem == SetupProblem.Engine || state.problem == SetupProblem.Unsafe) &&
+            state.details.orEmpty().substringBefore(';').trim() == RESTART_REQUIRED
+
+    private const val RESTART_REQUIRED = "restart_required"
 
     private val CALM = setOf(SetupProblem.Declined, SetupProblem.NoServer)
 }
