@@ -44,7 +44,7 @@ class ActivityPanelTest {
 
     private fun KitUiTest.seen(words: String) =
         assertTrue(
-            onAllNodesWithText(words, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty(),
+            onAllNodesWithText(words, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty(),
             "\"$words\" is shown",
         )
 
@@ -52,11 +52,11 @@ class ActivityPanelTest {
     fun `B-CHAT-ACT-007 the recorded conversation reads its helper and its file`() =
         kitUiTest(412, 900) {
             panel(ActivityFixtures.recorded)
-            val shown = listOf("2 events", "Use a background subagent to add…", "handed work to a helper", "calc.py")
-            for (words in shown) {
+            for (words in listOf("2 events", "Use a background subagent to add…", "calc.py")) {
                 onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode()
             }
-            onNodeWithText("Add multiply function to calc.py", useUnmergedTree = true).fetchSemanticsNode()
+            val handOff = "Agent handed work to a helper Add multiply function to calc.py"
+            onNodeWithText(handOff, useUnmergedTree = true).fetchSemanticsNode()
         }
 
     @Test
@@ -84,7 +84,7 @@ class ActivityPanelTest {
         }
 
     private companion object {
-        /** A day after the recording, so every time reads the same on any machine's clock. */
-        const val NOW = 1_789_090_000_000L
+        /** Minutes after the recording, so every time reads the same on any machine's clock. */
+        const val NOW = 1_789_004_000_000L
     }
 }

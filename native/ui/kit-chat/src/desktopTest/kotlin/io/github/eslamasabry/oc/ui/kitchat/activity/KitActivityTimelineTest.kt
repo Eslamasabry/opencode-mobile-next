@@ -91,7 +91,8 @@ class KitActivityTimelineTest {
             for (words in listOf("Activity", "Ship the pricing page", "5 events", "Ship the pricing page for the…")) {
                 onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode()
             }
-            onNodeWithText("ran", useUnmergedTree = true).fetchSemanticsNode()
+            // One sentence per row: the actor, the verb and its subject read together.
+            onNodeWithText("Agent ran npm test -- pricing", useUnmergedTree = true).fetchSemanticsNode()
             onNodeWithText("Failed, exit 1", useUnmergedTree = true).fetchSemanticsNode()
             onNodeWithText("+184 −8", useUnmergedTree = true).fetchSemanticsNode()
         }

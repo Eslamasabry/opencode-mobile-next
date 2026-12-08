@@ -92,7 +92,7 @@ class ChatActivityRenders {
     private companion object {
         const val DENSITY = 2.625f
         const val HEIGHT = 4200
-        /** A day after the recording: times read as a date and time. */
-        const val NOW = 1_789_090_000_000L
+        /** Minutes after the recording, the same day: times read as the time alone, as in the reference. */
+        const val NOW = 1_789_004_000_000L
     }
 }

@@ -1,6 +1,7 @@
 package io.github.eslamasabry.oc.ui.kitchat.activity
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,10 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.ui.design.tokens.Space
@@ -44,6 +49,7 @@ import io.github.eslamasabry.oc.ui.kit.icon.KitIconSize
 import io.github.eslamasabry.oc.ui.kit.icon.KitIcons
 import io.github.eslamasabry.oc.ui.kit.theme.KitColors
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTypography
 
 /** One row of [KitActivityTimeline]; [key] is stable across updates. */
 public sealed interface KitActivityItem {
@@ -140,7 +146,6 @@ private const val MARK_DOT = 8f
 private const val CHIP_CORNER = 6
 private const val NOTE_CORNER = 12
 private const val NOTE_LINES = 2
-private const val CHIP_LINES = 2
 
 /** What the rail draws on one row: the main line above/below the dot, open lanes, a branch or a join. */
 private data class Rail(
@@ -295,20 +300,34 @@ private fun HeadingWords(text: String?) {
 
 @Composable
 private fun EventWords(event: KitActivityEvent, anchor: Modifier) {
+    val colors = LocalKitColors.current
+    val type = LocalKitTypography.current
+    val strong = type.style(TypeRole.RowTitle).fontWeight
+    // One sentence: the actor strong, the verb and its subject quiet; it wraps as words, never cut.
+    val sentence =
+        remember(event.actor, event.verb, event.subject, colors, strong) {
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = colors.text1, fontWeight = strong)) { append(event.actor) }
+                withStyle(SpanStyle(color = colors.text2)) {
+                    append(" ")
+                    append(event.verb)
+                    event.subject?.let {
+                        append(" ")
+                        append(it)
+                    }
+                }
+            }
+        }
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
         FlowRow(
             Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(Space.S1.dp),
+            horizontalArrangement = Arrangement.spacedBy(Space.S2.dp),
             verticalArrangement = Arrangement.spacedBy(Space.S1.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             LaneMark(event.lane)
-            // The rail's dot sits level with the actor's line.
-            KitText(event.actor, anchor, role = TypeRole.RowTitle, kind = KitTextKind.Frame)
-            KitText(event.verb, role = TypeRole.Body, tone = TextTone.Secondary, kind = KitTextKind.Frame)
-            event.subject?.let {
-                KitText(it, role = TypeRole.Body, tone = TextTone.Secondary, maxLines = CHIP_LINES, ownDirection = true)
-            }
+            // The rail's dot sits level with the sentence; it reads in the app's direction, as the row does.
+            BasicText(sentence, anchor, style = type.style(TypeRole.Body))
             event.chip?.let { Chip(it) }
         }
         event.time?.let {
@@ -336,7 +355,7 @@ private fun LaneMark(lane: Int) {
             1 -> colors.partner
             else -> colors.success
         }
-    Box(Modifier.padding(end = Space.S1.dp).size(MARK.dp).drawBehind {
+    Box(Modifier.size(MARK.dp).drawBehind {
         val r = size.minDimension / MARK_DOT
         val far = size.minDimension - r
         val mid = size.minDimension / 2f
@@ -356,6 +375,18 @@ private fun Chip(chip: KitActivityChip) {
     val shape = RoundedCornerShape(CHIP_CORNER.dp)
     val failure = chip is KitActivityChip.Failure
     val fill = if (failure) colors.attentionSurface else colors.hairline
+    val type = LocalKitTypography.current
+
+    // A long name or command stays on one line and gives way in the middle, so both of its ends still read.
+    @Composable
+    fun ChipWords(text: String, role: TypeRole) {
+        BasicText(
+            text,
+            style = type.style(role).copy(color = colors.text1),
+            maxLines = 1,
+            overflow = TextOverflow.MiddleEllipsis,
+        )
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S1.dp)) {
         // A path or a command reads left to right in every language.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -368,9 +399,9 @@ private fun Chip(chip: KitActivityChip) {
                     is KitActivityChip.File -> {
                         KitIcon(KitIcons.file, size = KitIconSize.Tiny, tone = TextTone.Secondary)
                         Spacer(Modifier.width(Space.S1.dp))
-                        KitText(chip.name, role = TypeRole.Body, maxLines = CHIP_LINES)
+                        ChipWords(chip.name, TypeRole.Body)
                     }
-                    is KitActivityChip.Command -> KitText(chip.text, role = TypeRole.Mono, maxLines = CHIP_LINES)
+                    is KitActivityChip.Command -> ChipWords(chip.text, TypeRole.Mono)
                     is KitActivityChip.Failure ->
                         KitText(
                             chip.label,
