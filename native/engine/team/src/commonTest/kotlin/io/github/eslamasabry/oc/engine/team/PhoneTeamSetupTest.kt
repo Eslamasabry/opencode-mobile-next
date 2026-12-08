@@ -1,7 +1,10 @@
 package io.github.eslamasabry.oc.engine.team
 
 import io.github.eslamasabry.oc.core.common.Failure
+import io.github.eslamasabry.oc.core.common.FeatureId
 import io.github.eslamasabry.oc.core.common.Outcome
+import io.github.eslamasabry.oc.core.common.Redacted
+import io.github.eslamasabry.oc.core.common.RedactorApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -242,6 +245,27 @@ class PhoneTeamSetupTest {
         job.join()
         assertEquals(SetupProblem.Engine, run.state.value.problem)
         assertEquals("saveFailed", run.state.value.details)
+        assertEquals(listOf("stopEngine", "restoreServer"), ports.calls.takeLast(2))
+    }
+
+    @OptIn(RedactorApi::class)
+    private fun refused(code: String): Outcome<SetupHealth> =
+        Outcome.Failed(Failure.Unavailable(FeatureId("team.engine"), Redacted(code)))
+
+    @Test
+    fun `B-AGENT-043 a restart_required engine refusal ends at Check and brings OpenCode back`() = runTest {
+        val ports = Ports().apply { host = host.copy(serverRunning = true); engine = refused("restart_required") }
+        val run = setup(ports)
+        val job = launch { run.run() }
+        advanceUntilIdle()
+        run.answer(true)
+        job.join()
+        val state = run.state.value
+        assertEquals(SetupPhase.Failed, state.phase)
+        assertEquals(SetupStep.Check, state.failedStep)
+        assertEquals(SetupProblem.Engine, state.problem)
+        assertEquals("restart_required", state.details)
+        assertEquals(SetupServerState.BackOn, state.serverState)
         assertEquals(listOf("stopEngine", "restoreServer"), ports.calls.takeLast(2))
     }
 
