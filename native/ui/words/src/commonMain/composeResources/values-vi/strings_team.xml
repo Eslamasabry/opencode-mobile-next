@@ -1664,4 +1664,6 @@
     <string name="teamRefusalServerRestartedNext">Chọn Tiếp tục để gửi lại bước đó. Nó sẽ làm tiếp từ phần việc đã xong.</string>
     <string name="teamRefusalRestartResend">OpenCode đã khởi động lại khi bước này đang chạy. Nhóm đang gửi lại bước đó.</string>
     <string name="teamRefusalRestartResendNext">Bạn không cần làm gì. Phần việc đã xong vẫn được giữ.</string>
+    <string name="phoneTeamFailRestartBody">Một thứ đã khởi động trước đó vẫn đang chạy trên điện thoại này. Hãy khởi động lại điện thoại, rồi nhấn “Khởi động lại”.</string>
+    <string name="phoneTeamWhyRestart">Nhóm không thể khởi động an toàn khi thứ đó vẫn đang chạy.</string>
 </resources>

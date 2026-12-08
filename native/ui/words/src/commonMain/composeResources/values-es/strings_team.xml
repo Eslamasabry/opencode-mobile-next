@@ -1741,4 +1741,6 @@
     <string name="teamRefusalServerRestartedNext">Reanuda para enviar ese paso otra vez. Continúa desde el trabajo ya hecho.</string>
     <string name="teamRefusalRestartResend">OpenCode se reinició mientras se ejecutaba este paso. El equipo lo está enviando de nuevo.</string>
     <string name="teamRefusalRestartResendNext">No tienes que hacer nada. El trabajo ya hecho se conserva.</string>
+    <string name="phoneTeamFailRestartBody">Algo que se inició antes sigue en ejecución en este teléfono. Reinicia tu teléfono y luego toca “Iniciar de nuevo”.</string>
+    <string name="phoneTeamWhyRestart">El equipo no puede iniciarse de forma segura mientras eso siga en ejecución.</string>
 </resources>

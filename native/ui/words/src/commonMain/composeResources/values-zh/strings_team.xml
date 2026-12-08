@@ -1665,4 +1665,6 @@
     <string name="teamVoiceApprovePlan">开始构建 %1$s</string>
     <string name="teamVoiceAcceptPhase">接受 %1$s</string>
     <string name="teamVoicePutOnMain">将 %1$s 合并到 main</string>
+    <string name="phoneTeamFailRestartBody">之前启动的某个程序仍在这部手机上运行。请重启手机，然后点按“重新启动”。</string>
+    <string name="phoneTeamWhyRestart">它仍在运行时，团队无法安全启动。</string>
 </resources>

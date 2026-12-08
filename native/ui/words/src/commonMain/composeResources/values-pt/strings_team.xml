@@ -1740,4 +1740,6 @@
     <string name="teamRefusalServerRestartedNext">Retome para enviar essa etapa de novo. Ela continua do trabalho já feito.</string>
     <string name="teamRefusalRestartResend">O OpenCode reiniciou enquanto esta etapa rodava. A equipe está enviando de novo.</string>
     <string name="teamRefusalRestartResendNext">Nada a fazer. O trabalho já feito é mantido.</string>
+    <string name="phoneTeamFailRestartBody">Algo iniciado antes ainda está em execução neste celular. Reinicie o celular e depois toque em “Iniciar de novo”.</string>
+    <string name="phoneTeamWhyRestart">A equipe não pode iniciar com segurança enquanto isso ainda estiver em execução.</string>
 </resources>

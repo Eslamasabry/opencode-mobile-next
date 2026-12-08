@@ -1778,4 +1778,6 @@
     <string name="teamRefusalServerRestartedNext">Нажмите «Возобновить», чтобы отправить этот шаг снова. Он продолжится с уже сделанной работы.</string>
     <string name="teamRefusalRestartResend">OpenCode перезапустился, пока выполнялся этот шаг. Команда отправляет его снова.</string>
     <string name="teamRefusalRestartResendNext">Ничего делать не нужно. Уже сделанная работа сохранена.</string>
+    <string name="phoneTeamFailRestartBody">Что-то, запущенное ранее, всё ещё работает на этом телефоне. Перезагрузите телефон, затем нажмите «Запустить снова».</string>
+    <string name="phoneTeamWhyRestart">Команда не может безопасно запуститься, пока это работает.</string>
 </resources>

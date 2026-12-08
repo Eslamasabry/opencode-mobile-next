@@ -1664,4 +1664,6 @@
     <string name="teamRefusalServerRestartedNext">再開すると、そのステップをもう一度送信します。すでに完了した作業の続きから進められます。</string>
     <string name="teamRefusalRestartResend">このステップの実行中にOpenCodeが再起動しました。チームが再送信しています。</string>
     <string name="teamRefusalRestartResendNext">操作は不要です。すでに完了した作業は保持されます。</string>
+    <string name="phoneTeamFailRestartBody">以前に起動したものが、このスマートフォンでまだ実行中です。スマートフォンを再起動してから、「もう一度起動」をタップしてください。</string>
+    <string name="phoneTeamWhyRestart">それが実行中のあいだは、チームを安全に起動できません。</string>
 </resources>

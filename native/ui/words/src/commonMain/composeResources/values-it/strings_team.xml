@@ -1740,4 +1740,6 @@
     <string name="teamRefusalServerRestartedNext">Riprendi per inviare di nuovo quel passo. Riparte dal lavoro già svolto.</string>
     <string name="teamRefusalRestartResend">OpenCode si è riavviato mentre questo passo era in esecuzione. Il team lo sta inviando di nuovo.</string>
     <string name="teamRefusalRestartResendNext">Niente da fare. Il lavoro già svolto viene conservato.</string>
+    <string name="phoneTeamFailRestartBody">Qualcosa avviato in precedenza è ancora in esecuzione su questo telefono. Riavvia il telefono, poi tocca «Avvia di nuovo».</string>
+    <string name="phoneTeamWhyRestart">Il team non può avviarsi in sicurezza finché quell'elemento resta in esecuzione.</string>
 </resources>

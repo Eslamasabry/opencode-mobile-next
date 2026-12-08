@@ -1664,4 +1664,6 @@
     <string name="teamRefusalServerRestartedNext">Lanjutkan untuk mengirim langkah itu lagi. Prosesnya meneruskan dari pekerjaan yang sudah selesai.</string>
     <string name="teamRefusalRestartResend">OpenCode dimulai ulang saat langkah ini berjalan. Tim sedang mengirimnya lagi.</string>
     <string name="teamRefusalRestartResendNext">Tidak ada yang perlu dilakukan. Pekerjaan yang sudah selesai tetap tersimpan.</string>
+    <string name="phoneTeamFailRestartBody">Sesuatu yang dimulai sebelumnya masih berjalan di ponsel ini. Nyalakan ulang ponsel, lalu ketuk “Mulai lagi”.</string>
+    <string name="phoneTeamWhyRestart">Tim tidak dapat dimulai dengan aman selama itu masih berjalan.</string>
 </resources>
