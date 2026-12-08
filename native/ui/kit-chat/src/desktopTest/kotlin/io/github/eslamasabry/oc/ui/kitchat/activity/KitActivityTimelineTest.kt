@@ -1,0 +1,123 @@
+package io.github.eslamasabry.oc.ui.kitchat.activity
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.core.security.Redactor
+import io.github.eslamasabry.oc.ui.design.effects.AppearanceMode
+import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
+import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
+import io.github.eslamasabry.oc.ui.gate.flicker.KitUiTest
+import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
+import io.github.eslamasabry.oc.ui.kit.KitTheme
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
+import io.github.eslamasabry.oc.ui.kitchat.ChatFakePlatform
+import io.github.eslamasabry.oc.ui.kitchat.LocalKitRedactor
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** The kit's Activity timeline (B-CHAT-ACT-007/008): its words, its fit at 360 dp, its note's fold. */
+@OptIn(ExperimentalTestApi::class)
+class KitActivityTimelineTest {
+    private val note =
+        "Set up the Pro and Team plans in the catalog with monthly and annual prices. The annual price saves two " +
+            "months. The checkout test still fails on the currency rounding for yen; that needs a decision first."
+
+    private val items =
+        listOf(
+            KitActivityHeading("g1", "Ship the pricing page for the…"),
+            KitActivityEvent("e1", 0, "Agent", "read", null, KitActivityChip.File("PricingPage.kt", null, null), "9:12 AM"),
+            KitActivityEvent("e2", 0, "Agent", "handed work to a helper", "Set up the plans", null, "9:13 AM", opensLane = 1),
+            KitActivityEvent(
+                "e3",
+                1,
+                "checkout",
+                "edited",
+                null,
+                KitActivityChip.File("PricingPageHeroBannerCopyForTheAnnualAndMonthlyPlans.md", 184, 8),
+                "9:14 AM",
+            ),
+            KitActivityNote("n1", 1, note),
+            KitActivityEvent("e4", 1, "checkout", "finished", null, null, "9:15 AM", closesLane = 1),
+            KitActivityEvent(
+                "e5",
+                0,
+                "Agent",
+                "ran",
+                "npm test -- pricing",
+                KitActivityChip.Failure("Failed, exit 1"),
+                "9:16 AM",
+                failed = true,
+            ),
+        )
+
+    private fun KitUiTest.scene(width: Int, scale: Float) {
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, scale)) {
+                KitTheme(
+                    appearance = KitAppearance(mode = AppearanceMode.Light, motion = MotionLevel.Off),
+                    platform = ChatFakePlatform(),
+                    localeTag = "en",
+                    stillFrame = true,
+                ) {
+                    CompositionLocalProvider(LocalKitRedactor provides Redactor()) {
+                        Box(Modifier.width(width.dp).background(LocalKitColors.current.ground).padding(16.dp)) {
+                            KitActivityTimeline("Activity", "Ship the pricing page", "5 events", items)
+                        }
+                    }
+                }
+            }
+        }
+        waitForIdle()
+    }
+
+    @Test
+    fun `B-CHAT-ACT-007 the timeline shows its header, heading, words and chips`() =
+        kitUiTest(412, 900) {
+            scene(412, 1f)
+            for (words in listOf("Activity", "Ship the pricing page", "5 events", "Ship the pricing page for the…")) {
+                onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode()
+            }
+            onNodeWithText("ran", useUnmergedTree = true).fetchSemanticsNode()
+            onNodeWithText("Failed, exit 1", useUnmergedTree = true).fetchSemanticsNode()
+            onNodeWithText("+184", useUnmergedTree = true).fetchSemanticsNode()
+        }
+
+    @Test
+    fun `B-CHAT-ACT-007 at 360 dp and text 1_3 every time and chip stays inside the width`() =
+        kitUiTest(360, 1400) {
+            scene(360, 1.3f)
+            for (tag in listOf("kit-activity-time", "kit-activity-chip")) {
+                val nodes = onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
+                assertTrue(nodes.isNotEmpty(), "$tag drawn")
+                for (n in nodes) {
+                    val b = n.boundsInRoot
+                    assertTrue(b.left >= 0f && b.right <= 360f && b.width > 0f, "$tag inside 360 dp: $b")
+                }
+            }
+        }
+
+    @Test
+    fun `B-CHAT-ACT-008 a helper's note folds to two lines`() =
+        kitUiTest(360, 1400) {
+            scene(360, 1f)
+            val node = onNodeWithTag("kit-activity-note", useUnmergedTree = true).fetchSemanticsNode()
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            assertEquals(2, layouts.single().lineCount, "two lines")
+            assertTrue(layouts.single().hasVisualOverflow, "the rest is folded behind an ellipsis")
+        }
+}

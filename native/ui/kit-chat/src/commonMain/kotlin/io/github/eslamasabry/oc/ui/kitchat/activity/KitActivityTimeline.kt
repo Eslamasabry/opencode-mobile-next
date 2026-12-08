@@ -1,0 +1,380 @@
+package io.github.eslamasabry.oc.ui.kitchat.activity
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.ui.design.tokens.Space
+import io.github.eslamasabry.oc.ui.design.type.TextTone
+import io.github.eslamasabry.oc.ui.design.type.TypeRole
+import io.github.eslamasabry.oc.ui.kit.KitText
+import io.github.eslamasabry.oc.ui.kit.KitTextKind
+import io.github.eslamasabry.oc.ui.kit.foundation.KitSurfaceInset
+import io.github.eslamasabry.oc.ui.kit.foundation.KitSurfacePadding
+import io.github.eslamasabry.oc.ui.kit.foundation.kitConversationCap
+import io.github.eslamasabry.oc.ui.kit.icon.KitIcon
+import io.github.eslamasabry.oc.ui.kit.icon.KitIconSize
+import io.github.eslamasabry.oc.ui.kit.icon.KitIcons
+import io.github.eslamasabry.oc.ui.kit.theme.KitColors
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
+
+/** One row of [KitActivityTimeline]; [key] is stable across updates. */
+public sealed interface KitActivityItem {
+    public val key: String
+}
+
+/** A group's quiet heading (the person's message it answers); null draws only a gap. */
+@Immutable
+public data class KitActivityHeading(override val key: String, val text: String?) : KitActivityItem
+
+/**
+ * One step: [actor] (strong) [verb] (quiet), then [subject] or [chip], [time] at the end. [lane] 0 is the main line;
+ * [opensLane] branches a helper's lane out of it, [closesLane] joins it back. [failed] turns the dot to the failure
+ * tone.
+ */
+@Immutable
+public data class KitActivityEvent(
+    override val key: String,
+    val lane: Int,
+    val actor: String,
+    val verb: String,
+    val subject: String?,
+    val chip: KitActivityChip?,
+    val time: String?,
+    val opensLane: Int? = null,
+    val closesLane: Int? = null,
+    val failed: Boolean = false,
+) : KitActivityItem
+
+/** A helper's words on its lane, folded to two lines. */
+@Immutable
+public data class KitActivityNote(override val key: String, val lane: Int, val text: String) : KitActivityItem
+
+/** The chip that ends an event's words. */
+public sealed interface KitActivityChip {
+    /** A file: its icon and name (left to right), then +[added] −[removed] when known. */
+    @Immutable
+    public data class File(val name: String, val added: Int?, val removed: Int?) : KitActivityChip
+
+    /** A command in mono, left to right. */
+    @Immutable
+    public data class Command(val text: String) : KitActivityChip
+
+    /** A failure, in words ("Failed", "Failed, exit 1"): the failure tone on its pale fill. */
+    @Immutable
+    public data class Failure(val label: String) : KitActivityChip
+}
+
+/**
+ * A conversation's Activity: a header ([title] strong, [subtitle] on one line, [count] at the end), then [items] on a
+ * thin rail at the start side. The main line runs in the accent colour with a dot per event; a helper's lane curves
+ * out of it, runs on through the rows and headings between, and curves back where it joins; a failed event's dot takes
+ * the failure tone. Lanes mirror in right-to-left. Each event row: the lane's mark, the actor, the verb, then its
+ * subject or chip, which wraps to the next line at a narrow width (never cut), and the time at the end. Takes ready
+ * words only.
+ *
+ * States: rows only; a helper lane open, joined, or still open at the end; a failed step.
+ * Text: frame (header, rows, time); reading (subjects, notes).
+ * Cap: Conversation.
+ */
+@Composable
+public fun KitActivityTimeline(
+    title: String,
+    subtitle: String?,
+    count: String,
+    items: List<KitActivityItem>,
+    modifier: Modifier = Modifier,
+) {
+    val rails = remember(items) { railsOf(items) }
+    Column(modifier.fillMaxWidth().widthIn(max = kitConversationCap()).testTag("kit-activity-timeline")) {
+        Header(title, subtitle, count)
+        items.forEachIndexed { i, item ->
+            key(item.key) {
+                val rail = rails[i]
+                when (item) {
+                    is KitActivityHeading -> Lined(rail) { HeadingWords(item.text) }
+                    is KitActivityEvent -> Lined(rail) { EventWords(item, it) }
+                    is KitActivityNote -> Lined(rail) { NoteBox(item.text) }
+                }
+            }
+        }
+    }
+}
+
+// ---- measures (dp) ----
+private const val LINE_START = 7f
+private const val LANE_STEP = 11f
+private const val GUTTER = 40
+private const val DOT_RADIUS = 3.5f
+private const val STROKE = 1.5f
+private const val LANE_ALPHA = 0.55f
+private const val MARK = 12
+private const val MARK_DOT = 8f
+private const val CHIP_CORNER = 6
+private const val NOTE_LINES = 2
+private const val CHIP_LINES = 2
+
+/** What the rail draws on one row: the main line above/below the dot, open lanes, a branch or a join. */
+private class Rail(
+    val dot: Int?,
+    val failed: Boolean,
+    val mainAbove: Boolean,
+    val mainBelow: Boolean,
+    val above: Set<Int>,
+    val below: Set<Int>,
+    val opens: Int?,
+    val closes: Int?,
+) {
+    /** Where the row's dot sits, measured from the row's first line of words. */
+    var row: LayoutCoordinates? = null
+    var anchor: LayoutCoordinates? = null
+}
+
+private fun railsOf(items: List<KitActivityItem>): List<Rail> {
+    val first = items.indexOfFirst { it is KitActivityEvent }
+    val last = items.indexOfLast { it is KitActivityEvent }
+    val open = IntArray(LANES)
+    fun lanes() = (1 until LANES).filter { open[it] > 0 }.toSet()
+    return items.mapIndexed { i, item ->
+        val event = item as? KitActivityEvent
+        val above = lanes()
+        event?.opensLane?.let { open[it.coerceIn(1, LANES - 1)]++ }
+        event?.closesLane?.let { l -> open[l.coerceIn(1, LANES - 1)] = maxOf(0, open[l.coerceIn(1, LANES - 1)] - 1) }
+        Rail(
+            dot = event?.lane,
+            failed = event?.failed == true,
+            mainAbove = first in 0 until i && i <= last,
+            mainBelow = first in 0..i && i < last,
+            above = above,
+            below = lanes(),
+            opens = event?.opensLane,
+            closes = event?.closesLane,
+        )
+    }
+}
+
+private const val LANES = 3
+
+/** One row with its piece of the rail drawn behind it, its words after the gutter. */
+@Composable
+private fun Lined(rail: Rail, content: @Composable (Modifier) -> Unit) {
+    val colors = LocalKitColors.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Row(
+        Modifier.fillMaxWidth()
+            .onPlaced { rail.row = it }
+            .drawBehind { drawRail(rail, colors, rtl) },
+    ) {
+        Spacer(Modifier.width(GUTTER.dp))
+        Box(Modifier.weight(1f).padding(vertical = Space.S1.dp)) {
+            content(Modifier.onPlaced { rail.anchor = it })
+        }
+    }
+}
+
+private fun DrawScope.drawRail(rail: Rail, colors: KitColors, rtl: Boolean) {
+    fun x(lane: Int): Float = (LINE_START + lane * LANE_STEP).dp.toPx().let { if (rtl) size.width - it else it }
+    val anchor = rail.anchor
+    val row = rail.row
+    val dotY =
+        if (anchor != null && row != null && anchor.isAttached && row.isAttached) {
+            row.localPositionOf(anchor, Offset.Zero).y + anchor.size.height / 2f
+        } else {
+            size.height / 2f
+        }
+    val stroke = STROKE.dp.toPx()
+    val main = colors.accent
+    val lane = colors.accent.copy(alpha = colors.accent.alpha * LANE_ALPHA)
+    if (rail.mainAbove) drawLine(main, Offset(x(0), 0f), Offset(x(0), dotY), stroke)
+    if (rail.mainBelow) drawLine(main, Offset(x(0), dotY), Offset(x(0), size.height), stroke)
+    for (l in rail.above) drawLine(lane, Offset(x(l), 0f), Offset(x(l), dotY), stroke)
+    for (l in rail.below intersect rail.above) drawLine(lane, Offset(x(l), dotY), Offset(x(l), size.height), stroke)
+    // A branch leaves the main line at the dot and settles on its lane by the row's end; a join is the mirror.
+    fun curve(color: Color, from: Offset, to: Offset) {
+        val midY = (from.y + to.y) / 2f
+        val path =
+            Path().apply {
+                moveTo(from.x, from.y)
+                cubicTo(from.x, midY, to.x, midY, to.x, to.y)
+            }
+        drawPath(path, color, style = Stroke(width = stroke))
+    }
+    rail.opens?.let { curve(lane, Offset(x(0), dotY), Offset(x(it.coerceIn(1, LANES - 1)), size.height)) }
+    rail.closes?.let { curve(lane, Offset(x(it.coerceIn(1, LANES - 1)), dotY), Offset(x(0), size.height)) }
+    rail.dot?.let { d ->
+        val ink = if (rail.failed) colors.attention else main
+        drawCircle(ink, DOT_RADIUS.dp.toPx(), Offset(x(d.coerceIn(0, LANES - 1)), dotY))
+    }
+}
+
+@Composable
+private fun Header(title: String, subtitle: String?, count: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = Space.S3.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.S2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        KitText(title, role = TypeRole.RowTitle, kind = KitTextKind.Frame, maxLines = 1)
+        Box(Modifier.weight(1f)) {
+            if (subtitle != null) {
+                KitText(
+                    subtitle,
+                    role = TypeRole.Secondary,
+                    tone = TextTone.Secondary,
+                    kind = KitTextKind.Frame,
+                    maxLines = 1,
+                    ownDirection = true,
+                )
+            }
+        }
+        KitText(count, Modifier.testTag("kit-activity-count"), TypeRole.Secondary, TextTone.Secondary, KitTextKind.Frame)
+    }
+}
+
+@Composable
+private fun HeadingWords(text: String?) {
+    if (text == null) {
+        Spacer(Modifier.size(Space.S2.dp))
+    } else {
+        KitText(
+            text,
+            Modifier.padding(top = Space.S2.dp),
+            role = TypeRole.Label,
+            tone = TextTone.Tertiary,
+            kind = KitTextKind.Frame,
+            ownDirection = true,
+        )
+    }
+}
+
+@Composable
+private fun EventWords(event: KitActivityEvent, anchor: Modifier) {
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
+        FlowRow(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(Space.S1.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.S1.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            LaneMark(event.lane)
+            // The rail's dot sits level with the actor's line.
+            KitText(event.actor, anchor, role = TypeRole.RowTitle, kind = KitTextKind.Frame)
+            KitText(event.verb, role = TypeRole.Body, tone = TextTone.Secondary, kind = KitTextKind.Frame)
+            event.subject?.let {
+                KitText(it, role = TypeRole.Body, tone = TextTone.Secondary, maxLines = CHIP_LINES, ownDirection = true)
+            }
+            event.chip?.let { Chip(it) }
+        }
+        event.time?.let {
+            Spacer(Modifier.width(Space.S2.dp))
+            KitText(
+                it,
+                Modifier.testTag("kit-activity-time"),
+                TypeRole.Secondary,
+                TextTone.Tertiary,
+                KitTextKind.Frame,
+                maxLines = 1,
+                tabular = true,
+            )
+        }
+    }
+}
+
+/** The lane's small mark: one shape per lane, each in its own tone. */
+@Composable
+private fun LaneMark(lane: Int) {
+    val colors = LocalKitColors.current
+    val ink =
+        when (lane) {
+            0 -> colors.accent
+            1 -> colors.partner
+            else -> colors.success
+        }
+    Box(Modifier.padding(end = Space.S1.dp).size(MARK.dp).drawBehind {
+        val r = size.minDimension / MARK_DOT
+        val far = size.minDimension - r
+        val mid = size.minDimension / 2f
+        val dots =
+            when (lane) {
+                0 -> listOf(Offset(r, r), Offset(far, r), Offset(mid, mid), Offset(r, far), Offset(far, far))
+                1 -> listOf(Offset(r, mid), Offset(mid, mid), Offset(far, mid), Offset(r, far), Offset(far, far))
+                else -> listOf(Offset(mid, r), Offset(r, mid), Offset(far, mid), Offset(mid, far))
+            }
+        dots.forEach { drawCircle(ink, r, it) }
+    })
+}
+
+@Composable
+private fun Chip(chip: KitActivityChip) {
+    val colors = LocalKitColors.current
+    val shape = RoundedCornerShape(CHIP_CORNER.dp)
+    val failure = chip is KitActivityChip.Failure
+    val fill = if (failure) colors.attentionSurface else colors.hairline
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S1.dp)) {
+        // A path or a command reads left to right in every language.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                Modifier.testTag("kit-activity-chip").background(fill, shape)
+                    .padding(horizontal = Space.S2.dp, vertical = Space.S1.dp / 2),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                when (chip) {
+                    is KitActivityChip.File -> {
+                        KitIcon(KitIcons.file, size = KitIconSize.Tiny, tone = TextTone.Secondary)
+                        Spacer(Modifier.width(Space.S1.dp))
+                        KitText(chip.name, role = TypeRole.Mono, maxLines = CHIP_LINES)
+                    }
+                    is KitActivityChip.Command -> KitText(chip.text, role = TypeRole.Mono, maxLines = CHIP_LINES)
+                    is KitActivityChip.Failure ->
+                        KitText(chip.label, role = TypeRole.Secondary, tone = TextTone.Attention, kind = KitTextKind.Frame)
+                }
+            }
+        }
+        if (chip is KitActivityChip.File) {
+            chip.added?.let { KitText("+$it", role = TypeRole.Secondary, tone = TextTone.Success, tabular = true) }
+            chip.removed?.let { KitText("−$it", role = TypeRole.Secondary, tone = TextTone.Attention, tabular = true) }
+        }
+    }
+}
+
+@Composable
+private fun NoteBox(text: String) {
+    KitSurfaceInset(Modifier.padding(start = (MARK + Space.S2).dp), padding = KitSurfacePadding.Compact) {
+        KitText(
+            text,
+            Modifier.testTag("kit-activity-note"),
+            role = TypeRole.Secondary,
+            tone = TextTone.Secondary,
+            maxLines = NOTE_LINES,
+        )
+    }
+}
