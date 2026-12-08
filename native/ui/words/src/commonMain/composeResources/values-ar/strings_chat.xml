@@ -975,7 +975,7 @@
     <string name="chatFreeModelNote">نموذج مجاني، أبطأ</string>
     <string name="chatFreeModelAddKey">أضف مفتاحك</string>
     <string name="chatUiCompactConfirmTitle">هل تريد تقصير هذه المحادثة؟</string>
-    <string name="chatUiCompactConfirmBody">يستبدل التقصير الرسائل السابقة بملخص قصير لتوفير المساحة. لا يمكن التراجع عنه.</string>
+    <string name="chatUiCompactConfirmBody">يقصّر سجل هذه المحادثة إلى ملخص ليتمكن الوكيل من المتابعة؛ وتبقى رسائلك ظاهرة.</string>
     <string name="chatUiCompactConfirmAction">قصّر المحادثة</string>
     <string name="kitTurnReconnecting">انقطع الاتصال. جارٍ إعادة الاتصال للحصول على بقية هذا الرد.</string>
     <string name="kitTurnLiveSending">جارٍ الإرسال</string>

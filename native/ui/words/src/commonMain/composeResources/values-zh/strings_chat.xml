@@ -778,7 +778,7 @@
     <string name="chatWatchBackToWorker">返回工作者</string>
     <string name="demoNoCommands">演示没有命令：发送示例提示词即可查看一次更改审查。</string>
     <string name="chatUiCompactConfirmTitle">压缩此对话？</string>
-    <string name="chatUiCompactConfirmBody">压缩会用简短摘要替换较早的消息以节省空间，且无法撤销。</string>
+    <string name="chatUiCompactConfirmBody">将此对话的历史压缩为摘要，让智能体可以继续工作；你的消息仍会显示。</string>
     <string name="chatUiCompactConfirmAction">压缩对话</string>
     <string name="kitTurnReconnecting">连接已断开。正在重新连接以获取此回复的其余部分。</string>
     <string name="kitTurnLiveSending">正在发送</string>

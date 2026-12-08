@@ -126,8 +126,8 @@ class CompactConfirmWordsTest {
 
     private fun KitUiTest.confirm(scale: Float, picture: String) {
         show(scale, live(finished).copy(confirm = ChatConfirm.Compact))
-        onNodeWithText(BODY, useUnmergedTree = true).assertIsDisplayed()
         shoot(picture)
+        onNodeWithText(BODY, useUnmergedTree = true).assertIsDisplayed()
     }
 
     private fun KitUiTest.running(scale: Float, picture: String) {

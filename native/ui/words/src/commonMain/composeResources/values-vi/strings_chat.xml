@@ -784,7 +784,7 @@
     <string name="chatFreeModelNote">Mô hình miễn phí, chậm hơn</string>
     <string name="chatFreeModelAddKey">Thêm khóa của bạn</string>
     <string name="chatUiCompactConfirmTitle">Rút gọn cuộc trò chuyện này?</string>
-    <string name="chatUiCompactConfirmBody">Rút gọn sẽ thay các tin nhắn trước đó bằng một bản tóm tắt ngắn để tiết kiệm chỗ. Không thể hoàn tác.</string>
+    <string name="chatUiCompactConfirmBody">Rút gọn lịch sử cuộc trò chuyện này thành một bản tóm tắt để tác nhân có thể tiếp tục; tin nhắn của bạn vẫn hiển thị.</string>
     <string name="chatUiCompactConfirmAction">Rút gọn cuộc trò chuyện</string>
     <string name="kitTurnReconnecting">Mất kết nối. Đang kết nối lại để nhận phần còn lại của phản hồi.</string>
     <string name="kitTurnLiveSending">Đang gửi</string>

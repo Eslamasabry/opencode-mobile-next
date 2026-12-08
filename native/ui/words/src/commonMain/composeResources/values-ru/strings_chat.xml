@@ -926,7 +926,7 @@
     <string name="chatFreeModelNote">Бесплатная модель, медленнее</string>
     <string name="chatFreeModelAddKey">Добавить свой ключ</string>
     <string name="chatUiCompactConfirmTitle">Сократить этот чат?</string>
-    <string name="chatUiCompactConfirmBody">При сокращении ранние сообщения заменяются короткой сводкой, чтобы освободить место. Это нельзя отменить.</string>
+    <string name="chatUiCompactConfirmBody">Сокращает историю этого чата до сводки, чтобы агент мог продолжить; ваши сообщения останутся видны.</string>
     <string name="chatUiCompactConfirmAction">Сократить чат</string>
     <string name="kitTurnLiveStop">Остановить ответ</string>
     <string name="chatNoReplyCameBack">Ответа нет</string>
