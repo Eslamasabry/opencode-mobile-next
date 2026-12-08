@@ -10,7 +10,7 @@
     "sfx": "node scripts/make-sfx.mjs"
   },
   "dependencies": {
-    "@remotion/cli": "^4.0.0",
+    "@remotion/cli": "^4.0.549",
     "@remotion/google-fonts": "^4.0.518",
     "@remotion/transitions": "^4.0.0",
     "react": "^18.3.1",
