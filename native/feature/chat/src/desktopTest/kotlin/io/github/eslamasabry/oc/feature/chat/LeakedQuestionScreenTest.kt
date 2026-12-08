@@ -24,6 +24,7 @@ import io.github.eslamasabry.oc.feature.chat.presentation.ChatUi
 import io.github.eslamasabry.oc.feature.chat.ui.ChatScreen
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
+import io.github.eslamasabry.oc.ui.gate.flicker.Allow
 import io.github.eslamasabry.oc.ui.gate.flicker.KitUiTest
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
 import io.github.eslamasabry.oc.ui.kit.KitText
@@ -43,9 +44,21 @@ import kotlinx.collections.immutable.toImmutableList
  */
 @OptIn(ExperimentalTestApi::class)
 class LeakedQuestionScreenTest {
+    private val family1 =
+        "chat screen's known first-frame mount finding, baseline family 1; seen with no card drawn, not the card"
+
+    private val family26 =
+        "chat screen's known first-frame mount finding, baseline family 26; the newest reply, not the card"
+
+    private val footerMount =
+        setOf(Allow.first("#chat-turn-footer", family1), Allow.jump("#chat-turn-footer", family1))
+
+    private val olderTurnMount =
+        setOf(Allow.first("Ok.", family26), Allow.jump("#chat-turn-footer", family1))
+
     @Test
     fun `B-CHAT-981 a leaked question shows header, question, options and descriptions, no markup`() =
-        kitUiTest(WIDTH, HEIGHT) {
+        kitUiTest(WIDTH, HEIGHT, allow = footerMount) {
             show(FakeChatWorld(), leakedTurn(MARKUP))
             picture("b-chat-981-leaked-question")
             for (text in listOf("Antes.") + CARD) onNodeWithText(text, useUnmergedTree = true).assertExists()
@@ -55,7 +68,7 @@ class LeakedQuestionScreenTest {
 
     @Test
     fun `B-CHAT-981 the leaked question fits at 360 dp with text 1_3`() =
-        kitUiTest(NARROW_WIDTH, NARROW_HEIGHT) {
+        kitUiTest(NARROW_WIDTH, NARROW_HEIGHT, allow = footerMount) {
             show(FakeChatWorld(), leakedTurn(MARKUP), Density(NARROW_DENSITY, LARGE_TEXT))
             picture("b-chat-981-leaked-question-360dp-text13")
             for (text in CARD) onNodeWithText(text, useUnmergedTree = true).assertExists()
@@ -64,7 +77,7 @@ class LeakedQuestionScreenTest {
 
     @Test
     fun `B-CHAT-982 tapping an option sends its label alone, once`() =
-        kitUiTest(WIDTH, HEIGHT) {
+        kitUiTest(WIDTH, HEIGHT, allow = footerMount) {
             val world = FakeChatWorld()
             show(world, leakedTurn(MARKUP))
             onNodeWithText("Sim", useUnmergedTree = true).performClick()
@@ -74,7 +87,7 @@ class LeakedQuestionScreenTest {
 
     @Test
     fun `B-CHAT-982 in an older turn the options are listed and a tap sends nothing`() =
-        kitUiTest(WIDTH, HEIGHT) {
+        kitUiTest(WIDTH, HEIGHT, allow = olderTurnMount) {
             val world = FakeChatWorld()
             val newer: List<TranscriptRow> =
                 listOf(footer("m3"), block("m3", "m4", "x4", 0, "Ok."), prompt("m3", "later"))
@@ -89,7 +102,7 @@ class LeakedQuestionScreenTest {
 
     @Test
     fun `B-CHAT-983 a broken payload stays text`() =
-        kitUiTest(WIDTH, HEIGHT) {
+        kitUiTest(WIDTH, HEIGHT, allow = footerMount) {
             show(FakeChatWorld(), leakedTurn(MARKUP.substringBefore("\"options\": [") + "\"options\": ["))
             onNodeWithText("Antes.", useUnmergedTree = true).assertExists()
             val raw = onAllNodesWithText("SQML", substring = true, useUnmergedTree = true).fetchSemanticsNodes()
@@ -99,7 +112,7 @@ class LeakedQuestionScreenTest {
 
     @Test
     fun `B-CHAT-984 an ordinary message with angle brackets or JSON is untouched`() =
-        kitUiTest(WIDTH, HEIGHT) {
+        kitUiTest(WIDTH, HEIGHT, allow = footerMount) {
             val text = """Use <div> and [{"label": "x"}] here"""
             show(FakeChatWorld(), listOf(footer("m1"), block("m1", "m2", "x2", 0, text), prompt("m1", "how?")))
             onNodeWithText(text, useUnmergedTree = true).assertExists()
