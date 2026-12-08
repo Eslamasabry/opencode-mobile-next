@@ -289,4 +289,15 @@ class Oc2EventAdapterTest {
         assertIs<Oc2Adapted.RunIdle>(adapter().v2("session.idle", "{}").single())
         assertIs<Oc2Adapted.RunStarted>(adapter().v2("session.status", """{"status":{"type":"busy"}}""").single())
     }
+
+    @Test
+    fun `B-PROTO-179 compaction started, ended and failed each make the chat re-read and a delta does not`() {
+        val stale = listOf(Oc2Adapted.TranscriptStale("ses_x"))
+        assertEquals(stale, adapter().v2("session.compaction.started", """{"reason":"manual","recent":[]}"""))
+        val ended = """{"reason":"manual","text":"Summary of the work","recent":[]}"""
+        assertEquals(stale, adapter().v2("session.compaction.ended", ended))
+        val failed = """{"reason":"manual","error":{"type":"api","message":"Overloaded"}}"""
+        assertEquals(stale, adapter().v2("session.compaction.failed", failed))
+        assertTrue(adapter().v2("session.compaction.delta", """{"text":"Summ"}""").isEmpty())
+    }
 }
