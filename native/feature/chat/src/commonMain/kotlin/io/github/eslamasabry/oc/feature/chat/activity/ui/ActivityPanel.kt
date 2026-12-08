@@ -51,7 +51,7 @@ import org.jetbrains.compose.resources.stringResource
 internal fun ActivityPanel(title: String, rows: List<ActivityRow>, nowMs: Long, modifier: Modifier = Modifier) {
     val items = kitItems(rows, nowMs)
     val count = items.count { it is KitActivityEvent }
-    Box(modifier.fillMaxWidth().verticalScroll(kitPageScrollState()).padding(Space.S4.dp)) {
+    Box(modifier.fillMaxWidth().verticalScroll(kitPageScrollState()).padding(Space.S2.dp)) {
         KitSurfacePanel {
             KitActivityTimeline(
                 title = stringResource(Res.string.chatActivityTitle),

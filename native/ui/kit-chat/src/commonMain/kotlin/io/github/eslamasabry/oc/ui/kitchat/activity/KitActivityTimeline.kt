@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -137,7 +139,8 @@ public fun KitActivityTimeline(
 // ---- measures (dp) ----
 private const val LINE_START = 7f
 private const val LANE_STEP = 11f
-private const val GUTTER = 40
+private const val GUTTER = 36
+private const val LINE_HEIGHT = 1.4f
 private const val DOT_RADIUS = 3.5f
 private const val STROKE = 1.5f
 private const val LANE_ALPHA = 0.85f
@@ -318,16 +321,22 @@ private fun EventWords(event: KitActivityEvent, anchor: Modifier) {
                 }
             }
         }
+    val body = type.style(TypeRole.Body)
+    // The first line's height, so the mark (and the rail's dot, which follows it) sits level with the first line.
+    val firstLine = with(LocalDensity.current) {
+        (body.lineHeight.takeIf { it.isSp } ?: (body.fontSize * LINE_HEIGHT)).toDp()
+    }
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
+        Box(anchor.height(firstLine), contentAlignment = Alignment.Center) { LaneMark(event.lane) }
+        Spacer(Modifier.width(Space.S2.dp))
         FlowRow(
             Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(Space.S2.dp),
             verticalArrangement = Arrangement.spacedBy(Space.S1.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            LaneMark(event.lane)
-            // The rail's dot sits level with the sentence; it reads in the app's direction, as the row does.
-            BasicText(sentence, anchor, style = type.style(TypeRole.Body))
+            // It reads in the app's direction, as the row does.
+            BasicText(sentence, style = body)
             event.chip?.let { Chip(it) }
         }
         event.time?.let {
