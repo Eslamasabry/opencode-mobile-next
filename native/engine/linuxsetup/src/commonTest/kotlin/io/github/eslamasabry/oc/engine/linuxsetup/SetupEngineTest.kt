@@ -12,6 +12,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 /** Ports of setup_engine_test.dart (trace, start errors) and setup_inventory_test.dart. */
 class SetupEngineTest {
@@ -32,7 +33,82 @@ class SetupEngineTest {
     private fun TestScope.engine(
         components: (Map<String, Map<String, String>>) -> List<SetupComponent> = { setupComponentRegistry(params = it) },
         log: (() -> String) -> Unit = {},
-    ) = SetupEngine(host, FixedClock(), backgroundScope, tools, components = components, trace = trace, log = log)
+        clock: FixedClock = FixedClock(),
+    ) = SetupEngine(host, clock, backgroundScope, tools, components = components, trace = trace, log = log)
+
+    /** setup.json with one python row, in the shape the runner writes. */
+    private fun record(jobId: String, state: String): String =
+        """{"jobId":"$jobId","state":"$state","current":"python","order":["python"],""" +
+            """"components":{"python":{"state":"$state"}}}"""
+
+    // ---- B-LINUX-218: a second start joins the setup already running ----------------------------------------------
+
+    @Test
+    fun `B-LINUX-218 a second start joins the first, restore waits, and both see one job to its end`() = runTest {
+        val clock = FixedClock()
+        val engine = engine(clock = clock)
+        host.holdFirstProbe = CompletableDeferred()
+        val first = async { engine.run(setOf("python")) }
+        runCurrent()
+        val firstId = engine.progress.value.jobId
+        clock.now += 5.seconds
+        val second = async { engine.run(setOf("python")) }
+        runCurrent()
+        engine.restore()
+        assertEquals(SetupState.Running, engine.progress.value.state)
+        assertEquals(firstId, engine.progress.value.jobId)
+        host.holdFirstProbe!!.complete(Unit)
+        assertNull(first.await())
+        assertNull(second.await())
+        assertEquals(1, host.started.size, "exactly one job is handed to the phone")
+        val handed = host.started.single().first
+        assertEquals(handed, engine.progress.value.jobId)
+        host.job = record(handed, "done")
+        engine.restore()
+        assertEquals(SetupState.Done, engine.progress.value.state)
+        assertEquals(handed, engine.progress.value.jobId)
+    }
+
+    @Test
+    fun `B-LINUX-218 a refused hand-over while a job runs shows that job running, not failed`() = runTest {
+        val engine = engine()
+        host.startAnswer = {
+            job = record("other", "running")
+            HostReply.Refused("IllegalStateException")
+        }
+        assertNull(engine.run(setOf("python")))
+        val progress = engine.progress.value
+        assertEquals(SetupState.Running, progress.state)
+        assertEquals("other", progress.jobId)
+        assertNull(progress.error)
+    }
+
+    @Test
+    fun `B-LINUX-218 a refused start with nothing running says what to do, never the host's word`() = runTest {
+        val engine = engine()
+        host.startAnswer = { HostReply.Refused("IllegalStateException") }
+        engine.run(setOf("python"))
+        val progress = engine.progress.value
+        assertEquals(SetupState.Failed, progress.state)
+        val error = assertIs<SetupProblem.StartFailed>(progress.error)
+        assertEquals("The phone setup could not start. Try again.", error.details)
+        assertFalse(SetupJourney.details(progress)?.text.orEmpty().contains("IllegalStateException"))
+    }
+
+    @Test
+    fun `B-LINUX-218 an unreadable setup state says what to do, never its code word`() = runTest {
+        val faults = listOf<FakeSetupHost.() -> Unit>(
+            { job = "{unreadable" },
+            { statusRefusal = HostReply.Refused("IllegalStateException") },
+        )
+        for (fault in faults) {
+            val engine = SetupEngine(FakeSetupHost().apply(fault), FixedClock(), backgroundScope, tools)
+            engine.run(setOf("python"))
+            val error = assertIs<SetupProblem.StartFailed>(engine.progress.value.error)
+            assertEquals("The phone could not read the setup's state. Try again.", error.details)
+            assertFalse(SetupJourney.details(engine.progress.value)?.text.orEmpty().contains("setup_status_invalid"))
+        }
+    }
 
     // ---- B-LINUX-206 / B-LINUX-207: the shared inventory -----------------------------------------------------------
 
