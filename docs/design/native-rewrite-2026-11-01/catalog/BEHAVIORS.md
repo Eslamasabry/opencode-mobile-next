@@ -300,6 +300,7 @@ The conversation itself: how events become transcript rows, tool and step displa
 | B-CHAT-986 | OpenCode: a send in a chat opened offline waits in `oc.offlineQueue`, goes out once on connect. | unit | - |
 | B-CHAT-987 | OpenCode: a send to a server never reached is refused as before; its words stay in the box. | unit | - |
 | B-CHAT-988 | One offline queue for the app: each connection sends only its server's prompts, once. | unit | - |
+| B-CHAT-989 | OpenCode: a send that cannot reach a server still shown connected waits as one queued entry, goes out once on reconnect; a server's error is not queued. | unit | - |
 
 ## AGENT: Agents and backends: Paseo, Codex, ACP, AI Team, memory node, handoff
 

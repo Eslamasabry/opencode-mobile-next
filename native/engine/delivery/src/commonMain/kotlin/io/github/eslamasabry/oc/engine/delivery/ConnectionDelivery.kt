@@ -448,18 +448,21 @@ public class ConnectionDelivery(
     ): Outcome<LocalSendId> {
         val engine = engine ?: return Outcome.Failed(Failure.StorageRefused())
         val currentLink = connection.link.value ?: link
-        // Offline admission is a local durable write. Flush checks staged undo again before any
-        // dispatch.
+        val request =
+            SendRequest(ref, text, attachments = attachments, model = model, mentions = mentions)
+        // Offline admission is a local durable write. An undo check that cannot reach the server (B-CHAT-989)
+        // queues a plain prompt the same way; the flush checks staged undo again before any dispatch.
         if (currentLink.connected) {
             when (val undo = currentLink.revertPending(ref.sessionId)) {
-                is Outcome.Failed -> return undo
+                is Outcome.Failed ->
+                    return if (undo.failure is Failure.Network || undo.failure is Failure.TimedOut)
+                        engine.queueUnreached(request, undo.failure)
+                    else undo
                 is Outcome.Ok ->
                     if (undo.value)
                         return Outcome.Failed(Failure.Refused(RefusalReason.UndoUnresolved))
             }
         }
-        val request =
-            SendRequest(ref, text, attachments = attachments, model = model, mentions = mentions)
         return if (insteadOfDraft) engine.sendInsteadOfDraft(request) else engine.send(request)
     }
 
