@@ -1279,5 +1279,5 @@
     <string name="chatActivityVerbFinished">đã xong</string>
     <string name="chatActivityVerbUpdatedPlan">đã cập nhật kế hoạch</string>
     <string name="chatActivityVerbUsed">đã dùng</string>
-    <string name="chatActivityFailedExit">Thất bại, mã thoát %1$d</string>
+    <string name="chatActivityFailedExit">Thất bại, mã thoát %1$s</string>
 </resources>

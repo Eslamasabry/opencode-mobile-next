@@ -126,7 +126,7 @@ private fun kitChip(chip: ActivityChip): KitActivityChip =
         is ActivityChip.Command -> KitActivityChip.Command(chip.text)
         is ActivityChip.Failure ->
             KitActivityChip.Failure(
-                chip.exitCode?.let { stringResource(Res.string.chatActivityFailedExit, it) }
+                chip.exitCode?.let { stringResource(Res.string.chatActivityFailedExit, it.toString()) }
                     ?: stringResource(Res.string.kitToolFailed),
             )
     }

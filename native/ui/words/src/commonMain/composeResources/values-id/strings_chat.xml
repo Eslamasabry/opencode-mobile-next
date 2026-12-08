@@ -1280,5 +1280,5 @@
     <string name="chatActivityVerbFinished">selesai</string>
     <string name="chatActivityVerbUpdatedPlan">memperbarui rencana</string>
     <string name="chatActivityVerbUsed">memakai</string>
-    <string name="chatActivityFailedExit">Gagal, kode keluar %1$d</string>
+    <string name="chatActivityFailedExit">Gagal, kode keluar %1$s</string>
 </resources>

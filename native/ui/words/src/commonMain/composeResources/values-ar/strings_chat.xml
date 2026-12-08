@@ -1595,5 +1595,5 @@
     <string name="chatActivityVerbFinished">انتهى</string>
     <string name="chatActivityVerbUpdatedPlan">حدّث الخطة</string>
     <string name="chatActivityVerbUsed">استخدم</string>
-    <string name="chatActivityFailedExit">فشل، رمز الخروج %1$d</string>
+    <string name="chatActivityFailedExit">فشل، رمز الخروج %1$s</string>
 </resources>

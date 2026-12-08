@@ -1280,5 +1280,5 @@
     <string name="chatActivityVerbFinished">已完成</string>
     <string name="chatActivityVerbUpdatedPlan">更新了计划</string>
     <string name="chatActivityVerbUsed">使用了</string>
-    <string name="chatActivityFailedExit">失败，退出码 %1$d</string>
+    <string name="chatActivityFailedExit">失败，退出码 %1$s</string>
 </resources>

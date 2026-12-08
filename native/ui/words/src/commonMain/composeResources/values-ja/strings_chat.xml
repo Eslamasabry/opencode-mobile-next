@@ -1263,7 +1263,7 @@
     <string name="approvalsHoldTool">%1$sは常に確認するよう選択しています。</string>
     <string name="chatActivityTitle">アクティビティ</string>
     <plurals name="chatActivityEventCount">
-        <item quantity="other">%1$d 件</item>
+        <item quantity="other">%1$d件</item>
     </plurals>
     <string name="chatActivityHelper">ヘルパー</string>
     <string name="chatActivityVerbRead">読み取り</string>
@@ -1278,5 +1278,5 @@
     <string name="chatActivityVerbFinished">完了</string>
     <string name="chatActivityVerbUpdatedPlan">計画を更新</string>
     <string name="chatActivityVerbUsed">使用</string>
-    <string name="chatActivityFailedExit">失敗（終了コード %1$d）</string>
+    <string name="chatActivityFailedExit">失敗（終了コード%1$s）</string>
 </resources>

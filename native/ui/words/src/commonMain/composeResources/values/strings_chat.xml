@@ -1358,6 +1358,6 @@
     <string name="chatActivityVerbUpdatedPlan">updated the plan</string>
     <!-- After who did it, then the tool's name. -->
     <string name="chatActivityVerbUsed">used</string>
-    <!-- A failed command's chip, with its exit code. -->
-    <string name="chatActivityFailedExit">Failed, exit %1$d</string>
+    <!-- A failed command's chip, with its exit code (a code, not a count). -->
+    <string name="chatActivityFailedExit">Failed, exit %1$s</string>
 </resources>

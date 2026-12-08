@@ -1407,5 +1407,5 @@
     <string name="chatActivityVerbFinished">terminou</string>
     <string name="chatActivityVerbUpdatedPlan">atualizou o plano</string>
     <string name="chatActivityVerbUsed">usou</string>
-    <string name="chatActivityFailedExit">Falhou, código de saída %1$d</string>
+    <string name="chatActivityFailedExit">Falhou, código de saída %1$s</string>
 </resources>

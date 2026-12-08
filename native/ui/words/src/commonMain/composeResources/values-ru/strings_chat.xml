@@ -1470,5 +1470,5 @@
     <string name="chatActivityVerbFinished">завершил</string>
     <string name="chatActivityVerbUpdatedPlan">обновил план</string>
     <string name="chatActivityVerbUsed">использовал</string>
-    <string name="chatActivityFailedExit">Ошибка, код выхода %1$d</string>
+    <string name="chatActivityFailedExit">Ошибка, код выхода %1$s</string>
 </resources>
