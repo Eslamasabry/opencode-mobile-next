@@ -321,12 +321,13 @@ private fun EventWords(event: KitActivityEvent, anchor: Modifier) {
                 // an Arabic sentence is not scrambled.
                 val name = SpanStyle(color = colors.text1, fontWeight = strong)
                 withStyle(name) { append(isolated(event.actor)) }
-                withStyle(SpanStyle(color = colors.text2)) {
+                val subject = event.subject
+                withStyle<Unit>(SpanStyle(color = colors.text2)) {
                     append(" ")
                     append(event.verb)
-                    event.subject?.let {
+                    if (subject != null) {
                         append(" ")
-                        append(isolated(it))
+                        append(isolated(subject))
                     }
                 }
                 // A helper named inside the verb reads in the same strong weight as the actor.
