@@ -159,6 +159,25 @@ private data class Rail(
     var row: LayoutCoordinates? = null
     var anchor: LayoutCoordinates? = null
 
+    /**
+     * A branch leaves the main line at the dot and settles on its lane by the row's end; a join is the mirror: into
+     * the main line's dot from the row's top, or from a helper's own dot down to the main line.
+     */
+    fun DrawScope.joins(x: (Int) -> Float, color: Color, dotY: Float, stroke: Float) {
+        fun curve(from: Offset, to: Offset) {
+            val midY = (from.y + to.y) / 2f
+            val path =
+                Path().apply {
+                    moveTo(from.x, from.y)
+                    cubicTo(from.x, midY, to.x, midY, to.x, to.y)
+                }
+            drawPath(path, color, style = Stroke(width = stroke))
+        }
+        opens?.let { curve(Offset(x(0), dotY), Offset(x(it.coerceIn(1, LANES - 1)), size.height)) }
+        for (l in merged) curve(Offset(x(l), 0f), Offset(x(0), dotY))
+        for (l in closes - merged) curve(Offset(x(l), dotY), Offset(x(0), size.height))
+    }
+
     /** Where the row's dot sits: level with the middle of its first line of words, else the row's middle. */
     fun dotY(height: Float): Float {
         val a = anchor?.takeIf { it.isAttached }
@@ -221,20 +240,7 @@ private fun DrawScope.drawRail(rail: Rail, colors: KitColors, rtl: Boolean) {
     val merged = rail.merged
     for (l in rail.above - merged) drawLine(lane, Offset(x(l), 0f), Offset(x(l), dotY), stroke)
     for (l in rail.below intersect rail.above) drawLine(lane, Offset(x(l), dotY), Offset(x(l), size.height), stroke)
-    // A branch leaves the main line at the dot and settles on its lane by the row's end; a join is the mirror: into
-    // the main line's dot from the row's top, or from a helper's own dot down to the main line.
-    fun curve(color: Color, from: Offset, to: Offset) {
-        val midY = (from.y + to.y) / 2f
-        val path =
-            Path().apply {
-                moveTo(from.x, from.y)
-                cubicTo(from.x, midY, to.x, midY, to.x, to.y)
-            }
-        drawPath(path, color, style = Stroke(width = stroke))
-    }
-    rail.opens?.let { curve(lane, Offset(x(0), dotY), Offset(x(it.coerceIn(1, LANES - 1)), size.height)) }
-    for (l in merged) curve(lane, Offset(x(l), 0f), Offset(x(0), dotY))
-    for (l in rail.closes - merged) curve(lane, Offset(x(l), dotY), Offset(x(0), size.height))
+    with(rail) { joins(::x, lane, dotY, stroke) }
     rail.dot?.let { d ->
         val ink = if (rail.failed) colors.attention else main
         drawCircle(ink, DOT_RADIUS.dp.toPx(), Offset(x(d.coerceIn(0, LANES - 1)), dotY))
