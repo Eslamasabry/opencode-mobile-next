@@ -49,7 +49,10 @@ public class ConnectionAutoApprovals(
         started = true
         // The automatic-approval record lives as long as its connection (it is cleared with it).
         registry.appScope.launch(registry.mainContext) {
-            registry.live.collect { graphs -> AutoApprovalRecords.retain(graphs.keys) }
+            registry.live.collect { graphs ->
+                AutoApprovalRecords.retain(graphs.keys)
+                AutoApprovalHolds.retain(graphs.keys)
+            }
         }
         registry.appScope.launch(registry.mainContext) {
             registry.live
@@ -64,17 +67,24 @@ public class ConnectionAutoApprovals(
         val gateway = services.chatGateway
         val profile = graph.profile.id
         val parents = MutableStateFlow<Map<SessionId, SessionId?>>(emptyMap())
+        // Each session's own folder (Session.directory), read with its parent; a folder learnt later sweeps again.
+        val folders = MutableStateFlow<Map<SessionId, String?>>(emptyMap())
         val modes = gateway.facet<SessionPermissionModeGateway>()
+        val automatic = { session: SessionId ->
+            ApprovalModes.effective(store.settings(profile), session) { parents.value[it] }.automatic
+        }
+        // OpenCode 2 runs its own rules for an automatic session only while no tool is listed: a listed tool must
+        // reach the app to be asked about.
         modes?.setAutomaticApprovalResolver { session ->
-            ApprovalModes.effective(store.settings(profile), session) { parents.value[it] }
-                .automatic
+            automatic(session) && store.limits(profile).tools.isEmpty()
         }
         var revision: Long? = null
         val sweep =
             AutoApprovalSweep(
-                automatic = { session ->
-                    ApprovalModes.effective(store.settings(profile), session) { parents.value[it] }
-                        .automatic
+                automatic = automatic,
+                holds = { request ->
+                    val folder = topFolder(request.sessionId, parents.value, folders.value)
+                    AutoApprovalHolds.judge(profile, request, folder, store.limits(profile))
                 },
                 reply = { request ->
                     engine.answerNow(
@@ -91,7 +101,8 @@ public class ConnectionAutoApprovals(
                 store.revision,
                 gateway.capabilities,
                 invitations?.revision ?: flowOf(0L),
-            ) { all, _, _, _ ->
+                folders,
+            ) { all, _, _, _, _ ->
                 all
             }
             .onEach { all ->
@@ -112,11 +123,14 @@ public class ConnectionAutoApprovals(
                         val read = gateway.session(current)
                         if (read !is Outcome.Ok) break
                         parents.value = parents.value + (current to read.value.parentId)
+                        folders.value = folders.value + (current to read.value.directory)
                         current = read.value.parentId
                         depth++
                     }
                     if (current != null && current !in parents.value) unresolved += ask.sessionId
                 }
+                // An ask that no longer waits under an automatic mode is not held: its card is the plain one.
+                AutoApprovalHolds.keepOnly(profile, asks.filter { automatic(it.sessionId) }.map { it.id }.toSet())
                 if (modeChanged && modes != null) {
                     // Server-wide changes also reach running conversations with no currently
                     // visible permission card.
@@ -143,6 +157,7 @@ public class ConnectionAutoApprovals(
                                 val read = gateway.session(current)
                                 if (read !is Outcome.Ok) break
                                 parents.value = parents.value + (current to read.value.parentId)
+                                folders.value = folders.value + (current to read.value.directory)
                                 current = read.value.parentId
                                 depth++
                             }
@@ -165,3 +180,24 @@ public class ConnectionAutoApprovals(
             .map {}
     }
 }
+
+/**
+ * The folder of [session]'s top conversation: its parents are walked to the top (bounded) and the top's own folder is
+ * taken. Null while any parent or the folder is unknown, so the folder limits ask.
+ */
+internal fun topFolder(
+    session: SessionId,
+    parents: Map<SessionId, SessionId?>,
+    folders: Map<SessionId, String?>,
+): String? {
+    var current = session
+    var steps = 0
+    while (steps < MAX_PARENT_WALK && current in parents) {
+        current = parents[current] ?: break
+        steps++
+    }
+    val top = current.takeIf { it in parents && parents[it] == null }
+    return top?.let { folders[it] }?.takeIf { it.isNotBlank() }
+}
+
+private const val MAX_PARENT_WALK = 9

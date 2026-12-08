@@ -1253,4 +1253,14 @@
     <string name="kitToolUnanswered">在你回答前已停止</string>
     <string name="chatErrorModelNotFoundNamed">%1$s 在 %2$s 上已不可用。</string>
     <string name="chatModelReplacedNotice">%1$s 已不可用。正在使用 %2$s。</string>
+    <string name="approvalsFolderTitle">此对话文件夹之外</string>
+    <string name="approvalsFolderAsk">问我</string>
+    <string name="approvalsFolderApprove">也批准</string>
+    <string name="approvalsToolsTitle">以下工具始终询问</string>
+    <string name="approvalsToolsAdd">添加 %1$s</string>
+    <string name="approvalsToolsRemove">移除 %1$s</string>
+    <string name="approvalsToolsField">工具名称</string>
+    <string name="approvalsHoldOutside">此对话文件夹之外：%1$s</string>
+    <string name="approvalsHoldUnreadable">应用无法判断这个请求会涉及哪些文件。</string>
+    <string name="approvalsHoldTool">你选择了对 %1$s 始终询问。</string>
 </resources>

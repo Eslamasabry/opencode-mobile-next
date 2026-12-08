@@ -61,6 +61,22 @@ import io.github.eslamasabry.oc.ui.words.res.composerSettingApprovalDetail
 import io.github.eslamasabry.oc.ui.words.res.chatChipAutoApproveOn
 import io.github.eslamasabry.oc.ui.words.res.chatHeaderApprovalSaveFailed
 import io.github.eslamasabry.oc.ui.words.res.kitSheetDismiss
+import io.github.eslamasabry.oc.ui.words.res.approvalsFolderApprove
+import io.github.eslamasabry.oc.ui.words.res.approvalsFolderAsk
+import io.github.eslamasabry.oc.ui.words.res.approvalsFolderTitle
+import io.github.eslamasabry.oc.ui.words.res.approvalsToolsAdd
+import io.github.eslamasabry.oc.ui.words.res.approvalsToolsField
+import io.github.eslamasabry.oc.ui.words.res.approvalsToolsRemove
+import io.github.eslamasabry.oc.ui.words.res.approvalsToolsTitle
+import io.github.eslamasabry.oc.engine.requests.consent.FolderLimits
+import io.github.eslamasabry.oc.ui.kit.foundation.KitLineAction
+import io.github.eslamasabry.oc.ui.kit.input.KitField
+import io.github.eslamasabry.oc.ui.kit.input.KitFieldKind
+import io.github.eslamasabry.oc.ui.kit.row.KitRowTrailing
+import io.github.eslamasabry.oc.ui.kit.row.KitSectionLabel
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.ui.text.input.ImeAction
 import org.jetbrains.compose.resources.stringResource
 
 /** What the chat hands the composer row for the approval chip. */
@@ -219,6 +235,7 @@ private fun ApprovalSheet(state: ApprovalChipUi, actions: ApprovalChipActions) {
                     )
                 ApprovalSetBy.Itself -> Unit
             }
+            if (state.choice != ApprovalChoice.Ask) FolderLimitsSettings(state, actions)
             if (state.choice == ApprovalChoice.Auto) {
                 KitSwitchRow(
                     title = stringResource(Res.string.approvalsSheetSubagents),
@@ -258,6 +275,69 @@ private fun ApprovalSheet(state: ApprovalChipUi, actions: ApprovalChipActions) {
                     modifier = Modifier.testTag("approvals-rules-note"),
                 )
             }
+        }
+    }
+}
+
+/**
+ * The server's limits on automatic approval: "Outside this conversation's folder" (Ask me / Approve too), then "Always
+ * ask for these tools" with each listed tool and its Remove, and a field whose Add names the tool typed.
+ */
+@Composable
+private fun FolderLimitsSettings(state: ApprovalChipUi, actions: ApprovalChipActions) {
+    val outside = stringResource(Res.string.approvalsFolderTitle)
+    Column(Modifier.fillMaxWidth().testTag("approvals-folder-limits")) {
+        KitSectionLabel(outside)
+        KitChoiceList(
+            choices =
+                listOf(
+                    KitChoice(false, stringResource(Res.string.approvalsFolderAsk)),
+                    KitChoice(true, stringResource(Res.string.approvalsFolderApprove)),
+                ),
+            selected = state.approveOutside,
+            semanticsLabel = outside,
+            modifier = Modifier.testTag("approvals-outside"),
+            onSelect = actions::chooseOutside,
+        )
+        KitSectionLabel(stringResource(Res.string.approvalsToolsTitle))
+        state.askTools.forEach { tool ->
+            KitRow(
+                title = tool,
+                trailing =
+                    KitRowTrailing.Action(
+                        KitLineAction(
+                            stringResource(Res.string.approvalsToolsRemove, tool),
+                            { actions.removeAskTool(tool) },
+                            testTag = "approvals-tool-remove-$tool",
+                        )
+                    ),
+                modifier = Modifier.testTag("approvals-tool-$tool"),
+            )
+        }
+        val typed = rememberTextFieldState()
+        val name = FolderLimits.cleanTool(typed.text.toString())
+        val add = {
+            if (name != null) {
+                actions.addAskTool(name)
+                typed.clearText()
+            }
+        }
+        KitField(
+            typed,
+            label = stringResource(Res.string.approvalsToolsField),
+            kind = KitFieldKind.Mono,
+            maxLength = FolderLimits.MAX_TOOL_LENGTH,
+            imeAction = ImeAction.Done,
+            onSubmit = add,
+            modifier = Modifier.testTag("approvals-tool-field"),
+        )
+        if (name != null && state.askTools.size < FolderLimits.MAX_TOOLS) {
+            KitButton(
+                stringResource(Res.string.approvalsToolsAdd, name),
+                onClick = add,
+                role = KitButtonRole.Tertiary,
+                modifier = Modifier.testTag("approvals-tool-add"),
+            )
         }
     }
 }

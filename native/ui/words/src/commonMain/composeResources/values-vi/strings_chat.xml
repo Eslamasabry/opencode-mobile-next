@@ -1252,4 +1252,14 @@
     <string name="kitToolUnanswered">Đã dừng trước khi bạn trả lời</string>
     <string name="chatErrorModelNotFoundNamed">%1$s không còn khả dụng trên %2$s.</string>
     <string name="chatModelReplacedNotice">%1$s không còn khả dụng. Đang dùng %2$s.</string>
+    <string name="approvalsFolderTitle">Ngoài thư mục của cuộc trò chuyện này</string>
+    <string name="approvalsFolderAsk">Hỏi tôi</string>
+    <string name="approvalsFolderApprove">Cũng phê duyệt</string>
+    <string name="approvalsToolsTitle">Luôn hỏi với các công cụ này</string>
+    <string name="approvalsToolsAdd">Thêm %1$s</string>
+    <string name="approvalsToolsRemove">Xóa %1$s</string>
+    <string name="approvalsToolsField">Tên công cụ</string>
+    <string name="approvalsHoldOutside">Ngoài thư mục của cuộc trò chuyện này: %1$s</string>
+    <string name="approvalsHoldUnreadable">Ứng dụng không thể biết yêu cầu này động đến tệp nào.</string>
+    <string name="approvalsHoldTool">Bạn đã chọn luôn được hỏi về %1$s.</string>
 </resources>

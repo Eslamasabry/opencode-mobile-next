@@ -1599,6 +1599,11 @@ class WorldComposerFilesModelsTest {
                 io.github.eslamasabry.oc.engine.requests.consent.ApprovalMode.AutoOnce
             ),
         )
+        // The ask below is a shell command with no folder to judge: "Approve too" lets Auto-approve answer it.
+        store.setLimits(
+            ref.profileId,
+            io.github.eslamasabry.oc.engine.requests.consent.FolderLimits(approveOutside = true),
+        )
         io.github.eslamasabry.oc.feature.chat.header.approval.ConnectionAutoApprovals(f.registry, store, TestClock()).start()
         // The server is connected; no conversation is open.
         f.base.events.connect()

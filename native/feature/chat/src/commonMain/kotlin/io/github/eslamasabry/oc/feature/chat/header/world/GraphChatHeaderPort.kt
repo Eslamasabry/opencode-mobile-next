@@ -25,6 +25,7 @@ import io.github.eslamasabry.oc.engine.requests.AnswerPhase
 import io.github.eslamasabry.oc.engine.requests.PendingRequest
 import io.github.eslamasabry.oc.engine.requests.RequestAnswer
 import io.github.eslamasabry.oc.feature.chat.header.approval.ApprovalPort
+import io.github.eslamasabry.oc.feature.chat.header.approval.topFolder
 import io.github.eslamasabry.oc.feature.chat.header.freemodel.FreeModelFacts
 import io.github.eslamasabry.oc.feature.chat.world.ChatGraphAccessors
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -116,10 +117,16 @@ internal class GraphChatHeaderPort(
             // its session's parents are known (see [resolveParents]), so a child never falls back
             // to the server mode.
             override fun parentOf(session: SessionId): SessionId? = parents[session]
+
+            // The folder limits judge paths against the top conversation's folder, read with the parents.
+            override fun folderOf(session: SessionId): String? = topFolder(session, parents, folders)
         }
 
     /** Session → its parent (`null` = a known top-level session), read from the server. */
     private val parents = HashMap<SessionId, SessionId?>()
+
+    /** Session → its own folder (`Session.directory`), read with its parent. */
+    private val folders = HashMap<SessionId, String?>()
 
     /**
      * Reads the parent chain of every session in [asks] the port does not know yet (bounded depth).
@@ -133,6 +140,7 @@ internal class GraphChatHeaderPort(
                 if (read !is Outcome.Ok)
                     break // unknown stays unknown: the presenter falls back to Ask for it
                 parents[current] = read.value.parentId
+                folders[current] = read.value.directory
                 current = read.value.parentId
                 depth++
             }
@@ -158,6 +166,7 @@ internal class GraphChatHeaderPort(
         bound = graph
         waitingAsks.value = emptyList()
         parents.clear()
+        folders.clear()
         if (graph == null) {
             mutableFacts.update { it.copy(connected = false) }
             return
@@ -238,7 +247,10 @@ internal class GraphChatHeaderPort(
     private suspend fun read(graph: ConnectionGraph, gateway: ServerGateway): Outcome<Unit> =
         when (val s = graph.session.reads.session(sid)) {
             is Outcome.Ok -> {
-                if (bound === graph) parents[sid] = s.value.parentId
+                if (bound === graph) {
+                    parents[sid] = s.value.parentId
+                    folders[sid] = s.value.directory
+                }
                 if (bound === graph) {
                     mutableFacts.update { publish(it, s.value) }
                     val use = s.value.contextUse
