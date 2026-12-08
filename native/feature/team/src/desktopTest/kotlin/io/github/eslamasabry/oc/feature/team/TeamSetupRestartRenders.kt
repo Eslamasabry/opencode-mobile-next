@@ -40,7 +40,8 @@ import kotlin.test.Test
 /**
  * 360 dp pictures of a setup that stopped on `restart_required` (B-AGENT-043): light and dark, text 1.0 and 1.3.
  * "before" draws the same state with the restart flag off, which is the screen's old path (the engine words);
- * "after" is the page as it is now. Writes PNGs to `native/feature/team/build/renders/team-setup-restart/`.
+ * "after" is the page as it is now, also in Arabic ("after-ar", right to left).
+ * Writes PNGs to `native/feature/team/build/renders/team-setup-restart/`.
  */
 @OptIn(ExperimentalTestApi::class)
 class TeamSetupRestartRenders {
@@ -77,7 +78,7 @@ class TeamSetupRestartRenders {
         ) { redactor.details(it) }
 
     @Composable
-    private fun Themed(dark: Boolean, scale: Float, content: @Composable () -> Unit) {
+    private fun Themed(dark: Boolean, scale: Float, localeTag: String, content: @Composable () -> Unit) {
         CompositionLocalProvider(LocalKitSecretSink provides KitSecretSink {}) {
             KitTheme(
                 platform = DesktopKitPlatform(),
@@ -86,7 +87,7 @@ class TeamSetupRestartRenders {
                         mode = if (dark) AppearanceMode.Dark else AppearanceMode.Light,
                         motion = MotionLevel.Off,
                     ),
-                localeTag = "en",
+                localeTag = localeTag,
                 stillFrame = true,
             ) {
                 val density = LocalDensity.current
@@ -99,6 +100,16 @@ class TeamSetupRestartRenders {
         }
     }
 
+    private fun capture(file: File, v: Variant, localeTag: String, ui: TeamSetupUi) {
+        runDesktopComposeUiTest(360, 800) {
+            setContent { Themed(v.dark, v.scale, localeTag) { TeamSetupScreen(ui, NoActions) } }
+            waitForIdle()
+            mainClock.advanceTimeBy(1_000)
+            waitForIdle()
+            ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", file)
+        }
+    }
+
     @Test
     fun `B-AGENT-043 render 360dp the restart_required setup failure before and after`() {
         val out = File("build/renders/team-setup-restart").also { it.mkdirs() }
@@ -108,17 +119,10 @@ class TeamSetupRestartRenders {
         try {
             Locale.setDefault(Locale.ENGLISH)
             for ((stage, ui) in pages) {
-                for (v in variants) {
-                    runDesktopComposeUiTest(360, 800) {
-                        setContent { Themed(v.dark, v.scale) { TeamSetupScreen(ui, NoActions) } }
-                        waitForIdle()
-                        mainClock.advanceTimeBy(1_000)
-                        waitForIdle()
-                        val file = File(out, "$stage-${v.label}.png")
-                        ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", file)
-                    }
-                }
+                for (v in variants) capture(File(out, "$stage-${v.label}.png"), v, "en", ui)
             }
+            Locale.setDefault(Locale.forLanguageTag("ar"))
+            for (v in variants) capture(File(out, "after-ar-${v.label}.png"), v, "ar", now)
         } finally {
             Locale.setDefault(saved)
         }
