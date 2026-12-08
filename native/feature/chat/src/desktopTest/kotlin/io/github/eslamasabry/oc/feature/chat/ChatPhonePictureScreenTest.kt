@@ -79,13 +79,14 @@ class ChatPhonePictureScreenTest {
     }
 
     /**
-     * A reply that names [path] as its only picture, drawn with the gallery viewer (or the sheet without one). No turn
+     * A reply that names [path] as its only picture, drawn with the gallery viewer (or the sheet without one). The chat
+     * opens empty and the reply arrives after the screen has settled, as history does when a real chat opens. No turn
      * footer: these tests are about the picture, and the footer's known late padding is recorded for the sibling test.
      */
     private fun KitUiTest.show(path: String, read: Outcome<ByteArray>, gallery: Boolean = true): PhoneWorld {
         val world = PhoneWorld(read)
         val reply = block("u1", "a1", "p", 0, "![Image]($path)")
-        world.transcript.value = stateOf(prompt("u1", "take a screenshot"), reply)
+        world.transcript.value = stateOf()
         val p = ChatPresenter(world, RecordingNavigator(), Immediate)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
@@ -93,6 +94,9 @@ class ChatPhonePictureScreenTest {
             val state by states.collectAsState()
             Root { ChatScreen(state, p, composer, encodePng = if (gallery) encodePng else null) }
         }
+        waitForIdle()
+        mainClock.advanceTimeBy(READ_TAKES_MS)
+        world.transcript.value = stateOf(prompt("u1", "take a screenshot"), reply)
         waitForIdle()
         return world
     }
