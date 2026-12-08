@@ -1855,4 +1855,6 @@
     <string name="teamRefusalServerRestartedNext">استأنف لإرسال هذه الخطوة مرة أخرى. ستكمل من العمل المنجز.</string>
     <string name="teamRefusalRestartResend">أُعيد تشغيل OpenCode أثناء تنفيذ هذه الخطوة. يرسلها الفريق مرة أخرى.</string>
     <string name="teamRefusalRestartResendNext">لا شيء مطلوب منك. العمل المنجز محفوظ.</string>
+    <string name="phoneTeamFailRestartBody">ما زال شيء بدأ سابقًا يعمل على هذا الهاتف. أعد تشغيل هاتفك، ثم اضغط «ابدأ من جديد».</string>
+    <string name="phoneTeamWhyRestart">لا يستطيع الفريق البدء بأمان ما دام ذلك الشيء يعمل.</string>
 </resources>
