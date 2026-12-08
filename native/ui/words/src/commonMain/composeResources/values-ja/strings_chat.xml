@@ -1255,10 +1255,10 @@
     <string name="approvalsFolderAsk">確認する</string>
     <string name="approvalsFolderApprove">これも承認</string>
     <string name="approvalsToolsTitle">これらのツールは常に確認</string>
-    <string name="approvalsToolsAdd">%1$s を追加</string>
-    <string name="approvalsToolsRemove">%1$s を削除</string>
+    <string name="approvalsToolsAdd">%1$sを追加</string>
+    <string name="approvalsToolsRemove">%1$sを削除</string>
     <string name="approvalsToolsField">ツール名</string>
     <string name="approvalsHoldOutside">この会話のフォルダの外: %1$s</string>
     <string name="approvalsHoldUnreadable">この操作が触れるファイルをアプリは判断できません。</string>
-    <string name="approvalsHoldTool">%1$s は常に確認するよう選択しています。</string>
+    <string name="approvalsHoldTool">%1$sは常に確認するよう選択しています。</string>
 </resources>

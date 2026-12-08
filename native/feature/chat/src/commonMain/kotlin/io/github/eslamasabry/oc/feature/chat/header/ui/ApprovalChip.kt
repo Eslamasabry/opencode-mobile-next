@@ -74,9 +74,7 @@ import io.github.eslamasabry.oc.ui.kit.input.KitField
 import io.github.eslamasabry.oc.ui.kit.input.KitFieldKind
 import io.github.eslamasabry.oc.ui.kit.row.KitRowTrailing
 import io.github.eslamasabry.oc.ui.kit.row.KitSectionLabel
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.ui.text.input.ImeAction
 import org.jetbrains.compose.resources.stringResource
 
 /** What the chat hands the composer row for the approval chip. */
@@ -319,7 +317,7 @@ private fun FolderLimitsSettings(state: ApprovalChipUi, actions: ApprovalChipAct
         val add = {
             if (name != null) {
                 actions.addAskTool(name)
-                typed.clearText()
+                typed.edit { replace(0, length, "") }
             }
         }
         KitField(
@@ -327,7 +325,6 @@ private fun FolderLimitsSettings(state: ApprovalChipUi, actions: ApprovalChipAct
             label = stringResource(Res.string.approvalsToolsField),
             kind = KitFieldKind.Mono,
             maxLength = FolderLimits.MAX_TOOL_LENGTH,
-            imeAction = ImeAction.Done,
             onSubmit = add,
             modifier = Modifier.testTag("approvals-tool-field"),
         )
