@@ -1450,4 +1450,25 @@
     <string name="approvalsHoldOutside">За пределами папки этого чата: %1$s</string>
     <string name="approvalsHoldUnreadable">Приложение не может определить, каких файлов касается этот запрос.</string>
     <string name="approvalsHoldTool">Вы попросили всегда спрашивать о %1$s.</string>
+    <string name="chatActivityTitle">Активность</string>
+    <plurals name="chatActivityEventCount">
+        <item quantity="one">%1$d событие</item>
+        <item quantity="few">%1$d события</item>
+        <item quantity="many">%1$d событий</item>
+        <item quantity="other">%1$d события</item>
+    </plurals>
+    <string name="chatActivityHelper">Помощник</string>
+    <string name="chatActivityVerbRead">прочитал</string>
+    <string name="chatActivityVerbListed">просмотрел файлы в</string>
+    <string name="chatActivityVerbSearched">искал</string>
+    <string name="chatActivityVerbEdited">изменил</string>
+    <string name="chatActivityVerbWrote">записал</string>
+    <string name="chatActivityVerbRan">запустил</string>
+    <string name="chatActivityVerbFetched">загрузил</string>
+    <string name="chatActivityVerbSearchedWeb">искал в интернете</string>
+    <string name="chatActivityVerbHandedOff">передал часть работы помощнику</string>
+    <string name="chatActivityVerbFinished">завершил</string>
+    <string name="chatActivityVerbUpdatedPlan">обновил план</string>
+    <string name="chatActivityVerbUsed">использовал</string>
+    <string name="chatActivityFailedExit">Ошибка, код выхода %1$d</string>
 </resources>

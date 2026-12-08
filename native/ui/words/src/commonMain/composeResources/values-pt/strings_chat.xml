@@ -1388,4 +1388,24 @@
     <string name="approvalsHoldOutside">Fora da pasta desta conversa: %1$s</string>
     <string name="approvalsHoldUnreadable">O app não consegue saber quais arquivos esta solicitação altera.</string>
     <string name="approvalsHoldTool">Você escolheu ser consultado sobre %1$s.</string>
+    <string name="chatActivityTitle">Atividade</string>
+    <plurals name="chatActivityEventCount">
+        <item quantity="one">%1$d evento</item>
+        <item quantity="many">%1$d de eventos</item>
+        <item quantity="other">%1$d eventos</item>
+    </plurals>
+    <string name="chatActivityHelper">Ajudante</string>
+    <string name="chatActivityVerbRead">leu</string>
+    <string name="chatActivityVerbListed">listou os arquivos de</string>
+    <string name="chatActivityVerbSearched">pesquisou</string>
+    <string name="chatActivityVerbEdited">editou</string>
+    <string name="chatActivityVerbWrote">escreveu</string>
+    <string name="chatActivityVerbRan">executou</string>
+    <string name="chatActivityVerbFetched">baixou</string>
+    <string name="chatActivityVerbSearchedWeb">pesquisou na web</string>
+    <string name="chatActivityVerbHandedOff">passou trabalho a um ajudante</string>
+    <string name="chatActivityVerbFinished">terminou</string>
+    <string name="chatActivityVerbUpdatedPlan">atualizou o plano</string>
+    <string name="chatActivityVerbUsed">usou</string>
+    <string name="chatActivityFailedExit">Falhou, código de saída %1$d</string>
 </resources>

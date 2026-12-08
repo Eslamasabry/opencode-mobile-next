@@ -1573,4 +1573,27 @@
     <string name="approvalsHoldOutside">خارج مجلد هذه المحادثة: %1$s</string>
     <string name="approvalsHoldUnreadable">لا يستطيع التطبيق معرفة الملفات التي يمسّها هذا الطلب.</string>
     <string name="approvalsHoldTool">اخترت أن تُسأل عن %1$s.</string>
+    <string name="chatActivityTitle">النشاط</string>
+    <plurals name="chatActivityEventCount">
+        <item quantity="zero">لا أحداث</item>
+        <item quantity="one">حدث واحد</item>
+        <item quantity="two">حدثان</item>
+        <item quantity="few">%1$d أحداث</item>
+        <item quantity="many">%1$d حدثًا</item>
+        <item quantity="other">%1$d حدث</item>
+    </plurals>
+    <string name="chatActivityHelper">مساعد</string>
+    <string name="chatActivityVerbRead">قرأ</string>
+    <string name="chatActivityVerbListed">عرض الملفات في</string>
+    <string name="chatActivityVerbSearched">بحث عن</string>
+    <string name="chatActivityVerbEdited">عدّل</string>
+    <string name="chatActivityVerbWrote">كتب</string>
+    <string name="chatActivityVerbRan">شغّل</string>
+    <string name="chatActivityVerbFetched">جلب</string>
+    <string name="chatActivityVerbSearchedWeb">بحث في الويب عن</string>
+    <string name="chatActivityVerbHandedOff">سلّم جزءًا من العمل إلى مساعد</string>
+    <string name="chatActivityVerbFinished">انتهى</string>
+    <string name="chatActivityVerbUpdatedPlan">حدّث الخطة</string>
+    <string name="chatActivityVerbUsed">استخدم</string>
+    <string name="chatActivityFailedExit">فشل، رمز الخروج %1$d</string>
 </resources>

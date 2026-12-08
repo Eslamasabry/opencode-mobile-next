@@ -1263,4 +1263,22 @@
     <string name="approvalsHoldOutside">Di luar folder percakapan ini: %1$s</string>
     <string name="approvalsHoldUnreadable">Aplikasi tidak bisa tahu file mana yang tersentuh oleh permintaan ini.</string>
     <string name="approvalsHoldTool">Anda memilih untuk ditanya tentang %1$s.</string>
+    <string name="chatActivityTitle">Aktivitas</string>
+    <plurals name="chatActivityEventCount">
+        <item quantity="other">%1$d peristiwa</item>
+    </plurals>
+    <string name="chatActivityHelper">Asisten</string>
+    <string name="chatActivityVerbRead">membaca</string>
+    <string name="chatActivityVerbListed">melihat daftar file di</string>
+    <string name="chatActivityVerbSearched">mencari</string>
+    <string name="chatActivityVerbEdited">mengubah</string>
+    <string name="chatActivityVerbWrote">menulis</string>
+    <string name="chatActivityVerbRan">menjalankan</string>
+    <string name="chatActivityVerbFetched">mengambil</string>
+    <string name="chatActivityVerbSearchedWeb">mencari di web</string>
+    <string name="chatActivityVerbHandedOff">menyerahkan pekerjaan ke asisten</string>
+    <string name="chatActivityVerbFinished">selesai</string>
+    <string name="chatActivityVerbUpdatedPlan">memperbarui rencana</string>
+    <string name="chatActivityVerbUsed">memakai</string>
+    <string name="chatActivityFailedExit">Gagal, kode keluar %1$d</string>
 </resources>
