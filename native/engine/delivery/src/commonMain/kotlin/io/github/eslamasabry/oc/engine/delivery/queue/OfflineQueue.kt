@@ -798,37 +798,57 @@ public class OfflineQueue(
 
     private suspend fun flushLink(link: SendLink) {
         if (!link.capabilities.offlinePromptQueue) return
-        val origin = link.scope
-        val profile = origin.profileId
-        var sent = 0
+        val pass = FlushPass(link)
         try {
             reconcileReceipts(link)
-            for (entry in queue().toList()) {
-                if (!eligible(entry, profile)) continue
-                val explicit = entry.id in explicitResends
-                val allowed = { mayFlush(link, origin, explicit) }
-                if (!allowed()) break
-                val transport = link.awaitActionTransport()
-                changes.withLock {}
-                if (!allowed() || transport is Outcome.Failed || !link.connected) break
-                if (queue().none { it.id == entry.id && !it.dispatched }) continue
-                when (sendOne(link, entry, explicit, allowed)) {
-                    Step.Sent -> sent += 1
-                    Step.Next -> Unit
-                    Step.Stop -> break
-                }
-            }
+            for (entry in queue().toList()) if (!flushEntry(pass, entry)) break
         } finally {
             inFlight = null
-            if (sent > 0) {
-                // B-190 queue_flush: how many went, how many of this server's are still waiting (count ranges only).
-                HealthFlow().queueFlush(sent, failed = queue().count { eligible(it, profile) })
-                lastFlushed = sent
-                lastSkipped = countForOtherProfiles(profile)
-                flushRevision += 1
-            }
+            if (pass.sent > 0) recordFlush(pass)
             publish()
         }
+    }
+
+    /** One flush through one server's link: where it sends, and how many went. */
+    private class FlushPass(val link: SendLink) {
+        val origin: DispatchScope = link.scope
+        val profile: ProfileId = origin.profileId
+        var sent: Int = 0
+    }
+
+    /** One entry of a flush pass; false stops the pass (the server went, or sending stopped being allowed). */
+    private suspend fun flushEntry(pass: FlushPass, entry: QueuedPrompt): Boolean {
+        if (!eligible(entry, pass.profile)) return true
+        val link = pass.link
+        val explicit = entry.id in explicitResends
+        val allowed = { mayFlush(link, pass.origin, explicit) }
+        val ready =
+            allowed() &&
+                link.awaitActionTransport().let { transport ->
+                    changes.withLock {}
+                    allowed() && transport !is Outcome.Failed && link.connected
+                }
+        return when {
+            !ready -> false
+            queue().none { it.id == entry.id && !it.dispatched } -> true
+            else ->
+                when (sendOne(link, entry, explicit, allowed)) {
+                    Step.Sent -> {
+                        pass.sent += 1
+                        true
+                    }
+                    Step.Next -> true
+                    Step.Stop -> false
+                }
+        }
+    }
+
+    private fun recordFlush(pass: FlushPass) {
+        // B-190 queue_flush: how many went, how many of this server's are still waiting (count ranges only).
+        HealthFlow().queueFlush(pass.sent, failed = queue().count { eligible(it, pass.profile) })
+        lastFlushed = pass.sent
+        lastSkipped = countForOtherProfiles(pass.profile)
+        flushRevision += 1
     }
 
     private fun eligible(e: QueuedPrompt, profile: ProfileId): Boolean =
