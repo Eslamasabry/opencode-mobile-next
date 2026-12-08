@@ -47,7 +47,8 @@ class ActivityPanelTest {
             // A failed command keeps its one code chip, then the failure chip (lead 12-08).
             onNodeWithText("npm test -- pricing", useUnmergedTree = true).fetchSemanticsNode()
             // The chip's slash holds to what follows it (an invisible word joiner), so match after it.
-            onNodeWithText("gradlew :feature:checkout:test", substring = true, useUnmergedTree = true).fetchSemanticsNode()
+            val command = "gradlew :feature:checkout:test"
+            onNodeWithText(command, substring = true, useUnmergedTree = true).fetchSemanticsNode()
         }
 
     @Test
