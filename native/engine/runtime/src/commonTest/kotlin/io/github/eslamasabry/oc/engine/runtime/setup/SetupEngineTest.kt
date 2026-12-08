@@ -844,4 +844,38 @@ class SetupEngineTest {
         assertEquals(setOf("python"), (engine.installedOptional() as Outcome.Ok).value)
         engine.dispose()
     }
+
+    // ---- B-LINUX-218 -------------------------------------------------------------------------------------------
+
+    @Test
+    fun `B-LINUX-218 a second start while the first is checking waits for it, and one job is handed over`() =
+        runTest {
+            linux.holdChecks = CompletableDeferred()
+            val engine = engine()
+            val first = async { engine.run(setOf("python")) }
+            val second = async { engine.run(setOf("python")) }
+            runCurrent()
+            assertFalse(second.isCompleted, "the second start joins the first instead of returning at once")
+            linux.holdChecks!!.complete(Unit)
+            first.await()
+            second.await()
+            assertEquals(1, linux.started.size, "exactly one job is handed to the phone")
+            assertEquals(linux.started.single().jobId, engine.progress.value.jobId)
+            engine.dispose()
+        }
+
+    @Test
+    fun `B-LINUX-218 a refused hand-over while another job runs shows that job and follows it`() = runTest {
+        linux.startFindsRunning = "other"
+        val engine = engine()
+        engine.run(setOf("python"))
+        val progress = engine.progress.value
+        assertEquals(SetupState.Running, progress.state)
+        assertEquals("other", progress.jobId)
+        assertNull(progress.error)
+        linux.job!!["state"] = "done"
+        pumpUntil { engine.progress.value.state == SetupState.Done }
+        assertEquals("other", engine.progress.value.jobId)
+        engine.dispose()
+    }
 }
