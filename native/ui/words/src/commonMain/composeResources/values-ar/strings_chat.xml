@@ -1563,4 +1563,14 @@
     <string name="kitToolUnanswered">توقّف قبل أن تجيب</string>
     <string name="chatErrorModelNotFoundNamed">لم يعد %1$s متاحًا على %2$s.</string>
     <string name="chatModelReplacedNotice">لم يعد %1$s متاحًا. يُستخدم %2$s.</string>
+    <string name="approvalsFolderTitle">خارج مجلد هذه المحادثة</string>
+    <string name="approvalsFolderAsk">اسألني</string>
+    <string name="approvalsFolderApprove">وافق أيضًا</string>
+    <string name="approvalsToolsTitle">اسأل دائمًا عن هذه الأدوات</string>
+    <string name="approvalsToolsAdd">أضف %1$s</string>
+    <string name="approvalsToolsRemove">أزل %1$s</string>
+    <string name="approvalsToolsField">اسم الأداة</string>
+    <string name="approvalsHoldOutside">خارج مجلد هذه المحادثة: %1$s</string>
+    <string name="approvalsHoldUnreadable">لا يستطيع التطبيق معرفة الملفات التي يمسّها هذا الطلب.</string>
+    <string name="approvalsHoldTool">اخترت أن تُسأل عن %1$s.</string>
 </resources>

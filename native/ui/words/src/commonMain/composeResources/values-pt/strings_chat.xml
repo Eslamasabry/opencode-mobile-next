@@ -1378,4 +1378,14 @@
     <string name="kitToolUnanswered">Parou antes de você responder</string>
     <string name="chatErrorModelNotFoundNamed">%1$s não está mais disponível em %2$s.</string>
     <string name="chatModelReplacedNotice">%1$s não está mais disponível. Usando %2$s.</string>
+    <string name="approvalsFolderTitle">Fora da pasta desta conversa</string>
+    <string name="approvalsFolderAsk">Me perguntar</string>
+    <string name="approvalsFolderApprove">Aprovar também</string>
+    <string name="approvalsToolsTitle">Sempre perguntar sobre estas ferramentas</string>
+    <string name="approvalsToolsAdd">Adicionar %1$s</string>
+    <string name="approvalsToolsRemove">Remover %1$s</string>
+    <string name="approvalsToolsField">Nome da ferramenta</string>
+    <string name="approvalsHoldOutside">Fora da pasta desta conversa: %1$s</string>
+    <string name="approvalsHoldUnreadable">O app não consegue saber quais arquivos esta solicitação altera.</string>
+    <string name="approvalsHoldTool">Você escolheu ser consultado sobre %1$s.</string>
 </resources>

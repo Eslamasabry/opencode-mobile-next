@@ -5,10 +5,12 @@ import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.core.domain.capabilities.ServerCapabilities
+import io.github.eslamasabry.oc.core.model.PermissionRequest
 import io.github.eslamasabry.oc.engine.requests.consent.ApprovalMode
 import io.github.eslamasabry.oc.engine.requests.consent.ApprovalModes
 import io.github.eslamasabry.oc.engine.requests.consent.AutoApprovalSweep
 import io.github.eslamasabry.oc.engine.requests.consent.EffectiveApproval
+import io.github.eslamasabry.oc.engine.requests.consent.FolderLimits
 import io.github.eslamasabry.oc.engine.requests.consent.SessionApproval
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatLauncher
 import kotlin.time.Clock
@@ -49,6 +51,10 @@ public data class ApprovalChipUi(
     val canFollowParent: Boolean = false,
     /** C2: the permissions approved automatically here, newest first (at most five). */
     val approvedPermissions: List<String> = emptyList(),
+    /** The server's folder limit: false asks about anything outside the chat's folder ("Ask me"), true approves it. */
+    val approveOutside: Boolean = false,
+    /** The tools that always ask, also under "Approve too". */
+    val askTools: List<String> = emptyList(),
 )
 
 /** Where the effective approval mode was decided. */
@@ -58,7 +64,19 @@ public enum class ApprovalSetBy {
     Server,
 }
 
-public interface ApprovalChipActions {
+/** The server's folder limits on automatic approval, set from the approvals sheet. */
+public interface FolderLimitsActions {
+    /** "Outside this conversation's folder": ask the person (false) or approve too (true). */
+    public fun chooseOutside(approve: Boolean): Unit = Unit
+
+    /** Adds [name] to "Always ask for these tools". */
+    public fun addAskTool(name: String): Unit = Unit
+
+    /** Removes [name] from "Always ask for these tools". */
+    public fun removeAskTool(name: String): Unit = Unit
+}
+
+public interface ApprovalChipActions : FolderLimitsActions {
     public fun openApprovalMenu()
 
     public fun closeApprovalMenu()
@@ -107,9 +125,16 @@ public class ApprovalPresenter(
             reply = { request -> port.allowOnce(request) },
             clock = clock,
             onRecorded = { AutoApprovalRecords.add(ref.profileId, it) },
+            holds = { request -> hold(request) },
         )
 
     private fun settings(): Map<String, SessionApproval> = store?.settings(ref.profileId).orEmpty()
+
+    private fun limits(): FolderLimits = store?.limits(ref.profileId) ?: FolderLimits()
+
+    /** The folder limits keep [request] for the person: outside the chat's folder, unreadable, or a listed tool. */
+    private fun hold(request: PermissionRequest): Boolean =
+        AutoApprovalHolds.judge(ref.profileId, request, port.folderOf(request.sessionId), limits())
 
     private fun effective(session: SessionId): EffectiveApproval =
         ApprovalModes.effective(settings(), session, port::parentOf)
@@ -125,7 +150,10 @@ public class ApprovalPresenter(
 
     private fun present(caps: ServerCapabilities, l: Local): ApprovalChipUi {
         val effective = effective(ref.sessionId)
+        val limits = limits()
         return ApprovalChipUi(
+            approveOutside = limits.approveOutside,
+            askTools = limits.tools,
             offered = store != null && caps.permissionRequests,
             choice = choiceOf(effective),
             inheritToChildren = effective.explicit && settings()[ref.sessionId.raw]?.inheritToChildren == true,
@@ -155,6 +183,9 @@ public class ApprovalPresenter(
         combine(port.waiting, revision) { waiting, _ -> waiting }
             .onEach { waiting ->
                 if (store == null || !capabilities.value.permissionRequests) return@onEach
+                // An ask that no longer waits under an automatic mode is not held: its card is the plain one.
+                val automatic = waiting.filter { effective(it.sessionId).automatic }.map { it.id }.toSet()
+                AutoApprovalHolds.keepOnly(ref.profileId, automatic)
                 val answered = sweep.sweep(waiting)
                 val mine = answered.count { id ->
                     waiting.any { it.id == id && it.sessionId == ref.sessionId }
@@ -207,6 +238,34 @@ public class ApprovalPresenter(
 
     override fun followParent() {
         writeOwn(null)
+    }
+
+    override fun chooseOutside(approve: Boolean) {
+        writeLimits { it.copy(approveOutside = approve) }
+    }
+
+    override fun addAskTool(name: String) {
+        writeLimits { it.withTool(name) }
+    }
+
+    override fun removeAskTool(name: String) {
+        writeLimits { it.withoutTool(name) }
+    }
+
+    /** One write of the server's folder limits; a name that cannot be kept changes nothing. */
+    private fun writeLimits(change: (FolderLimits) -> FolderLimits?) {
+        val s = store ?: return
+        val profile = ref.profileId
+        launcher.launch {
+            val now = s.limits(profile)
+            val next = change(now)
+            if (next != null && next != now) {
+                var result: Outcome<Unit> = s.setLimits(profile, next)
+                // OpenCode 2 lets its own rules run only while no tool is listed: the server's policy is re-read.
+                if (result is Outcome.Ok) result = port.syncPermissions()
+                local.update { it.copy(saveFailure = (result as? Outcome.Failed)?.failure) }
+            }
+        }
     }
 
     private fun writeOwn(setting: SessionApproval?) {

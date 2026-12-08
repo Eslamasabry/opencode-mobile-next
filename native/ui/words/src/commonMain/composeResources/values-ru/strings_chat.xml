@@ -1440,4 +1440,14 @@
     <string name="kitToolUnanswered">Остановлено до вашего ответа</string>
     <string name="chatErrorModelNotFoundNamed">Модель %1$s больше недоступна в %2$s.</string>
     <string name="chatModelReplacedNotice">Модель %1$s больше недоступна. Используется %2$s.</string>
+    <string name="approvalsFolderTitle">За пределами папки этого чата</string>
+    <string name="approvalsFolderAsk">Спрашивать меня</string>
+    <string name="approvalsFolderApprove">Тоже подтверждать</string>
+    <string name="approvalsToolsTitle">Всегда спрашивать об этих инструментах</string>
+    <string name="approvalsToolsAdd">Добавить %1$s</string>
+    <string name="approvalsToolsRemove">Убрать %1$s</string>
+    <string name="approvalsToolsField">Название инструмента</string>
+    <string name="approvalsHoldOutside">За пределами папки этого чата: %1$s</string>
+    <string name="approvalsHoldUnreadable">Приложение не может определить, каких файлов касается этот запрос.</string>
+    <string name="approvalsHoldTool">Вы попросили всегда спрашивать о %1$s.</string>
 </resources>

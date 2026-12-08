@@ -1098,14 +1098,21 @@ public class CodexGateway(
                 return
             }
             permission = "patch"
-            patterns = changes.map { codexString(codexObject(it)["path"]) }
+            // A move names its destination too (kind.move_path), so the folder limits see both places.
+            patterns =
+                changes.flatMap { raw ->
+                    val change = codexObject(raw)
+                    val kind = change["kind"] as? JsonObject
+                    val move = kind?.get("move_path").stringOrNull()?.takeIf { it.isNotBlank() }
+                    listOfNotNull(codexString(change["path"]), move?.let { codexString(it) })
+                }
             val diff =
                 changes.joinToString("\n") { raw ->
                     val change = codexObject(raw)
                     "${codexString(change["path"])}\n${codexString(change["diff"], max = 1024 * 1024, empty = true)}"
                 }
             metadata =
-                if (patterns.size == 1) jsonOf("filePath" to patterns.single(), "diff" to diff)
+                if (changes.size == 1) jsonOf("filePath" to patterns.first(), "diff" to diff)
                 else jsonOf("diff" to diff)
         } else if (network != null) {
             permission = "network"

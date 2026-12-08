@@ -91,6 +91,11 @@ public class AutoApprovalSweep(
     private val clock: Clock,
     /** Every recorded approval, so a second sweep over the same connection can share one record. */
     private val onRecorded: (AutoApproved) -> Unit = {},
+    /**
+     * True keeps the ask for the person (the folder limits, [FolderLimits.judge]). A held ask is neither answered nor
+     * failed nor recorded, so a later sweep after a changed setting judges it again.
+     */
+    private val holds: suspend (PermissionRequest) -> Boolean = { false },
 ) {
     private val lock = Mutex()
     private val inFlight = HashSet<RequestId>()
@@ -112,6 +117,8 @@ public class AutoApprovalSweep(
         val claimed =
             lock.withLock {
                 if (!automatic(request.sessionId) || request.id in answered || request.id in _failures.value) {
+                    false
+                } else if (request.id in inFlight || holds(request)) {
                     false
                 } else {
                     inFlight.add(request.id)

@@ -1162,6 +1162,8 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                 // read showed no target), and follows the connection when it names its place later.
                 place,
                 scope,
+                // A card held by the folder limits under Auto-approve says why.
+                profile = ref.profileId,
             )
         // A restarted process shows durable possibly-sent markers, never replays them.
         for (entry in

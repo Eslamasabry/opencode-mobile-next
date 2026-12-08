@@ -1315,4 +1315,14 @@
     <string name="composerPasteImageFromClipboardSupporting">Attach the copied picture</string>
     <string name="composerPasteImageEmpty">There is no picture on the clipboard.</string>
     <string name="chatRequestAnswerRequired">Answer the required questions first.</string>
+    <string name="approvalsFolderTitle">Outside this conversation's folder</string>
+    <string name="approvalsFolderAsk">Ask me</string>
+    <string name="approvalsFolderApprove">Approve too</string>
+    <string name="approvalsToolsTitle">Always ask for these tools</string>
+    <string name="approvalsToolsAdd">Add %1$s</string>
+    <string name="approvalsToolsRemove">Remove %1$s</string>
+    <string name="approvalsToolsField">Tool name</string>
+    <string name="approvalsHoldOutside">Outside this conversation's folder: %1$s</string>
+    <string name="approvalsHoldUnreadable">The app can't tell which files this touches.</string>
+    <string name="approvalsHoldTool">You chose to be asked about %1$s.</string>
 </resources>

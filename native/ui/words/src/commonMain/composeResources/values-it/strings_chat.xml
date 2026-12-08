@@ -1378,4 +1378,14 @@
     <string name="chatSendNoPlanMode">Questo agente non ha la modalità Plan, quindi non è stato inviato nulla. Disattiva Plan per inviare nella modalità propria dell'agente.</string>
     <string name="chatErrorModelNotFoundNamed">%1$s non è più disponibile su %2$s.</string>
     <string name="chatModelReplacedNotice">%1$s non è più disponibile. Uso %2$s.</string>
+    <string name="approvalsFolderTitle">Fuori dalla cartella di questa conversazione</string>
+    <string name="approvalsFolderAsk">Chiedimi</string>
+    <string name="approvalsFolderApprove">Approva anche</string>
+    <string name="approvalsToolsTitle">Chiedi sempre per questi strumenti</string>
+    <string name="approvalsToolsAdd">Aggiungi %1$s</string>
+    <string name="approvalsToolsRemove">Rimuovi %1$s</string>
+    <string name="approvalsToolsField">Nome dello strumento</string>
+    <string name="approvalsHoldOutside">Fuori dalla cartella di questa conversazione: %1$s</string>
+    <string name="approvalsHoldUnreadable">L'app non può sapere quali file tocca questa richiesta.</string>
+    <string name="approvalsHoldTool">Hai scelto di essere interpellato su %1$s.</string>
 </resources>

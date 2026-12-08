@@ -1251,4 +1251,14 @@
     <string name="kitToolUnanswered">回答前に停止しました</string>
     <string name="chatErrorModelNotFoundNamed">%1$sは%2$sでは利用できなくなりました。</string>
     <string name="chatModelReplacedNotice">%1$sは利用できなくなりました。%2$sを使用します。</string>
+    <string name="approvalsFolderTitle">この会話のフォルダの外</string>
+    <string name="approvalsFolderAsk">確認する</string>
+    <string name="approvalsFolderApprove">これも承認</string>
+    <string name="approvalsToolsTitle">これらのツールは常に確認</string>
+    <string name="approvalsToolsAdd">%1$sを追加</string>
+    <string name="approvalsToolsRemove">%1$sを削除</string>
+    <string name="approvalsToolsField">ツール名</string>
+    <string name="approvalsHoldOutside">この会話のフォルダの外: %1$s</string>
+    <string name="approvalsHoldUnreadable">この操作が触れるファイルをアプリは判断できません。</string>
+    <string name="approvalsHoldTool">%1$sは常に確認するよう選択しています。</string>
 </resources>

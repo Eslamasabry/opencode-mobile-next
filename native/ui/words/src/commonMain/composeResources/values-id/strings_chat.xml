@@ -1253,4 +1253,14 @@
     <string name="kitToolUnanswered">Berhenti sebelum Anda menjawab</string>
     <string name="chatErrorModelNotFoundNamed">%1$s tidak tersedia lagi di %2$s.</string>
     <string name="chatModelReplacedNotice">%1$s tidak tersedia lagi. Memakai %2$s.</string>
+    <string name="approvalsFolderTitle">Di luar folder percakapan ini</string>
+    <string name="approvalsFolderAsk">Tanya saya</string>
+    <string name="approvalsFolderApprove">Setujui juga</string>
+    <string name="approvalsToolsTitle">Selalu tanya untuk alat ini</string>
+    <string name="approvalsToolsAdd">Tambahkan %1$s</string>
+    <string name="approvalsToolsRemove">Hapus %1$s</string>
+    <string name="approvalsToolsField">Nama alat</string>
+    <string name="approvalsHoldOutside">Di luar folder percakapan ini: %1$s</string>
+    <string name="approvalsHoldUnreadable">Aplikasi tidak bisa tahu file mana yang tersentuh oleh permintaan ini.</string>
+    <string name="approvalsHoldTool">Anda memilih untuk ditanya tentang %1$s.</string>
 </resources>

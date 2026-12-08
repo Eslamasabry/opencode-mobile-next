@@ -1650,3 +1650,8 @@
 {"id":"B-MIGR-015","scope":"switch","slice":6,"module":":androidApp"}
 {"id":"B-MIGR-016","scope":"switch","slice":6,"module":":androidApp"}
 {"id":"B-SEC-194","scope":"switch","slice":6,"module":":quality"}
+{"id":"B-AGENT-326","scope":"switch","slice":6,"module":":engine:requests"}
+{"id":"B-AGENT-327","scope":"switch","slice":6,"module":":feature:chat"}
+{"id":"B-AGENT-328","scope":"switch","slice":6,"module":":feature:chat"}
+{"id":"B-AGENT-329","scope":"switch","slice":6,"module":":protocol:codex"}
+{"id":"B-AGENT-330","scope":"switch","slice":6,"module":":feature:chat"}

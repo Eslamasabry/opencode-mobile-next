@@ -59,6 +59,8 @@ internal fun registerStateKeys(scope: ProfileScope) {
                 "oc.stoppedTurns." to ":engine:delivery",
                 io.github.eslamasabry.oc.engine.delivery.LastQueueAbility.PREFIX to ":engine:delivery",
                 "oc.developmentServices." to ":engine:runtime",
+                // Auto-approve's folder limits (FolderLimitsCodec), beside the Flutter-era oc.autoApprove.<id>.
+                "oc.autoApproveLimits." to ":feature:chat",
             )) register(
             KeyShape(prefix, KeyScope.Profile, PrefType.Str, owner, "saved native state")
         )
