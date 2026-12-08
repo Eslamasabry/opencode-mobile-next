@@ -115,17 +115,17 @@ private class ActivityBuilder(
     /** Helpers called one after another in one message run at once: they all branch out first. */
     private fun message(m: MessageWithParts) {
         val launches = ArrayList<Part>()
-        for (p in m.parts) {
-            if (p.type != PartType.Tool || p.tool == null) continue
-            if (toolFacts(p).kind == ToolKind.Task) {
-                launches += p
-                continue
-            }
-            helpers(m, launches)
-            if (isBackgroundTaskNotice(p.toolName ?: "")) {
-                noticeJoin(m, p)
-            } else {
-                rows += step(m, p, 0, null)
+        for (p in m.parts.filter { it.type == PartType.Tool && it.tool != null }) {
+            when {
+                toolFacts(p).kind == ToolKind.Task -> launches += p
+                isBackgroundTaskNotice(p.toolName ?: "") -> {
+                    helpers(m, launches)
+                    noticeJoin(m, p)
+                }
+                else -> {
+                    helpers(m, launches)
+                    rows += step(m, p, 0, null)
+                }
             }
         }
         helpers(m, launches)

@@ -144,7 +144,7 @@ private const val NOTE_LINES = 2
 private const val CHIP_LINES = 2
 
 /** What the rail draws on one row: the main line above/below the dot, open lanes, a branch or a join. */
-private class Rail(
+private data class Rail(
     val dot: Int?,
     val failed: Boolean,
     val mainAbove: Boolean,
@@ -154,9 +154,15 @@ private class Rail(
     val opens: Int?,
     val closes: Int?,
 ) {
-    /** Where the row's dot sits, measured from the row's first line of words. */
     var row: LayoutCoordinates? = null
     var anchor: LayoutCoordinates? = null
+
+    /** Where the row's dot sits: level with the middle of its first line of words, else the row's middle. */
+    fun dotY(height: Float): Float {
+        val a = anchor?.takeIf { it.isAttached }
+        val r = row?.takeIf { it.isAttached }
+        return if (a != null && r != null) r.localPositionOf(a, Offset.Zero).y + a.size.height / 2f else height / 2f
+    }
 }
 
 private fun railsOf(items: List<KitActivityItem>): List<Rail> {
@@ -203,14 +209,7 @@ private fun Lined(rail: Rail, content: @Composable (Modifier) -> Unit) {
 
 private fun DrawScope.drawRail(rail: Rail, colors: KitColors, rtl: Boolean) {
     fun x(lane: Int): Float = (LINE_START + lane * LANE_STEP).dp.toPx().let { if (rtl) size.width - it else it }
-    val anchor = rail.anchor
-    val row = rail.row
-    val dotY =
-        if (anchor != null && row != null && anchor.isAttached && row.isAttached) {
-            row.localPositionOf(anchor, Offset.Zero).y + anchor.size.height / 2f
-        } else {
-            size.height / 2f
-        }
+    val dotY = rail.dotY(size.height)
     val stroke = STROKE.dp.toPx()
     val main = colors.accent
     val lane = colors.accent.copy(alpha = colors.accent.alpha * LANE_ALPHA)
@@ -256,7 +255,13 @@ private fun Header(title: String, subtitle: String?, count: String) {
                 )
             }
         }
-        KitText(count, Modifier.testTag("kit-activity-count"), TypeRole.Secondary, TextTone.Secondary, KitTextKind.Frame)
+        KitText(
+            count,
+            Modifier.testTag("kit-activity-count"),
+            TypeRole.Secondary,
+            TextTone.Secondary,
+            KitTextKind.Frame,
+        )
     }
 }
 
@@ -355,7 +360,12 @@ private fun Chip(chip: KitActivityChip) {
                     }
                     is KitActivityChip.Command -> KitText(chip.text, role = TypeRole.Mono, maxLines = CHIP_LINES)
                     is KitActivityChip.Failure ->
-                        KitText(chip.label, role = TypeRole.Secondary, tone = TextTone.Attention, kind = KitTextKind.Frame)
+                        KitText(
+                            chip.label,
+                            role = TypeRole.Secondary,
+                            tone = TextTone.Attention,
+                            kind = KitTextKind.Frame,
+                        )
                 }
             }
         }

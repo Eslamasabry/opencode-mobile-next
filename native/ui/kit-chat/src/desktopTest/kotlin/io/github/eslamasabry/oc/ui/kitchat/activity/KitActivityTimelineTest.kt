@@ -39,8 +39,8 @@ class KitActivityTimelineTest {
     private val items =
         listOf(
             KitActivityHeading("g1", "Ship the pricing page for the…"),
-            KitActivityEvent("e1", 0, "Agent", "read", null, KitActivityChip.File("PricingPage.kt", null, null), "9:12 AM"),
-            KitActivityEvent("e2", 0, "Agent", "handed work to a helper", "Set up the plans", null, "9:13 AM", opensLane = 1),
+            KitActivityEvent("e1", 0, "Agent", "read", null, KitActivityChip.File("Page.kt", null, null), "9:12 AM"),
+            KitActivityEvent("e2", 0, "Agent", "handed work to a helper", "Set up plans", null, "9:13", opensLane = 1),
             KitActivityEvent(
                 "e3",
                 1,

@@ -19,7 +19,8 @@ import kotlin.test.assertTrue
 /** The Activity panel arranges the kit's timeline from the chat's own rows (B-CHAT-ACT-007/008). */
 @OptIn(ExperimentalTestApi::class)
 class ActivityPanelTest {
-    private fun rowsOf(f: ActivityFixture): List<ActivityRow> = activityRows(f.turns, f.childMessages, f.finishedChildren)
+    private fun rowsOf(f: ActivityFixture): List<ActivityRow> =
+        activityRows(f.turns, f.childMessages, f.finishedChildren)
 
     private fun KitUiTest.panel(f: ActivityFixture, scale: Float = 1f) {
         setContent { E20Scene(scale) { ActivityPanel(f.title, rowsOf(f), NOW) } }
@@ -49,7 +50,8 @@ class ActivityPanelTest {
     fun `B-CHAT-ACT-007 the recorded conversation reads its helper and its file`() =
         kitUiTest(412, 900) {
             panel(ActivityFixtures.recorded)
-            for (words in listOf("3 events", "Use a background subagent to add…", "handed work to a helper", "calc.py")) {
+            val shown = listOf("3 events", "Use a background subagent to add…", "handed work to a helper", "calc.py")
+            for (words in shown) {
                 onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode()
             }
             onNodeWithText("general", useUnmergedTree = true).fetchSemanticsNode()

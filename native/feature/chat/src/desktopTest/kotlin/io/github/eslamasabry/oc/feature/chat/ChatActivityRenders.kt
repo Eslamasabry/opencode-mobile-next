@@ -31,8 +31,8 @@ import kotlin.test.Test
 /**
  * Picture only, asserts nothing: the Activity panel (B-CHAT-ACT-007/008) for the recorded OpenCode 2 conversation and
  * the made-up sample, light and dark, at 360 dp (text 1.0 and 1.3) and 438 dp (text 0.85), and the sample in Arabic.
- * Writes PNGs named `<fixture>-<light|dark>-<width>-<scale>.png` to `build/renders/activity` (the render pull's folder),
- * and also to `ACTIVITY_OUT` or the server's render-out folder when one exists.
+ * Writes PNGs named `<fixture>-<light|dark>-<width>-<scale>.png` to `build/renders/activity` (the render pull's
+ * folder), and also to `ACTIVITY_OUT` or the server's render-out folder when one exists.
  */
 @OptIn(ExperimentalTestApi::class)
 class ChatActivityRenders {
@@ -43,8 +43,9 @@ class ChatActivityRenders {
             ?.also(File::mkdirs)
     private val renders = File("build/renders/activity").also(File::mkdirs)
 
-    private fun shoot(fixture: String, f: ActivityFixture, mode: AppearanceMode, widthDp: Int, scale: Float, ar: Boolean) {
-        val tag = if (ar) "ar" else "en"
+    /** [fixture] ending in `-ar` draws in Arabic. */
+    private fun shoot(fixture: String, f: ActivityFixture, mode: AppearanceMode, widthDp: Int, scale: Float) {
+        val tag = if (fixture.endsWith("-ar")) "ar" else "en"
         Locale.setDefault(Locale.forLanguageTag(tag))
         val rows = activityRows(f.turns, f.childMessages, f.finishedChildren)
         kitUiTest((widthDp * DENSITY).toInt(), HEIGHT) {
@@ -80,12 +81,12 @@ class ChatActivityRenders {
     fun `activity panel renders`() {
         val fixtures = listOf("recorded" to ActivityFixtures.recorded, "sample" to ActivityFixtures.sample)
         for ((name, f) in fixtures) for (mode in listOf(AppearanceMode.Light, AppearanceMode.Dark)) {
-            shoot(name, f, mode, 360, 1f, ar = false)
-            shoot(name, f, mode, 438, 0.85f, ar = false)
-            shoot(name, f, mode, 360, 1.3f, ar = false)
+            shoot(name, f, mode, 360, 1f)
+            shoot(name, f, mode, 438, 0.85f)
+            shoot(name, f, mode, 360, 1.3f)
         }
-        shoot("sample-ar", ActivityFixtures.sample, AppearanceMode.Dark, 360, 1f, ar = true)
-        shoot("sample-ar", ActivityFixtures.sample, AppearanceMode.Light, 360, 1f, ar = true)
+        shoot("sample-ar", ActivityFixtures.sample, AppearanceMode.Dark, 360, 1f)
+        shoot("sample-ar", ActivityFixtures.sample, AppearanceMode.Light, 360, 1f)
     }
 
     private companion object {

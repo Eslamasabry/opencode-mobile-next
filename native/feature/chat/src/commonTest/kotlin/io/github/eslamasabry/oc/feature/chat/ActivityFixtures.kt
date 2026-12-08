@@ -172,7 +172,8 @@ internal object ActivityFixtures {
     val sample: ActivityFixture by lazy {
         val t0 = 1_789_003_311_000L
         val plan = tool("p-plan", "todowrite", input = json(), startedAtMs = t0 + 2_000)
-        val readPage = tool("p-read", "read", input = json("filePath" to "app/pricing/PricingPage.kt"), startedAtMs = t0 + 4_000)
+        val readPage =
+            tool("p-read", "read", input = json("filePath" to "app/pricing/PricingPage.kt"), startedAtMs = t0 + 4_000)
         val checkout =
             tool(
                 "p-checkout",

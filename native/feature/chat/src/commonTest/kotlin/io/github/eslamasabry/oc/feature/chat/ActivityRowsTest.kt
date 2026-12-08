@@ -82,7 +82,8 @@ class ActivityRowsTest {
         val diff = "--- a/x.kt\n+++ b/x.kt\n@@ -1,3 +1,4 @@\n keep\n-old\n+new\n+more\n"
         val rows = one(tool("e", "edit", input = json("filePath" to "x.kt"), metadata = json("diff" to diff)))
         assertEquals(ActivityChip.File("x.kt", 2, 1), rows.single(ActivityVerb.Edited).chip)
-        val none = one(tool("e", "edit", input = json("filePath" to "x.kt"), metadata = json("diff" to "@@ -1 +1 @@\n same\n")))
+        val same = json("diff" to "@@ -1 +1 @@\n same\n")
+        val none = one(tool("e", "edit", input = json("filePath" to "x.kt"), metadata = same))
         assertEquals(ActivityChip.File("x.kt", null, null), none.single(ActivityVerb.Edited).chip, "zero stays unknown")
     }
 
@@ -169,7 +170,11 @@ class ActivityRowsTest {
                 tool("ok", "bash", input = json("command" to "ls"), metadata = json("exit" to 0)),
                 tool("run", "bash", status = ToolStatus.Running, input = json("command" to "sleep 9")),
             )
-        val (exit, error, ok, running) = rows.events()
+        val events = rows.events()
+        val exit = events[0]
+        val error = events[1]
+        val ok = events[2]
+        val running = events[3]
         assertEquals(ActivityChip.Failure(1), exit.chip)
         assertTrue(exit.failed)
         assertEquals("npm test", exit.subject, "the subject keeps the command")
@@ -249,7 +254,8 @@ class ActivityRowsTest {
             assertEquals(1, rows.single(ActivityVerb.Finished).closesLane)
         }
         val unrelated = tool("n", "task_notification", input = json("taskId" to "other"))
-        assertEquals(listOf(ActivityVerb.HandedOff, ActivityVerb.Read), one(launch, read, unrelated).events().map { it.verb })
+        val left = one(launch, read, unrelated).events().map { it.verb }
+        assertEquals(listOf(ActivityVerb.HandedOff, ActivityVerb.Read), left)
     }
 
     @Test
