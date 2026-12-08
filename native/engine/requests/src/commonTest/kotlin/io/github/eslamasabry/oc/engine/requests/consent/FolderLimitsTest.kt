@@ -112,6 +112,21 @@ class FolderLimitsTest {
     }
 
     @Test
+    fun `B-AGENT-326 a URI is not a path and asks, while a one-letter drive is still judged as a path`() {
+        assertEquals(HoldReason.Unreadable, judge(edit("file:///etc/passwd")))
+        assertEquals(HoldReason.Unreadable, judge(edit("file://host/x")))
+        assertEquals(HoldReason.Unreadable, judge(edit("content://x")))
+        assertEquals(HoldReason.Unreadable, judge(edit("mailto:someone")))
+        assertEquals(HoldReason.Unreadable, judge(edit("src/http://x")), "'://' anywhere")
+        val uriInMetadata = mapOf("filePath" to JsonPrimitive("file:///work/app/a.kt"))
+        assertEquals(HoldReason.Unreadable, judge(request("read", metadata = uriInMetadata)))
+        assertNull(judge(edit("C:\\work\\a.kt"), where = "C:\\work"))
+        assertEquals(HoldReason.Outside("D:\\a.kt"), judge(edit("D:\\a.kt"), where = "C:\\work"))
+        assertNull(judge(edit("Update File: src/a.kt")), "a label before ': ' is not a scheme")
+        assertNull(judge(edit("file:///etc/passwd"), approveToo), "Approve too still approves")
+    }
+
+    @Test
     fun `B-AGENT-326 Approve too approves every outside or unreadable request`() {
         for (r in outsideOrUnreadable) assertNull(judge(r, approveToo), r.patterns.toString())
         assertNull(judge(edit("src/main.kt"), approveToo, where = null))
