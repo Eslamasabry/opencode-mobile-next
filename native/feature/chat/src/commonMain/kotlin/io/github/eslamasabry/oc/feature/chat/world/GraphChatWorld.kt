@@ -44,6 +44,7 @@ import io.github.eslamasabry.oc.engine.composer.drafts.ConversationDrafts
 import io.github.eslamasabry.oc.engine.composer.drafts.DraftSession
 import io.github.eslamasabry.oc.engine.composer.drafts.DraftSubmission
 import io.github.eslamasabry.oc.engine.composer.input.Mentions
+import io.github.eslamasabry.oc.engine.delivery.queueWithoutConnection
 import io.github.eslamasabry.oc.engine.connection.ConnectionGraph
 import io.github.eslamasabry.oc.engine.connection.ConnectionRegistry
 import io.github.eslamasabry.oc.engine.delivery.ConnectionDelivery
@@ -142,6 +143,7 @@ public class GraphChatWorlds @Suppress("LongParameterList") constructor(
     private val glances: Set<ChatGlance> = emptySet(),
     private val connectionOpeners: Set<ChatConnectionOpener> = emptySet(),
 ) : ChatWorlds {
+    private val deliveryStorage = storages.singleOrNull()
     private val withdrawn =
         storages.singleOrNull()?.let {
             io.github.eslamasabry.oc.engine.connection.adopted.WithdrawnPromptStore(it.store, it.lanes)
@@ -188,6 +190,7 @@ public class GraphChatWorlds @Suppress("LongParameterList") constructor(
                     shownOutcomes,
                     glance = glances.singleOrNull(),
                     connectionOpener = connectionOpeners.singleOrNull(),
+                    deliveryStorage = deliveryStorage,
                 ) to 0)
         open[ref] = world to holders + 1
         if (holders == 0) world.attach()
@@ -237,6 +240,8 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
     /** What the conversation list shows of this conversation: the page's title from its first frame. */
     private val glance: ChatGlance? = null,
     private val connectionOpener: ChatConnectionOpener? = null,
+    /** B-500: the app's delivery storage: its one offline queue takes a send made with no connection. */
+    private val deliveryStorage: io.github.eslamasabry.oc.engine.delivery.DeliveryStorage? = null,
 ) : ChatWorld, TurnFeedSource, VoiceConversationSession {
     // CHAT-TRANSCRIPT: full messages, run and retry facts for the turn facts (steps, results,
     // context).
@@ -2596,8 +2601,10 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
             return Outcome.Failed(failure)
         }
         val id = nextLocalId++
-        if (mutableLoad.value !is ChatLoad.Live)
-            return Outcome.Failed(Failure.Busy(BusyKind.Starting))
+        if (mutableLoad.value !is ChatLoad.Live) {
+            val waiting = waitingQueue() ?: return Outcome.Failed(Failure.Busy(BusyKind.Starting))
+            return sendWithoutConnection(waiting, id, text, draftFiles, again)
+        }
         val draft = mutableDraft.value
         if (!draft.ready) return Outcome.Failed(Failure.Busy(BusyKind.Starting))
         if (draft.failure != null) return Outcome.Failed(draft.failure)
@@ -2651,6 +2658,62 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
             dispatch(id, text, snapshot, expected).also(::clearReplacedModel)
         } finally {
             if (submission != null) submissionOwner?.releaseSubmission(submission)
+        }
+    }
+
+    /**
+     * B-500: the app's one offline queue, when a send here may wait in it: no connection to this server at all (the
+     * page shows what this app kept), and its last connection said it keeps prompts sent offline. Null otherwise: a
+     * server never reached, or a page still loading, answers as before.
+     */
+    private fun waitingQueue(): io.github.eslamasabry.oc.engine.delivery.queue.OfflineQueue? {
+        if (currentAttached() != null || mutableLoad.value !is ChatLoad.Failed) return null
+        val storage = deliveryStorage ?: return null
+        if (!io.github.eslamasabry.oc.engine.delivery.LastQueueAbility.read(storage.store, ref.profileId)) return null
+        val made = storage.offlineQueue.value
+        val time = clock ?: return made
+        return made ?: storage.openOfflineQueue(time, registry.appScope, registry.appDispatchers)
+    }
+
+    /**
+     * B-500: the words wait in the queue (dispatch marker unset) and leave the box, as a send the connection queued
+     * does; the device's waiting row shows them, and the server's own connection sends them once when it opens.
+     */
+    private suspend fun sendWithoutConnection(
+        queue: io.github.eslamasabry.oc.engine.delivery.queue.OfflineQueue,
+        id: Long,
+        text: String,
+        draftFiles: Boolean,
+        again: List<PromptAttachment>,
+    ): Outcome<Unit> {
+        val draft = mutableDraft.value
+        if (!draft.ready) return Outcome.Failed(Failure.Busy(BusyKind.Starting))
+        if (draft.failure != null) return Outcome.Failed(draft.failure)
+        if (draft.sendBlocked) return Outcome.Failed(Failure.Refused(RefusalReason.DispatchUncertain))
+        val owner = draftSession
+        val captured = if (draftFiles) owner?.captureSubmission() else null
+        val submission = captured?.takeIf { it.text.trim() == text.trim() }
+        if (captured != null && submission == null) owner?.releaseSubmission(captured)
+        if (draftFiles && submission == null) return Outcome.Failed(Failure.Refused(RefusalReason.StaleScope))
+        val files = submission?.attachments ?: again
+        try {
+            if (text.isBlank() && files.isEmpty())
+                return Outcome.Failed(Failure.Refused(RefusalReason.DispatchUncertain))
+            val request =
+                io.github.eslamasabry.oc.engine.delivery.SendRequest(
+                    ref,
+                    text,
+                    attachments = Mentions.resolveFileMentions(text, files).toImmutableList(),
+                )
+            val queued = queue.queueWithoutConnection(request)
+            if (queued is Outcome.Failed) return queued
+            submission?.let {
+                draftSubmissions[id] = it
+                acknowledgedDraft(id)
+            }
+            return Outcome.Ok(Unit)
+        } finally {
+            if (submission != null) owner?.releaseSubmission(submission)
         }
     }
 

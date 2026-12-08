@@ -254,7 +254,7 @@ class OfflineSendWaitsTest {
         runCurrent()
         assertEquals(ChatLoad.Live, world.load.value)
         assertTrue(world.draft.value.ready, "the draft is ready")
-        val inbox = ChatInboxViewModel(ChatRoute(ref), f.registry)
+        val inbox = ChatInboxViewModel(ChatRoute(ref), f.registry, setOf(f.storage))
         runCurrent()
 
         f.drop()
@@ -312,6 +312,8 @@ class OfflineSendWaitsTest {
         val world: ChatWorld = f.worlds.open(ref)
         runCurrent()
         assertTrue(world.transcript.value.rows.isNotEmpty(), "the kept conversation is on the page")
+        val inbox = ChatInboxViewModel(ChatRoute(ref), f.registry, setOf(f.storage))
+        runCurrent()
 
         world.draftChanged("fix the login")
         val sent = async { world.send("fix the login") }
@@ -322,6 +324,9 @@ class OfflineSendWaitsTest {
         assertEquals(listOf("fix the login"), f.stored().map { it.text })
         assertEquals(null, f.stored().single().dispatchedAt)
         assertEquals(emptyList(), f.prompts(), "nothing went out while offline")
+        val row = inbox.state.value.rows.single { it.local }
+        assertEquals("fix the login", row.text, "the device's waiting row shows the words")
+        assertEquals(false, row.dispatched)
 
         f.refusal = null
         f.base.events.connect()

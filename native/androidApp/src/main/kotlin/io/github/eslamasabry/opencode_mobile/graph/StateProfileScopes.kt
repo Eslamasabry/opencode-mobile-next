@@ -61,6 +61,16 @@ internal fun registerStateKeys(scope: ProfileScope) {
             )) register(
             KeyShape(prefix, KeyScope.Profile, PrefType.Str, owner, "saved native state")
         )
+        // B-500: whether the server's last connection keeps prompts sent offline; deletion sweeps it.
+        register(
+            KeyShape(
+                io.github.eslamasabry.oc.engine.delivery.LastQueueAbility.PREFIX,
+                KeyScope.Profile,
+                PrefType.Bool,
+                ":engine:delivery",
+                "whether the server keeps prompts sent offline",
+            )
+        )
         for (prefix in listOf("oc.stashAttachmentVault.", "oc.savedPromptMigrationV1.")) {
             register(
                 KeyShape(
