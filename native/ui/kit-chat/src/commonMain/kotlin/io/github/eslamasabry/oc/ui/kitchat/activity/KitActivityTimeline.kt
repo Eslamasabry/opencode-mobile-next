@@ -405,7 +405,8 @@ private fun Chip(chip: KitActivityChip) {
         // A path or a command reads left to right in every language.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
-                Modifier.testTag("kit-activity-chip").background(fill, shape)
+                // The chip gives way (its name shortens in the middle); the counts after it never do.
+                Modifier.weight(1f, fill = false).testTag("kit-activity-chip").background(fill, shape)
                     .padding(horizontal = Space.S2.dp, vertical = Space.S1.dp / 2),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
