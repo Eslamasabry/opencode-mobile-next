@@ -888,7 +888,7 @@
     <string name="chatFreeModelNote">Modelo gratuito, mais lento</string>
     <string name="chatFreeModelAddKey">Adicionar sua chave</string>
     <string name="chatUiCompactConfirmTitle">Resumir esta conversa?</string>
-    <string name="chatUiCompactConfirmBody">Resumir troca as mensagens anteriores por um resumo curto para economizar espaço. Não dá para desfazer.</string>
+    <string name="chatUiCompactConfirmBody">Resume o histórico desta conversa para que o agente possa continuar; suas mensagens continuam visíveis.</string>
     <string name="chatUiCompactConfirmAction">Resumir conversa</string>
     <string name="kitTurnLiveStop">Parar resposta</string>
     <string name="chatNoReplyCameBack">Nenhuma resposta voltou</string>

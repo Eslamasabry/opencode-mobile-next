@@ -2073,6 +2073,14 @@ internal class Oc2Gateway(
             BackgroundWorkResult.Requested
         }
 
+    /**
+     * B-PROTO-179: `POST /session/{id}/compact` in the active location with an empty body (the server picks the
+     * model and steers the compaction in by default). A 2xx means accepted, not finished: the compaction events
+     * make the chat read the conversation again.
+     */
+    override suspend fun compactSession(id: SessionId, model: ModelRef): Outcome<Unit> =
+        json("/session/${sid(id)}/compact", HttpMethod.Post, JsonObject(emptyMap()), locationQuery()).map {}
+
     override suspend fun startManagedShell(
         command: String,
         directory: String,
@@ -2704,7 +2712,7 @@ internal class Oc2Gateway(
                 globalSessionSearch = true,
                 sessionDiff = false,
                 sessionFork = true,
-                sessionCompact = false,
+                sessionCompact = true,
                 persistentPermissionGrants = false,
                 permissionRequests = true,
                 savedPermissionList = true,

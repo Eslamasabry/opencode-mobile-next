@@ -861,7 +861,7 @@
     <string name="chatFreeModelNote">Modèle gratuit, plus lent</string>
     <string name="chatFreeModelAddKey">Ajouter votre clé</string>
     <string name="chatUiCompactConfirmTitle">Raccourcir cette conversation\u00A0?</string>
-    <string name="chatUiCompactConfirmBody">Le raccourcissement remplace les messages précédents par un court résumé pour gagner de la place. Il est impossible de l'annuler.</string>
+    <string name="chatUiCompactConfirmBody">Raccourcit l'historique de cette conversation en un résumé pour que l'agent puisse continuer\u00A0; vos messages restent visibles.</string>
     <string name="chatUiCompactConfirmAction">Raccourcir la conversation</string>
     <string name="kitTurnReconnecting">Connexion perdue. Reconnexion pour récupérer la suite de cette réponse.</string>
     <string name="kitTurnLiveSending">Envoi</string>

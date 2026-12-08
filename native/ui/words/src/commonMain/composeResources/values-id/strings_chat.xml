@@ -785,7 +785,7 @@
     <string name="chatFreeModelNote">Model gratis, lebih lambat</string>
     <string name="chatFreeModelAddKey">Tambahkan kunci Anda</string>
     <string name="chatUiCompactConfirmTitle">Persingkat percakapan ini?</string>
-    <string name="chatUiCompactConfirmBody">Mempersingkat mengganti pesan sebelumnya dengan ringkasan pendek untuk menghemat ruang. Tidak dapat dibatalkan.</string>
+    <string name="chatUiCompactConfirmBody">Mempersingkat riwayat percakapan ini menjadi ringkasan agar agen dapat melanjutkan; pesan Anda tetap terlihat.</string>
     <string name="chatUiCompactConfirmAction">Persingkat percakapan</string>
     <string name="kitTurnReconnecting">Koneksi terputus. Menyambung ulang untuk mengambil sisa balasan ini.</string>
     <string name="kitTurnLiveSending">Mengirim</string>

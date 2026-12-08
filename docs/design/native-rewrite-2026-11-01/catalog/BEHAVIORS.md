@@ -291,6 +291,7 @@ The conversation itself: how events become transcript rows, tool and step displa
 | B-CHAT-122 | An approval ask is worded from the request alone: short shell commands show words and project, long ones the family their pattern saves or 'a command', OC2 apply_patch lists every path, OC1 edit shows file name and diff size, absolute paths read relative to the project, and Delete only when every file is deleted. | unit | - |
 | B-CHAT-123 | The approval ask appears correctly in the chat. | screenshot | E2E-06 |
 | B-CHAT-124 | Web search never runs on discovery: results need review and explicit confirmation, sources stage as immutable snapshots rejecting overflow, multiple providers require a choice, and scope switch or provider invalidation discards pending state without a new query. | integration | - |
+| B-CHAT-179 | Shorten asks first, runs once, failure in plain words: opening the confirm sends nothing, confirming shortens once (a second confirm does not send again), a server without the ability offers no confirm, a running shortening shows "Shortening conversation…", and a failure shows the plain action-failed line. | unit | - |
 | B-CHAT-981 | A settled reply holding a leaked question call (an `invoke` tag, a `questions` parameter tag, a JSON array) shows its prose, each question's header and question, and every option with its description; no markup or JSON shows. | screenshot | - |
 | B-CHAT-982 | Tapping an option of a leaked question in the newest finished turn sends its label alone as the reply, once; in an older turn, or while a reply runs or a send is pending, the options only list. | screenshot | - |
 | B-CHAT-983 | A leaked question whose payload is broken or cut (or has 1 or 5 options, or misses a field) stays the reply's text exactly as before, without a crash. | screenshot | - |
@@ -758,6 +759,7 @@ Parsing and talking to servers: the generated OpenCode 1 client, the handwritten
 | B-PROTO-125 | Web search uses scoped Basic transport, no history mutation; rejects other response locations; a 503 discards remote error copy and marks unavailable; malformed catalogs/responses fail closed; empty or excessive queries never reach the server. | contract | - |
 | B-PROTO-126 | The websearch.updated event becomes a payload-free freshness signal. | contract | - |
 | B-PROTO-127 | Run identity ignores OC2 timeline records and counts only real prompts. | unit | - |
+| B-PROTO-179 | OpenCode 2 can shorten a conversation and reports its progress: it advertises the ability, sends one POST /session/{id}/compact in the active location (a 2xx is accepted, a refusal a failure), and the started, ended and failed compaction events make the chat re-read the conversation while deltas do not. | contract | - |
 
 ## STATE: Stored state: profiles, drafts, queues, schedules, read state
 

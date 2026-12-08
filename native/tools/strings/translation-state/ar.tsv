@@ -1912,7 +1912,7 @@ chatUiCommandMap	200d733802
 chatUiCommandUnavailable	4c66554b6c
 chatUiCompactAgain	499db7c319
 chatUiCompactConfirmAction	7b1f4dc02b
-chatUiCompactConfirmBody	5531e31af6
+chatUiCompactConfirmBody	4f09547f79
 chatUiCompactConfirmTitle	dd4e976483
 chatUiCompactContext	7b1f4dc02b
 chatUiCompactSession	7b1f4dc02b
@@ -9123,6 +9123,7 @@ phoneTeamFailNoServerBody	b17af910cb
 phoneTeamFailNoServerTitle	44d9062889
 phoneTeamFailNotReadyBody	c7a0adc242
 phoneTeamFailNotReadyTitle	8aa3cd5f7b
+phoneTeamFailRestartBody	b20f58eda9
 phoneTeamFailServerBody	bd1270c421
 phoneTeamFailServerTitle	4d43735bb2
 phoneTeamFailStopBody	436a3c28c7
@@ -9157,6 +9158,7 @@ phoneTeamStripStep	10fa655794
 phoneTeamStripWaiting	64ec28b47f
 phoneTeamWhyEngine	f3cd84ba40
 phoneTeamWhyNotReady	0cf6115bfd
+phoneTeamWhyRestart	52a7f8a1ce
 phoneTeamWhyServer	2edef5db6b
 phoneTeamWhyStop	1b3ed1f0f8
 phoneTeamWhyUnsafe	c5028c004e

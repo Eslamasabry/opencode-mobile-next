@@ -936,7 +936,7 @@
     <string name="chatFreeModelNote">Free model, slower</string>
     <string name="chatFreeModelAddKey">Add your key</string>
     <string name="chatUiCompactConfirmTitle">Shorten this conversation?</string>
-    <string name="chatUiCompactConfirmBody">Shortening replaces earlier messages with a short summary to save space. It can't be undone.</string>
+    <string name="chatUiCompactConfirmBody">Shortens this conversation's history into a summary so the agent can keep going; your messages stay visible.</string>
     <string name="chatUiCompactConfirmAction">Shorten conversation</string>
     <string name="kitTurnReconnecting">Connection lost. Reconnecting to get the rest of this reply.</string>
     <string name="kitTurnLiveSending">Sending</string>

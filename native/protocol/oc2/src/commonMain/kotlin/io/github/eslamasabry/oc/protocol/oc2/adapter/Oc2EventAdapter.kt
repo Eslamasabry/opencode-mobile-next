@@ -549,12 +549,7 @@ internal class Oc2EventAdapter(private val nowMs: () -> Long) {
             is Oc2Event.VcsBranchUpdated -> drop(envelope.type)
             is Oc2Event.FilesystemChanged -> drop(envelope.type)
             is Oc2Event.PassThrough -> passThrough(e)
-            // TODO(adapter review): plan 04 §7.6 wants `session.compaction.*` → a compaction notice
-            // part, but gives no
-            // part shape; Flutter's adapter emits nothing and the refetch mapper shows the
-            // compaction message. Kept as
-            // Flutter until the chat section freezes the notice part.
-            is Oc2Event.SessionCompaction -> emptyList()
+            is Oc2Event.SessionCompaction -> compaction(e)
             // TUI control events and the durable-log marker are not for this client's transcript.
             is Oc2Event.TuiToast,
             is Oc2Event.LogSynced,
@@ -563,6 +558,13 @@ internal class Oc2EventAdapter(private val nowMs: () -> Long) {
             is Oc2Event.Unknown -> emptyList()
         }
     }
+
+    /**
+     * B-PROTO-179: the compaction is a message of the conversation (Oc2History maps it). Started, ended and failed
+     * make the chat read it again; a delta's partial summary is not shown.
+     */
+    private fun compaction(e: Oc2Event.SessionCompaction): List<Oc2Adapted> =
+        if (e.phase == Oc2Phase.Delta) emptyList() else listOf(Oc2Adapted.TranscriptStale(e.sessionID))
 
     private fun instructions(
         envelope: Oc2Envelope,
