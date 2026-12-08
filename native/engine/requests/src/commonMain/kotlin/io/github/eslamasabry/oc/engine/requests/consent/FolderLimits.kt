@@ -104,6 +104,7 @@ internal object FolderPaths {
     private val FILE_KEYS = listOf("file", "relativePath", "filePath", "movePath", "move_path")
     private const val HOME = "~"
     private const val ESCAPED = "<above the root>"
+    private val URI_SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]+:(?! )")
 
     fun judge(request: PermissionRequest, folder: String?): HoldReason? {
         val root = folder?.let(::folderOf)
@@ -153,13 +154,16 @@ internal object FolderPaths {
         return resolve(listOf(anchor), segments).takeIf { ESCAPED !in it }
     }
 
-    /** The absolute segments [text] names; null for a pattern that is only a wildcard ("*"). */
+    /** The absolute segments [text] names; null for a URI or a pattern that is only a wildcard ("*"). */
     private fun targetOf(text: String, root: List<String>): List<String>? {
+        // A URI (file:///x, content://x, mailto:x) is not a plain path: it cannot be read, so it asks. A one-letter
+        // drive (C:) stays a path, and a label before ': ' is judged by the text after it (fileTexts).
+        val uri = "://" in text || URI_SCHEME.containsMatchIn(text)
         val (anchor, raw) = split(text)
         // A trailing '*' segment is judged by its folder.
         val segments = raw.dropLastWhile { '*' in it }
-        if (anchor == null && raw.isNotEmpty() && segments.isEmpty()) return null
-        return resolve(if (anchor == null) root else listOf(anchor), segments)
+        val wildcardOnly = anchor == null && raw.isNotEmpty() && segments.isEmpty()
+        return if (uri || wildcardOnly) null else resolve(if (anchor == null) root else listOf(anchor), segments)
     }
 
     private fun split(text: String): Pair<String?, List<String>> {
