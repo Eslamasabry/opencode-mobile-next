@@ -33,10 +33,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.text
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -407,13 +404,10 @@ private fun Chip(chip: KitActivityChip) {
     val type = LocalKitTypography.current
 
     // A long name or command is never cut (the owner's rule): it wraps inside its one chip, whole. A slash
-    // holds to what follows it, so "./gradlew" never breaks after "./"; a reader still gets the words as they are.
+    // holds to what follows it (an invisible word joiner, not spoken), so "./gradlew" never breaks after "./".
     @Composable
     fun ChipWords(text: String, role: TypeRole) {
-        val shown = text.replace("/", "/${Char(WORD_JOINER)}")
-        Box(Modifier.clearAndSetSemantics { this.text = AnnotatedString(text) }) {
-            BasicText(shown, style = type.style(role).copy(color = colors.text1))
-        }
+        BasicText(text.replace("/", "/${Char(WORD_JOINER)}"), style = type.style(role).copy(color = colors.text1))
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S1.dp)) {
         // A path or a command reads left to right in every language.
