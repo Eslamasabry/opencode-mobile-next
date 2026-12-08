@@ -33,7 +33,10 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -146,6 +149,7 @@ private const val GUTTER = 36
 private const val LINE_HEIGHT = 1.4f
 private const val FSI = 0x2068
 private const val PDI = 0x2069
+private const val WORD_JOINER = 0x2060
 private const val DOT_RADIUS = 3.5f
 private const val STROKE = 1.5f
 private const val LANE_ALPHA = 0.85f
@@ -402,10 +406,14 @@ private fun Chip(chip: KitActivityChip) {
     val fill = if (failure) colors.attentionSurface else colors.hairline
     val type = LocalKitTypography.current
 
-    // A long name or command is never cut (the owner's rule): it wraps inside its one chip, whole.
+    // A long name or command is never cut (the owner's rule): it wraps inside its one chip, whole. A slash holds to what
+    // follows it, so "./gradlew" never breaks after "./"; a reader (and a test) still gets the words as they are.
     @Composable
     fun ChipWords(text: String, role: TypeRole) {
-        BasicText(text, style = type.style(role).copy(color = colors.text1))
+        val shown = text.replace("/", "/${Char(WORD_JOINER)}")
+        Box(Modifier.clearAndSetSemantics { this.text = AnnotatedString(text) }) {
+            BasicText(shown, style = type.style(role).copy(color = colors.text1))
+        }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S1.dp)) {
         // A path or a command reads left to right in every language.
