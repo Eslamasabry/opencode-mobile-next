@@ -40,7 +40,15 @@ class KitActivityTimelineTest {
     private val items =
         listOf(
             KitActivityHeading("g1", "Ship the pricing page for the…"),
-            KitActivityEvent("e1", 0, "Agent", "read", null, KitActivityChip.File("PricingPage.kt", null, null), "9:12"),
+            KitActivityEvent(
+                "e1",
+                0,
+                "Agent",
+                "read",
+                null,
+                KitActivityChip.File("PricingPage.kt", null, null),
+                "9:12 AM",
+            ),
             KitActivityEvent("e2", 0, "Agent", "handed work to a helper", "Set up plans", null, "9:13", opensLane = 1),
             KitActivityEvent(
                 "e3",
@@ -75,7 +83,15 @@ class KitActivityTimelineTest {
                 failure = "Failed",
             ),
             KitActivityEvent("e7", 2, "copy", "edited", null, KitActivityChip.File("PricingCopy.kt", 62, 8), "9:18 AM"),
-            KitActivityEvent("e8", 1, "checkout", "edited", null, KitActivityChip.File("PlanCatalog.kt", 184, null), "9:19"),
+            KitActivityEvent(
+                "e8",
+                1,
+                "checkout",
+                "edited",
+                null,
+                KitActivityChip.File("PlanCatalog.kt", 184, null),
+                "9:19 AM",
+            ),
         )
 
     /** Chip words that each fit a whole line: none may end a line inside a word. */
