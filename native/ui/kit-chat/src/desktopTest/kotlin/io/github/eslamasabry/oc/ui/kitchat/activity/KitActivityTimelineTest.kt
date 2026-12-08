@@ -51,7 +51,7 @@ class KitActivityTimelineTest {
                 "9:14 AM",
             ),
             KitActivityNote("n1", 1, note),
-            KitActivityEvent("e4", 1, "checkout", "finished", null, null, "9:15 AM", closesLane = 1),
+            KitActivityEvent("e4", 1, "checkout", "finished", null, null, "9:15 AM", closesLanes = setOf(1)),
             KitActivityEvent(
                 "e5",
                 0,
@@ -93,7 +93,7 @@ class KitActivityTimelineTest {
             }
             onNodeWithText("ran", useUnmergedTree = true).fetchSemanticsNode()
             onNodeWithText("Failed, exit 1", useUnmergedTree = true).fetchSemanticsNode()
-            onNodeWithText("+184", useUnmergedTree = true).fetchSemanticsNode()
+            onNodeWithText("+184 −8", useUnmergedTree = true).fetchSemanticsNode()
         }
 
     @Test

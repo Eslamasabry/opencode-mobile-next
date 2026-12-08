@@ -38,8 +38,6 @@ import io.github.eslamasabry.oc.ui.design.type.TextTone
 import io.github.eslamasabry.oc.ui.design.type.TypeRole
 import io.github.eslamasabry.oc.ui.kit.KitText
 import io.github.eslamasabry.oc.ui.kit.KitTextKind
-import io.github.eslamasabry.oc.ui.kit.foundation.KitSurfaceInset
-import io.github.eslamasabry.oc.ui.kit.foundation.KitSurfacePadding
 import io.github.eslamasabry.oc.ui.kit.foundation.kitConversationCap
 import io.github.eslamasabry.oc.ui.kit.icon.KitIcon
 import io.github.eslamasabry.oc.ui.kit.icon.KitIconSize
@@ -58,8 +56,8 @@ public data class KitActivityHeading(override val key: String, val text: String?
 
 /**
  * One step: [actor] (strong) [verb] (quiet), then [subject] or [chip], [time] at the end. [lane] 0 is the main line;
- * [opensLane] branches a helper's lane out of it, [closesLane] joins it back. [failed] turns the dot to the failure
- * tone.
+ * [opensLane] branches a helper's lane out of it; [closesLanes] join back here: into this row's dot when it sits on the
+ * main line, else from this row's dot down to the main line. [failed] turns the dot to the failure tone.
  */
 @Immutable
 public data class KitActivityEvent(
@@ -71,7 +69,7 @@ public data class KitActivityEvent(
     val chip: KitActivityChip?,
     val time: String?,
     val opensLane: Int? = null,
-    val closesLane: Int? = null,
+    val closesLanes: Set<Int> = emptySet(),
     val failed: Boolean = false,
 ) : KitActivityItem
 
@@ -136,10 +134,11 @@ private const val LANE_STEP = 11f
 private const val GUTTER = 40
 private const val DOT_RADIUS = 3.5f
 private const val STROKE = 1.5f
-private const val LANE_ALPHA = 0.55f
+private const val LANE_ALPHA = 0.85f
 private const val MARK = 12
 private const val MARK_DOT = 8f
 private const val CHIP_CORNER = 6
+private const val NOTE_CORNER = 12
 private const val NOTE_LINES = 2
 private const val CHIP_LINES = 2
 
@@ -152,8 +151,11 @@ private data class Rail(
     val above: Set<Int>,
     val below: Set<Int>,
     val opens: Int?,
-    val closes: Int?,
+    val closes: Set<Int>,
 ) {
+    /** Lanes that end in this row's dot on the main line (the rest join from this row's own dot, below it). */
+    val merged: Set<Int> get() = if (dot == 0) closes else emptySet()
+
     var row: LayoutCoordinates? = null
     var anchor: LayoutCoordinates? = null
 
@@ -174,7 +176,8 @@ private fun railsOf(items: List<KitActivityItem>): List<Rail> {
         val event = item as? KitActivityEvent
         val above = lanes()
         event?.opensLane?.let { open[it.coerceIn(1, LANES - 1)]++ }
-        event?.closesLane?.let { l -> open[l.coerceIn(1, LANES - 1)] = maxOf(0, open[l.coerceIn(1, LANES - 1)] - 1) }
+        val closes = event?.closesLanes.orEmpty().map { it.coerceIn(1, LANES - 1) }.toSet()
+        for (l in closes) open[l] = maxOf(0, open[l] - 1)
         Rail(
             dot = event?.lane,
             failed = event?.failed == true,
@@ -183,7 +186,7 @@ private fun railsOf(items: List<KitActivityItem>): List<Rail> {
             above = above,
             below = lanes(),
             opens = event?.opensLane,
-            closes = event?.closesLane,
+            closes = closes,
         )
     }
 }
@@ -215,9 +218,11 @@ private fun DrawScope.drawRail(rail: Rail, colors: KitColors, rtl: Boolean) {
     val lane = colors.accent.copy(alpha = colors.accent.alpha * LANE_ALPHA)
     if (rail.mainAbove) drawLine(main, Offset(x(0), 0f), Offset(x(0), dotY), stroke)
     if (rail.mainBelow) drawLine(main, Offset(x(0), dotY), Offset(x(0), size.height), stroke)
-    for (l in rail.above) drawLine(lane, Offset(x(l), 0f), Offset(x(l), dotY), stroke)
+    val merged = rail.merged
+    for (l in rail.above - merged) drawLine(lane, Offset(x(l), 0f), Offset(x(l), dotY), stroke)
     for (l in rail.below intersect rail.above) drawLine(lane, Offset(x(l), dotY), Offset(x(l), size.height), stroke)
-    // A branch leaves the main line at the dot and settles on its lane by the row's end; a join is the mirror.
+    // A branch leaves the main line at the dot and settles on its lane by the row's end; a join is the mirror: into
+    // the main line's dot from the row's top, or from a helper's own dot down to the main line.
     fun curve(color: Color, from: Offset, to: Offset) {
         val midY = (from.y + to.y) / 2f
         val path =
@@ -228,7 +233,8 @@ private fun DrawScope.drawRail(rail: Rail, colors: KitColors, rtl: Boolean) {
         drawPath(path, color, style = Stroke(width = stroke))
     }
     rail.opens?.let { curve(lane, Offset(x(0), dotY), Offset(x(it.coerceIn(1, LANES - 1)), size.height)) }
-    rail.closes?.let { curve(lane, Offset(x(it.coerceIn(1, LANES - 1)), dotY), Offset(x(0), size.height)) }
+    for (l in merged) curve(lane, Offset(x(l), 0f), Offset(x(0), dotY))
+    for (l in rail.closes - merged) curve(lane, Offset(x(l), dotY), Offset(x(0), size.height))
     rail.dot?.let { d ->
         val ink = if (rail.failed) colors.attention else main
         drawCircle(ink, DOT_RADIUS.dp.toPx(), Offset(x(d.coerceIn(0, LANES - 1)), dotY))
@@ -272,7 +278,7 @@ private fun HeadingWords(text: String?) {
     } else {
         KitText(
             text,
-            Modifier.padding(top = Space.S2.dp),
+            Modifier.padding(top = Space.S3.dp),
             role = TypeRole.Label,
             tone = TextTone.Tertiary,
             kind = KitTextKind.Frame,
@@ -304,8 +310,8 @@ private fun EventWords(event: KitActivityEvent, anchor: Modifier) {
             KitText(
                 it,
                 Modifier.testTag("kit-activity-time"),
-                TypeRole.Secondary,
-                TextTone.Tertiary,
+                TypeRole.Body,
+                TextTone.Secondary,
                 KitTextKind.Frame,
                 maxLines = 1,
                 tabular = true,
@@ -356,13 +362,13 @@ private fun Chip(chip: KitActivityChip) {
                     is KitActivityChip.File -> {
                         KitIcon(KitIcons.file, size = KitIconSize.Tiny, tone = TextTone.Secondary)
                         Spacer(Modifier.width(Space.S1.dp))
-                        KitText(chip.name, role = TypeRole.Mono, maxLines = CHIP_LINES)
+                        KitText(chip.name, role = TypeRole.Body, maxLines = CHIP_LINES)
                     }
                     is KitActivityChip.Command -> KitText(chip.text, role = TypeRole.Mono, maxLines = CHIP_LINES)
                     is KitActivityChip.Failure ->
                         KitText(
                             chip.label,
-                            role = TypeRole.Secondary,
+                            role = TypeRole.Body,
                             tone = TextTone.Attention,
                             kind = KitTextKind.Frame,
                         )
@@ -370,21 +376,30 @@ private fun Chip(chip: KitActivityChip) {
             }
         }
         if (chip is KitActivityChip.File) {
-            chip.added?.let { KitText("+$it", role = TypeRole.Secondary, tone = TextTone.Success, tabular = true) }
-            chip.removed?.let { KitText("−$it", role = TypeRole.Secondary, tone = TextTone.Attention, tabular = true) }
+            val counts = listOfNotNull(chip.added?.let { "+$it" }, chip.removed?.let { "−$it" }).joinToString(" ")
+            if (counts.isNotEmpty()) {
+                KitText(
+                    counts,
+                    role = TypeRole.Body,
+                    tone = TextTone.Secondary,
+                    kind = KitTextKind.Frame,
+                    tabular = true,
+                )
+            }
         }
     }
 }
 
+/** A helper's words: a soft rounded box under its last step, two lines at most. */
 @Composable
 private fun NoteBox(text: String) {
-    KitSurfaceInset(Modifier.padding(start = (MARK + Space.S2).dp), padding = KitSurfacePadding.Compact) {
-        KitText(
-            text,
-            Modifier.testTag("kit-activity-note"),
-            role = TypeRole.Secondary,
-            tone = TextTone.Secondary,
-            maxLines = NOTE_LINES,
-        )
+    val colors = LocalKitColors.current
+    Box(
+        Modifier.fillMaxWidth()
+            .padding(top = Space.S1.dp, bottom = Space.S2.dp)
+            .background(colors.hairline, RoundedCornerShape(NOTE_CORNER.dp))
+            .padding(horizontal = Space.S4.dp, vertical = Space.S3.dp),
+    ) {
+        KitText(text, Modifier.testTag("kit-activity-note"), role = TypeRole.Body, maxLines = NOTE_LINES)
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextLayoutResult
 import io.github.eslamasabry.oc.feature.chat.activity.ActivityRow
+import io.github.eslamasabry.oc.feature.chat.activity.ActivityVerb
 import io.github.eslamasabry.oc.feature.chat.activity.activityRows
 import io.github.eslamasabry.oc.feature.chat.activity.ui.ActivityPanel
 import io.github.eslamasabry.oc.ui.gate.flicker.KitUiTest
@@ -32,7 +33,8 @@ class ActivityPanelTest {
         kitUiTest(412, 1600) {
             val f = ActivityFixtures.sample
             panel(f)
-            val events = rowsOf(f).count { it is ActivityRow.Event }
+            // A helper that finished well merges back without a row of its own; a failed one keeps its row.
+            val events = rowsOf(f).count { it is ActivityRow.Event && (it.verb != ActivityVerb.Finished || it.failed) }
             for (words in listOf("Activity", f.title, "Ship the pricing page for the…", "Failed, exit 1")) {
                 onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode()
             }
@@ -50,11 +52,11 @@ class ActivityPanelTest {
     fun `B-CHAT-ACT-007 the recorded conversation reads its helper and its file`() =
         kitUiTest(412, 900) {
             panel(ActivityFixtures.recorded)
-            val shown = listOf("3 events", "Use a background subagent to add…", "handed work to a helper", "calc.py")
+            val shown = listOf("2 events", "Use a background subagent to add…", "handed work to a helper", "calc.py")
             for (words in shown) {
                 onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode()
             }
-            onNodeWithText("general", useUnmergedTree = true).fetchSemanticsNode()
+            onNodeWithText("Add multiply function to calc.py", useUnmergedTree = true).fetchSemanticsNode()
         }
 
     @Test

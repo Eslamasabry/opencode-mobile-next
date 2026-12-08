@@ -11,6 +11,7 @@ import io.github.eslamasabry.oc.feature.chat.activity.ActivityChip
 import io.github.eslamasabry.oc.feature.chat.activity.ActivityRow
 import io.github.eslamasabry.oc.feature.chat.activity.ActivityVerb
 import io.github.eslamasabry.oc.ui.design.tokens.Space
+import io.github.eslamasabry.oc.ui.kit.foundation.KitSurfacePanel
 import io.github.eslamasabry.oc.ui.kit.frame.kitPageScrollState
 import io.github.eslamasabry.oc.ui.kit.text.kitLocalTime
 import io.github.eslamasabry.oc.ui.kitchat.activity.KitActivityChip
@@ -48,16 +49,43 @@ import org.jetbrains.compose.resources.stringResource
  */
 @Composable
 internal fun ActivityPanel(title: String, rows: List<ActivityRow>, nowMs: Long, modifier: Modifier = Modifier) {
-    val count = rows.count { it is ActivityRow.Event }
-    val items = rows.map { kitItem(it, nowMs) }
+    val items = kitItems(rows, nowMs)
+    val count = items.count { it is KitActivityEvent }
     Box(modifier.fillMaxWidth().verticalScroll(kitPageScrollState()).padding(Space.S4.dp)) {
-        KitActivityTimeline(
-            title = stringResource(Res.string.chatActivityTitle),
-            subtitle = title.takeIf { it.isNotBlank() },
-            count = pluralStringResource(Res.plurals.chatActivityEventCount, count, count),
-            items = items,
-        )
+        KitSurfacePanel {
+            KitActivityTimeline(
+                title = stringResource(Res.string.chatActivityTitle),
+                subtitle = title.takeIf { it.isNotBlank() },
+                count = pluralStringResource(Res.plurals.chatActivityEventCount, count, count),
+                items = items,
+            )
+        }
     }
+}
+
+/**
+ * The rows as the kit draws them. A helper that finished well has no row of its own: its lane runs on beside the
+ * main line and merges into the main line's next step (the owner's reference); a helper that failed keeps its row,
+ * with its failure chip.
+ */
+@Composable
+private fun kitItems(rows: List<ActivityRow>, nowMs: Long): List<KitActivityItem> {
+    val joining = LinkedHashSet<Int>()
+    val out = ArrayList<KitActivityItem>()
+    for (row in rows) {
+        val quietJoin = row is ActivityRow.Event && row.verb == ActivityVerb.Finished && !row.failed
+        if (quietJoin) {
+            (row as ActivityRow.Event).closesLane?.let(joining::add)
+        } else {
+            val item = kitItem(row, nowMs)
+            out += if (item is KitActivityEvent && item.lane == 0 && joining.isNotEmpty()) {
+                item.copy(closesLanes = item.closesLanes + joining).also { joining.clear() }
+            } else {
+                item
+            }
+        }
+    }
+    return out
 }
 
 @Composable
@@ -77,7 +105,7 @@ private fun kitItem(row: ActivityRow, nowMs: Long): KitActivityItem =
                 chip = chip,
                 time = row.timeMs?.let { kitLocalTime(it, nowMs) },
                 opensLane = row.opensLane,
-                closesLane = row.closesLane,
+                closesLanes = setOfNotNull(row.closesLane),
                 failed = row.failed,
             )
         }
