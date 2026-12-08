@@ -1388,4 +1388,26 @@
     <string name="approvalsHoldOutside">Fuori dalla cartella di questa conversazione: %1$s</string>
     <string name="approvalsHoldUnreadable">L'app non può sapere quali file tocca questa richiesta.</string>
     <string name="approvalsHoldTool">Hai scelto di essere interpellato su %1$s.</string>
+    <string name="chatActivityTitle">Attività</string>
+    <plurals name="chatActivityEventCount">
+        <item quantity="one">%1$d evento</item>
+        <item quantity="many">%1$d di eventi</item>
+        <item quantity="other">%1$d eventi</item>
+    </plurals>
+    <string name="chatActivityHelper">Assistente</string>
+    <string name="chatActivityVerbRead">ha letto</string>
+    <string name="chatActivityVerbListed">ha elencato i file in</string>
+    <string name="chatActivityVerbSearched">ha cercato</string>
+    <string name="chatActivityVerbEdited">ha modificato</string>
+    <string name="chatActivityVerbWrote">ha scritto</string>
+    <string name="chatActivityVerbRan">ha eseguito</string>
+    <string name="chatActivityVerbFetched">ha scaricato</string>
+    <string name="chatActivityVerbSearchedWeb">ha cercato sul web</string>
+    <string name="chatActivityVerbHandedOff">ha affidato del lavoro a un assistente</string>
+    <string name="chatActivityVerbFinished">ha finito</string>
+    <string name="chatActivityVerbUpdatedPlan">ha aggiornato il piano</string>
+    <string name="chatActivityVerbUsed">ha usato</string>
+    <string name="chatActivityFailedExit">Non riuscito, codice di uscita %1$s</string>
+    <string name="chatActivityHandedTo">ha affidato «%1$s» a %2$s</string>
+    <string name="chatActivityHandedToHelper">ha affidato «%1$s» a un assistente</string>
 </resources>

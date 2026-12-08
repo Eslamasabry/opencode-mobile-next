@@ -1262,4 +1262,24 @@
     <string name="approvalsHoldOutside">Ngoài thư mục của cuộc trò chuyện này: %1$s</string>
     <string name="approvalsHoldUnreadable">Ứng dụng không thể biết yêu cầu này động đến tệp nào.</string>
     <string name="approvalsHoldTool">Bạn đã chọn luôn được hỏi về %1$s.</string>
+    <string name="chatActivityTitle">Hoạt động</string>
+    <plurals name="chatActivityEventCount">
+        <item quantity="other">%1$d sự kiện</item>
+    </plurals>
+    <string name="chatActivityHelper">Trợ lý</string>
+    <string name="chatActivityVerbRead">đã đọc</string>
+    <string name="chatActivityVerbListed">đã liệt kê tệp trong</string>
+    <string name="chatActivityVerbSearched">đã tìm</string>
+    <string name="chatActivityVerbEdited">đã sửa</string>
+    <string name="chatActivityVerbWrote">đã viết</string>
+    <string name="chatActivityVerbRan">đã chạy</string>
+    <string name="chatActivityVerbFetched">đã tải</string>
+    <string name="chatActivityVerbSearchedWeb">đã tìm trên mạng</string>
+    <string name="chatActivityVerbHandedOff">đã giao việc cho trợ lý</string>
+    <string name="chatActivityVerbFinished">đã xong</string>
+    <string name="chatActivityVerbUpdatedPlan">đã cập nhật kế hoạch</string>
+    <string name="chatActivityVerbUsed">đã dùng</string>
+    <string name="chatActivityFailedExit">Thất bại, mã thoát %1$s</string>
+    <string name="chatActivityHandedTo">đã giao “%1$s” cho %2$s</string>
+    <string name="chatActivityHandedToHelper">đã giao “%1$s” cho trợ lý</string>
 </resources>

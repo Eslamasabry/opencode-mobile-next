@@ -67,6 +67,7 @@ tasks.withType<Test>().configureEach {
 val captureOnlySuites =
     listOf(
         "B605ChatBeforeRendersTest",
+        "ChatActivityRenders",
         "ChatEdgesBuildRenders",
         "ChatRootFileChipRenders",
         "ChatRunningRenders",

@@ -1325,4 +1325,43 @@
     <string name="approvalsHoldOutside">Outside this conversation's folder: %1$s</string>
     <string name="approvalsHoldUnreadable">The app can't tell which files this touches.</string>
     <string name="approvalsHoldTool">You chose to be asked about %1$s.</string>
+    <!-- The Activity timeline of one conversation: its title. -->
+    <string name="chatActivityTitle">Activity</string>
+    <!-- The Activity timeline: how many steps it lists. -->
+    <plurals name="chatActivityEventCount">
+        <item quantity="one">%1$d event</item>
+        <item quantity="other">%1$d events</item>
+    </plurals>
+    <!-- The Activity timeline: who did a step when a helper agent has no name of its own. -->
+    <string name="chatActivityHelper">Helper</string>
+    <!-- The Activity timeline: what a step did, after who did it ("Agent read", then the file). Lower case. -->
+    <string name="chatActivityVerbRead">read</string>
+    <!-- After who did it, then a folder: "Agent listed files in src". -->
+    <string name="chatActivityVerbListed">listed files in</string>
+    <!-- After who did it, then what was searched for. -->
+    <string name="chatActivityVerbSearched">searched</string>
+    <!-- After who did it, then the file. -->
+    <string name="chatActivityVerbEdited">edited</string>
+    <!-- After who did it, then the file. -->
+    <string name="chatActivityVerbWrote">wrote</string>
+    <!-- After who did it, then the command. -->
+    <string name="chatActivityVerbRan">ran</string>
+    <!-- After who did it, then the web address. -->
+    <string name="chatActivityVerbFetched">fetched</string>
+    <!-- After who did it, then the words searched for. -->
+    <string name="chatActivityVerbSearchedWeb">searched the web for</string>
+    <!-- After who did it: the agent gave part of the work to a helper agent. -->
+    <string name="chatActivityVerbHandedOff">handed work to a helper</string>
+    <!-- After the helper's name: the helper is done. -->
+    <string name="chatActivityVerbFinished">finished</string>
+    <!-- After who did it: the agent's plan or to-do list changed. -->
+    <string name="chatActivityVerbUpdatedPlan">updated the plan</string>
+    <!-- After who did it, then the tool's name. -->
+    <string name="chatActivityVerbUsed">used</string>
+    <!-- After who did it: the agent gave a task (%1$s, the task's own words, quoted) to a helper agent named %2$s. -->
+    <string name="chatActivityHandedTo">handed “%1$s” to %2$s</string>
+    <!-- After who did it: the agent gave a task (%1$s, quoted) to a helper agent that has no name. -->
+    <string name="chatActivityHandedToHelper">handed “%1$s” to a helper</string>
+    <!-- A failed command's chip, with its exit code (a code, not a count). -->
+    <string name="chatActivityFailedExit">Failed, exit %1$s</string>
 </resources>

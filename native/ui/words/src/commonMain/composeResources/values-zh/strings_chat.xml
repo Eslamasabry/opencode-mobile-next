@@ -1263,4 +1263,24 @@
     <string name="approvalsHoldOutside">此对话文件夹之外：%1$s</string>
     <string name="approvalsHoldUnreadable">应用无法判断这个请求会涉及哪些文件。</string>
     <string name="approvalsHoldTool">你选择了对 %1$s 始终询问。</string>
+    <string name="chatActivityTitle">动态</string>
+    <plurals name="chatActivityEventCount">
+        <item quantity="other">%1$d 个事件</item>
+    </plurals>
+    <string name="chatActivityHelper">助手</string>
+    <string name="chatActivityVerbRead">读取了</string>
+    <string name="chatActivityVerbListed">列出了文件：</string>
+    <string name="chatActivityVerbSearched">搜索了</string>
+    <string name="chatActivityVerbEdited">编辑了</string>
+    <string name="chatActivityVerbWrote">写入了</string>
+    <string name="chatActivityVerbRan">运行了</string>
+    <string name="chatActivityVerbFetched">获取了</string>
+    <string name="chatActivityVerbSearchedWeb">在网上搜索了</string>
+    <string name="chatActivityVerbHandedOff">把部分工作交给了助手</string>
+    <string name="chatActivityVerbFinished">已完成</string>
+    <string name="chatActivityVerbUpdatedPlan">更新了计划</string>
+    <string name="chatActivityVerbUsed">使用了</string>
+    <string name="chatActivityFailedExit">失败，退出码 %1$s</string>
+    <string name="chatActivityHandedTo">把“%1$s”交给了%2$s</string>
+    <string name="chatActivityHandedToHelper">把“%1$s”交给了助手</string>
 </resources>
