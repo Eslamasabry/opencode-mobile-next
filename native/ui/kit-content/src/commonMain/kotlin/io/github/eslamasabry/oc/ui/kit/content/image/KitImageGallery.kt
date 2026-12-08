@@ -80,13 +80,20 @@ import org.jetbrains.compose.resources.stringResource
  * One picture of a [KitImageGallery] (Dart `KitGalleryPicture`). [load] is called lazily, only for the picture shown
  * and its neighbours, and again after "Try again"; it returns the picture's bytes, or null when it cannot be read.
  * [id] is stable within one gallery (an edit is remembered under it); [name] is the file's name, as written.
+ * [failure] is read after a failed [load]: the host's own words for why (the file is gone, may not be read); null keeps
+ * the gallery's connection words.
  */
 @Immutable
 public class KitGalleryPicture(
     public val id: String,
     public val name: String,
     public val load: suspend () -> ByteArray?,
+    public val failure: () -> KitGalleryFailure? = { null },
 )
+
+/** The words a gallery page shows when its picture could not be read (B-CHAT-059): a [title] and a way forward. */
+@Immutable
+public class KitGalleryFailure(public val title: String, public val body: String)
 
 /**
  * Puts a picture in the host's message field (Dart `KitGallerySend`). [edited] says the bytes are the person's markup (a
@@ -99,7 +106,8 @@ public typealias KitGallerySend = suspend (bytes: ByteArray, name: String, edite
 private sealed interface PictureLoad {
     class Reading : PictureLoad
 
-    data object Failed : PictureLoad
+    /** [why] is the host's words for the failure, read when it happened; null keeps the gallery's own. */
+    class Failed(val why: KitGalleryFailure?) : PictureLoad
 
     class Ready(val bytes: ByteArray) : PictureLoad
 }
@@ -196,7 +204,7 @@ public fun KitImageGallery(
                 readable[pictures[i].id] = true
                 loads[i] = PictureLoad.Ready(bytes)
             } else {
-                loads[i] = PictureLoad.Failed
+                loads[i] = PictureLoad.Failed(pictures[i].failure())
             }
         }
     }
@@ -374,12 +382,12 @@ private fun GalleryPage(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 KitImageWorkingMark(stringResource(Res.string.kitGalleryLoading))
             }
-        PictureLoad.Failed ->
+        is PictureLoad.Failed ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 KitStateView(
                     kind = KitStateKind.Empty,
-                    title = stringResource(Res.string.kitGalleryLoadFailed),
-                    body = stringResource(Res.string.kitGalleryLoadFailedBody),
+                    title = load.why?.title ?: stringResource(Res.string.kitGalleryLoadFailed),
+                    body = load.why?.body ?: stringResource(Res.string.kitGalleryLoadFailedBody),
                     icon = KitIcons.imageBroken,
                     primary = KitAction(stringResource(Res.string.kitGalleryTryAgain), onRetry, icon = KitIcons.retry),
                 )

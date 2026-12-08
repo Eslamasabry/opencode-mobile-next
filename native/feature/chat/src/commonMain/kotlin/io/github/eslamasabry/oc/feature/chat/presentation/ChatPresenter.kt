@@ -2026,37 +2026,65 @@ public class ChatPresenter(
 
     override val pictureScope: String get() = world.ref.profileId.raw
 
-    override suspend fun readPicture(path: String): ByteArray? = readInProject(path)
+    override suspend fun readPicture(path: String): ByteArray? = readAllowed(path)
 
-    /** A picture's bytes by its place under the project; one outside the project is not read. */
-    private suspend fun readInProject(path: String): ByteArray? {
+    /** Why the last read of each picture failed; a path read since is gone from it. */
+    private val pictureProblems = LinkedHashMap<String, PictureProblem>()
+
+    override fun pictureProblem(path: String): PictureProblem? = pictureProblems[path]
+
+    /**
+     * The path the server is asked for, or null when it may not be read: a path under the project by its place there,
+     * or (B-CHAT-059) a picture outside it that the phone agents' helper saved and the agent's own reply names. A path
+     * that climbs with `..` is never read.
+     */
+    private fun readablePath(path: String): String? {
         val inProject = projectRelativePath(path, world.directory)
-        if (inProject.startsWith("/")) return null
-        return (world.readPicture(inProject) as? Outcome.Ok)?.value
+        return when {
+            path.split('/').any { it == ".." } -> null
+            !inProject.startsWith("/") -> inProject
+            outsidePictureNamed(path) -> path
+            else -> null
+        }
+    }
+
+    /** Only the agent's reply counts: the person's own words and the agent's thoughts never open a file. */
+    private fun outsidePictureNamed(path: String): Boolean =
+        world.serverIsAgentHelper &&
+            PICTURE_NAME.containsMatchIn(path.substringAfterLast('/')) &&
+            world.transcript.value.rows.any {
+                it is io.github.eslamasabry.oc.engine.transcript.state.BlockRow && it.text.contains(path)
+            }
+
+    /** A picture's bytes from where [readablePath] allows; why it failed is kept for [pictureProblem]. */
+    private suspend fun readAllowed(path: String): ByteArray? {
+        val target = readablePath(path)
+        val read = if (target == null) null else world.readPicture(target)
+        val bytes = (read as? Outcome.Ok)?.value
+        val problem =
+            when (read) {
+                null -> PictureProblem.Denied
+                is Outcome.Ok -> null
+                is Outcome.Failed -> PictureProblem.of(read.failure)
+            }
+        pictureProblems.remove(path)
+        if (pictureProblems.size >= MAX_PATH_CHECKS) pictureProblems.remove(pictureProblems.keys.first())
+        if (problem != null) pictureProblems[path] = problem
+        return bytes
     }
 
     override fun openPicture(path: String, name: String) {
         val id = nextId++
         val (gallery, index) = ConversationPictures.around(world.transcript.value.rows, path, name)
         local.update {
-            it.copy(picture = PictureUi(id, name, bytes = null, failed = false, gallery, index))
+            it.copy(picture = PictureUi(id, name, bytes = null, failure = null, gallery, index))
         }
         launcher.launch {
-            val read = readInProject(path)?.let { Outcome.Ok(it) }
+            val bytes = readAllowed(path)
+            val failure = if (bytes == null) PictureFailure(pictureProblems[path]) else null
             local.update {
                 if (it.picture?.id != id) it
-                else
-                    it.copy(
-                        picture =
-                            PictureUi(
-                                id,
-                                name,
-                                (read as? Outcome.Ok)?.value,
-                                failed = read !is Outcome.Ok,
-                                gallery,
-                                index,
-                            )
-                    )
+                else it.copy(picture = PictureUi(id, name, bytes, failure, gallery, index))
             }
         }
     }
@@ -2072,18 +2100,17 @@ public class ChatPresenter(
             // A miss is checked again only after the conversation moved on and is idle (Flutter:
             // agents name a file
             // moments before they create it), never once per streamed word.
-            // An absolute path under the project is asked for by its place there; one outside it is never
-            // asked for (the server reads only the project), so it stays plain text.
-            val inProject = projectRelativePath(path, world.directory)
+            // An absolute path under the project is asked for by its place there; one outside it only when it is a
+            // picture the phone agent's reply names (B-CHAT-059); any other stays plain text.
+            val target = readablePath(path)
             val skip =
-                inProject.startsWith("/") ||
-                    path in local.value.confirmedPaths ||
+                path in local.value.confirmedPaths ||
                     (seen != null && (seen == CHECKING || seen == transcript.revision || transcript.run.busy))
-            if (skip) continue
+            if (target == null || skip) continue
             if (pathChecks.size >= MAX_PATH_CHECKS) pathChecks.remove(pathChecks.keys.first())
             pathChecks[path] = CHECKING
             launcher.launch {
-                val found = (world.fileExists(inProject) as? Outcome.Ok)?.value == true
+                val found = (world.fileExists(target) as? Outcome.Ok)?.value == true
                 if (found) {
                     pathChecks.remove(path)
                     local.update { it.copy(confirmedPaths = it.confirmedPaths.add(path)) }
