@@ -27,6 +27,7 @@ import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.content.image.KitPngEncoder
 import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
 import io.github.eslamasabry.oc.ui.kitchat.code.KitStandaloneRedaction
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,13 +48,18 @@ class ChatPhonePictureScreenTest {
             }
         }
 
-    /** The phone agents' helper; the project is /root/projects. */
+    /**
+     * The phone agents' helper; the project is /root/projects. A read answers only once the test lets [answer] go, as a
+     * real read never answers in the frame that asked.
+     */
     private class PhoneWorld(var picture: Outcome<ByteArray>) : FakeChatWorld() {
         override val serverIsAgentHelper: Boolean = true
         override val directory: String = "/root/projects"
+        val answer = CompletableDeferred<Unit>()
 
         override suspend fun readPicture(path: String): Outcome<ByteArray> {
             calls += "read $path"
+            answer.await()
             return picture
         }
     }
@@ -72,11 +78,14 @@ class ChatPhonePictureScreenTest {
         }
     }
 
-    /** A reply that names [path] as its only picture, drawn with the gallery viewer (or the sheet without one). */
-    private fun KitUiTest.show(path: String, read: Outcome<ByteArray>, gallery: Boolean = true) {
+    /**
+     * A reply that names [path] as its only picture, drawn with the gallery viewer (or the sheet without one). No turn
+     * footer: these tests are about the picture, and the footer's known late padding is recorded for the sibling test.
+     */
+    private fun KitUiTest.show(path: String, read: Outcome<ByteArray>, gallery: Boolean = true): PhoneWorld {
         val world = PhoneWorld(read)
         val reply = block("u1", "a1", "p", 0, "![Image]($path)")
-        world.transcript.value = stateOf(prompt("u1", "take a screenshot"), reply, footer("u1"))
+        world.transcript.value = stateOf(prompt("u1", "take a screenshot"), reply)
         val p = ChatPresenter(world, RecordingNavigator(), Immediate)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val states = p.states(scope, Dispatchers.Unconfined, SharingStarted.Eagerly)
@@ -85,10 +94,15 @@ class ChatPhonePictureScreenTest {
             Root { ChatScreen(state, p, composer, encodePng = if (gallery) encodePng else null) }
         }
         waitForIdle()
+        return world
     }
 
-    private fun KitUiTest.tapPicture(name: String) {
+    /** Taps the picture's card while its read is held, lets the viewer wait well past 3 frames, then lets it answer. */
+    private fun KitUiTest.tapPicture(world: PhoneWorld, name: String) {
         onNodeWithText(name, substring = true).performClick()
+        waitForIdle()
+        mainClock.advanceTimeBy(READ_TAKES_MS)
+        world.answer.complete(Unit)
         waitForIdle()
     }
 
@@ -107,8 +121,8 @@ class ChatPhonePictureScreenTest {
     @Test
     fun `B-CHAT-059 opening a missing outside picture says the file is gone, not to check the connection`() =
         kitUiTest {
-            show(SHOT, Outcome.Failed(Failure.Media(MediaProblem.FileMissing)))
-            tapPicture(SHOT_NAME)
+            val world = show(SHOT, Outcome.Failed(Failure.Media(MediaProblem.FileMissing)))
+            tapPicture(world, SHOT_NAME)
             onNodeWithText("That file isn't there any more.").assertExists()
             assertNoConnectionWords()
         }
@@ -116,8 +130,8 @@ class ChatPhonePictureScreenTest {
     @Test
     fun `B-CHAT-059 opening a missing outside picture in the sheet says the file is gone`() =
         kitUiTest {
-            show(SHOT, Outcome.Failed(Failure.Media(MediaProblem.FileMissing)), gallery = false)
-            tapPicture(SHOT_NAME)
+            val world = show(SHOT, Outcome.Failed(Failure.Media(MediaProblem.FileMissing)), gallery = false)
+            tapPicture(world, SHOT_NAME)
             onNodeWithText("That file isn't there any more.").assertExists()
             assertNoConnectionWords()
         }
@@ -125,8 +139,8 @@ class ChatPhonePictureScreenTest {
     @Test
     fun `B-CHAT-059 opening an outside picture the app may not read says so, not to check the connection`() =
         kitUiTest {
-            show(SHOT, Outcome.Failed(Failure.Media(MediaProblem.FileDenied)))
-            tapPicture(SHOT_NAME)
+            val world = show(SHOT, Outcome.Failed(Failure.Media(MediaProblem.FileDenied)))
+            tapPicture(world, SHOT_NAME)
             onNodeWithText("This app isn't allowed to read that file.").assertExists()
             assertNoConnectionWords()
         }
@@ -134,13 +148,16 @@ class ChatPhonePictureScreenTest {
     @Test
     fun `B-CHAT-059 a picture inside the project that the connection lost still says to check the connection`() =
         kitUiTest {
-            show("/root/projects/out/plot.png", Outcome.Failed(Failure.Network(NetworkWhy.Offline)))
-            tapPicture("plot.png")
+            val world = show("/root/projects/out/plot.png", Outcome.Failed(Failure.Network(NetworkWhy.Offline)))
+            tapPicture(world, "plot.png")
             onNodeWithText("Check the connection", substring = true).assertExists()
         }
 
     private companion object {
         val SHOT_NAME = "0123456789abcdef".repeat(4) + ".png"
         val SHOT = "/tmp/shots/$SHOT_NAME"
+
+        /** Well past the recorder's 3-frame blink window (FlickerLimits.BLINK_FRAMES). */
+        const val READ_TAKES_MS = 200L
     }
 }
