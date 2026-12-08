@@ -121,7 +121,12 @@ object PreviewBindings {
     @Provides
     @IntoSet
     @SingleIn(AppScope::class)
-    fun delivery(stores: PreviewStores): DeliveryStorage =
+    fun delivery(
+        stores: PreviewStores,
+        clock: kotlin.time.Clock,
+        appScope: io.github.eslamasabry.oc.core.common.AppCoroutineScope,
+        dispatchers: io.github.eslamasabry.oc.core.common.AppDispatchers,
+    ): DeliveryStorage =
         DeliveryStorage(
             stores.prefs,
             stores.lanes,
@@ -138,7 +143,11 @@ object PreviewBindings {
                     decoded.map { it?.id }.distinct().size == decoded.size &&
                     decoded.singleOrNull { it?.id == id } == current
             },
-        )
+        ).also {
+            // B-500: the app's one offline queue, made now in the app's scope: every connection shares it, and a
+            // chat opened with no connection still queues into it.
+            it.openOfflineQueue(clock, appScope, dispatchers)
+        }
 
     @Provides
     @SingleIn(AppScope::class)

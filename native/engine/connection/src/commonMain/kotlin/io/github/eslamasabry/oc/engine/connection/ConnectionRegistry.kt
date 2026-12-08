@@ -127,6 +127,10 @@ public class ConnectionRegistry @Suppress("LongParameterList") constructor(
     public val mainContext: kotlin.coroutines.CoroutineContext
         get() = dispatchers.main
 
+    /** B-500: the app's dispatchers, for the app-wide offline queue a chat with no connection still sends into. */
+    public val appDispatchers: AppDispatchers
+        get() = dispatchers
+
     private val mutableLive =
         MutableStateFlow<PersistentMap<ProfileId, ConnectionGraph>>(persistentMapOf())
     public val live: StateFlow<ImmutableMap<ProfileId, ConnectionGraph>> = mutableLive.asStateFlow()

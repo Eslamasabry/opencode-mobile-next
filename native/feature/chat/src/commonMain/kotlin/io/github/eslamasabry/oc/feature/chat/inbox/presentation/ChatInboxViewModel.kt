@@ -8,7 +8,10 @@ import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.ids.InboxItemId
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
+import io.github.eslamasabry.oc.engine.delivery.DeliveryStorage
+import io.github.eslamasabry.oc.engine.delivery.queue.OfflineQueue
 import io.github.eslamasabry.oc.engine.delivery.queue.QueueEviction
+import io.github.eslamasabry.oc.engine.delivery.queue.QueueState
 import io.github.eslamasabry.oc.engine.delivery.queue.QueuedPrompt
 import io.github.eslamasabry.oc.core.domain.CorrelatedPromptGateway
 import io.github.eslamasabry.oc.core.domain.facet
@@ -117,22 +120,33 @@ public interface ChatInboxActions {
 public class ChatInboxViewModel(
     @Assisted private val route: ChatRoute,
     private val registry: ConnectionRegistry,
+    /** B-500: the app's delivery storage, whose one offline queue still holds this chat's waiting prompts offline. */
+    storages: Set<DeliveryStorage> = emptySet(),
 ) : ViewModel(), ChatInboxActions {
     private val mutable = MutableStateFlow(ChatInboxUi())
     public val state: StateFlow<ChatInboxUi> = mutable
     private var nextRestore = 0L
+    private val waiting = storages.singleOrNull()?.offlineQueue ?: MutableStateFlow<OfflineQueue?>(null)
 
     init {
         viewModelScope.launch {
             // Only this profile's graph matters; a pending restore survives a reconnect.
-            registry.live
-                .map { it[route.ref.profileId] }
+            combine(
+                    registry.live.map { it[route.ref.profileId] }.distinctUntilChanged(),
+                    waiting,
+                ) { graph, queue -> graph to queue }
                 .distinctUntilChanged()
-                .collectLatest { graph ->
+                .collectLatest { (graph, offline) ->
                 val services = graph as? ChatGraphAccessors
                 mutable.value =
                     ChatInboxUi(restore = mutable.value.restore, evicted = mutable.value.evicted)
-                if (services == null) return@collectLatest
+                if (services == null) {
+                    // B-500: no connection: what waits for this chat in the app's one queue shows as waiting.
+                    offline?.state?.collect { local ->
+                        mutable.value = mutable.value.copy(rows = deviceRows(local, offline))
+                    }
+                    return@collectLatest
+                }
                 val gateway = services.chatGateway
                 val delivery = services.chatDelivery
                 val queue = delivery.queue
@@ -160,24 +174,8 @@ public class ChatInboxViewModel(
                                             delivery = item.delivery,
                                         )
                                     }
-                            val device =
-                                local.entries
-                                    .filter {
-                                        it.ref == route.ref &&
-                                            it.id !in queue?.onlineInFlight().orEmpty()
-                                    }
-                                    .map { item ->
-                                        ChatInboxRow(
-                                            item.id,
-                                            item.text,
-                                            true,
-                                            item.dispatched,
-                                            item.id in local.sending ||
-                                                item.id in local.acceptedUnrecorded,
-                                        )
-                                    }
                             Derived(
-                                remote + device,
+                                remote + deviceRows(local, queue),
                                 caps.promptSteering,
                                 QueueBanners.evicted(local.eviction),
                                 QueueBanners.others(local.entries, route.ref.profileId),
@@ -200,6 +198,20 @@ public class ChatInboxViewModel(
             }
         }
     }
+
+    /** This chat's prompts waiting on the device (online sends in flight are bubbles, not rows). */
+    private fun deviceRows(local: QueueState, queue: OfflineQueue?): List<ChatInboxRow> =
+        local.entries
+            .filter { it.ref == route.ref && it.id !in queue?.onlineInFlight().orEmpty() }
+            .map { item ->
+                ChatInboxRow(
+                    item.id,
+                    item.text,
+                    true,
+                    item.dispatched,
+                    item.id in local.sending || item.id in local.acceptedUnrecorded,
+                )
+            }
 
     private class Derived(
         val rows: List<ChatInboxRow>,

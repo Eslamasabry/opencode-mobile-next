@@ -20,6 +20,7 @@ import io.github.eslamasabry.oc.core.data.kv.KeyValueStore
 import io.github.eslamasabry.oc.core.data.kv.PrefValue
 import io.github.eslamasabry.oc.core.data.lane.WriterLanes
 import io.github.eslamasabry.oc.core.domain.ServerGateway
+import io.github.eslamasabry.oc.core.domain.capabilities.ServerCapabilities
 import io.github.eslamasabry.oc.core.domain.events.DeltaField
 import io.github.eslamasabry.oc.core.domain.events.GatewayEvent
 import io.github.eslamasabry.oc.core.domain.events.InterruptReason
@@ -46,7 +47,10 @@ import io.github.eslamasabry.oc.engine.delivery.receipts.ProfileDirectory
 import kotlin.time.Clock
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -70,6 +74,39 @@ public class DeliveryStorage(
      * One process owner survives connection replacement and keeps closed profile admission closed.
      */
     public val journals: PendingCommandJournals = PendingCommandJournals(store, lanes, profiles)
+
+    private val shared = MutableStateFlow<OfflineQueue?>(null)
+
+    /**
+     * B-500: the one offline queue of this process over `oc.offlineQueue`, once something made it (null before);
+     * every connection's delivery and a chat with no connection use this same instance.
+     */
+    public val offlineQueue: StateFlow<OfflineQueue?> = shared
+
+    /**
+     * B-500: the one offline queue, made on first use with the caller's clock, lanes and [scope]. The app makes it
+     * at once in its own scope (the queue outlives every connection); later callers get the same instance.
+     */
+    public fun openOfflineQueue(clock: Clock, scope: CoroutineScope, dispatchers: AppDispatchers): OfflineQueue {
+        shared.value?.let { return it }
+        val made =
+            OfflineQueue(
+                OfflineQueueStore(store, lanes.app),
+                journals,
+                NoDeliveryConnection,
+                AutomationPolicy { target -> queueAutomationAllowed(store, target) },
+                clock,
+                scope,
+                dispatchers,
+            )
+        return if (shared.compareAndSet(null, made)) made else shared.value ?: made
+    }
+
+    /** The app-wide queue has no link of its own: each connection attaches its link for its server. */
+    private object NoDeliveryConnection : DeliveryConnection {
+        override val link: StateFlow<SendLink?> = MutableStateFlow(null)
+        override val activeProfile: StateFlow<ProfileId?> = MutableStateFlow(null)
+    }
 }
 
 @ContributesTo(AppScope::class)
@@ -110,6 +147,7 @@ public class ConnectionDelivery(
     private val reporting: Reporting = NoReporting,
     recoveryVisibility: Set<RunRecoveryVisibility> = emptySet(),
 ) {
+    private val profileId = profile.id
     private val tracing: PromptTracing? = tracers.firstOrNull()?.forConnection(profile.id.raw)
     private val reconcileLane = dispatchers.serial("delivery-reconcile")
     private val runRecovery = (gateway as? io.github.eslamasabry.oc.core.domain.RunRecoveryGateway)?.let { recovery ->
@@ -156,18 +194,15 @@ public class ConnectionDelivery(
 
     private val storage = stores.singleOrNull()
     private val journals = storage?.journals
+    /**
+     * B-500: the app's one offline queue (never one per connection); this connection's link sends its server's
+     * waiting prompts until the connection ends.
+     */
     public val queue: OfflineQueue? = storage?.let {
-        OfflineQueue(
-            OfflineQueueStore(it.store, it.lanes.app),
-            journals!!,
-            connection,
-            AutomationPolicy { target ->
-                target == profile.id && queueAutomationAllowed(it.store, profile.id)
-            },
-            clock,
-            scope,
-            dispatchers,
-        )
+        it.openOfflineQueue(clock, scope, dispatchers).also { shared ->
+            val detach = shared.attach(profile.id, connection)
+            scope.coroutineContext[Job]?.invokeOnCompletion { detach() }
+        }
     }
     public val engine: PromptDelivery? = queue?.let {
         PromptDelivery(
@@ -269,6 +304,7 @@ public class ConnectionDelivery(
                 }
             }
         }
+        storage?.let(::rememberQueueAbility)
         val lane = reconcileLane
         // A message the server already shows for this send scope proves the prompt arrived, so a
         // retried send with the same id is not posted twice.
@@ -335,7 +371,7 @@ public class ConnectionDelivery(
                             // sends are never replayed.
                             if (gateway.capabilities.value.inbox)
                                 scope.launch(lane) { inbox.refreshKnown() }
-                            scope.launch(lane) { queue?.flush() }
+                            scope.launch(lane) { queue?.flush(profileId) }
                         }
                     }
                 }
@@ -350,7 +386,21 @@ public class ConnectionDelivery(
     public fun sendWaiting() {
         val queue = queue ?: return
         if (gateway.events.status.value != StreamStatus.Connected) return
-        scope.launch(reconcileLane) { queue.flush() }
+        scope.launch(reconcileLane) { queue.flush(profileId) }
+    }
+
+    /**
+     * B-500: what the connected server says about keeping prompts sent offline is saved for this server, so a chat
+     * opened later with no connection may queue (only once the server's own flags are read, never the unknown ones).
+     */
+    private fun rememberQueueAbility(storage: DeliveryStorage) {
+        scope.launch {
+            combine(gateway.events.status, gateway.capabilities) { status, caps -> status to caps }
+                .collect { (status, caps) ->
+                    if (status == StreamStatus.Connected && caps != ServerCapabilities.Unknown)
+                        LastQueueAbility.remember(storage.store, storage.lanes, profileId, caps.offlinePromptQueue)
+                }
+        }
     }
 
     /**

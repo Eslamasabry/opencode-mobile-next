@@ -22,6 +22,7 @@ import io.github.eslamasabry.oc.engine.delivery.receipts.CommandReceipt
 import io.github.eslamasabry.oc.engine.delivery.receipts.CommandReceiptController
 import io.github.eslamasabry.oc.engine.delivery.receipts.CommandReceiptState
 import io.github.eslamasabry.oc.engine.delivery.receipts.DispatchProof
+import io.github.eslamasabry.oc.engine.delivery.receipts.DispatchScope
 import io.github.eslamasabry.oc.engine.delivery.receipts.PendingCommandJournal
 import io.github.eslamasabry.oc.engine.delivery.receipts.PendingCommandJournals
 import kotlin.concurrent.Volatile
@@ -35,6 +36,7 @@ import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -59,6 +61,9 @@ public object QueueErrors {
             else -> failure::class.simpleName ?: "Failure"
         }
 }
+
+/** A new entry's id is its time in milliseconds times this, plus a counter below it (as PromptDelivery's are). */
+private const val ID_SPREAD = 1_000
 
 /** Everything the screens read about the queue. */
 public data class QueueState(
@@ -149,7 +154,16 @@ public class OfflineQueue(
     private val explicitResends = LinkedHashSet<String>()
     private val closedProfiles = HashSet<ProfileId>()
     private var flushing = false
-    private var flushAgain = false
+
+    /** Flushes asked for while one ran: a server's id, or null for every server with a link. */
+    private val flushAgainFor = LinkedHashSet<ProfileId?>()
+
+    /**
+     * B-500: the connections this one queue sends through, by server. Empty for a queue built for one connection
+     * ([connection]); the app-wide owner is shared by every connection, and each attaches its own link.
+     */
+    private val attached = MutableStateFlow<Map<ProfileId, DeliveryConnection>>(emptyMap())
+    private var offlineCounter = 0L
     private var eviction: QueueEviction? = null
     private var flushRevision = 0
     private var lastFlushed = 0
@@ -181,6 +195,36 @@ public class OfflineQueue(
     }
 
     public fun entries(): List<QueuedPrompt> = queue()
+
+    // ---------------------------------------------------------------- the connections it sends through (B-500)
+
+    /**
+     * B-500: [delivery]'s link sends [profile]'s waiting prompts until the returned detach runs (the connection's
+     * end). A replacement connection attached meanwhile is never detached by the old one.
+     */
+    public fun attach(profile: ProfileId, delivery: DeliveryConnection): () -> Unit {
+        attached.update { it + (profile to delivery) }
+        return { attached.update { now -> if (now[profile] === delivery) now - profile else now } }
+    }
+
+    /** The live link of [profile]'s own connection, or null when that server has none. */
+    private fun linkOf(profile: ProfileId): SendLink? =
+        attached.value[profile]?.link?.value?.takeIf { it.scope.profileId == profile }
+            ?: connection.link.value?.takeIf { it.scope.profileId == profile }
+
+    private fun active(profile: ProfileId): Boolean =
+        profile == connection.activeProfile.value || attached.value[profile]?.activeProfile?.value == profile
+
+    /**
+     * B-500: adds a new waiting prompt that [build] makes from a fresh id and the time now, as [queuePrompt] does
+     * (dispatch marker unset). For a prompt typed while its server has no connection at all.
+     */
+    public suspend fun queueNew(build: (id: String, now: Long) -> QueuedPrompt): Outcome<QueueRefusal?> =
+        withContext(lane) {
+            val now = clock.now().toEpochMilliseconds()
+            offlineCounter += 1
+            queuePromptOnLane(build("${now * ID_SPREAD + offlineCounter % ID_SPREAD}", now))
+        }
 
     public fun sending(id: String): Boolean = inFlight == id || id in onlineInFlight
 
@@ -458,7 +502,7 @@ public class OfflineQueue(
             publish()
             true.ok()
         }
-        if (cleared is Outcome.Ok && cleared.value) scope.launch(lane) { flush() }
+        if (cleared is Outcome.Ok && cleared.value) scope.launch(lane) { flushOnLane(profile) }
         return cleared
     }
 
@@ -475,7 +519,7 @@ public class OfflineQueue(
         if (entry.dispatched) return false
         explicitResends += id
         publish()
-        flush()
+        flushOnLane(entry.profileId)
         return true
     }
 
@@ -542,7 +586,7 @@ public class OfflineQueue(
         id in onlineInFlight &&
             queue().any {
                 it.id == id &&
-                    it.profileId == connection.activeProfile.value &&
+                    active(it.profileId) &&
                     it.profileId !in closedProfiles
             }
 
@@ -642,7 +686,8 @@ public class OfflineQueue(
         withContext(lane) { checkReceiptOnLane(id) }
 
     private suspend fun checkReceiptOnLane(id: String): Boolean {
-        val link = connection.link.value ?: return false
+        val owner = queue().firstOrNull { it.id == id }?.profileId
+        val link = owner?.let(::linkOf) ?: connection.link.value ?: return false
         if (!link.connected || inFlight == id || !receiptsSupported(link)) return false
         val origin = link.scope
         val journal = (journals.forProfile(origin.profileId) as? Outcome.Ok)?.value ?: return false
@@ -663,7 +708,7 @@ public class OfflineQueue(
                         !originalEntry.dispatched))
         )
             return false
-        fun same(): Boolean = connection.link.value?.epoch === link.epoch && link.scope == origin
+        fun same(): Boolean = linkOf(origin.profileId)?.epoch === link.epoch && link.scope == origin
         val checked =
             CommandReceiptController(journal).retry(commandId) { receipt ->
                 val found =
@@ -725,60 +770,97 @@ public class OfflineQueue(
      * its reason and continues. Entries whose marker is set are never sent here. Requests during a
      * flush coalesce into one more pass.
      */
-    public suspend fun flush(): Unit = withContext(lane) { flushOnLane() }
+    public suspend fun flush(): Unit = withContext(lane) { flushOnLane(null) }
 
-    private suspend fun flushOnLane() {
-        val link = connection.link.value ?: return
-        if (!link.capabilities.offlinePromptQueue) return
+    /** B-500: sends [profile]'s queued prompts through that server's own connection (none: nothing happens). */
+    public suspend fun flush(profile: ProfileId): Unit = withContext(lane) { flushOnLane(profile) }
+
+    /** [target] null: every server with a link; one flush runs at a time, and a flush asked meanwhile runs next. */
+    private suspend fun flushOnLane(target: ProfileId?) {
         if (flushing) {
-            flushAgain = true
+            flushAgainFor += target
             return
         }
-        val origin = link.scope
-        val profile = origin.profileId
-        fun eligible(e: QueuedPrompt) =
-            e.profileId == profile &&
-                !e.dispatched &&
-                (e.id in explicitResends || policy.allowsQueuedSends(profile))
+        val links =
+            if (target != null) listOfNotNull(linkOf(target))
+            else (listOfNotNull(connection.link.value) + attached.value.keys.mapNotNull(::linkOf))
+                .distinctBy { it.scope.profileId }
         flushing = true
-        var sent = 0
+        try {
+            for (link in links) flushLink(link)
+        } finally {
+            flushing = false
+            val again = flushAgainFor.toList()
+            flushAgainFor.clear()
+            for (next in again) scope.launch(lane) { flushOnLane(next) }
+        }
+    }
+
+    private suspend fun flushLink(link: SendLink) {
+        if (!link.capabilities.offlinePromptQueue) return
+        val pass = FlushPass(link)
         try {
             reconcileReceipts(link)
-            for (entry in queue().toList()) {
-                if (!eligible(entry)) continue
-                val explicit = entry.id in explicitResends
-                fun allowed(): Boolean =
-                    connection.link.value?.epoch === link.epoch &&
-                        link.scope == origin &&
-                        profile !in closedProfiles &&
-                        (explicit || policy.allowsQueuedSends(profile))
-                if (!allowed()) break
-                val transport = link.awaitActionTransport()
-                changes.withLock {}
-                if (!allowed() || transport is Outcome.Failed || !link.connected) break
-                if (queue().none { it.id == entry.id && !it.dispatched }) continue
-                when (sendOne(link, entry, explicit, ::allowed)) {
-                    Step.Sent -> sent += 1
-                    Step.Next -> Unit
-                    Step.Stop -> break
-                }
-            }
+            for (entry in queue().toList()) if (!flushEntry(pass, entry)) break
         } finally {
             inFlight = null
-            flushing = false
-            if (sent > 0) {
-                // B-190 queue_flush: how many went, how many of this server's are still waiting (count ranges only).
-                HealthFlow().queueFlush(sent, failed = queue().count(::eligible))
-                lastFlushed = sent
-                lastSkipped = countForOtherProfiles(profile)
-                flushRevision += 1
-            }
+            if (pass.sent > 0) recordFlush(pass)
             publish()
-            if (flushAgain) {
-                flushAgain = false
-                scope.launch(lane) { flush() }
-            }
         }
+    }
+
+    /** One flush through one server's link: where it sends, and how many went. */
+    private class FlushPass(val link: SendLink) {
+        val origin: DispatchScope = link.scope
+        val profile: ProfileId = origin.profileId
+        var sent: Int = 0
+    }
+
+    /** One entry of a flush pass; false stops the pass (the server went, or sending stopped being allowed). */
+    private suspend fun flushEntry(pass: FlushPass, entry: QueuedPrompt): Boolean {
+        if (!eligible(entry, pass.profile)) return true
+        val link = pass.link
+        val explicit = entry.id in explicitResends
+        val allowed = { mayFlush(link, pass.origin, explicit) }
+        val ready =
+            allowed() &&
+                link.awaitActionTransport().let { transport ->
+                    changes.withLock {}
+                    allowed() && transport !is Outcome.Failed && link.connected
+                }
+        return when {
+            !ready -> false
+            queue().none { it.id == entry.id && !it.dispatched } -> true
+            else ->
+                when (sendOne(link, entry, explicit, allowed)) {
+                    Step.Sent -> {
+                        pass.sent += 1
+                        true
+                    }
+                    Step.Next -> true
+                    Step.Stop -> false
+                }
+        }
+    }
+
+    private fun recordFlush(pass: FlushPass) {
+        // B-190 queue_flush: how many went, how many of this server's are still waiting (count ranges only).
+        HealthFlow().queueFlush(pass.sent, failed = queue().count { eligible(it, pass.profile) })
+        lastFlushed = pass.sent
+        lastSkipped = countForOtherProfiles(pass.profile)
+        flushRevision += 1
+    }
+
+    private fun eligible(e: QueuedPrompt, profile: ProfileId): Boolean =
+        e.profileId == profile && !e.dispatched && (e.id in explicitResends || policy.allowsQueuedSends(profile))
+
+    /** The flush through [link] may go on: the same connection and folder, the server open, sending allowed. */
+    private fun mayFlush(link: SendLink, origin: DispatchScope, explicit: Boolean): Boolean {
+        val profile = origin.profileId
+        return linkOf(profile)?.epoch === link.epoch &&
+            link.scope == origin &&
+            profile !in closedProfiles &&
+            (explicit || policy.allowsQueuedSends(profile))
     }
 
     private enum class Step {

@@ -44,6 +44,7 @@ import io.github.eslamasabry.oc.engine.composer.drafts.ConversationDrafts
 import io.github.eslamasabry.oc.engine.composer.drafts.DraftSession
 import io.github.eslamasabry.oc.engine.composer.drafts.DraftSubmission
 import io.github.eslamasabry.oc.engine.composer.input.Mentions
+import io.github.eslamasabry.oc.engine.delivery.queueWithoutConnection
 import io.github.eslamasabry.oc.engine.connection.ConnectionGraph
 import io.github.eslamasabry.oc.engine.connection.ConnectionRegistry
 import io.github.eslamasabry.oc.engine.delivery.ConnectionDelivery
@@ -142,6 +143,7 @@ public class GraphChatWorlds @Suppress("LongParameterList") constructor(
     private val glances: Set<ChatGlance> = emptySet(),
     private val connectionOpeners: Set<ChatConnectionOpener> = emptySet(),
 ) : ChatWorlds {
+    private val deliveryStorage = storages.singleOrNull()
     private val withdrawn =
         storages.singleOrNull()?.let {
             io.github.eslamasabry.oc.engine.connection.adopted.WithdrawnPromptStore(it.store, it.lanes)
@@ -188,6 +190,7 @@ public class GraphChatWorlds @Suppress("LongParameterList") constructor(
                     shownOutcomes,
                     glance = glances.singleOrNull(),
                     connectionOpener = connectionOpeners.singleOrNull(),
+                    deliveryStorage = deliveryStorage,
                 ) to 0)
         open[ref] = world to holders + 1
         if (holders == 0) world.attach()
@@ -237,6 +240,8 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
     /** What the conversation list shows of this conversation: the page's title from its first frame. */
     private val glance: ChatGlance? = null,
     private val connectionOpener: ChatConnectionOpener? = null,
+    /** B-500: the app's delivery storage: its one offline queue takes a send made with no connection. */
+    private val deliveryStorage: io.github.eslamasabry.oc.engine.delivery.DeliveryStorage? = null,
 ) : ChatWorld, TurnFeedSource, VoiceConversationSession {
     // CHAT-TRANSCRIPT: full messages, run and retry facts for the turn facts (steps, results,
     // context).
@@ -2597,7 +2602,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         }
         val id = nextLocalId++
         if (mutableLoad.value !is ChatLoad.Live)
-            return Outcome.Failed(Failure.Busy(BusyKind.Starting))
+            return waitingQueue()?.let { sendWithoutConnection(it, id, text, draftFiles, again) } ?: starting()
         val draft = mutableDraft.value
         if (!draft.ready) return Outcome.Failed(Failure.Busy(BusyKind.Starting))
         if (draft.failure != null) return Outcome.Failed(draft.failure)
@@ -2651,6 +2656,90 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
             dispatch(id, text, snapshot, expected).also(::clearReplacedModel)
         } finally {
             if (submission != null) submissionOwner?.releaseSubmission(submission)
+        }
+    }
+
+    /**
+     * B-500: the app's one offline queue, when a send here may wait in it: no connection to this server at all (the
+     * page shows what this app kept), and its last connection said it keeps prompts sent offline. Null otherwise: a
+     * server never reached, or a page still loading, answers as before.
+     */
+    private fun waitingQueue(): io.github.eslamasabry.oc.engine.delivery.queue.OfflineQueue? {
+        val storage =
+            deliveryStorage?.takeIf {
+                currentAttached() == null &&
+                    mutableLoad.value is ChatLoad.Failed &&
+                    io.github.eslamasabry.oc.engine.delivery.LastQueueAbility.read(it.store, ref.profileId)
+            }
+        val time = clock
+        return storage?.offlineQueue?.value
+            ?: if (storage != null && time != null)
+                storage.openOfflineQueue(time, registry.appScope, registry.appDispatchers)
+            else null
+    }
+
+    private fun starting(): Outcome<Unit> = Outcome.Failed(Failure.Busy(BusyKind.Starting))
+
+    /** Why the draft cannot be sent now, or null when it can. */
+    private fun draftRefusal(): Failure? {
+        val draft = mutableDraft.value
+        return when {
+            !draft.ready -> Failure.Busy(BusyKind.Starting)
+            draft.failure != null -> draft.failure
+            draft.sendBlocked -> Failure.Refused(RefusalReason.DispatchUncertain)
+            else -> null
+        }
+    }
+
+    /**
+     * B-500: the words wait in the queue (dispatch marker unset) and leave the box, as a send the connection queued
+     * does; the device's waiting row shows them, and the server's own connection sends them once when it opens.
+     */
+    private suspend fun sendWithoutConnection(
+        queue: io.github.eslamasabry.oc.engine.delivery.queue.OfflineQueue,
+        id: Long,
+        text: String,
+        draftFiles: Boolean,
+        again: List<PromptAttachment>,
+    ): Outcome<Unit> {
+        val refused = draftRefusal()
+        if (refused != null) return Outcome.Failed(refused)
+        val owner = draftSession
+        val captured = if (draftFiles) owner?.captureSubmission() else null
+        val submission = captured?.takeIf { it.text.trim() == text.trim() }
+        if (captured != null && submission == null) owner?.releaseSubmission(captured)
+        return if (draftFiles && submission == null) Outcome.Failed(Failure.Refused(RefusalReason.StaleScope))
+        else
+            try {
+                queueWords(queue, id, text, submission?.attachments ?: again, submission)
+            } finally {
+                if (submission != null) owner?.releaseSubmission(submission)
+            }
+    }
+
+    private suspend fun queueWords(
+        queue: io.github.eslamasabry.oc.engine.delivery.queue.OfflineQueue,
+        id: Long,
+        text: String,
+        files: List<PromptAttachment>,
+        submission: DraftSubmission?,
+    ): Outcome<Unit> {
+        if (text.isBlank() && files.isEmpty()) return Outcome.Failed(Failure.Refused(RefusalReason.DispatchUncertain))
+        val request =
+            io.github.eslamasabry.oc.engine.delivery.SendRequest(
+                ref,
+                text,
+                attachments = Mentions.resolveFileMentions(text, files).toImmutableList(),
+            )
+        return when (val queued = queue.queueWithoutConnection(request)) {
+            is Outcome.Failed -> queued
+            is Outcome.Ok -> {
+                submission?.let {
+                    draftSubmissions[id] = it
+                    acknowledgedDraft(id)
+                }
+                Outcome.Ok(Unit)
+            }
         }
     }
 
