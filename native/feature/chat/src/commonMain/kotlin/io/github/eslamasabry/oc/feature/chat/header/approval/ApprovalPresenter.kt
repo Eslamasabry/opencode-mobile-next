@@ -64,7 +64,19 @@ public enum class ApprovalSetBy {
     Server,
 }
 
-public interface ApprovalChipActions {
+/** The server's folder limits on automatic approval, set from the approvals sheet. */
+public interface FolderLimitsActions {
+    /** "Outside this conversation's folder": ask the person (false) or approve too (true). */
+    public fun chooseOutside(approve: Boolean): Unit = Unit
+
+    /** Adds [name] to "Always ask for these tools". */
+    public fun addAskTool(name: String): Unit = Unit
+
+    /** Removes [name] from "Always ask for these tools". */
+    public fun removeAskTool(name: String): Unit = Unit
+}
+
+public interface ApprovalChipActions : FolderLimitsActions {
     public fun openApprovalMenu()
 
     public fun closeApprovalMenu()
@@ -82,15 +94,6 @@ public interface ApprovalChipActions {
 
     /** C2: drop this conversation's own choice so it follows its parent again. */
     public fun followParent() {}
-
-    /** "Outside this chat's folder": ask the person (false) or approve too (true). */
-    public fun chooseOutside(approve: Boolean): Unit = Unit
-
-    /** Adds [name] to "Always ask for these tools". */
-    public fun addAskTool(name: String): Unit = Unit
-
-    /** Removes [name] from "Always ask for these tools". */
-    public fun removeAskTool(name: String): Unit = Unit
 }
 
 /**

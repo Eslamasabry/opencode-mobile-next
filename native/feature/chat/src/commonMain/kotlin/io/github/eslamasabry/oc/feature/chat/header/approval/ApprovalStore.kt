@@ -68,8 +68,12 @@ public object FolderLimitsCodec {
         .toString()
 
     public fun decode(text: String?): FolderLimits {
-        val root = text?.takeIf { it.isNotBlank() }?.let(ApprovalCodec::parse) as? JsonObject ?: return FolderLimits()
-        if ((root["version"] as? JsonPrimitive)?.intOrNull != VERSION) return FolderLimits()
+        val root = text?.takeIf { it.isNotBlank() }?.let(ApprovalCodec::parse) as? JsonObject
+        val current = root?.takeIf { (it["version"] as? JsonPrimitive)?.intOrNull == VERSION }
+        return current?.let(::limitsOf) ?: FolderLimits()
+    }
+
+    private fun limitsOf(root: JsonObject): FolderLimits {
         val tools = (root["tools"] as? JsonArray).orEmpty()
         val start = FolderLimits(approveOutside = (root["outside"] as? JsonPrimitive)?.contentOrNull == "approve")
         return tools.fold(start) { limits, tool ->

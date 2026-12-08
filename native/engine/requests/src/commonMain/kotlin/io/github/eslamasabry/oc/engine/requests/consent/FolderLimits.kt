@@ -106,14 +106,17 @@ internal object FolderPaths {
     private const val ESCAPED = "<above the root>"
 
     fun judge(request: PermissionRequest, folder: String?): HoldReason? {
-        val root = folder?.let(::folderOf) ?: return HoldReason.Unreadable
+        val root = folder?.let(::folderOf)
         val texts = textsOf(request)
-        var unreadable = texts.isEmpty()
-        for (text in texts) {
-            val target = targetOf(text, root)
-            if (target == null) unreadable = true else if (!within(target, root)) return HoldReason.Outside(text)
+        // Each path as written, with what it names (null: only a wildcard, so it cannot be read).
+        val targets = root?.let { r -> texts.map { it to targetOf(it, r) } }.orEmpty()
+        val outside = root?.let { r -> targets.firstOrNull { (_, target) -> target != null && !within(target, r) } }
+        return when {
+            root == null || texts.isEmpty() -> HoldReason.Unreadable
+            outside != null -> HoldReason.Outside(outside.first)
+            targets.any { it.second == null } -> HoldReason.Unreadable
+            else -> null
         }
-        return if (unreadable) HoldReason.Unreadable else null
     }
 
     private fun textsOf(request: PermissionRequest): List<String> {
