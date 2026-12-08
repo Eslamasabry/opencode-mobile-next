@@ -157,9 +157,10 @@ class OfflineSendWaitsTest {
 
     /**
      * A real registry whose OpenCode 2 backend connects [base] unless [refusal] is set (the server out of reach). Every
-     * connection's delivery stores its queue through the one app-wide [storage], as the app's graph does.
+     * connection's delivery stores its queue through the one app-wide [storage], as the app's graph does. A second
+     * fixture over the same [prefs] is the app started again.
      */
-    private inner class Fixture(test: TestScope) {
+    private inner class Fixture(test: TestScope, prefs: InMemoryPrefsBackend = InMemoryPrefsBackend()) {
         val dispatcher = StandardTestDispatcher(test.testScheduler)
         val dispatchers = TestDispatchers(dispatcher)
         val clock = TestClock()
@@ -172,7 +173,7 @@ class OfflineSendWaitsTest {
         var connects = 0
         val kv =
             PrefsKeyValueStore(
-                InMemoryPrefsBackend(),
+                prefs,
                 FlutterPrefsCodec(JavaListDecoder.Unsupported),
                 StateMigrationGate.alwaysOpen(),
                 dispatcher,
@@ -218,7 +219,13 @@ class OfflineSendWaitsTest {
                 dispatchers,
             )
         val worlds =
-            GraphChatWorlds(registry, setOf(drafts), lastKnown = setOf(kept), storages = setOf(storage))
+            GraphChatWorlds(
+                registry,
+                setOf(drafts),
+                clock = clock,
+                lastKnown = setOf(kept),
+                storages = setOf(storage),
+            )
 
         /** What `oc.offlineQueue` holds now, read from the stored value itself. */
         fun stored(): List<QueuedPrompt> {
@@ -284,9 +291,21 @@ class OfflineSendWaitsTest {
         f.worlds.release(world)
     }
 
+    /** An earlier run of the app reached the server, which said it keeps prompts sent offline; then the app closed. */
+    private suspend fun TestScope.earlierRun(prefs: InMemoryPrefsBackend) {
+        val earlier = Fixture(this, prefs)
+        earlier.base.events.connect()
+        assertIs<Outcome.Ok<*>>(earlier.registry.open(profile))
+        runCurrent()
+        earlier.registry.close(profile.id)
+        runCurrent()
+    }
+
     @Test
     fun `B-CHAT-986 a send in a chat opened with no connection waits and goes out once`() = runTest {
-        val f = Fixture(this)
+        val prefs = InMemoryPrefsBackend()
+        earlierRun(prefs)
+        val f = Fixture(this, prefs)
         f.refusal = Failure.Network(NetworkWhy.Refused)
         f.kept.page = KeptTranscript.fit("Login work", keptConversation(), 512 * 1024)
         assertIs<Outcome.Failed>(f.registry.open(profile), "the server is out of reach")
@@ -311,6 +330,26 @@ class OfflineSendWaitsTest {
         runCurrent()
         assertEquals(listOf("fix the login"), f.prompts(), "exactly one prompt reached the server")
         assertEquals(emptyList(), f.stored(), "the waiting entry is gone")
+        f.worlds.release(world)
+    }
+
+    @Test
+    fun `B-CHAT-987 a send to a server never reached keeps its words and stores nothing`() = runTest {
+        val f = Fixture(this)
+        f.refusal = Failure.Network(NetworkWhy.Refused)
+        f.kept.page = KeptTranscript.fit("Login work", keptConversation(), 512 * 1024)
+        assertIs<Outcome.Failed>(f.registry.open(profile))
+        val world: ChatWorld = f.worlds.open(ref)
+        runCurrent()
+
+        world.draftChanged("fix the login")
+        val sent = async { world.send("fix the login") }
+        advanceTimeBy(offlineWaitMs + 1)
+        runCurrent()
+        assertIs<Outcome.Failed>(sent.await(), "nothing tells this app the server keeps prompts sent offline")
+        runCurrent()
+        assertEquals(emptyList(), f.stored())
+        assertEquals("fix the login", world.draft.value.text, "the words stay in the box")
         f.worlds.release(world)
     }
 }

@@ -298,6 +298,7 @@ The conversation itself: how events become transcript rows, tool and step displa
 | B-CHAT-984 | An ordinary reply with angle brackets or JSON in it (no invoke and questions tags) is drawn unchanged, with no question card. | screenshot | - |
 | B-CHAT-985 | OpenCode: a send after the stream drops waits as one queued entry, goes out once on reconnect. | unit | - |
 | B-CHAT-986 | OpenCode: a send in a chat opened offline waits in `oc.offlineQueue`, goes out once on connect. | unit | - |
+| B-CHAT-987 | OpenCode: a send to a server never reached is refused as before; its words stay in the box. | unit | - |
 
 ## AGENT: Agents and backends: Paseo, Codex, ACP, AI Team, memory node, handoff
 
