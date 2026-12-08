@@ -433,13 +433,20 @@ public class PictureUi(
     public val id: Long,
     public val name: String,
     public val bytes: ByteArray?,
-    public val failed: Boolean,
+    /** Set once a read ended without the picture; null while it reads or once read. */
+    public val failure: PictureFailure?,
     /** S24-CHAT story 3: every server picture of the conversation, to swipe between; [index] is this one. */
     public val gallery: List<GalleryPicture> = emptyList(),
     public val index: Int = 0,
+) {
+    public val failed: Boolean get() = failure != null
+
     /** B-CHAT-059: why it could not be read; null while it reads, once read, or when the connection failed. */
-    public val problem: PictureProblem? = null,
-)
+    public val problem: PictureProblem? get() = failure?.problem
+}
+
+/** A picture read that ended without the picture; [problem] is null when the connection failed. */
+public class PictureFailure(public val problem: PictureProblem?)
 
 /** B-CHAT-059: why a picture could not be read, in the file's own terms. A lost connection is none of these. */
 public enum class PictureProblem {
@@ -472,12 +479,16 @@ public enum class PictureProblem {
 
         private fun ofStatus(status: Int?): PictureProblem =
             when (status) {
-                404, 410 -> Missing
-                403 -> Denied
+                HTTP_NOT_FOUND, HTTP_GONE -> Missing
+                HTTP_FORBIDDEN -> Denied
                 else -> Other
             }
     }
 }
+
+private const val HTTP_FORBIDDEN = 403
+private const val HTTP_NOT_FOUND = 404
+private const val HTTP_GONE = 410
 
 /**
  * One message's words in a sheet where any part of them can be selected (Flutter's selectable

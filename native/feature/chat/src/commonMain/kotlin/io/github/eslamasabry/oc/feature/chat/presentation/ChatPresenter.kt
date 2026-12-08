@@ -2039,10 +2039,13 @@ public class ChatPresenter(
      * that climbs with `..` is never read.
      */
     private fun readablePath(path: String): String? {
-        if (path.split('/').any { it == ".." }) return null
         val inProject = projectRelativePath(path, world.directory)
-        if (!inProject.startsWith("/")) return inProject
-        return path.takeIf { outsidePictureNamed(it) }
+        return when {
+            path.split('/').any { it == ".." } -> null
+            !inProject.startsWith("/") -> inProject
+            outsidePictureNamed(path) -> path
+            else -> null
+        }
     }
 
     /** Only the agent's reply counts: the person's own words and the agent's thoughts never open a file. */
@@ -2074,14 +2077,14 @@ public class ChatPresenter(
         val id = nextId++
         val (gallery, index) = ConversationPictures.around(world.transcript.value.rows, path, name)
         local.update {
-            it.copy(picture = PictureUi(id, name, bytes = null, failed = false, gallery, index))
+            it.copy(picture = PictureUi(id, name, bytes = null, failure = null, gallery, index))
         }
         launcher.launch {
             val bytes = readAllowed(path)
-            val problem = pictureProblems[path]
+            val failure = if (bytes == null) PictureFailure(pictureProblems[path]) else null
             local.update {
                 if (it.picture?.id != id) it
-                else it.copy(picture = PictureUi(id, name, bytes, failed = bytes == null, gallery, index, problem))
+                else it.copy(picture = PictureUi(id, name, bytes, failure, gallery, index))
             }
         }
     }
@@ -2099,11 +2102,11 @@ public class ChatPresenter(
             // moments before they create it), never once per streamed word.
             // An absolute path under the project is asked for by its place there; one outside it only when it is a
             // picture the phone agent's reply names (B-CHAT-059); any other stays plain text.
-            val target = readablePath(path) ?: continue
+            val target = readablePath(path)
             val skip =
                 path in local.value.confirmedPaths ||
                     (seen != null && (seen == CHECKING || seen == transcript.revision || transcript.run.busy))
-            if (skip) continue
+            if (target == null || skip) continue
             if (pathChecks.size >= MAX_PATH_CHECKS) pathChecks.remove(pathChecks.keys.first())
             pathChecks[path] = CHECKING
             launcher.launch {
