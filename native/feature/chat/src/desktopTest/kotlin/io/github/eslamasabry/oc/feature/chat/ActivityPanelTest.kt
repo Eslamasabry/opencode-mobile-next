@@ -26,9 +26,33 @@ class ActivityPanelTest {
     private fun rowsOf(f: ActivityFixture): List<ActivityRow> =
         activityRows(f.turns, f.childMessages, f.finishedChildren)
 
-    private fun KitUiTest.panel(f: ActivityFixture, scale: Float = 1f) {
-        setContent { E20Scene(scale) { ActivityPanel(f.title, rowsOf(f), NOW) } }
+    private fun KitUiTest.panel(f: ActivityFixture, scale: Float = 1f, locale: String = "en") {
+        setContent { E20Scene(scale, locale) { ActivityPanel(f.title, rowsOf(f), NOW) } }
         waitForIdle()
+    }
+
+    @Test
+    fun `B-CHAT-ACT-007 at 360 dp no chip ends a line inside a word, text 1_0 and 1_3, English and Arabic`() {
+        // Chip words that each fit a whole line at 360 dp; the sample's two longer-than-a-line tokens may still break.
+        val fitting =
+            listOf(
+                "PricingPage.kt",
+                "PlanCatalog.kt",
+                "PricingCopy.kt",
+                "pricing.spec.ts",
+                "gradlew :feature:checkout:test",
+                "npm test -- pricing",
+            )
+        for (locale in listOf("en", "ar")) for (scale in listOf(1f, 1.3f)) kitUiTest(360, 4000) {
+            panel(ActivityFixtures.sample, scale, locale)
+            for (words in fitting) {
+                val node = onNodeWithText(words, substring = true, useUnmergedTree = true).fetchSemanticsNode()
+                val layouts = mutableListOf<TextLayoutResult>()
+                node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                val split = splitWords(layouts.single())
+                assertTrue(split.isEmpty(), "$locale ${scale}x: '$words' breaks inside a word: $split")
+            }
+        }
     }
 
     @Test
@@ -121,5 +145,16 @@ class ActivityPanelTest {
         /** The isolate marks around a name or a task inside a sentence. */
         const val FSI = 0x2068
         const val PDI = 0x2069
+
+        /** Each line end that falls inside a word (not at a space, not after a slash), shown as "before|after". */
+        fun splitWords(layout: TextLayoutResult): List<String> {
+            val text = layout.layoutInput.text.text
+            return (0 until layout.lineCount - 1).mapNotNull { i ->
+                val end = layout.getLineEnd(i)
+                val pair = "${text.getOrNull(end - 1) ?: ' '}${text.getOrNull(end) ?: ' '}"
+                val soft = pair.any { it.isWhitespace() } || pair[0] == '/'
+                if (soft) null else text.substring(0, end) + "|" + text.substring(end)
+            }
+        }
     }
 }

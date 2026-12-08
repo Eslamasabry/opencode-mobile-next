@@ -5,7 +5,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,7 +27,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -37,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.ui.design.tokens.Space
@@ -345,30 +351,87 @@ private fun EventWords(event: KitActivityEvent, anchor: Modifier) {
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
         Box(anchor.height(firstLine), contentAlignment = Alignment.Center) { LaneMark(event.lane) }
         Spacer(Modifier.width(Space.S2.dp))
-        FlowRow(
-            Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(Space.S2.dp),
-            verticalArrangement = Arrangement.spacedBy(Space.S1.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            // It reads in the app's direction, as the row does.
-            BasicText(sentence, style = body)
-            event.chip?.let { Chip(it) }
-            event.failure?.let { Chip(KitActivityChip.Failure(it)) }
-        }
-        event.time?.let {
-            Spacer(Modifier.width(Space.S2.dp))
-            KitText(
-                it,
-                Modifier.testTag("kit-activity-time"),
-                TypeRole.Body,
-                TextTone.Secondary,
-                KitTextKind.Frame,
-                maxLines = 1,
-                tabular = true,
-            )
+        val time = event.time
+        val flow = remember(time != null) { EventFlow(hasTime = time != null) }
+        // The time holds only the first line's end; the sentence and its chips flow over the row's whole width.
+        Layout(
+            content = {
+                if (time != null) {
+                    KitText(
+                        time,
+                        Modifier.testTag("kit-activity-time"),
+                        TypeRole.Body,
+                        TextTone.Secondary,
+                        KitTextKind.Frame,
+                        maxLines = 1,
+                        tabular = true,
+                    )
+                }
+                // It reads in the app's direction, as the row does.
+                BasicText(sentence, style = body)
+                event.chip?.let { Chip(it) }
+                event.failure?.let { Chip(KitActivityChip.Failure(it)) }
+            },
+            modifier = Modifier.weight(1f),
+            measurePolicy = flow,
+        )
+    }
+}
+
+/**
+ * An event's words as one flowing line (owner #59, small phones): the time sits at the end of the first line only;
+ * each piece (the sentence, a chip) follows the last on its line, or starts the next line when it would not fit whole,
+ * where it gets the row's whole width. So a chip's words wrap only when even a whole line is too short, and then at
+ * spaces, never inside a word that fits a line.
+ */
+private class EventFlow(private val hasTime: Boolean) : MeasurePolicy {
+    private class Piece(val placeable: Placeable, val x: Int, val line: Int)
+
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val width = constraints.maxWidth
+        val gap = Space.S2.dp.roundToPx()
+        val time = if (hasTime) measurables.first().measure(Constraints(maxWidth = width)) else null
+        val firstLine = width - (time?.let { it.width + gap } ?: 0)
+        val pieces = flow(measurables.drop(if (hasTime) 1 else 0), width, firstLine, gap)
+        val heights = IntArray((pieces.maxOfOrNull { it.line } ?: 0) + 1)
+        pieces.forEach { heights[it.line] = maxOf(heights[it.line], it.placeable.height) }
+        val tops = IntArray(heights.size)
+        for (i in 1 until heights.size) tops[i] = tops[i - 1] + heights[i - 1] + Space.S1.dp.roundToPx()
+        fun y(p: Piece) = tops[p.line] + (heights[p.line] - p.placeable.height) / 2
+        val timeY = pieces.firstOrNull()?.let(::y) ?: 0
+        val height = maxOf(tops.last() + heights.last(), timeY + (time?.height ?: 0))
+        return layout(width, height) {
+            pieces.forEach { it.placeable.placeRelative(it.x, y(it)) }
+            time?.placeRelative(width - time.width, timeY)
         }
     }
+
+    /** Each piece after the last on its line, or on the next line when it would not fit whole; one that still wraps
+     * takes its line to itself. */
+    private fun flow(measurables: List<Measurable>, width: Int, firstLine: Int, gap: Int): List<Piece> {
+        val out = ArrayList<Piece>()
+        var line = 0
+        var x = 0
+        for (m in measurables) {
+            val natural = m.maxIntrinsicWidth(Constraints.Infinity)
+            if (x > 0 && x + gap + natural > room(line, width, firstLine)) {
+                line++
+                x = 0
+            }
+            val start = if (x > 0) x + gap else 0
+            val room = room(line, width, firstLine) - start
+            val placeable = m.measure(Constraints(maxWidth = room.coerceAtLeast(0)))
+            out += Piece(placeable, start, line)
+            x = start + placeable.width
+            if (natural > room) {
+                line++
+                x = 0
+            }
+        }
+        return out
+    }
+
+    private fun room(line: Int, width: Int, firstLine: Int): Int = if (line == 0) firstLine else width
 }
 
 /** The lane's small mark: one shape per lane, each in its own tone. */
@@ -403,11 +466,11 @@ private fun Chip(chip: KitActivityChip) {
     val fill = if (failure) colors.attentionSurface else colors.hairline
     val type = LocalKitTypography.current
 
-    // A long name or command is never cut (the owner's rule): it wraps inside its one chip, whole. A slash
-    // holds to what follows it (an invisible word joiner, not spoken), so "./gradlew" never breaks after "./".
+    // A long name or command is never cut (the owner's rule): it wraps inside its one chip, whole, at spaces or after
+    // a slash; "./" holds to what follows it (an invisible word joiner, not spoken), so "./gradlew" stays whole.
     @Composable
     fun ChipWords(text: String, role: TypeRole) {
-        BasicText(text.replace("/", "/${Char(WORD_JOINER)}"), style = type.style(role).copy(color = colors.text1))
+        BasicText(text.replace("./", "./${Char(WORD_JOINER)}"), style = type.style(role).copy(color = colors.text1))
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S1.dp)) {
         // A path or a command reads left to right in every language.
