@@ -301,6 +301,14 @@ The conversation itself: how events become transcript rows, tool and step displa
 | B-CHAT-987 | OpenCode: a send to a server never reached is refused as before; its words stay in the box. | unit | - |
 | B-CHAT-988 | One offline queue for the app: each connection sends only its server's prompts, once. | unit | - |
 | B-CHAT-989 | OpenCode: a send that cannot reach a server still shown connected waits as one queued entry, goes out once on reconnect; a server's error is not queued. | unit | - |
+| B-CHAT-ACT-001 | Activity: each tool step of a turn is one row, oldest first, with its verb from the step's kind, its time, and a file chip (name, +N -N) for a read, edit or write or a command chip (first line) for a shell step. | unit | - |
+| B-CHAT-ACT-002 | Activity: a helper hand-off opens a lane on the main line; the helper's own steps sit on that lane under its name, its final words fold into a note, and a "finished" row joins the lane back. | unit | - |
+| B-CHAT-ACT-003 | Activity: a step that failed (error, or a command with a non-zero exit) shows a red "Failed" or "Failed, exit N" chip in place of its other chip, never the server's error text. | unit | - |
+| B-CHAT-ACT-004 | Activity: one group per person's message, headed by the first line of their words (at most six words); a turn with no step gives no group. | unit | - |
+| B-CHAT-ACT-005 | Activity: a helper sent to the background stays open after its launch step ends, until its conversation is known finished or its end notice arrives; a running step never joins. | unit | - |
+| B-CHAT-ACT-006 | Activity: a plan or to-do update is one "updated the plan" row. | unit | - |
+| B-CHAT-ACT-007 | Activity panel: shows "Activity", the conversation's title, the event count, each group heading and each row's words; time and chip stay inside the panel at 360 dp and text 1.3. | screenshot | - |
+| B-CHAT-ACT-008 | Activity panel: a helper's note folds to two lines. | screenshot | - |
 
 ## AGENT: Agents and backends: Paseo, Codex, ACP, AI Team, memory node, handoff
 
