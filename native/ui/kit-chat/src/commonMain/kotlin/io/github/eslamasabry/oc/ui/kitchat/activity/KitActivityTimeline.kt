@@ -406,8 +406,8 @@ private fun Chip(chip: KitActivityChip) {
     val fill = if (failure) colors.attentionSurface else colors.hairline
     val type = LocalKitTypography.current
 
-    // A long name or command is never cut (the owner's rule): it wraps inside its one chip, whole. A slash holds to what
-    // follows it, so "./gradlew" never breaks after "./"; a reader (and a test) still gets the words as they are.
+    // A long name or command is never cut (the owner's rule): it wraps inside its one chip, whole. A slash
+    // holds to what follows it, so "./gradlew" never breaks after "./"; a reader still gets the words as they are.
     @Composable
     fun ChipWords(text: String, role: TypeRole) {
         val shown = text.replace("/", "/${Char(WORD_JOINER)}")
