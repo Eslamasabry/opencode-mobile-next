@@ -173,6 +173,57 @@ class TeamSetupUiTest {
         assertEquals(listOf("start"), calls.calls)
     }
 
+    private fun engineFailure(details: String) =
+        SetupState(
+            phase = SetupPhase.Failed,
+            failedStep = SetupStep.Check,
+            problem = SetupProblem.Engine,
+            details = details,
+            serverState = SetupServerState.BackOn,
+            tookMs = mapOf(SetupStep.Reply to 1_000L, SetupStep.Stop to 3_000L),
+            beganAtMs = mapOf(SetupStep.Check to 5_000L),
+        )
+
+    private val restartBody =
+        "Something started earlier is still running on this phone. Restart your phone, then tap Start again. " +
+            "OpenCode is back on."
+
+    private val engineWhy = "The team's engine stopped or did not answer while it was starting."
+
+    @Test
+    fun `B-AGENT-043 a restart_required failure says to restart the phone`() = runComposeUiTest {
+        val calls = Calls()
+        val state = engineFailure("restart_required")
+        setContent { Themed { TeamSetupScreen(present(state), calls) } }
+        onNodeWithText("AI Team didn't start").assertIsDisplayed()
+        onNodeWithText(restartBody).assertExists()
+        onNodeWithText("The team can't start safely while that is still running.").assertExists()
+        onNodeWithText(engineWhy).assertDoesNotExist()
+        onNodeWithText("Start again").performClick()
+        assertEquals(listOf("start"), calls.calls)
+        assertEquals("restart_required", present(state).details?.text)
+    }
+
+    @Test
+    fun `B-AGENT-043 restart_required with a failed engine stop still says restart`() = runComposeUiTest {
+        val state = engineFailure("restart_required; engineStopFailed")
+        setContent { Themed { TeamSetupScreen(present(state), Calls()) } }
+        onNodeWithText("AI Team didn't start").assertIsDisplayed()
+        onNodeWithText(restartBody).assertExists()
+        onNodeWithText("The team can't start safely while that is still running.").assertExists()
+        onNodeWithText(engineWhy).assertDoesNotExist()
+    }
+
+    @Test
+    fun `B-AGENT-043 another engine failure keeps its words`() = runComposeUiTest {
+        val state = engineFailure("engineFailed")
+        setContent { Themed { TeamSetupScreen(present(state), Calls()) } }
+        onNodeWithText("AI Team didn't start").assertIsDisplayed()
+        onNodeWithText("The team's engine didn't start on this phone. OpenCode is back on.").assertExists()
+        onNodeWithText(engineWhy).assertExists()
+        onNodeWithText(restartBody).assertDoesNotExist()
+    }
+
     @Test
     fun `B-AGENT-043 a no ends calmly and keeps the steps`() = runComposeUiTest {
         val state =
