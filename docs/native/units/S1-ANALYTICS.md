@@ -92,7 +92,7 @@ owner should add them (see the requests below).
 | B-ANLY-008 | Never on mobile data or Data Saver in the background; validated network only; upload on background and every 30 min in the foreground; no destination → nothing | `UploadPolicyTest` (4), `AnalyticsEngineTest` (2) |
 | B-ANLY-009 | Install id random, 30-day rotation (also on clock rollback); secure 128-bit ids; session rotates after 60 idle minutes | `IdentityTest` (4) |
 | B-ANLY-010 | No-op sink: never called, nothing on disk, nothing "sent"; JSON debug sink writes exactly the wire body; sent log 50 newest first | `AnalyticsEngineTest` (3) |
-| B-ANLY-011 | What-we-collect lists every registered event under its tier with all values, the never-collected list, consent and sink state | `WhatWeCollectTest` (3) |
+| B-ANLY-011 | What-we-collect lists every registered event under its tier with all values, the never-collected list, consent and sink state | `WhatWeCollectTest` (3), `PrivacyPresenterTest` (`:feature:settings`) |
 | B-ANLY-012 | Daily counts roll into one BASIC summary per UTC day as buckets; `backend_connected` once per kind per day | `AnalyticsEngineTest` (2) |
 | B-ANLY-013 | `track` never throws or blocks; an overfull inbox drops | `AnalyticsEngineTest` |
 | B-ANLY-014 | Queue, consent and install id survive restart, session does not; corrupt or tampered store sends nothing; delete everything | `AnalyticsEngineTest` (3) |
