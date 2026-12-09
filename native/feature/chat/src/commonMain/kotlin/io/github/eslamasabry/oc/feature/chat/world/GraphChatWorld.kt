@@ -83,6 +83,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The chat reads its conversation's gateways from that conversation's own graph (ADR §9.1). */
 @ContributesTo(ConnectionScope::class)
@@ -2867,15 +2868,20 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
     /**
      * Issue 174: the server accepted this send, but its copy may never show (an event lost on the way). After a wait
      * the conversation is read again, and a bubble no row has settled by then settles as sent: never Sending for good.
+     * The read itself is bounded too: a server that never answers it cannot hold the bubble on Sending.
      */
     private fun awaitEcho(localId: Long) {
         if (localId in echoWaits) return
         val a = currentAttached() ?: return
         echoWaits[localId] =
             a.graph.scope.launch(registry.mainContext) {
-                delay(ACCEPTED_ECHO_WAIT_MS)
-                if (currentAttached() === a) readHistory(a.gateway, a.handle, P3Bridge(sid.raw))
-                echoWaits.remove(localId)
+                try {
+                    delay(ACCEPTED_ECHO_WAIT_MS)
+                    if (currentAttached() === a)
+                        withTimeoutOrNull(ECHO_REFETCH_WAIT_MS) { readHistory(a.gateway, a.handle, P3Bridge(sid.raw)) }
+                } finally {
+                    echoWaits.remove(localId)
+                }
                 settleUnechoed(localId)
             }
     }
@@ -3911,6 +3917,9 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
 
         /** Issue 174: how long an accepted send waits for its copy in the conversation before a read settles it. */
         const val ACCEPTED_ECHO_WAIT_MS = 60_000L
+
+        /** Issue 174: how long that read may take; then the bubble settles as sent all the same. */
+        const val ECHO_REFETCH_WAIT_MS = 30_000L
 
         /** F2 r2: settles asked for during a settle, run after it; a bound, never reached in practice. */
         const val MAX_SETTLE_AGAIN = 4
