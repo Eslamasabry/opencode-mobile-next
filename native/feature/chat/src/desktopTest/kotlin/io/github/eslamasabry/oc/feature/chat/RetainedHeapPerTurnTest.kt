@@ -75,6 +75,8 @@ class RetainedHeapPerTurnTest {
         return page
     }
 
+    /** This test measures what a session keeps, so it asks for a collection on purpose before each reading. */
+    @Suppress("ExplicitGarbageCollectionCall")
     private fun retained(): Long {
         System.gc()
         System.gc()
