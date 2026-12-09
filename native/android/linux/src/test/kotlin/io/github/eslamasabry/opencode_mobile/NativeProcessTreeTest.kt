@@ -43,6 +43,24 @@ class NativeProcessTreeTest {
 
     // Issue #176: AI Team's step 3 said restart_required right after step 2 had stopped OpenCode and the terminals.
 
+    @Test fun `issue 184 only the app's own live unconfined children are stopped before the phone engine starts`() {
+        val children = listOf("installer-unconfined", "agent-confined", "ended-unconfined", "unknown")
+        val alive =
+            mapOf(
+                "installer-unconfined" to true,
+                "agent-confined" to true,
+                "ended-unconfined" to false,
+                "unknown" to true,
+            )
+        val confined =
+            mapOf("installer-unconfined" to false, "agent-confined" to true, "ended-unconfined" to false)
+        assertEquals(
+            listOf("installer-unconfined", "unknown"),
+            PhoneEngineGate.unconfinedToStop(children, { alive.getValue(it) }, { confined[it] }),
+        )
+        assertEquals(emptyList<String>(), PhoneEngineGate.unconfinedToStop(listOf("a"), { true }, { true }))
+    }
+
     @Test fun `B-LINUX-620 a zombie or ended child is no stray that blocks the phone engine`() {
         assertEquals('Z', PhoneEngineGate.procState("4242 (bash) Z 1 4242 4242 0 -1"))
         // comm may hold spaces and parens: the state follows the last one.

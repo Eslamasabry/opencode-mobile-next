@@ -81,6 +81,16 @@ class BuiltinLinux(private val context: Context) {
     // Stop.
     private val agentWorkAdmissions = java.util.IdentityHashMap<Process, Long>()
 
+    /** Issue #184: stop every live child this app started while unconfined (its own; nothing else is touched). */
+    private fun stopOwnUnconfinedChildren() {
+        val stale =
+            PhoneEngineGate.unconfinedToStop(processes.toList(), { it.isAlive }, { processConfinement[it] })
+        if (stale.isEmpty()) return
+        appLog.w { "phone engine: stopping ${stale.size} unconfined child(ren) this app started" }
+        stale.forEach { stopTree(it) }
+        pruneExitedProcesses()
+    }
+
     @Synchronized
     internal fun pruneExitedProcesses() {
         processes.removeAll { !it.isAlive }
@@ -2632,6 +2642,10 @@ class BuiltinLinux(private val context: Context) {
         prootMaskedPids.clear()
         if (services[PHONE_ENGINE]?.process?.isAlive != true) removeStoppedService(PHONE_ENGINE)
         serviceSetChanged()
+        // Issue #184: a child this app itself started before its protection was in place keeps the protected engine
+        // away for good ("unconfined_process"), and only a phone restart cleared it. It is the app's own: stop it
+        // here, as a restart would, and the engine can start; the protection itself is unchanged.
+        stopOwnUnconfinedChildren()
         // PRoot proc bindings are fixed at launch. Even a prior protected
         // generation must stop before its replacement daemon changes PID.
         // Issue #176: what the setup just stopped may still be exiting, so
@@ -7575,6 +7589,13 @@ internal object PhoneEngineGate {
      * Asks [blocker] until it names nothing, pausing [stepMs] between asks, for at most [timeoutMs]. Returns null
      * once nothing blocks, or the blocker still named when the wait is over.
      */
+    /**
+     * Issue #184: the app's own children that keep the protected phone engine away: alive and not recorded as
+     * confined (started before the protection was in place). Only these are stopped before the engine starts.
+     */
+    fun <T> unconfinedToStop(children: List<T>, alive: (T) -> Boolean, confined: (T) -> Boolean?): List<T> =
+        children.filter { alive(it) && confined(it) != true }
+
     fun awaitNoBlocker(
         timeoutMs: Long,
         stepMs: Long,
