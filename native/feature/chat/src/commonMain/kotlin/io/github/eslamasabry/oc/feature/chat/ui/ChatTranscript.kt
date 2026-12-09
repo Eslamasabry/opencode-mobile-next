@@ -729,7 +729,7 @@ internal fun ChatTranscriptList(
                 val nowMs = facts.clock.read()
                 if (liveStyled) {
                     val startedMs =
-                        facts.runStartedAtMs ?: unique.firstNotNullOfOrNull { (it as? PromptRow)?.createdMs }
+                        facts.runStartedAtMs ?: rowFacts.promptSentMs(unique)
                     val line =
                         liveLineWords(
                             live = live,
@@ -859,7 +859,7 @@ internal fun ChatTranscriptList(
                             work = unique.firstOrNull()?.turnId?.let { facts.work[it] },
                             writing = unique.firstOrNull().let { it is BlockRow && it.live },
                             elapsedMs =
-                                (facts.runStartedAtMs ?: unique.firstNotNullOfOrNull { (it as? PromptRow)?.createdMs })
+                                (facts.runStartedAtMs ?: rowFacts.promptSentMs(unique))
                                     ?.let { facts.clock.read() - it },
                         )
                     else null
@@ -1184,6 +1184,37 @@ internal class TranscriptRowFacts {
             blocksSettled = bestBlocks(source, source.size)
         }
         return LastBlocks(bestBlocks(unique, (unique.size - source.size).coerceAtLeast(0)), blocksSettled)
+    }
+
+    private var sentSource: List<TranscriptRow>? = null
+    private var sentSettled: Long? = null
+
+    /**
+     * B-CHAT-181: when the newest prompt that has a send time was sent (newest first, as a walk over [unique] finds
+     * it); the settled part's answer is kept by identity, only the newest turn's rows are walked.
+     */
+    fun promptSentMs(unique: List<TranscriptRow>): Long? {
+        val source = unique.settledRows()
+        val liveCount = if (source == null) unique.size else (unique.size - source.size).coerceAtLeast(0)
+        for (i in 0 until liveCount) {
+            visits++
+            val sent = (unique[i] as? PromptRow)?.createdMs
+            if (sent != null) return sent
+        }
+        if (source == null) return null
+        if (source !== sentSource) {
+            sentSource = source
+            sentSettled = null
+            for (i in source.indices.reversed()) {
+                visits++
+                val sent = (source[i] as? PromptRow)?.createdMs
+                if (sent != null) {
+                    sentSettled = sent
+                    break
+                }
+            }
+        }
+        return sentSettled
     }
 
     /** The block with the highest start per text source among [rows]' first [count] rows. */

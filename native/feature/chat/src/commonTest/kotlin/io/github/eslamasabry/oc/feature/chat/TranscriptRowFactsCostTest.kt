@@ -147,6 +147,32 @@ class TranscriptRowFactsCostTest {
     }
 
     @Test
+    fun `B-CHAT-181 the kept prompt time gives what a walk over every row gives`() {
+        val facts = TranscriptRowFacts()
+        val none = (0 until 40).flatMap(::settledTurn).toPersistentList()
+        // Every seventh settled prompt carries its send time.
+        val timed =
+            none.map {
+                val turn = it.turnId.drop(1).toInt()
+                if (it is PromptRow && turn % 7 == 0) it.copy(createdMs = 1_000L + turn) else it
+            }.toPersistentList()
+        val lives =
+            listOf(
+                liveTurn(3),
+                listOf(PromptRow("prompt:live", "live", "Sent.", createdMs = 42L)) + liveTurn(5).drop(1),
+                emptyList(),
+            )
+        val lists =
+            listOf(none, timed).flatMap { s -> lives.map { facts.of(rowsOf(s, it)).unique } } +
+                listOf(none.asReversed(), timed.asReversed())
+        for ((i, u) in lists.withIndex()) {
+            val walked = u.firstNotNullOfOrNull { (it as? PromptRow)?.createdMs }
+            assertEquals(walked, facts.promptSentMs(u), "list $i")
+            assertEquals(walked, facts.promptSentMs(u), "list $i, asked again")
+        }
+    }
+
+    @Test
     fun `B-CHAT-181 the item keys compare as their full key lists compare`() {
         val facts = TranscriptRowFacts()
         val settled = (0 until 40).flatMap(::settledTurn).toPersistentList()
