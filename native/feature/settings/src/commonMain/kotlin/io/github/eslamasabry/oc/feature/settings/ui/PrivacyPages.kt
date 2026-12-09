@@ -123,6 +123,7 @@ internal fun ColumnScope.WhatWeCollectBody(privacy: PrivacyUi, actions: Settings
             liveRegion = false,
         )
     }
+    AlwaysSection()
     KitGroupNote(stringResource(Res.string.collectRules))
     CollectSection(
         label = stringResource(Res.string.collectUsageLabel),
@@ -171,6 +172,21 @@ internal fun ColumnScope.WhatWeCollectBody(privacy: PrivacyUi, actions: Settings
     )
 }
 
+/** Owner 2026-12-09: the always-on signals come first; no switch governs them. */
+@Composable
+private fun AlwaysSection() {
+    Column(Modifier.fillMaxWidth().testTag("collect-always")) {
+        KitSectionLabel(stringResource(Res.string.collectAlwaysLabel), gapBefore = LocalKitTokens.current.sectionGap.dp)
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = LocalKitTokens.current.gutter.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.S3.dp),
+        ) {
+            // Lead 2026-12-09: the same text style as the paragraph under it (the group note), not the larger body.
+            HealthContract.items.getValue(CollectGroup.Always).forEach { CollectDisclosure(it, TypeRole.Secondary) }
+        }
+    }
+}
+
 @Composable
 private fun CollectSection(
     label: String,
@@ -198,10 +214,10 @@ private fun CollectSection(
 }
 
 @Composable
-private fun CollectDisclosure(item: CollectItem) {
+private fun CollectDisclosure(item: CollectItem, wordsRole: TypeRole = TypeRole.Body) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.S1.dp)) {
         KitText(stringResource(collectLead(item)), role = TypeRole.Label, tone = TextTone.Primary)
-        KitText(stringResource(collectWords(item)), role = TypeRole.Body, tone = TextTone.Secondary)
+        KitText(stringResource(collectWords(item)), role = wordsRole, tone = TextTone.Secondary)
     }
 }
 
@@ -237,6 +253,7 @@ private val collectLeads: Map<CollectItem, StringResource> =
         CollectItem.OwnLook to Res.string.collectOwnLookLead,
         CollectItem.OwnUse to Res.string.collectOwnUseLead,
         CollectItem.OwnInstall to Res.string.collectOwnInstallLead,
+        CollectItem.Signals to Res.string.collectSignalsLead,
     )
 
 internal fun collectLead(item: CollectItem): StringResource = collectLeads.getValue(item)
@@ -273,4 +290,5 @@ internal fun collectWords(item: CollectItem): StringResource =
         CollectItem.OwnLook -> Res.string.collectOwnLook
         CollectItem.OwnUse -> Res.string.collectOwnUse
         CollectItem.OwnInstall -> Res.string.collectOwnInstall
+        CollectItem.Signals -> Res.string.collectSignals
     }

@@ -80,4 +80,7 @@
     <string name="collectOwnLookLead">Giao diện</string>
     <string name="collectOwnUseLead">Tóm tắt sử dụng</string>
     <string name="collectOwnInstallLead">Mã cài đặt</string>
+    <string name="collectAlwaysLabel">Luôn được gửi, không có công tắc</string>
+    <string name="collectSignalsLead">Giật và việc bị kẹt</string>
+    <string name="collectSignals">Chỉ đến máy chủ Umami của chúng tôi, theo khoảng giá trị: độ mượt màn hình, thời gian cập nhật của tác nhân, số lần vẽ lại danh sách, kích thước ngữ cảnh sai và việc chưa xong sau 2 hoặc 5 phút. Không có lời, tên, ID hay mẫu điện thoại.</string>
 </resources>

@@ -80,4 +80,7 @@
     <string name="collectOwnLookLead">Apparence</string>
     <string name="collectOwnUseLead">Résumé d’utilisation</string>
     <string name="collectOwnInstallLead">Identifiant d’installation</string>
+    <string name="collectAlwaysLabel">Toujours envoyé, sans interrupteur</string>
+    <string name="collectSignalsLead">Saccades et travail bloqué</string>
+    <string name="collectSignals">Uniquement à notre propre serveur Umami, en plages : fluidité des écrans, durée des mises à jour d’agent, redessins de listes, tailles de contexte erronées et travail non terminé après 2 ou 5 minutes. Aucun mot, nom, ID ni modèle de téléphone.</string>
 </resources>
