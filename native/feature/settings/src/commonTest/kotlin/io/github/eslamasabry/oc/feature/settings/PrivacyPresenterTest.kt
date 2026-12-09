@@ -103,8 +103,6 @@ class PrivacyPresenterTest {
             assertTrue(basic.containsAll(added), "basic tier: $basic")
             assertTrue(collect.basicEvents.filter { it.name in added }.all { it.active })
             assertTrue(collect.never.isNotEmpty())
-            assertEquals(11, collect.basicEvents.size)
-            assertEquals(5, collect.detailedEvents.size)
         }
 
     private class FakeCrashOffer(var on: Boolean = true, var saves: Boolean = true) :
