@@ -1,6 +1,7 @@
 package io.github.eslamasabry.oc.engine.analytics.umami
 
 import kotlinx.serialization.encodeToString
+import io.github.eslamasabry.oc.engine.analytics.BasicSignals
 import io.github.eslamasabry.oc.engine.analytics.DeviceClass
 import io.github.eslamasabry.oc.engine.analytics.product.ProductEvent
 import io.github.eslamasabry.oc.engine.analytics.product.cleanProductProps
@@ -121,6 +122,55 @@ public fun umamiEvent(
         name = name.takeUnless { event == ProductEvent.ScreenView },
     ))
 }
+
+/** The one page every always-on signal is counted under (it is not a screen; a signal names its screen itself). */
+public val umamiSignalPage: UmamiPage = UmamiPage("/app-health", "App health")
+
+/**
+ * The envelope keys an always-on signal carries besides its own words: the build and the phone's kind only. Never
+ * the install id, the phone model or any other [UmamiField] fact: this list is for everyone, with no switch.
+ */
+public val umamiBasicEnvelope: Set<String> = setOf("version", "build", "os_major", "device_class")
+
+/**
+ * An always-on signal ([io.github.eslamasabry.oc.engine.analytics.AnalyticsSchema.ownServer]) as our own server's
+ * event, or null when [name] is not listed or [props] are not exactly its keys with listed words. The device's facts
+ * are never read here.
+ */
+public fun umamiBasicEvent(name: String, props: Map<String, String>, source: UmamiSource, atMs: Long): UmamiEvent? {
+    val (website, build, device) = source
+    val inRange = atMs >= 0 && atMs / MS_PER_SECOND <= Int.MAX_VALUE
+    if (!inRange || !BasicSignals.accepts(name, props)) return null
+    val phone =
+        buildMap {
+            if (device.osMajor in 1..MAX_OS_MAJOR) put("os_major", device.osMajor.toString())
+            when (device.deviceClass) {
+                DeviceClass.Phone -> put("device_class", "phone")
+                DeviceClass.Tablet -> put("device_class", "tablet")
+                else -> Unit
+            }
+        }
+    return UmamiEvent(
+        payload =
+            UmamiPayload(
+                website = website,
+                language = languageOf(device.language),
+                url = umamiSignalPage.url,
+                title = umamiSignalPage.title,
+                tag = build.tag,
+                timestamp = atMs / MS_PER_SECOND,
+                data = props + mapOf("version" to build.version, "build" to build.build) + phone,
+                name = name,
+            ),
+    )
+}
+
+private fun languageOf(tag: String): String =
+    tag.takeIf { it.length <= LANGUAGE_TAG_MAX && it.matches(Regex("[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*")) } ?: "und"
+
+private const val MS_PER_SECOND = 1000L
+
+private const val LANGUAGE_TAG_MAX = 35
 
 private fun deviceData(device: UmamiDevice): Map<String, String> = buildMap {
     putAll(UmamiField.clean(device.facts) - setOf("version", "build"))

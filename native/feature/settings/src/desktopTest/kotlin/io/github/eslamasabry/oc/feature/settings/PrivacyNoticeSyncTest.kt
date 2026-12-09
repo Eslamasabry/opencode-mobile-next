@@ -1,5 +1,6 @@
 package io.github.eslamasabry.oc.feature.settings
 
+import io.github.eslamasabry.oc.engine.analytics.AnalyticsSchema
 import io.github.eslamasabry.oc.engine.analytics.DeviceClass
 import io.github.eslamasabry.oc.engine.analytics.NeverCollected
 import io.github.eslamasabry.oc.engine.analytics.health.BreadcrumbWords
@@ -51,6 +52,9 @@ class PrivacyNoticeSyncTest {
         /** The fields only our own server gets, read from the code's one field list (`UmamiField`). */
         val ownServer: Set<String> = UmamiField.wires,
     ) {
+        /** The always-on signals (owner 2026-12-09); `AlwaysSignalsPrivacyTest` checks their own rows and fields. */
+        val basic: Set<String> get() = AnalyticsSchema.ownServer.map { it.name }.toSet()
+
         val allFields: Set<String> get() = events.values.flatMap { it.keys }.toSet() + traces.values.flatMap { it.keys }
         val allValues: Set<String> get() = events.values.flatMap { f -> f.values.flatten() }.toSet() + traces.values.flatMap { f -> f.values.flatten() } + words
         val allNames: Set<String> get() = events.keys + traces.keys + properties + keys + failures
@@ -104,6 +108,14 @@ class PrivacyNoticeSyncTest {
         words += UmamiField.wires
         words += UmamiField.entries.flatMap { it.allowedWords.orEmpty() }
         words += setOf("breadcrumbs", "problem_report") // crash-side lines that are not events
+        // The always-on signals: their names, keys and every listed word may appear in the notices too.
+        for (spec in AnalyticsSchema.ownServer) {
+            words += spec.name
+            for (prop in spec.props) {
+                words += prop.key
+                words += prop.allowed
+            }
+        }
         return SendableNames(
             events = productSchema,
             traces = traces,
@@ -153,10 +165,10 @@ class PrivacyNoticeSyncTest {
         // 1. "What we collect" (HealthContract.contractEvents) both ways.
         val listed = n.contract.values.flatten().toSet()
         val structural = setOf("crash", "breadcrumbs", "problem_report")
-        for (name in code.events.keys + code.properties + code.keys + code.ownServer) {
+        for (name in code.events.keys + code.properties + code.keys + code.ownServer + code.basic) {
             if (name !in listed) out += "What we collect does not list the name `$name` (contractEvents)"
         }
-        for (name in listed - structural) {
+        for (name in listed - structural - code.basic) {
             if (name !in code.events && name !in code.properties && name !in code.keys && name !in code.ownServer) {
                 out += "What we collect lists `$name`, which the code cannot send"
             }

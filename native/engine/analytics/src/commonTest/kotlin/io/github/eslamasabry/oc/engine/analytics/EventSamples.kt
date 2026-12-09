@@ -1,5 +1,7 @@
 package io.github.eslamasabry.oc.engine.analytics
 
+import io.github.eslamasabry.oc.engine.analytics.product.ProductScreen
+
 /** One instance of every event class. [specOf] is an exhaustive `when`: a new event class fails compilation here. */
 internal object EventSamples {
     val all: List<AnalyticsEvent> =
@@ -15,6 +17,11 @@ internal object EventSamples {
             DailyUse(CountBucket.TwoToFive, CountBucket.One, CountBucket.SixToTwenty),
             ServerKinds.of(mapOf(ServerKind.OpenCode2 to 2)),
             AgentKinds.of(mapOf(AgentKind.ClaudeCode to 1)),
+            ScreenSmoothness(ProductScreen.Chat, SlowShare.From1To5, FrozenFrames.None),
+            AgentEventCost(ProductScreen.Conversations, MainThreadCost.Under1, MainThreadCost.From4To8),
+            ListRebuilds(SignalList.Home, RebuildsPerChange.One),
+            WorkStuck(StuckWork.Send, StuckFor.FiveMinutes),
+            ContextSizeMismatch(ShownSize.Larger, SizeGap.Over50),
             ScreenOpened(ScreenId.Chat),
             FeatureUsed(UsedFeature.Voice),
             FlowStepped(FlowId.AddServer, FlowStep.Completed),
@@ -35,6 +42,11 @@ internal object EventSamples {
             is DailyUse -> DailyUse.SPEC
             is ServerKinds -> ServerKinds.SPEC
             is AgentKinds -> AgentKinds.SPEC
+            is ScreenSmoothness -> ScreenSmoothness.SPEC
+            is AgentEventCost -> AgentEventCost.SPEC
+            is ListRebuilds -> ListRebuilds.SPEC
+            is WorkStuck -> WorkStuck.SPEC
+            is ContextSizeMismatch -> ContextSizeMismatch.SPEC
             is ScreenOpened -> ScreenOpened.SPEC
             is FeatureUsed -> FeatureUsed.SPEC
             is FlowStepped -> FlowStepped.SPEC

@@ -331,8 +331,16 @@ public object AnalyticsSchema {
         listOf(
             AppStart.SPEC, AppUpdated.SPEC, MigrationDone.SPEC, BackendConnected.SPEC, UpdateOutcome.SPEC,
             CrashSeen.SPEC, FreezeSeen.SPEC, ErrorSeen.SPEC, DailyUse.SPEC, ServerKinds.SPEC, AgentKinds.SPEC,
+            ScreenSmoothness.SPEC, AgentEventCost.SPEC, ListRebuilds.SPEC, WorkStuck.SPEC, ContextSizeMismatch.SPEC,
             ScreenOpened.SPEC, FeatureUsed.SPEC, FlowStepped.SPEC, ActionTimed.SPEC, SettingChanged.SPEC,
         )
+
+    /**
+     * The BASIC events our own server (Umami) receives, for every person and with no switch (owner, 2026-12-09):
+     * the always-on signals of BasicSignals.kt. The body guard lets no other BASIC event through.
+     */
+    public val ownServer: List<EventSpec> =
+        listOf(ScreenSmoothness.SPEC, AgentEventCost.SPEC, ListRebuilds.SPEC, WorkStuck.SPEC, ContextSizeMismatch.SPEC)
 
     private val byName: Map<String, EventSpec> = events.associateBy { it.name }
 

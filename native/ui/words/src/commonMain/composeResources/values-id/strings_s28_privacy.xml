@@ -80,4 +80,7 @@
     <string name="collectOwnLookLead">Tampilan</string>
     <string name="collectOwnUseLead">Ringkasan penggunaan</string>
     <string name="collectOwnInstallLead">ID instalasi</string>
+    <string name="collectAlwaysLabel">Selalu dikirim, tanpa sakelar</string>
+    <string name="collectSignalsLead">Patah-patah dan pekerjaan macet</string>
+    <string name="collectSignals">Hanya ke server Umami kami sendiri, dalam rentang: kelancaran layar, waktu pembaruan agen, gambar ulang daftar, ukuran konteks yang salah, dan pekerjaan yang belum selesai setelah 2 atau 5 menit. Tanpa kata, nama, ID, atau model ponsel.</string>
 </resources>

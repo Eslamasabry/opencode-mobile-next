@@ -1,5 +1,9 @@
 package io.github.eslamasabry.oc.engine.analytics.health
 
+import io.github.eslamasabry.oc.engine.analytics.AnalyticsEvent
+import io.github.eslamasabry.oc.engine.analytics.StuckFor
+import io.github.eslamasabry.oc.engine.analytics.StuckWork
+import io.github.eslamasabry.oc.engine.analytics.WorkStuck
 import io.github.eslamasabry.oc.engine.analytics.product.ProductSetupStep
 
 /** A setup step's state, as the funnel needs it (the setup engine's own enum is mapped to this by the app). */
@@ -34,15 +38,22 @@ public interface SetupJourneyMemory {
  * and `setup_abandoned` / `setup_resumed` when the person leaves an unfinished setup for [ABANDON_AFTER_MS] or more
  * (backgrounded and not running, or the app closed) and comes back. Nothing here carries text.
  */
+// One funnel for the whole setup job (start, end, away, stuck): its steps share the step table and the saved state.
+@Suppress("TooManyFunctions")
 public class SetupJourney(
     private val now: () -> Long,
     private val memory: SetupJourneyMemory,
     private val flow: HealthFlow = HealthFlow(),
+    /** The always-on list (no switch): a setup step still running at 2 and at 5 minutes ([checkStuck]). */
+    private val signals: (AnalyticsEvent) -> Unit = AppTelemetry::basic,
     private val freeGigabytes: () -> Double? = { null },
 ) {
     private var job: String? = null
     private val seen = HashMap<String, SetupStepState>()
     private val started = HashMap<String, Long>()
+
+    /** Per running step, how many `work_stuck` steps it has been counted for (each once). */
+    private val stuckCounted = HashMap<String, Int>()
     private var saved: SetupJourneySaved? = memory.load()
     private var jobState: SetupJobState = SetupJobState.Idle
     private var awayAt: Long? = null
@@ -121,6 +132,7 @@ public class SetupJourney(
     private fun stepStarted(step: SetupStepView, at: Long, firstSetup: Boolean) {
         val word = ProductSetupStep.of(step.id).wire
         started[step.id] = at
+        stuckCounted.remove(step.id)
         var attempt = 1
         update(at) { s ->
             attempt = (s.attempts[word] ?: 0) + 1
@@ -170,6 +182,18 @@ public class SetupJourney(
                 linux, ok = false, elapsedMs = at - began, attempt = attempt, failKind = failKind,
                 freeGigabytes = freeGigabytes(),
             )
+        }
+    }
+
+    /** On the journey tick: a step still running 2 and 5 minutes after it started sends `work_stuck` once each. */
+    public fun checkStuck() {
+        val at = now()
+        stuckCounted.keys.retainAll(started.keys)
+        for ((id, began) in started) {
+            val counted = stuckCounted[id] ?: 0
+            val reached = StuckFor.reached(at - began, counted)
+            stuckCounted[id] = counted + reached.size
+            reached.forEach { signals(WorkStuck(StuckWork.SetupStep, it)) }
         }
     }
 

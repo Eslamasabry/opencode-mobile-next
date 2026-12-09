@@ -55,6 +55,8 @@ class AnalyticsSchemaTest {
             setOf(
                 "app_start", "app_updated", "migration_done", "backend_connected", "update_result", "crash_seen",
                 "freeze_seen", "error_seen", "daily_use", "server_kinds", "agent_kinds",
+                // Owner 2026-12-09: the always-on signals for stutter, stuck work and wrong sizes.
+                "screen_smoothness", "agent_event_cost", "list_rebuilds", "work_stuck", "context_size_mismatch",
             ),
             basic,
         )

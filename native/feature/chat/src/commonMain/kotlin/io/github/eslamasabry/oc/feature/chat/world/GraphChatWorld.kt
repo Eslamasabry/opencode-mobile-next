@@ -39,6 +39,7 @@ import io.github.eslamasabry.oc.core.model.Session
 import io.github.eslamasabry.oc.core.model.SessionStatus
 import io.github.eslamasabry.oc.core.model.StreamStatus
 import io.github.eslamasabry.oc.engine.analytics.health.AppTelemetry
+import kotlin.time.TimeSource
 import io.github.eslamasabry.oc.engine.analytics.product.ProductFeature
 import io.github.eslamasabry.oc.engine.composer.drafts.ConversationDrafts
 import io.github.eslamasabry.oc.engine.composer.drafts.DraftSession
@@ -1403,6 +1404,9 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                             handle.loadHistory(history.map(bridge::message), handle.historyVersion())
                             feedKeeper.history(history, feedKeeper.historyVersion(), newest = true)
                         }
+                        // Always-on `agent_event_cost`: the main-thread time this event's own work takes, from the
+                        // feed to the transcript (a duration range only; nothing about the event is kept).
+                        val eventWork = TimeSource.Monotonic.markNow()
                         feedKeeper.event(event, envelope.receivedAtMs)
                         // Voice watches final identities and lifecycle events; volatile token
                         // deltas need no second snapshot.
@@ -1422,6 +1426,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                             if (at != null) mutableLastEventAtMs.value = at
                         }
                         bridged?.let(handle::submit)
+                        AppTelemetry.visits.agentEvent(eventWork.elapsedNow().inWholeMicroseconds)
                         if (event is CoreEvent.RunEnded && event.sessionId == sid) {
                             // A turn may have made or removed files: the root listing is read again when next needed.
                             rootListing = null

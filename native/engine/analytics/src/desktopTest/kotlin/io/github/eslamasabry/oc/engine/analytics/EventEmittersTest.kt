@@ -91,4 +91,30 @@ class EventEmittersTest {
         assertTrue(notEmitted.size <= 1, "an event lost its caller: give it one instead of listing it")
         for (why in notEmitted.values) assertTrue(why.isNotBlank())
     }
+
+    /** The production call chain of each always-on signal (B-ANLY-016), from the fact to our own server. */
+    private val alwaysChains: Map<String, List<String>> =
+        mapOf(
+            "screen_smoothness" to
+                listOf("AppTelemetry.visits.frames(", "AppTelemetry.visits.enter(", "AppTelemetry.visits.end()"),
+            "agent_event_cost" to listOf("AppTelemetry.visits.agentEvent("),
+            "list_rebuilds" to listOf("AppTelemetry.visits.listBuilt(SignalList.Home"),
+            "work_stuck" to
+                listOf(
+                    "AppTelemetry.stuck.start(StuckWork.Connection)", "AppTelemetry.stuck.check()",
+                    "setupOrNull?.checkStuck()", "chat.checkStalls()",
+                ),
+            "context_size_mismatch" to listOf("AppTelemetry.visits.contextSizes("),
+        )
+
+    @Test
+    fun `B-ANLY-016 every always-on signal has a production caller and the app builds its sender`() {
+        val text = productionText()
+        assertEquals(AnalyticsSchema.ownServer.map { it.name }.toSet(), alwaysChains.keys)
+        val missing = alwaysChains.flatMap { (event, calls) -> calls.filter { it !in text }.map { "$event: $it" } }
+        assertEquals(emptyList(), missing, "a call that carries an always-on signal is gone")
+        for (wiring in listOf("list = UmamiList.Basic", "basic = BasicSignalSink")) {
+            assertTrue(wiring in text, "the app builds the always-on sender: $wiring")
+        }
+    }
 }
