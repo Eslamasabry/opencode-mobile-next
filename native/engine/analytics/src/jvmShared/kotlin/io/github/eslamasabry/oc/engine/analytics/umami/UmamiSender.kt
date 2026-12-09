@@ -292,7 +292,11 @@ public class UmamiSender(
             if (version == null || number == null) {
                 null
             } else {
-                runCatching { UmamiBuild(version, number, p.tag) }.getOrNull()
+                try {
+                    UmamiBuild(version, number, p.tag)
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
             }
         return if (name == null || oldBuild == null) {
             null
