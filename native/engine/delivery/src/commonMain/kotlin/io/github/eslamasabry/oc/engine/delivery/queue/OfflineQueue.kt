@@ -14,6 +14,7 @@ import io.github.eslamasabry.oc.core.common.ok
 import io.github.eslamasabry.oc.core.model.ModelSelection
 import io.github.eslamasabry.oc.core.model.OutgoingPrompt
 import io.github.eslamasabry.oc.core.model.PromptAdmission
+import io.github.eslamasabry.oc.engine.delivery.PromptDelivery
 import io.github.eslamasabry.oc.engine.delivery.port.AutomationPolicy
 import io.github.eslamasabry.oc.engine.delivery.port.DeliveryConnection
 import io.github.eslamasabry.oc.engine.delivery.port.SendLink
@@ -41,6 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Symbolic reasons stored in an entry's `error` (never server prose, never exception text;
@@ -822,9 +824,12 @@ public class OfflineQueue(
         val link = pass.link
         val explicit = entry.id in explicitResends
         val allowed = { mayFlush(link, pass.origin, explicit) }
+        // Issue 174: a transport that never comes back ends this server's pass, so it never holds another server's
+        // waiting prompts (one flush runs at a time); nothing was marked or sent yet.
         val ready =
             allowed() &&
-                link.awaitActionTransport().let { transport ->
+                (withTimeoutOrNull(PromptDelivery.TRANSPORT_WAIT) { link.awaitActionTransport() }
+                    ?: Failure.TimedOut().failed()).let { transport ->
                     changes.withLock {}
                     allowed() && transport !is Outcome.Failed && link.connected
                 }
@@ -957,7 +962,7 @@ public class OfflineQueue(
             if (receiptsSupported(link)) {
                 dispatchWithReceipt(link, entry, prompt, allowed)
             } else {
-                when (val r = link.prompt(session, prompt) { allowed() }) {
+                when (val r = boundedPrompt(link, session, prompt, allowed)) {
                     is Outcome.Ok ->
                         if (r.value is PromptAdmission.Confirmed) DispatchResult.Accepted
                         else DispatchResult.Unknown(null)
@@ -992,6 +997,19 @@ public class OfflineQueue(
         return step
     }
 
+    /**
+     * Issue 174: a queued prompt's answer is waited for [PromptDelivery.PROMPT_WAIT] at most. A send past it may have
+     * arrived: it keeps its marker for review (never resent on its own) and stops showing as sending.
+     */
+    private suspend fun boundedPrompt(
+        link: SendLink,
+        session: SessionId,
+        prompt: OutgoingPrompt,
+        beforeSend: () -> Boolean,
+    ): Outcome<PromptAdmission> =
+        withTimeoutOrNull(PromptDelivery.PROMPT_WAIT) { link.prompt(session, prompt, beforeSend) }
+            ?: Failure.TimedOut().failed()
+
     private sealed interface DispatchResult {
         data object Accepted : DispatchResult
 
@@ -1023,10 +1041,7 @@ public class OfflineQueue(
             CommandReceiptController(journal).send(receipt) { receiptId ->
                 if (!allowed()) return@send DispatchProof.Uncertain
                 val r =
-                    link.prompt(
-                        entry.sessionId,
-                        prompt.copy(clientMessageId = MessageId(receiptId)),
-                    ) {
+                    boundedPrompt(link, entry.sessionId, prompt.copy(clientMessageId = MessageId(receiptId))) {
                         allowed() && journal.isOpen // profile deletion fences the actual send
                     }
                 when {
