@@ -167,6 +167,12 @@ public sealed interface SetupError {
     /** `phoneSetupErrorNodeCannotRun`: Node.js crashed in every safe mode; the page offers a computer (#117). */
     public data object NodeCannotRun : SetupError
 
+    /**
+     * `phoneSetupErrorLinuxNotRoot`: the setup shell in built-in Linux was not root in either proot mode, so setup
+     * stopped before installing packages (#164).
+     */
+    public data object LinuxNotRoot : SetupError
+
     /** `phoneSetupErrorInterrupted`. */
     public data object Interrupted : SetupError
 

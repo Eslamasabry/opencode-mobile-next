@@ -1161,6 +1161,7 @@ class BuiltinLinux(private val context: Context) {
         recoverColdComponentUpdates()
         // After the recovery above, which may rewrite the guest's files.
         AndroidGroupNames.apply(rootfs)
+        GuestSystemGroups.apply(rootfs)
         projectStorage.prepare()
         // New Git objects as plain files, never link2symlink links (see
         // BuiltinGitConfig). Best effort: a failure never blocks a launch.
@@ -2981,8 +2982,7 @@ class BuiltinLinux(private val context: Context) {
                 reader.join(PROOT_PROBE_STOP_GRACE_MS)
                 val text = synchronized(output) { output.toString() }
                 val code = process.exitValue()
-                if (LinuxProotProbe.matchedOutput(code, text)) LinuxProotProbe.Attempt.Answered
-                else LinuxProotProbe.Attempt.Exited(code)
+                LinuxProotProbe.attemptOf(code, text)
             } else {
                 stopProbeProcess(process, pid, identity, killPid)
                 reader.join(PROOT_PROBE_STOP_GRACE_MS)

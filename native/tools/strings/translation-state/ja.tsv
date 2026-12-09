@@ -9115,6 +9115,7 @@ phoneSetupErrorCannotStart	5040a9f8e1
 phoneSetupErrorChecksum	d74b5d31d4
 phoneSetupErrorInstall	b725577f86
 phoneSetupErrorInterrupted	fa07da3f51
+phoneSetupErrorLinuxNotRoot	9180c3e90f
 phoneSetupErrorNoInternet	5c5bfdcef5
 phoneSetupErrorNoSpace	43cf92086a
 phoneSetupErrorNodeCannotRun	432b7dd3d9
