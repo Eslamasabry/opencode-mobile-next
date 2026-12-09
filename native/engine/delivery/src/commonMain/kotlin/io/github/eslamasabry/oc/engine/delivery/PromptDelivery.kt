@@ -599,8 +599,19 @@ public class PromptDelivery(
         // send that may have arrived unconfirmed is recorded, after the fact, so Check again can
         // look it up; a confirmed or never-sent one leaves no entry. (Queued sends still claim
         // their receipt before dispatch, in OfflineQueue.)
+        // Issue 174: an answer that never comes is waited for [PROMPT_WAIT] at most; then the send stops being waited
+        // for (unconfirmed, it may have arrived) while the request itself runs on and its late answer still counts.
+        val bound = scope.launch(queue.lane) {
+            delay(PROMPT_WAIT)
+            stopWaitingOnWire(bubble.localId, Failure.TimedOut())
+        }
         val r =
-            link.prompt(ref.sessionId, prompt) { wire(fence() && journal?.isOpen != false) }
+            try {
+                link.prompt(ref.sessionId, prompt) { wire(fence() && journal?.isOpen != false) }
+            } finally {
+                bound.cancel()
+            }
+        val late = stoppedWaiting.remove(bubble.localId)
         accepted = confirms(r, clientId?.raw)
         // B-190 stage 1: one send_result per send, decided here by the server's acceptance alone (never by a reply).
         AppJourneys.sendSettled(ref.sessionId.raw, accepted, (r as? Outcome.Failed)?.failure)
@@ -637,7 +648,8 @@ public class PromptDelivery(
             mutablePending.value
                 .firstOrNull { it.localId == bubble.localId }
                 ?.let { update(it.copy(phase = SendPhase.Accepted)) }
-            setLocalTurn(
+            // A late accept after Cancel or the bound: the marker went above, no bubble or local turn comes back.
+            if (!late) setLocalTurn(
                 ref,
                 LocalTurn(
                     bubble.createdAtMs,
@@ -670,7 +682,8 @@ public class PromptDelivery(
                 val where = if (refused) "the server refused it" else "it failed before the wire"
                 log.w { "prompt not sent: $where ($kind)" }
             }
-            failed(bubble, request, putBack, reason, left)
+            // No longer waited for: it already said Unconfirmed once; only its marker is settled now.
+            failed(bubble, request, putBack, reason, left, announce = !late)
         }
     }
 
@@ -715,10 +728,12 @@ public class PromptDelivery(
         putBack: Boolean,
         failure: Failure?,
         left: Boolean,
+        announce: Boolean = true,
     ) {
         val ref = bubble.ref
         removeBubble(bubble.localId)
-        clearLocalTurn(ref)
+        // A send no longer waited for already ended its local turn; a newer send's must stay.
+        if (announce) clearLocalTurn(ref)
         jobs -= bubble.localId
         stopAfterDispatch -= bubble.localId
         if (left) {
@@ -731,14 +746,14 @@ public class PromptDelivery(
                     error = failure?.let(QueueErrors::of) ?: QueueErrors.UNCONFIRMED,
                 )
             }
-            emit { SendOutcome.Unconfirmed(it, ref, bubble.reviewId, failure, bubble.localId) }
+            if (announce) emit { SendOutcome.Unconfirmed(it, ref, bubble.reviewId, failure, bubble.localId) }
         } else {
             bubble.reviewId?.let {
                 queue.finishOnline(it, dispatched = false, accepted = false, error = null)
             }
             forgetResolvedReviews()
             val reason = failure ?: Failure.Unknown()
-            if (putBack)
+            if (putBack && announce)
                 emit {
                     SendOutcome.PutBack(
                         it,
@@ -852,33 +867,74 @@ public class PromptDelivery(
                     .map { it.localId }
             waiting
         }
-        for (bubble in calledOff) {
-            jobs.remove(bubble.localId)?.cancel()
-            bubble.reviewId?.let {
-                queue.finishOnline(it, dispatched = false, accepted = false, error = null)
-            }
-            forgetResolvedReviews()
-            if (bubble.restoreDraftOnCancel)
-                emit {
-                    SendOutcome.PutBack(
-                        it,
-                        ref,
-                        bubble.text,
-                        bubble.attachments,
-                        Failure.Refused(RefusalReason.StaleScope),
-                        localId = bubble.localId,
-                    )
-                }
-        }
+        for (bubble in calledOff) callOff(bubble)
         return stopNow(ref).map { StopAnswer.Asked }
     }
 
+    /** A waiting send whose bubble went: nothing left the phone, so its marker goes and its words come back. */
+    private suspend fun callOff(bubble: PendingSend) {
+        jobs.remove(bubble.localId)?.cancel()
+        bubble.reviewId?.let {
+            queue.finishOnline(it, dispatched = false, accepted = false, error = null)
+        }
+        forgetResolvedReviews()
+        if (bubble.restoreDraftOnCancel)
+            emit {
+                SendOutcome.PutBack(
+                    it,
+                    bubble.ref,
+                    bubble.text,
+                    bubble.attachments,
+                    Failure.Refused(RefusalReason.StaleScope),
+                    localId = bubble.localId,
+                )
+            }
+    }
+
     /**
-     * The person's Cancel on one bubble. Waiting: called off as Stop calls it off (marker removed, words put back).
-     * On the wire: never unsent and never cancelled; it stops being waited for and ends Unconfirmed.
+     * The person's Cancel on one bubble, also inside the guard that ignores Stop right after a send. Waiting: called
+     * off as Stop calls it off (marker removed, words put back). On the wire: never unsent and never cancelled; it
+     * stops being waited for and ends Unconfirmed, and its late answer settles the marker. The turn is not stopped.
      */
     public suspend fun cancelSend(id: LocalSendId): Outcome<CancelResult> =
-        Failure.Unavailable(FeatureId("cancelSend ${id.raw.length}")).failed()
+        withContext(queue.lane) { cancelOnLane(id) }
+
+    private suspend fun cancelOnLane(id: LocalSendId): Outcome<CancelResult> {
+        val waiting = wire.withLock {
+            val bubble = mutablePending.value.firstOrNull { it.localId == id } ?: return@withLock null
+            when (bubble.phase) {
+                SendPhase.Waiting -> bubble.also { removeBubble(id) }
+                SendPhase.OnWire -> {
+                    stopWaiting(bubble)
+                    return CancelResult.StoppedWaiting.ok()
+                }
+                SendPhase.Accepted -> null
+            }
+        } ?: return CancelResult.NotFound.ok()
+        callOff(waiting)
+        endLocalTurnIfIdle(waiting.ref)
+        return CancelResult.CalledOff.ok()
+    }
+
+    /** [PROMPT_WAIT] spent: the send on the wire, if it still is, stops being waited for. */
+    private suspend fun stopWaitingOnWire(id: LocalSendId, reason: Failure) {
+        wire.withLock {
+            mutablePending.value.firstOrNull { it.localId == id && it.phase == SendPhase.OnWire }
+                ?.let { stopWaiting(it, reason) }
+        }
+    }
+
+    /** Held under [wire]: the bubble goes and says Unconfirmed once; the request runs on (never cancelled). */
+    private fun stopWaiting(bubble: PendingSend, reason: Failure? = null) {
+        stoppedWaiting += bubble.localId
+        removeBubble(bubble.localId)
+        endLocalTurnIfIdle(bubble.ref)
+        emit { SendOutcome.Unconfirmed(it, bubble.ref, bubble.reviewId, reason, bubble.localId) }
+    }
+
+    private fun endLocalTurnIfIdle(ref: ConversationRef) {
+        if (mutablePending.value.none { it.ref == ref && it.phase != SendPhase.Accepted }) clearLocalTurn(ref)
+    }
 
     private suspend fun stopNow(ref: ConversationRef): Outcome<Unit> {
         clearLocalTurn(ref)
