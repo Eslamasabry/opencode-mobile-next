@@ -403,6 +403,22 @@ class KnownFailuresCeiling(unittest.TestCase):
         return sorted(out)
 
     @staticmethod
+    def pattern_lines(heads):
+        """The heads that are not one exact test (owner 2026-12-10): a head without ' :: ' or ' > ' (a whole class),
+        a class part (before the first ' > ') holding * ? [ or ], a test part that is empty or holds * or ?, and a
+        head listed more than once (returned once). Brackets in a test name ("[desktop]") are allowed."""
+        out, seen = set(), set()
+        for head in heads:
+            cls, sep, test = head.partition(' > ')
+            whole_class = ' :: ' not in head or not sep
+            wild_class = any(c in cls for c in '*?[]')
+            wild_test = not test.strip() or any(c in test for c in '*?')
+            if whole_class or wild_class or wild_test or head in seen:
+                out.add(head)
+            seen.add(head)
+        return sorted(out)
+
+    @staticmethod
     def entries():
         out = []
         for line in open(os.path.join(HERE, 'known_failures.txt')):
@@ -416,6 +432,19 @@ class KnownFailuresCeiling(unittest.TestCase):
         added = self.violations([h for h, _ in self.entries()], self.CEILING, self.BASE_CLASSES, self.EXACT_CEILING)
         self.assertEqual(added, [], 'known_failures.txt may only shrink: fix the failing test instead of listing it. New or '
                                     'changed lines: ' + '; '.join(added))
+
+    def test_B_CI_347_no_line_is_a_pattern_or_a_whole_class(self):
+        bad = self.pattern_lines([h for h, _ in self.entries()])
+        self.assertEqual(bad, [], 'known_failures.txt names exact tests only (owner 2026-12-10): one '
+                                  '"<module> :: <Class> > <test>" per line, no wildcard, no whole class. Refused: '
+                                  + '; '.join(bad))
+
+    def test_B_CI_348_a_wildcard_a_whole_class_or_a_twice_listed_line_is_refused(self):
+        refused = ['* :: *.rb.*GateTest', 'ui/kit :: a.b.KitIconGateTest', 'ui/kit :: a.b.*GateTest > x',
+                   'ui/kit :: a.b.C? > x', 'ui/kit :: a.b.C > x*', 'ui/kit :: a.b.C > x?',
+                   'ui/kit :: a.b.D > y', 'ui/kit :: a.b.D > y']
+        accepted = ['ui/kit :: a.b.C > kit_icon_default[desktop]', 'feature/chats :: a.b.E > chats loaded']
+        self.assertEqual(self.pattern_lines(refused + accepted), sorted(set(refused)))
 
     def test_the_ceiling_follows_every_deletion(self):
         gone = sorted((self.CEILING | self.EXACT_CEILING) - {h for h, _ in self.entries()})
