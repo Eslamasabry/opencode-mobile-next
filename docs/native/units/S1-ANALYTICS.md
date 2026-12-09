@@ -97,6 +97,8 @@ owner should add them (see the requests below).
 | B-ANLY-013 | `track` never throws or blocks; an overfull inbox drops | `AnalyticsEngineTest` |
 | B-ANLY-014 | Queue, consent and install id survive restart, session does not; corrupt or tampered store sends nothing; delete everything | `AnalyticsEngineTest` (3) |
 | B-ANLY-015 | Errors as categories, never text; bucket edges | `AnalyticsEngineTest`, `AnalyticsSchemaTest` |
+| B-ANLY-016 | Always-on signals (owner 2026-12-09): slow frames per screen visit, main-thread time per agent event, list rebuilds per change, a send, connection, setup step or reply turn unsettled at 2 and 5 minutes, and a shown context size that differs from the reported one each produce one BASIC event with no switch on; each has a production caller | `BasicSignalsProducedTest`, `EventEmittersTest` |
+| B-ANLY-017 | Every always-on key passes our own server's body guard with listed words or ranges only; install id, phone model, envelope facts and anything never collected are dropped; What we collect, PRIVACY.md and the in-app policy in every offered language name each event and field | `AlwaysSignalsPrivacyTest` (`:feature:settings`) |
 
 (B-ANLY-005 was folded into B-SEC-191.)
 
