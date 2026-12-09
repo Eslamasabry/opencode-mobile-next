@@ -89,6 +89,7 @@ import io.github.eslamasabry.oc.feature.chat.starprompt.ReplyAskUse
 import io.github.eslamasabry.oc.ui.kit.modal.KitConfirm
 import io.github.eslamasabry.oc.ui.kit.modal.KitConfirmKind
 import io.github.eslamasabry.oc.ui.kit.modal.KitConfirmSpec
+import io.github.eslamasabry.oc.ui.kit.icon.KitIcons
 import io.github.eslamasabry.oc.ui.kit.modal.KitMenu
 import io.github.eslamasabry.oc.ui.kit.modal.KitMenuDismissal
 import io.github.eslamasabry.oc.ui.kit.modal.KitMenuGroup
@@ -200,6 +201,8 @@ import io.github.eslamasabry.oc.ui.words.res.liveFailedStillWorking
 import io.github.eslamasabry.oc.ui.words.res.liveFailedStopped
 import io.github.eslamasabry.oc.ui.words.res.kitQueuedUncertain
 import io.github.eslamasabry.oc.ui.words.res.nativePendingReview
+import io.github.eslamasabry.oc.ui.words.res.nativeSendCancel
+import io.github.eslamasabry.oc.ui.words.res.nativeSendStoppedWaiting
 import io.github.eslamasabry.oc.ui.words.res.queuedKeepForReview
 import io.github.eslamasabry.oc.ui.words.res.queuedResendConfirm
 import io.github.eslamasabry.oc.ui.words.res.queuedResendMessage
@@ -514,6 +517,8 @@ internal fun ChatTranscriptList(
     onSendAgain: (() -> Unit)? = null,
     receiptChecks: ImmutableMap<Long, ReceiptCheckUi> = persistentMapOf(),
     onCheckReceipt: ((Long) -> Unit)? = null,
+    /** Cancel on a bubble still sending (its menu opens on a tap); null offers none. */
+    onCancelSend: ((Long) -> Unit)? = null,
     /** Set up at first use: opens the set-up of the agent (by id) a failed send needs; null hides it. */
     onSetUpAgent: ((String) -> Unit)? = null,
     /** Opens an agent's sign-in (by provider id); null where the app has no sign-in for this conversation's agent. */
@@ -864,6 +869,7 @@ internal fun ChatTranscriptList(
                     p,
                     listWords,
                     onRetry = { onRetrySend(p.localId) },
+                    onCancel = onCancelSend?.let { cancel -> { cancel(p.localId) } },
                     check = receiptChecks[p.localId],
                     onCheck =
                         if (p.canCheckReceipt) onCheckReceipt?.let { check -> { check(p.localId) } }
@@ -1209,6 +1215,7 @@ private fun PendingBubble(
     p: PendingSend,
     words: ChatListWords,
     onRetry: () -> Unit,
+    onCancel: (() -> Unit)? = null,
     check: ReceiptCheckUi? = null,
     onCheck: (() -> Unit)? = null,
     onReview: (() -> Unit)? = null,
@@ -1221,12 +1228,16 @@ private fun PendingBubble(
             rememberKitSentFiles(
                 remember(p.files) { p.files.map { KitSentFile(it.name, it.mime, it.url) } }
             )
-        KitPromptBubble(
-            p.text,
-            Modifier.kitPromptLift(p.localId, p.text),
-            photos = sent.photos,
-            attachments = sent.attachments,
-        )
+        val bubble: @Composable () -> Unit = {
+            KitPromptBubble(
+                p.text,
+                Modifier.kitPromptLift(p.localId, p.text),
+                photos = sent.photos,
+                attachments = sent.attachments,
+            )
+        }
+        val cancel = onCancel?.takeIf { p.state == PendingState.Sending }
+        if (cancel != null) PendingCancelMenu(p, words.messageActions, cancel, bubble) else bubble()
         val setUp = p.setUp?.takeIf { onSetUp != null && p.state != PendingState.Sending }
         val signInNeed = p.signIn?.takeIf { p.state != PendingState.Sending && words.signInAgainAction.isNotEmpty() }
         // Set up at first use: the agent was never set up, so the one way on is its set-up (the words stay above).
@@ -1265,6 +1276,7 @@ private fun PendingBubble(
                     onCheck,
                     onReview = onReview?.takeIf { p.reviewable },
                     onSendAgain = onRetry.takeIf { !p.reviewable },
+                    stoppedWaiting = p.stoppedWaiting,
                 )
             PendingState.Failed -> {
                 val failure = p.failure
@@ -1283,6 +1295,38 @@ private fun PendingBubble(
             }
         }
     }
+}
+
+/**
+ * A bubble still sending: a tap opens its menu (the same kit parts as a sent message's), whose one item calls the
+ * send off. A send already on its way cannot be unsent; Cancel then stops waiting for it and the bubble says so.
+ */
+@Composable
+private fun PendingCancelMenu(
+    p: PendingSend,
+    label: String,
+    onCancel: () -> Unit,
+    bubble: @Composable () -> Unit,
+) {
+    var open by remember(p.localId) { mutableStateOf(false) }
+    KitMessageActions(label = label, onOpen = { open = true }, words = p.text) { bubble() }
+    KitMenu(
+        expanded = open,
+        items =
+            listOf(
+                KitMenuItem(
+                    label = stringResource(Res.string.nativeSendCancel),
+                    icon = KitIcons.close,
+                    onSelect = {
+                        open = false
+                        onCancel()
+                    },
+                )
+            ),
+        onDismissRequest = { open = false },
+        title = label,
+        modifier = Modifier.testTag("chat-pending-menu-${p.localId}"),
+    ) {}
 }
 
 /** A failed send's one way on, its label and its test handle. */
@@ -1313,6 +1357,8 @@ private fun ReceiptCheckLine(
     onCheck: (() -> Unit)?,
     onReview: (() -> Unit)? = null,
     onSendAgain: (() -> Unit)? = null,
+    /** The person's Cancel came after the request left: say so, and that it may still arrive. */
+    stoppedWaiting: Boolean = false,
 ) {
     val checking = check?.checking == true
     val words =
@@ -1322,6 +1368,7 @@ private fun ReceiptCheckLine(
                 stringResource(Res.string.queuedReceiptStorageProblem)
             check?.result == ReceiptCheckResult.StillUnknown ->
                 stringResource(Res.string.queuedReceiptStillUncertain)
+            stoppedWaiting -> stringResource(Res.string.nativeSendStoppedWaiting)
             else -> stringResource(Res.string.kitQueuedUncertain)
         }
     // One notice under the bubble, with Check again as its real action (owner 2026-11-06: the same problem was
