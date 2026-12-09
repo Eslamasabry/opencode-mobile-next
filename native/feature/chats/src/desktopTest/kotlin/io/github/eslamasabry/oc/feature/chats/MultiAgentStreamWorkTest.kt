@@ -59,6 +59,7 @@ import io.github.eslamasabry.oc.ui.routes.AppNavigator
 import io.github.eslamasabry.oc.ui.routes.AppRoute
 import io.github.eslamasabry.oc.ui.routes.ChatsRoute
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
+import java.io.File
 import java.util.Locale
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -105,20 +106,27 @@ class MultiAgentStreamWorkTest {
     @Test
     fun `B-CHAT-180 the home builds its list once per feed change while four agents stream`() {
         val w = work
-        assertTrue(w.builds <= w.feedChanges + 3, "the home built its list more than once per feed change: ${w.line}")
+        assertTrue(
+            w.builds <= w.feedChanges + 3,
+            "list built more than once per feed change (${w.first}): ${w.line}",
+        )
     }
 
     @Test
     fun `B-CHAT-180 a streamed word changes no home state and redraws nothing`() {
         val w = work
-        assertEquals(0, w.deltaStates, "home states changed by a streamed word: ${w.line}")
-        assertEquals(0, w.deltaFrameScopes, "scopes recomposed after rounds of streamed words only: ${w.line}")
+        assertEquals(0, w.deltaStates, "home states changed by a streamed word (${w.first}): ${w.line}")
+        assertEquals(
+            0,
+            w.deltaFrameScopes,
+            "scopes recomposed after rounds of streamed words only (${w.first}): ${w.line}",
+        )
     }
 
     @Test
     fun `B-CHAT-180 a streamed word does not change the edge light`() {
         val w = work
-        assertEquals(0, w.ringsChanges, "edge light changes on a streamed word: ${w.line}")
+        assertEquals(0, w.ringsChanges, "edge light changes on a streamed word (${w.first}): ${w.line}")
     }
 
     private class Work(
@@ -133,6 +141,10 @@ class MultiAgentStreamWorkTest {
         val listMs: Long,
         val dockMs: Long,
     ) {
+        /** What a failure names first: the door shows only the start of a failure's text. */
+        val first: String
+            get() = "listMs=$listMs dockMs=$dockMs builds=$builds feedChanges=$feedChanges"
+
         val line: String
             get() =
                 "MULTI_AGENT_WORK events=$events feedChanges=$feedChanges builds=$builds homeStates=$homeStates " +
@@ -371,6 +383,8 @@ class MultiAgentStreamWorkTest {
             }
             val result = result(counts, harness.feed.changes)
             println(result.line)
+            // The render pull brings build/renders back after a check run: the line can be read on a pass too.
+            File("build/renders/multi-agent-work.txt").apply { parentFile.mkdirs() }.writeText(result.line + "\n")
             return result
         }
 
