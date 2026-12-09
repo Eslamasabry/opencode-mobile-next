@@ -2,6 +2,8 @@ package io.github.eslamasabry.oc.feature.chats.presentation
 
 import kotlinx.collections.immutable.toImmutableMap
 import androidx.lifecycle.ViewModel
+import io.github.eslamasabry.oc.engine.analytics.SignalList
+import io.github.eslamasabry.oc.engine.analytics.health.AppTelemetry
 import androidx.lifecycle.viewModelScope
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -231,6 +233,8 @@ public class ChatsViewModel(
                                         .toImmutableList()
                             )
                     val ui = build(shown, brief, chosen)
+                    // Always-on `list_rebuilds`: how many builds one feed change caused (a count range only).
+                    AppTelemetry.visits.listBuilt(SignalList.Home, snapshot.revision)
                     val keys = (ui.rightNow + ui.recent + ui.brief?.rows.orEmpty()).mapTo(hashSetOf()) { it.key }
                     onShow.value = HomeRows.places(ui) to shown.items.filter { it.identity in keys }
                     ui

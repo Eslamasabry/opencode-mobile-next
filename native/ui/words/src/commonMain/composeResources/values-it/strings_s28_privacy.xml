@@ -80,4 +80,7 @@
     <string name="collectOwnLookLead">Aspetto</string>
     <string name="collectOwnUseLead">Riepilogo dell’uso</string>
     <string name="collectOwnInstallLead">ID di installazione</string>
+    <string name="collectAlwaysLabel">Sempre inviati, senza interruttore</string>
+    <string name="collectSignalsLead">Scatti e lavoro bloccato</string>
+    <string name="collectSignals">Per tutti, solo al nostro server Umami, come intervalli e parole fisse: quanto è stata fluida ogni visita a una schermata (la quota di fotogrammi lenti, e i fotogrammi bloccati), quanto tempo ha impiegato l’app per ogni aggiornamento da un agente, quante volte una modifica ha ridisegnato l’elenco delle conversazioni, un messaggio, una connessione, un passaggio di configurazione o una risposta non ancora finiti dopo 2 o 5 minuti, e se la dimensione del contesto mostrata è diversa da quella indicata dal server. Con essi partono solo la versione e la build dell’app, la versione principale di Android e telefono o tablet: mai le tue parole, nomi, indirizzi, un ID di installazione o il modello del telefono</string>
 </resources>

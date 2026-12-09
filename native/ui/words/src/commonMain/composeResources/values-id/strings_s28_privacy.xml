@@ -80,4 +80,7 @@
     <string name="collectOwnLookLead">Tampilan</string>
     <string name="collectOwnUseLead">Ringkasan penggunaan</string>
     <string name="collectOwnInstallLead">ID instalasi</string>
+    <string name="collectAlwaysLabel">Selalu dikirim, tanpa sakelar</string>
+    <string name="collectSignalsLead">Patah-patah dan pekerjaan macet</string>
+    <string name="collectSignals">Untuk semua orang, hanya ke server Umami kami sendiri, dalam rentang dan kata tetap: seberapa mulus setiap kunjungan layar (bagian frame yang lambat, dan frame yang membeku), berapa lama aplikasi memproses setiap pembaruan dari agen, berapa kali satu perubahan menggambar ulang daftar percakapan, pesan, koneksi, langkah penyiapan, atau balasan yang belum selesai setelah 2 atau 5 menit, dan apakah ukuran konteks yang ditampilkan berbeda dari yang dilaporkan server. Yang ikut hanya versi dan build aplikasi, versi utama Android, serta ponsel atau tablet: tidak pernah kata-kata Anda, nama, alamat, ID instalasi, atau model ponsel</string>
 </resources>

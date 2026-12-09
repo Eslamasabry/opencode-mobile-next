@@ -123,6 +123,12 @@ internal fun ColumnScope.WhatWeCollectBody(privacy: PrivacyUi, actions: Settings
             liveRegion = false,
         )
     }
+    // Owner 2026-12-09: the always-on signals come first; no switch governs them.
+    CollectSection(
+        label = stringResource(Res.string.collectAlwaysLabel),
+        items = HealthContract.items.getValue(CollectGroup.Always),
+        modifier = Modifier.testTag("collect-always"),
+    )
     KitGroupNote(stringResource(Res.string.collectRules))
     CollectSection(
         label = stringResource(Res.string.collectUsageLabel),
@@ -237,6 +243,7 @@ private val collectLeads: Map<CollectItem, StringResource> =
         CollectItem.OwnLook to Res.string.collectOwnLookLead,
         CollectItem.OwnUse to Res.string.collectOwnUseLead,
         CollectItem.OwnInstall to Res.string.collectOwnInstallLead,
+        CollectItem.Signals to Res.string.collectSignalsLead,
     )
 
 internal fun collectLead(item: CollectItem): StringResource = collectLeads.getValue(item)
@@ -273,4 +280,5 @@ internal fun collectWords(item: CollectItem): StringResource =
         CollectItem.OwnLook -> Res.string.collectOwnLook
         CollectItem.OwnUse -> Res.string.collectOwnUse
         CollectItem.OwnInstall -> Res.string.collectOwnInstall
+        CollectItem.Signals -> Res.string.collectSignals
     }

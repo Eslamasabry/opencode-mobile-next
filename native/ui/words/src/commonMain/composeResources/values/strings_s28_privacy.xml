@@ -47,6 +47,9 @@
     <string name="collectOwnUse">How long ago the app was installed, in four steps (install_age), which kinds of agent server are connected (agents: Codex, OpenCode or Paseo) and whether you are connected to this phone, a paired computer or a remote server (connection_kind). Never an address or a name</string>
     <string name="collectOwnInstall">A random install ID that the app makes itself (install_id). It is not Google’s ID and is not made from your phone, your account or any Android ID. The app makes it when you switch usage reports on, deletes it when you switch them off, and makes a new one if you switch them on again. It is used to count installs and to see whether the app keeps working for the same install over time</string>
     <string name="collectOwnTogether">Taken together, these can tell one phone’s reports from another’s. They never say who you are, and the app sends no name or account with them.</string>
+    <string name="collectAlwaysLabel">Always sent, with no switch</string>
+    <string name="collectSignalsLead">Stutter and stuck work</string>
+    <string name="collectSignals">For everyone, only to our own Umami server, as ranges and fixed words: how smooth each screen visit was (the share of slow frames, and frozen frames), how long the app took for each update from an agent, how many times one change redrew the conversation list, a message, connection, setup step or reply still not done after 2 or 5 minutes, and whether the context size shown differs from the one the server reports. Only the app version and build, the Android main version and phone or tablet go with them: never your words, names, addresses, an install ID or the phone model</string>
     <string name="collectConnectLead">Connections</string>
     <string name="collectDropLead">Dropped connections</string>
     <string name="collectSendLead">Sending messages</string>

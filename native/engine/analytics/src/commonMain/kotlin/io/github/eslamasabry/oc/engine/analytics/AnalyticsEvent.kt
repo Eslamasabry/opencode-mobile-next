@@ -1,5 +1,7 @@
 package io.github.eslamasabry.oc.engine.analytics
 
+import io.github.eslamasabry.oc.engine.analytics.product.ProductValue
+
 /** BASIC is always on (anonymous, minimal, disclosed). DETAILED is sent only after the person opts in. */
 public enum class AnalyticsTier { Basic, Detailed }
 
@@ -13,7 +15,7 @@ public sealed interface PropValue {
 
     public data class Choice(val value: Enum<*>) : PropValue {
         override val kind: PropKind get() = PropKind.Choice
-        override val wire: String get() = value.name
+        override val wire: String get() = wordOf(value)
     }
 
     public data class Flag(val value: Boolean) : PropValue {
@@ -41,7 +43,11 @@ public sealed interface PropValue {
 public enum class EventTrigger {
     AppStarted, FirstLaunchAfterUpdate, MigrationEnded, FirstConnectPerKindPerDay, UpdateAttemptEnded, CrashSeen,
     FreezeSeen, ErrorShown, OncePerDay, ScreenOpened, FeatureUsed, FlowStepped, ActionTimed, SettingChanged,
+    ScreenVisitEnded, WorkUnsettled, SizesDisagree,
 }
+
+/** A choice's wire word: the fixed word of a [ProductValue] (a range such as `1_to_5`), else the enum's name. */
+internal fun wordOf(value: Enum<*>): String = (value as? ProductValue)?.wire ?: value.name
 
 /** One property of an event: its wire key, its kind and every wire value it may take. */
 public class PropSpec internal constructor(
@@ -60,7 +66,7 @@ public class PropSpec internal constructor(
         private val VERSION_VALUE = Regex("^(0|[1-9][0-9]{0,9})$")
 
         fun <E : Enum<E>> choice(key: String, entries: List<E>): PropSpec =
-            PropSpec(key, PropKind.Choice, entries.map { it.name })
+            PropSpec(key, PropKind.Choice, entries.map { wordOf(it) })
 
         fun flag(key: String): PropSpec = PropSpec(key, PropKind.Flag, listOf("true", "false"))
 

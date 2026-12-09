@@ -16,6 +16,9 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import kotlinx.serialization.Serializable
 
+/** The two lists our own server receives: usage reports (only while the switch is on) and the always-on signals. */
+public enum class UmamiList { Usage, Basic }
+
 /** A prepared request can be cancelled before execute, including when consent is withdrawn. */
 public interface UmamiCall {
     public suspend fun execute(): Outcome<Set<Int>>
@@ -62,6 +65,8 @@ public class UmamiSender(
     private val executor: Executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "oc-usage").apply { isDaemon = true }
     },
+    /** Which list this sender carries: the usage reports (behind the switch) or the always-on signals. */
+    private val list: UmamiList = UmamiList.Usage,
 ) {
     init { require(maxBytes in 1..MAX_BYTES) }
 
@@ -102,6 +107,7 @@ public class UmamiSender(
     }
 
     public fun event(name: String, props: Map<String, String>) {
+        if (list == UmamiList.Basic) return signal(name, props)
         synchronized(lock) {
             if (!enabled) return
             val at = now()
@@ -116,6 +122,18 @@ public class UmamiSender(
                     append(umamiEvent("app_open", mapOf("kind" to "cold"), page, source, at)!!, at)
                 }
             }
+            append(mapped, at)
+            dirty = true
+            schedule()
+        }
+    }
+
+    /** The always-on list: listed signals only, no session opening, no page, no envelope facts ([umamiBasicEvent]). */
+    private fun signal(name: String, props: Map<String, String>) {
+        synchronized(lock) {
+            if (!enabled) return
+            val at = now()
+            val mapped = umamiBasicEvent(name, props, UmamiSource(website, build, device()), at) ?: return
             append(mapped, at)
             dirty = true
             schedule()
@@ -232,6 +250,11 @@ public class UmamiSender(
         val restored = ArrayList<StoredEvent>()
         for ((index, item) in old.events.takeLast(MAX_EVENTS).withIndex()) {
             val p = item.event.payload
+            if (list == UmamiList.Basic) {
+                // A stored signal is rebuilt from its own words only: anything else in the file is left behind.
+                restoredSignal(p, item.atMs)?.let { restored += StoredEvent(-(index.toLong() + 1), item.atMs, it) }
+                continue
+            }
             val knownPage = umamiPages.values.firstOrNull { it.url == p.url } ?: continue
             val oldBuild = try {
                 UmamiBuild(p.data["version"] ?: continue, p.data["build"] ?: continue, p.tag)
@@ -255,6 +278,24 @@ public class UmamiSender(
             failures = old.failures.coerceIn(0, MAX_FAILURES)
             retryAtMs = old.retryAtMs.coerceAtMost(now() + MAX_BACKOFF_MS)
             dirty = true
+        }
+    }
+
+    private fun restoredSignal(p: UmamiPayload, atMs: Long): UmamiEvent? {
+        val name = p.name
+        val version = p.data["version"]
+        val number = p.data["build"]
+        // A stored build that is no longer a valid build is dropped, never repaired.
+        val oldBuild =
+            if (version == null || number == null) {
+                null
+            } else {
+                runCatching { UmamiBuild(version, number, p.tag) }.getOrNull()
+            }
+        return if (name == null || oldBuild == null) {
+            null
+        } else {
+            umamiBasicEvent(name, p.data - umamiBasicEnvelope, UmamiSource(website, oldBuild, device()), atMs)
         }
     }
 

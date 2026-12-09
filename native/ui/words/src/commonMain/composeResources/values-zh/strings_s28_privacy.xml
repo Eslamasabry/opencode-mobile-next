@@ -80,4 +80,7 @@
     <string name="collectOwnLookLead">外观设置</string>
     <string name="collectOwnUseLead">使用概况</string>
     <string name="collectOwnInstallLead">安装标识</string>
+    <string name="collectAlwaysLabel">始终发送，无开关</string>
+    <string name="collectSignalsLead">卡顿与卡住的工作</string>
+    <string name="collectSignals">对所有人，只发送到我们自己的 Umami 服务器，以范围和固定词语表示：每次访问屏幕有多流畅（慢帧所占比例和冻结的帧）、应用处理来自智能体的每次更新用了多久、一次变化让对话列表重绘了几次、2 或 5 分钟后仍未完成的消息、连接、设置步骤或回复，以及显示的上下文大小是否与服务器报告的不同。随之发送的只有应用版本和构建、Android 主版本以及手机或平板：绝不发送你的文字、名称、地址、安装 ID 或手机型号</string>
 </resources>
