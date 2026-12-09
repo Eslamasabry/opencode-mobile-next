@@ -179,6 +179,8 @@ private fun AlwaysSection() {
         label = stringResource(Res.string.collectAlwaysLabel),
         items = HealthContract.items.getValue(CollectGroup.Always),
         modifier = Modifier.testTag("collect-always"),
+        // Lead 2026-12-09: the same text style as the paragraph under it (the group note), not the larger body.
+        wordsRole = TypeRole.Secondary,
     )
 }
 
@@ -189,6 +191,7 @@ private fun CollectSection(
     modifier: Modifier = Modifier,
     toggle: (@Composable () -> Unit)? = null,
     closing: String? = null,
+    wordsRole: TypeRole = TypeRole.Body,
 ) {
     val gutter = LocalKitTokens.current.gutter
     Column(modifier.fillMaxWidth()) {
@@ -202,17 +205,17 @@ private fun CollectSection(
             Modifier.fillMaxWidth().padding(horizontal = gutter.dp),
             verticalArrangement = Arrangement.spacedBy(Space.S3.dp),
         ) {
-            items.forEach { CollectDisclosure(it) }
+            items.forEach { CollectDisclosure(it, wordsRole) }
             closing?.let { KitText(it, role = TypeRole.Body, tone = TextTone.Secondary) }
         }
     }
 }
 
 @Composable
-private fun CollectDisclosure(item: CollectItem) {
+private fun CollectDisclosure(item: CollectItem, wordsRole: TypeRole = TypeRole.Body) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.S1.dp)) {
         KitText(stringResource(collectLead(item)), role = TypeRole.Label, tone = TextTone.Primary)
-        KitText(stringResource(collectWords(item)), role = TypeRole.Body, tone = TextTone.Secondary)
+        KitText(stringResource(collectWords(item)), role = wordsRole, tone = TextTone.Secondary)
     }
 }
 

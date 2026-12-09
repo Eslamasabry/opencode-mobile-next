@@ -82,5 +82,5 @@
     <string name="collectOwnInstallLead">Mã cài đặt</string>
     <string name="collectAlwaysLabel">Luôn được gửi, không có công tắc</string>
     <string name="collectSignalsLead">Giật và việc bị kẹt</string>
-    <string name="collectSignals">Với mọi người, chỉ đến máy chủ Umami của chúng tôi, dưới dạng khoảng giá trị và từ cố định: mỗi lượt xem màn hình mượt đến đâu (tỷ lệ khung hình chậm, và khung hình bị đứng), ứng dụng mất bao lâu cho mỗi cập nhật từ tác nhân, một thay đổi đã vẽ lại danh sách cuộc trò chuyện bao nhiêu lần, một tin nhắn, kết nối, bước thiết lập hoặc câu trả lời vẫn chưa xong sau 2 hoặc 5 phút, và kích thước ngữ cảnh hiển thị có khác với kích thước máy chủ báo hay không. Đi kèm chỉ có phiên bản và bản dựng của ứng dụng, phiên bản chính của Android và điện thoại hay máy tính bảng: không bao giờ có lời của bạn, tên, địa chỉ, ID cài đặt hay mẫu điện thoại</string>
+    <string name="collectSignals">Chỉ đến máy chủ Umami của chúng tôi, theo khoảng giá trị: độ mượt màn hình, thời gian cập nhật của tác nhân, số lần vẽ lại danh sách, kích thước ngữ cảnh sai và việc chưa xong sau 2 hoặc 5 phút. Không có lời, tên, ID hay mẫu điện thoại.</string>
 </resources>

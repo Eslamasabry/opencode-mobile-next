@@ -82,5 +82,5 @@
     <string name="collectOwnInstallLead">ID de instalación</string>
     <string name="collectAlwaysLabel">Siempre se envía, sin interruptor</string>
     <string name="collectSignalsLead">Tirones y trabajo atascado</string>
-    <string name="collectSignals">Para todos, solo a nuestro propio servidor Umami, en rangos y palabras fijas: qué tan fluida fue cada visita a una pantalla (la proporción de fotogramas lentos y los fotogramas congelados), cuánto tardó la app en cada actualización de un agente, cuántas veces un cambio volvió a dibujar la lista de conversaciones, un mensaje, conexión, paso de configuración o respuesta que sigue sin terminar después de 2 o 5 minutos, y si el tamaño de contexto mostrado difiere del que informa el servidor. Con ellas solo van la versión y la compilación de la app, la versión principal de Android y si es un teléfono o una tableta: nunca tus palabras, nombres, direcciones, un ID de instalación ni el modelo del teléfono</string>
+    <string name="collectSignals">Solo a nuestro propio servidor Umami, en rangos: fluidez de pantallas, tiempo de actualizaciones del agente, redibujos de listas, tamaños de contexto erróneos y trabajo sin terminar tras 2 o 5 minutos. Sin palabras, nombres, ID ni modelo del teléfono.</string>
 </resources>
