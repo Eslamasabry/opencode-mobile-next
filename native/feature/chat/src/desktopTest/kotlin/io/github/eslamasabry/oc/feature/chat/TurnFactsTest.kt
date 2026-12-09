@@ -56,6 +56,7 @@ import io.github.eslamasabry.oc.feature.chat.presentation.LiveNoticeUi
 import io.github.eslamasabry.oc.feature.chat.presentation.LiveTurnUi
 import io.github.eslamasabry.oc.feature.chat.presentation.TurnFactsPresenter
 import io.github.eslamasabry.oc.feature.chat.presentation.TurnFactsUi
+import io.github.eslamasabry.oc.feature.chat.ui.ChatContextSheet
 import io.github.eslamasabry.oc.feature.chat.ui.ChatScreen
 import io.github.eslamasabry.oc.feature.chat.world.ChatLink
 import io.github.eslamasabry.oc.feature.chat.world.TurnFeed
@@ -496,9 +497,7 @@ class TurnFactsTest {
             val presented = TurnFactsPresenter(FixedClock).present(k.feed.value, 10_000)
             val ctx = assertNotNull(presented.context)
             kitUiTest {
-                val actions = ChatPresenter(FakeChatWorld(), RecordingNavigator(), Immediate)
-                setContent { Root { ChatScreen(screenState(), actions, composer, facts = TurnFactsUi(context = ctx)) } }
-                onNodeWithTag("chat-context-open").assertIsDisplayed().performClick()
+                setContent { Root { ChatContextSheet(context = ctx, visible = true, onDismiss = {}) } }
                 onNodeWithText("500,000 of 1,000,000 tokens").assertIsDisplayed()
                 onAllNodesWithText("200,000", substring = true).assertCountEquals(0)
             }
