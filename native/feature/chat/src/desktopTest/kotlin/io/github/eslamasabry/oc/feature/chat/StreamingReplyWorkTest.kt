@@ -116,26 +116,23 @@ class StreamingReplyWorkTest {
         private fun StackTraceElement.short(): String = "${className.substringAfterLast('.')}.$methodName:$lineNumber"
     }
 
-    /** What the publishes cost; every figure but [callers] is per publish, warm-up included. */
-    private class Run(
-        val turns: Int,
-        val reads: List<Long>,
-        val scopes: List<Int>,
-        val ns: List<Long>,
-        val bytes: List<Long>,
-        val rebuilt: List<Int>,
-        val callers: Map<String, Int>,
-    ) {
+    /** What one publish cost: rows read, recomposed scopes, time, bytes and settled rows rebuilt. */
+    private class Publish(val reads: Long, val scopes: Int, val ns: Long, val bytes: Long, val rebuilt: Int)
+
+    /** What the publishes cost (warm-up included; the figures leave it out) and, while tracing, who read the rows. */
+    private class Run(val turns: Int, publishes: List<Publish>, val callers: Map<String, Int>) {
+        private val kept = publishes.drop(WARM_UP)
+
         val readsMax: Long
-            get() = reads.drop(WARM_UP).max()
+            get() = kept.maxOf { it.reads }
 
         fun line(): String {
-            val s = scopes.drop(WARM_UP).sorted()
-            val r = reads.drop(WARM_UP)
-            return "t$turns readsMax=$readsMax readsMean=${r.average().fmt()} scopesMedian=${s[s.size / 2]} " +
-                "scopesMax=${s.last()} settledRowsRebuiltMean=${rebuilt.drop(WARM_UP).average().fmt()} " +
-                "allocKbMean=${(bytes.drop(WARM_UP).average() / KB).fmt()} " +
-                "usMean=${(ns.drop(WARM_UP).average() / US).fmt()}"
+            val s = kept.map { it.scopes }.sorted()
+            return "t$turns readsMax=$readsMax readsMean=${kept.map { it.reads }.average().fmt()} " +
+                "scopesMedian=${s[s.size / 2]} scopesMax=${s.last()} " +
+                "settledRowsRebuiltMean=${kept.map { it.rebuilt }.average().fmt()} " +
+                "allocKbMean=${(kept.map { it.bytes }.average() / KB).fmt()} " +
+                "usMean=${(kept.map { it.ns }.average() / US).fmt()}"
         }
 
         fun topCallers(): String =
@@ -180,11 +177,7 @@ class StreamingReplyWorkTest {
     private fun measure(turns: Int, trace: Boolean): Run {
         val settled = (1..turns).flatMap { turn(it) }.toPersistentList()
         val reads = Reads()
-        val perRead = ArrayList<Long>()
-        val scopes = ArrayList<Int>()
-        val ns = ArrayList<Long>()
-        val bytes = ArrayList<Long>()
-        val rebuilt = ArrayList<Int>()
+        val publishes = ArrayList<Publish>()
         kitUiTest(360, 780, options = KitUiOptions(mode = FlickerMode.Report, timeout = 10.minutes)) {
             mainClock.autoAdvance = false
             val meter = FrameMeter.attach(this)
@@ -206,15 +199,15 @@ class StreamingReplyWorkTest {
                     val t0 = System.nanoTime()
                     state = ui(rowsAt(settled, n, reads))
                     // Three frames: the engine publishes at most every 50 ms.
-                    scopes += (1..3).sumOf { meter.frame().scopes }
-                    ns += System.nanoTime() - t0
-                    bytes += allocated() - a0
-                    perRead += reads.n
-                    rebuilt +=
+                    val scopes = (1..3).sumOf { meter.frame().scopes }
+                    val ns = System.nanoTime() - t0
+                    val bytes = allocated() - a0
+                    val rebuilt =
                         TranscriptProbe.rows
                             .filterKeys { it != "prompt:live" && !it.startsWith("b:a-live/") }
                             .values
                             .sum()
+                    publishes += Publish(reads.n, scopes, ns, bytes, rebuilt)
                 }
                 onNodeWithText("Streamed reply", substring = true, useUnmergedTree = true).assertExists()
                 if (turns == 1_000) savePicture("b-chat-181-streaming")
@@ -223,7 +216,7 @@ class StreamingReplyWorkTest {
                 meter.close()
             }
         }
-        return Run(turns, perRead, scopes, ns, bytes, rebuilt, reads.callers)
+        return Run(turns, publishes, reads.callers)
     }
 
     @Test

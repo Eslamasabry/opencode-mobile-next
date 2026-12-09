@@ -1196,23 +1196,23 @@ internal class TranscriptRowFacts {
     fun promptSentMs(unique: List<TranscriptRow>): Long? {
         val source = unique.settledRows()
         val liveCount = if (source == null) unique.size else (unique.size - source.size).coerceAtLeast(0)
-        for (i in 0 until liveCount) {
-            visits++
-            val sent = (unique[i] as? PromptRow)?.createdMs
-            if (sent != null) return sent
-        }
-        if (source == null) return null
+        val live =
+            (0 until liveCount).firstNotNullOfOrNull { i ->
+                visits++
+                (unique[i] as? PromptRow)?.createdMs
+            }
+        return live ?: source?.let(::settledSentMs)
+    }
+
+    /** The settled part's newest prompt send time ([source] is oldest first), found again only for another list. */
+    private fun settledSentMs(source: List<TranscriptRow>): Long? {
         if (source !== sentSource) {
             sentSource = source
-            sentSettled = null
-            for (i in source.indices.reversed()) {
-                visits++
-                val sent = (source[i] as? PromptRow)?.createdMs
-                if (sent != null) {
-                    sentSettled = sent
-                    break
+            sentSettled =
+                source.indices.reversed().firstNotNullOfOrNull { i ->
+                    visits++
+                    (source[i] as? PromptRow)?.createdMs
                 }
-            }
         }
         return sentSettled
     }
