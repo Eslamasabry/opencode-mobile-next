@@ -1271,6 +1271,7 @@ public fun ChatScreen(
                                                 )
                                             },
                                             onRetrySend = actions::retrySend,
+                                            onCancelSend = actions::cancelSend,
                                             receiptChecks = state.receiptChecks,
                                             onCheckReceipt = actions::checkReceipt,
                                             onSetUpAgent = actions::setUpAgent,

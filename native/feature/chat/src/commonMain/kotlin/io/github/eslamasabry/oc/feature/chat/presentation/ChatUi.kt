@@ -719,6 +719,9 @@ public interface ChatActions {
 
     public fun retrySend(localId: Long)
 
+    /** Cancel on a bubble still sending ([io.github.eslamasabry.oc.feature.chat.world.ChatWorld.cancelSend]). */
+    public fun cancelSend(localId: Long): Unit = Unit
+
     /**
      * Only a line whose dismissal changes nothing real (a finished action's failure) can be
      * dismissed.

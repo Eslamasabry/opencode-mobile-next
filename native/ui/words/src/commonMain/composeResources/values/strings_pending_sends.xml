@@ -11,6 +11,8 @@
   <string name="nativePendingCheck">Refresh</string>
   <string name="nativePendingDiscard">Discard</string>
   <string name="nativePendingDiscardTitle">Discard this message?</string>
+  <string name="nativeSendCancel">Cancel sending</string>
+  <string name="nativeSendStoppedWaiting">Stopped waiting. It may still arrive.</string>
     <string name="nativePendingEmpty">No sends are waiting.</string>
   <plurals name="nativePendingCount">
     <item quantity="one">1 message is waiting to send.</item>

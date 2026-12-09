@@ -383,6 +383,8 @@ public class ChatViewModel(
 
     override fun retrySend(localId: Long): Unit = presenter.retrySend(localId)
 
+    override fun cancelSend(localId: Long): Unit = presenter.cancelSend(localId)
+
     override fun dismissStatus(id: String): Unit = presenter.dismissStatus(id)
 
     override fun replyAskYes(): Unit = presenter.replyAskYes()

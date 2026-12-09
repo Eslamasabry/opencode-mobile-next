@@ -17,4 +17,6 @@
     <plurals name="nativePendingCount">
         <item quantity="other">有 %1$s 条消息等待发送。</item>
     </plurals>
+    <string name="nativeSendCancel">取消发送</string>
+    <string name="nativeSendStoppedWaiting">已停止等待。消息仍可能送达。</string>
 </resources>
