@@ -182,6 +182,18 @@ public enum class StopAnswer {
     Ignored,
 }
 
+/** What the person's Cancel on one sending bubble did ([PromptDelivery.cancelSend]). */
+public enum class CancelResult {
+    /** It was still waiting: nothing left the phone, the marker is gone and its words came back. */
+    CalledOff,
+
+    /** It was on the wire: it cannot be unsent, so it is no longer waited for and may still arrive. */
+    StoppedWaiting,
+
+    /** No bubble of that id is waiting or on the wire. */
+    NotFound,
+}
+
 public enum class StopMode {
     Now,
     AfterThisStep,
@@ -851,6 +863,13 @@ public class PromptDelivery(
         }
         return stopNow(ref).map { StopAnswer.Asked }
     }
+
+    /**
+     * The person's Cancel on one bubble. Waiting: called off as Stop calls it off (marker removed, words put back).
+     * On the wire: never unsent and never cancelled; it stops being waited for and ends Unconfirmed.
+     */
+    public suspend fun cancelSend(id: LocalSendId): Outcome<CancelResult> =
+        Failure.Unavailable(FeatureId("cancelSend ${id.raw.length}")).failed()
 
     private suspend fun stopNow(ref: ConversationRef): Outcome<Unit> {
         clearLocalTurn(ref)

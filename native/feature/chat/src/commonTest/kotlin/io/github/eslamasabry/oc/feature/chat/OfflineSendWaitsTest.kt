@@ -338,6 +338,34 @@ class OfflineSendWaitsTest {
         f.worlds.release(world)
     }
 
+    /**
+     * Issue 174: the server took the message, but its copy never shows in the conversation (an event lost, a page
+     * that does not list it yet). The bubble must not say "Sending" for good: it settles as sent.
+     */
+    @Test
+    fun `B-STATE-STUCK-5 an accepted message whose copy never shows ends sent, never Sending for good`() = runTest {
+        val f = Fixture(this)
+        f.base.events.connect()
+        assertIs<Outcome.Ok<*>>(f.registry.open(profile))
+        val world: ChatWorld = f.worlds.open(ref)
+        runCurrent()
+        assertEquals(ChatLoad.Live, world.load.value)
+
+        world.draftChanged("fix the login")
+        assertIs<Outcome.Ok<Unit>>(world.send("fix the login"))
+        runCurrent()
+        assertEquals(listOf("fix the login"), f.prompts(), "the server took it")
+        assertEquals(PendingState.Sending, world.pending.value.single().state, "no copy has shown yet")
+
+        advanceTimeBy(10 * 60_000L)
+        runCurrent()
+
+        assertTrue(world.pending.value.none { it.state == PendingState.Sending }, "never Sending for good")
+        assertTrue(world.pending.value.none { it.state == PendingState.Failed }, "it was sent: never Try again")
+        assertEquals(listOf("fix the login"), f.prompts(), "sent once")
+        f.worlds.release(world)
+    }
+
     @Test
     fun `B-CHAT-987 a send to a server never reached keeps its words and stores nothing`() = runTest {
         val f = Fixture(this)
