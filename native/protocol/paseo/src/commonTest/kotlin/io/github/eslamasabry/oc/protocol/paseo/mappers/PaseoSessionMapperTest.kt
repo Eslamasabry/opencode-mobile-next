@@ -1,12 +1,17 @@
 package io.github.eslamasabry.oc.protocol.paseo.mappers
 
 import io.github.eslamasabry.oc.core.model.ModelRef
+import io.github.eslamasabry.oc.core.model.ProviderInfo
+import io.github.eslamasabry.oc.core.model.ProvidersResponse
 import io.github.eslamasabry.oc.core.model.SessionContextUse
 import io.github.eslamasabry.oc.core.model.SessionStatus
 import io.github.eslamasabry.oc.protocol.paseo.PaseoException
 import io.github.eslamasabry.oc.protocol.paseo.PaseoFailureKind
+import io.github.eslamasabry.oc.protocol.paseo.gateway.paseoCatalog
 import io.github.eslamasabry.oc.protocol.paseo.jsonOf
 import io.github.eslamasabry.oc.protocol.paseo.plus
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
@@ -115,5 +120,21 @@ class PaseoSessionMapperTest {
             val failure = assertFailsWith<PaseoException>(missing) { paseoSession(JsonObject(mapperAgent("a") - missing)) }
             assertEquals(PaseoFailureKind.InvalidResponse, failure.kind)
         }
+    }
+
+    @Test
+    fun `B-AGENT-162 a phone agent's 1M window is kept as reported`() {
+        assertEquals(
+            SessionContextUse(500_000, 1_000_000),
+            paseoContextUse(jsonOf("contextWindowUsedTokens" to 500000, "contextWindowMaxTokens" to 1000000)),
+        )
+        val p = ProviderInfo(
+            "claude",
+            "Claude",
+            persistentListOf("m"),
+            persistentMapOf("m" to jsonOf("id" to "m", "limit" to mapOf("context" to 1_000_000L))),
+        )
+        val catalog = paseoCatalog(ProvidersResponse(persistentListOf(p), persistentListOf(), null, null))
+        assertEquals(1_000_000, catalog.models.single().contextLimit)
     }
 }

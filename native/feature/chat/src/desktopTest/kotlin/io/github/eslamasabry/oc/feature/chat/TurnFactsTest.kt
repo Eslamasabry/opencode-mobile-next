@@ -18,8 +18,12 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import io.github.eslamasabry.oc.core.common.Failure
+import io.github.eslamasabry.oc.core.common.FeatureId
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.WireTag
+import io.github.eslamasabry.oc.core.common.text.NumberSymbols
+import io.github.eslamasabry.oc.core.common.text.Numbers
 import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.core.domain.events.GatewayEvent
 import io.github.eslamasabry.oc.core.domain.events.InterruptReason
@@ -134,6 +138,20 @@ class TurnFactsTest {
 
     private fun keeper(): TurnFeedKeeper = TurnFeedKeeper(sid)
 
+    private fun bigTurn(input: Long): List<MessageWithParts> =
+        listOf(
+            prompt,
+            msg(
+                info("m2", Role.Assistant, 2_000, done = 9_000, tokens = Tokens(input = input), finish = "stop"),
+                text("x", "m2", "Done."),
+            ),
+        )
+
+    private fun windows(w: Int): Outcome<CatalogSnapshot> =
+        Outcome.Ok(
+            CatalogSnapshot(persistentListOf(), persistentListOf(model("anthropic", "m", w)), persistentListOf()),
+        )
+
     @Test
     fun `B-CHAT-100 B-CHAT-101 B-CHAT-068 a finished turn reports its changed files and commands from the tools`() {
         val k = keeper()
@@ -229,6 +247,51 @@ class TurnFactsTest {
         assertEquals(ContextLevel.Warning, context.level)
         assertEquals(42_000, context.sheet.contextTokens)
         assertEquals(10_000, context.sheet.tokens.cacheRead)
+    }
+
+    @Test
+    fun `B-CHAT-019 a 400k, 1M and 2M window fills against its own size, never 200k`() {
+        val cases =
+            listOf(Triple(400_000, 100_000L, 25), Triple(1_000_000, 500_000L, 50), Triple(2_000_000, 1_500_000L, 75))
+        for ((window, input, percent) in cases) {
+            val k = keeper()
+            k.history(bigTurn(input))
+            runBlocking { k.loadWindows { windows(window) } }
+            val ctx = assertNotNull(TurnFactsPresenter(FixedClock).present(k.feed.value, 10_000).context, "$window")
+            assertEquals(percent, ctx.percent, "$window")
+            assertEquals(window.toLong(), ctx.sheet.contextLimit, "$window")
+            assertEquals(input, ctx.sheet.contextTokens, "$window")
+        }
+    }
+
+    @Test
+    fun `B-CHAT-019 a later catalog read with a bigger window replaces the kept one`() {
+        val k = keeper()
+        k.history(bigTurn(150_000))
+        fun context() = assertNotNull(TurnFactsPresenter(FixedClock).present(k.feed.value, 10_000).context)
+        runBlocking { k.loadWindows { windows(200_000) } }
+        assertEquals(75, context().percent)
+        runBlocking { k.loadWindows { windows(1_000_000) } }
+        assertEquals(15, context().percent, "the bigger window the server reports now")
+        assertEquals(1_000_000L, context().sheet.contextLimit)
+        runBlocking { k.loadWindows { Outcome.Failed(Failure.Unavailable(FeatureId("serverCatalog"))) } }
+        assertEquals(15, context().percent, "a failed read keeps the last windows")
+        assertEquals(1_000_000L, context().sheet.contextLimit)
+    }
+
+    @Test
+    fun `B-CHAT-019 a model with no reported window shows no made-up size`() {
+        val k = keeper()
+        k.history(bigTurn(150_000))
+        runBlocking { k.loadWindows { windows(0) } }
+        assertNull(TurnFactsPresenter(FixedClock).present(k.feed.value, 10_000).context, "a 0 window is no ring")
+        val other = keeper()
+        other.history(bigTurn(150_000))
+        val onlyOther = persistentListOf(model("anthropic", "other", 200_000))
+        val catalog = CatalogSnapshot(persistentListOf(), onlyOther, persistentListOf())
+        runBlocking { other.loadWindows { Outcome.Ok(catalog) } }
+        val unknown = TurnFactsPresenter(FixedClock).present(other.feed.value, 10_000).context
+        assertNull(unknown, "an unknown model is no ring")
     }
 
     @Test
@@ -421,6 +484,27 @@ class TurnFactsTest {
             assertTrue(onAllNodesWithText("Context window").fetchSemanticsNodes().isNotEmpty())
             onNodeWithText("Model").assertIsDisplayed()
         }
+
+    @Test
+    fun `B-CHAT-019 the context sheet writes a 1M window in full`() {
+        val originalSymbols = Numbers.pinned
+        try {
+            Numbers.pinned = NumberSymbols.Latin
+            val k = keeper()
+            k.history(bigTurn(500_000))
+            runBlocking { k.loadWindows { windows(1_000_000) } }
+            val facts = TurnFactsPresenter(FixedClock).present(k.feed.value, 10_000)
+            kitUiTest {
+                val actions = ChatPresenter(FakeChatWorld(), RecordingNavigator(), Immediate)
+                setContent { Root { ChatScreen(screenState(), actions, composer, facts = facts) } }
+                onNodeWithTag("chat-context-open").assertIsDisplayed().performClick()
+                onNodeWithText("500,000 of 1,000,000 tokens").assertIsDisplayed()
+                onAllNodesWithText("200,000", substring = true).assertCountEquals(0)
+            }
+        } finally {
+            Numbers.pinned = originalSymbols
+        }
+    }
 
     @Test
     fun `B-CHAT-016 the retry folds into the live line in plain words`() =
