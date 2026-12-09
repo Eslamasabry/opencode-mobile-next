@@ -1121,14 +1121,15 @@ internal class TranscriptModel(
         return made
     }
 
-    /** Find's join of a non-reasoning part's own text, made once per part version and counted once. */
+    /**
+     * Find's join of a non-reasoning part's own text, made once per part version and counted once. A part with one
+     * non-blank piece gets that String itself, not a joined copy (B-CHAT-096: a long chat keeps one copy of it).
+     */
     private fun searchJoinOf(pe: PartEntry): String {
         val cached = pe.searchJoin
         if (cached != null && pe.searchVersion == pe.version) return cached
-        val made =
-            listOf(pe.part.searchText, pe.raw?.toString().orEmpty())
-                .filter { it.isNotBlank() }
-                .joinToString("\n")
+        val pieces = listOf(pe.part.searchText, pe.raw?.toString().orEmpty()).filter { it.isNotBlank() }
+        val made = pieces.singleOrNull() ?: pieces.joinToString("\n")
         pe.searchJoin = made
         pe.searchVersion = pe.version
         counters.searchChars += made.length
