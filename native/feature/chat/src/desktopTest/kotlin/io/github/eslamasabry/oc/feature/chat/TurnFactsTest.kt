@@ -493,10 +493,11 @@ class TurnFactsTest {
             val k = keeper()
             k.history(bigTurn(500_000))
             runBlocking { k.loadWindows { windows(1_000_000) } }
-            val facts = TurnFactsPresenter(FixedClock).present(k.feed.value, 10_000)
+            val presented = TurnFactsPresenter(FixedClock).present(k.feed.value, 10_000)
+            val ctx = assertNotNull(presented.context)
             kitUiTest {
                 val actions = ChatPresenter(FakeChatWorld(), RecordingNavigator(), Immediate)
-                setContent { Root { ChatScreen(screenState(), actions, composer, facts = facts) } }
+                setContent { Root { ChatScreen(screenState(), actions, composer, facts = TurnFactsUi(context = ctx)) } }
                 onNodeWithTag("chat-context-open").assertIsDisplayed().performClick()
                 onNodeWithText("500,000 of 1,000,000 tokens").assertIsDisplayed()
                 onAllNodesWithText("200,000", substring = true).assertCountEquals(0)
