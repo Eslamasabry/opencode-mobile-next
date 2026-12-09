@@ -47,6 +47,7 @@ import io.github.eslamasabry.oc.engine.composer.input.Mentions
 import io.github.eslamasabry.oc.engine.delivery.queueWithoutConnection
 import io.github.eslamasabry.oc.engine.connection.ConnectionGraph
 import io.github.eslamasabry.oc.engine.connection.ConnectionRegistry
+import io.github.eslamasabry.oc.engine.delivery.CancelResult
 import io.github.eslamasabry.oc.engine.delivery.ConnectionDelivery
 import io.github.eslamasabry.oc.engine.delivery.LocalSendId
 import io.github.eslamasabry.oc.engine.delivery.SendOutcome
@@ -597,6 +598,9 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
     private val baselines = HashMap<Long, Set<String>>()
     private val canonical = HashMap<Long, String>()
     private val admitted = HashSet<Long>()
+
+    /** Issue 174: accepted sends waiting for their copy in the conversation ([awaitEcho]). */
+    private val echoWaits = HashMap<Long, Job>()
     /** Local ids the server accepted during one [syncDelivery] pass (B11). */
     private val delivered = LinkedHashSet<Long>()
     private val settled = HashSet<String>()
@@ -2816,6 +2820,74 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         return dispatch(localId, bubble.text, original, expected)
     }
 
+    /**
+     * Issue 174: Cancel on a bubble still sending. One still waiting is called off: the bubble goes and the words,
+     * which the draft keeps until a send is accepted, show in the box again (as after Stop). One on its way cannot be
+     * unsent: it turns unconfirmed and says it stopped waiting; its late answer is still honoured once.
+     */
+    override suspend fun cancelSend(localId: Long): Outcome<Unit> {
+        if (readOnlyNow()) return readOnlyFailure()
+        val a = currentAttached() ?: return Outcome.Failed(Failure.Network(NetworkWhy.Offline))
+        val id = deliveryIds[localId] ?: return Outcome.Failed(STALE)
+        val delivery = (a.graph as ChatGraphAccessors).chatDelivery
+        val engine = delivery.engine ?: return Outcome.Failed(Failure.Unavailable(FeatureId("cancelSend")))
+        val result =
+            when (val r = engine.cancelSend(id)) {
+                is Outcome.Failed -> return r
+                is Outcome.Ok -> r.value
+            }
+        when (result) {
+            CancelResult.CalledOff -> calledOff(localId)
+            CancelResult.StoppedWaiting ->
+                setPending(localId) { it.copy(state = PendingState.Unconfirmed, stoppedWaiting = true) }
+            CancelResult.NotFound -> return Outcome.Failed(STALE)
+        }
+        syncDelivery(delivery)
+        return Outcome.Ok(Unit)
+    }
+
+    /** A waiting send was called off: nothing left the phone, the bubble goes and the draft keeps its words. */
+    private fun calledOff(localId: Long) {
+        deliveryIds.remove(localId)
+        draftSubmissions.remove(localId)
+        sentSnapshots.remove(localId)
+        baselines.remove(localId)
+        canonical.remove(localId)
+        mutablePending.update { list -> list.filterNot { it.localId == localId }.toImmutableList() }
+        refreshDraftProtection()
+    }
+
+    /**
+     * Issue 174: the server accepted this send, but its copy may never show (an event lost on the way). After a wait
+     * the conversation is read again, and a bubble no row has settled by then settles as sent: never Sending for good.
+     */
+    private fun awaitEcho(localId: Long) {
+        if (localId in echoWaits) return
+        val a = currentAttached() ?: return
+        echoWaits[localId] =
+            a.graph.scope.launch(registry.mainContext) {
+                delay(ACCEPTED_ECHO_WAIT_MS)
+                if (currentAttached() === a) readHistory(a.gateway, a.handle, P3Bridge(sid.raw))
+                echoWaits.remove(localId)
+                settleUnechoed(localId)
+            }
+    }
+
+    private fun settleUnechoed(localId: Long) {
+        if (localId !in admitted) return
+        if (mutablePending.value.none { it.localId == localId && it.state == PendingState.Sending }) return
+        mutablePending.update { list -> list.filterNot { it.localId == localId }.toImmutableList() }
+        acknowledgedDraft(localId)
+        admitted -= localId
+        canonical.remove(localId)
+        baselines.remove(localId)
+        sentSnapshots.remove(localId)
+        deliveryIds.remove(localId)?.let {
+            (currentAttached()?.graph as? ChatGraphAccessors)?.chatDelivery?.engine?.reconciled(it)
+        }
+        refreshDraftProtection()
+    }
+
     /** Coalesces read-only checks; neither an event nor the timer can repeat a send. */
     private fun reconcilePendingReceipts() {
         val a = currentAttached() ?: return
@@ -3107,6 +3179,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                 admitted += localId
                 acknowledgedDraft(localId)
                 delivered += localId
+                awaitEcho(localId)
             }
             for (outcome in engine.outcomes.value.filter { it.ref == ref }) when (outcome) {
                 is SendOutcome.Accepted ->
@@ -3828,6 +3901,9 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
 
         /** How long a failure page of a server the app starts waits for a read already on its way: over the swap. */
         const val FAILED_SETTLE_MS = 300L
+
+        /** Issue 174: how long an accepted send waits for its copy in the conversation before a read settles it. */
+        const val ACCEPTED_ECHO_WAIT_MS = 60_000L
 
         /** F2 r2: settles asked for during a settle, run after it; a bound, never reached in practice. */
         const val MAX_SETTLE_AGAIN = 4

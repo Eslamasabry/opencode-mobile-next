@@ -1553,6 +1553,10 @@ public class ChatPresenter(
         launcher.launch { world.retrySend(localId) }
     }
 
+    override fun cancelSend(localId: Long) {
+        launcher.launch { world.cancelSend(localId) }
+    }
+
     /** Set up at first use: the same set-up terminal the Agents page opens, for this conversation's phone owner. */
     override fun setUpAgent(agentId: String) {
         val owner = outside?.phoneAgentOwner(world.ref) ?: return
