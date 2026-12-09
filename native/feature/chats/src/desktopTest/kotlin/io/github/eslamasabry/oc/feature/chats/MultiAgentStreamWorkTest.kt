@@ -129,18 +129,18 @@ class MultiAgentStreamWorkTest {
         assertEquals(0, w.ringsChanges, "edge light changes on a streamed word (${w.first}): ${w.line}")
     }
 
-    private class Work(
-        val events: Int,
-        val feedChanges: Int,
-        val builds: Int,
-        val homeStates: Int,
-        val scopes: Int,
-        val deltaFrameScopes: Int,
-        val ringsChanges: Int,
-        val deltaStates: Int,
-        val listMs: Long,
-        val dockMs: Long,
-    ) {
+    /** One run's counts, read once it ended. */
+    private class Work(counts: Counts, val feedChanges: Int) {
+        val events = counts.events
+        val builds = counts.builds
+        val homeStates = counts.homeStates
+        val scopes = counts.scopes
+        val deltaFrameScopes = counts.deltaFrameScopes
+        val ringsChanges = counts.ringsChanges
+        val deltaStates = counts.deltaStates
+        val listMs = counts.listNs / NS_PER_MS
+        val dockMs = counts.dockNs / NS_PER_MS
+
         /** What a failure names first: the door shows only the start of a failure's text. */
         val first: String
             get() = "listMs=$listMs dockMs=$dockMs builds=$builds feedChanges=$feedChanges"
@@ -233,19 +233,23 @@ class MultiAgentStreamWorkTest {
             }
 
         private fun tool(old: OpenCodeListing, part: Part): OpenCodeListing {
-            val tool = part.tool ?: return old
+            val tool = part.tool
             val sid = SessionId(part.sessionId)
             val previous = old.running[sid]
-            val active = tool.status == ToolStatus.Running
-            if (!active && previous == null) return old
-            val command =
-                if (active && part.toolName in setOf("bash", "shell"))
-                    (tool.input["command"] as? JsonPrimitive)?.content?.lineSequence()?.firstOrNull()?.trim()
-                        ?.takeIf { it.isNotEmpty() }
-                else null
-            val since = tool.startedAtMs ?: previous?.sinceMs ?: NOW_MS
-            return old.copy(running = old.running + (sid to FeedRunning(since, command)))
+            val active = tool?.status == ToolStatus.Running
+            return if (tool == null || (!active && previous == null)) old
+            else {
+                val since = tool.startedAtMs ?: previous?.sinceMs ?: NOW_MS
+                old.copy(running = old.running + (sid to FeedRunning(since, command(part, active))))
+            }
         }
+
+        /** The first line of a running bash or shell call's command; null for anything else. */
+        private fun command(part: Part, active: Boolean): String? =
+            if (active && part.toolName in setOf("bash", "shell"))
+                (part.tool?.input?.get("command") as? JsonPrimitive)?.content?.lineSequence()?.firstOrNull()?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+            else null
     }
 
     /** The edge light, fed per event exactly as EdgeDockWiring.kt:373-376 feeds it. */
@@ -321,6 +325,7 @@ class MultiAgentStreamWorkTest {
         const val FIRST_DELTA = 5
         const val ROUND_MS = 20L
         const val NOW_MS = 10_000L
+        const val NS_PER_MS = 1_000_000L
 
         /** Motion off, as HomeColdStartTapTest: what is counted is the view model's work, not a moving part. */
         val LOOK = KitAppearance(mode = AppearanceMode.Light, motion = MotionLevel.Off, style = Style.Solid)
@@ -381,7 +386,7 @@ class MultiAgentStreamWorkTest {
                 SESSIONS.forEach { harness.handle(GatewayEvent.RunEnded(it, RunOutcome.Succeeded)) }
                 meter.close()
             }
-            val result = result(counts, harness.feed.changes)
+            val result = Work(counts, harness.feed.changes)
             println(result.line)
             // The render pull brings build/renders back after a check run: the line can be read on a pass too.
             File("build/renders/multi-agent-work.txt").apply { parentFile.mkdirs() }.writeText(result.line + "\n")
@@ -423,19 +428,5 @@ class MultiAgentStreamWorkTest {
                 }
             }
         }
-
-        fun result(counts: Counts, feedChanges: Int): Work =
-            Work(
-                events = counts.events,
-                feedChanges = feedChanges,
-                builds = counts.builds,
-                homeStates = counts.homeStates,
-                scopes = counts.scopes,
-                deltaFrameScopes = counts.deltaFrameScopes,
-                ringsChanges = counts.ringsChanges,
-                deltaStates = counts.deltaStates,
-                listMs = counts.listNs / 1_000_000,
-                dockMs = counts.dockNs / 1_000_000,
-            )
     }
 }
