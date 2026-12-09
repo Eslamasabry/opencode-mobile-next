@@ -6,11 +6,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.engine.runtime.setup.ComponentProgress
 import io.github.eslamasabry.oc.engine.runtime.setup.ComponentState
@@ -122,31 +127,119 @@ class LinuxNotRootScreenTest {
             onAllNodesWithText("uid 10123", substring = true).assertCountEquals(0)
         }
 
+    private class Look(val name: String, val locale: String, val dark: Boolean)
+
+    private val looks =
+        listOf(Look("en_light", "en", false), Look("en_dark", "en", true), Look("ar_light", "ar", false))
+
+    /** Phone windows in dp: a small phone (Galaxy S22 class) and a large one. */
+    private val phones = listOf(360 to 800, 438 to 973)
+
+    private val textScales = listOf(1f, 0.85f)
+
+    /** The stop page in [look] on a phone of [width] x [height] dp at text scale [scale]. */
+    private fun show(look: Look, width: Int, height: Int, scale: Float, block: ComposeUiTest.() -> Unit) =
+        runComposeUiTest {
+            setContent {
+                KitTheme(
+                    platform = DesktopKitPlatform(),
+                    appearance =
+                        KitAppearance(
+                            mode = if (look.dark) AppearanceMode.Dark else AppearanceMode.Light,
+                            motion = MotionLevel.Off,
+                        ),
+                    localeTag = look.locale,
+                    stillFrame = true,
+                ) {
+                    Box(Modifier.size(width.dp, height.dp)) { SetupJourneyScreen(state, Actions()) }
+                }
+            }
+            waitForIdle()
+            block()
+        }
+
+    /** Every drawn line that ends inside a word, or is cut with an ellipsis. */
+    private fun ComposeUiTest.cutWords(): List<String> =
+        onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .flatMap { node ->
+                val layouts = mutableListOf<TextLayoutResult>()
+                node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                layouts.flatMap(::cutsIn)
+            }
+
+    private fun cutsIn(layout: TextLayoutResult): List<String> {
+        val text = layout.layoutInput.text.text
+        return (0 until layout.lineCount).mapNotNull { line ->
+            val end = layout.getLineEnd(line)
+            when {
+                layout.isLineEllipsized(line) -> "cut with an ellipsis: '$text'"
+                end in 1 until text.length && text[end - 1].isLetterOrDigit() && text[end].isLetterOrDigit() ->
+                    "broken mid-word at $end: '$text'"
+                else -> null
+            }
+        }
+    }
+
+    @Test
+    fun `B-SETUP-049 at phone width the stop is one column of whole words, Arabic in Arabic`() {
+        val problems = mutableListOf<String>()
+        for (look in looks) for ((width, height) in phones) for (scale in textScales) {
+            show(look, width, height, scale) {
+                val where = "${look.name} at $width dp, text $scale"
+                cutWords().forEach { problems += "$where: $it" }
+                if (detailsBeside()) problems += "$where: Setup details drawn beside the message"
+                problems += wrongLanguage(look.locale).map { "$where: $it" }
+            }
+        }
+        assertTrue(problems.isEmpty(), problems.joinToString("\n"))
+    }
+
+    private fun ComposeUiTest.detailsBeside(): Boolean {
+        val details = onAllNodesWithText("Setup details")
+        return (0 until details.fetchSemanticsNodes().size).any {
+            try {
+                details[it].assertIsNotDisplayed()
+                false
+            } catch (_: AssertionError) {
+                true
+            }
+        }
+    }
+
+    private fun ComposeUiTest.wrongLanguage(locale: String): List<String> {
+        val english = onAllNodesWithText(message).fetchSemanticsNodes().size
+        val arabic = onAllNodesWithText("صلاحيات المسؤول", substring = true).fetchSemanticsNodes().size
+        return when {
+            locale == "ar" && english > 0 -> listOf("the Arabic page shows the English message")
+            locale == "ar" && arabic == 0 -> listOf("the Arabic message is missing")
+            locale != "ar" && english == 0 -> listOf("the message is missing")
+            else -> emptyList()
+        }
+    }
+
     @Test
     fun `B-SETUP-049 pictures in light, dark and Arabic`() {
         val out = File("build/linux-not-root").apply { mkdirs() }
-        val looks =
-            listOf(Triple("en_light", "en", false), Triple("en_dark", "en", true), Triple("ar_light", "ar", false))
-        for ((name, locale, dark) in looks) {
-            runComposeUiTest {
-                setContent {
-                    KitTheme(
-                        platform = DesktopKitPlatform(),
-                        appearance =
-                            KitAppearance(
-                                mode = if (dark) AppearanceMode.Dark else AppearanceMode.Light,
-                                motion = MotionLevel.Off,
-                            ),
-                        localeTag = locale,
-                        stillFrame = true,
-                    ) {
-                        Box(Modifier.size(360.dp, 800.dp)) { SetupJourneyScreen(state, Actions()) }
-                    }
-                }
+        for (look in looks) for ((width, height) in phones) for (scale in textScales) {
+            show(look, width, height, scale) {
+                mainClock.advanceTimeBy(SETTLE_MS)
                 waitForIdle()
                 val picture = onAllNodes(isRoot())[0].captureToImage().toAwtImage()
-                ImageIO.write(picture, "png", File(out, "linux_not_root_$name.png"))
+                ImageIO.write(picture, "png", File(out, pictureName(look, width, scale)))
             }
         }
+    }
+
+    /** 360 dp at text 1.0 keeps the first pictures' names; the other phones and scales say what they are. */
+    private fun pictureName(look: Look, width: Int, scale: Float): String {
+        val phone = if (width == 360) "" else "_$width"
+        val text = if (scale == 1f) "" else "_text085"
+        val size = if (phone.isEmpty() && text.isNotEmpty()) "_360" else phone
+        return "linux_not_root_${look.name}$size$text.png"
+    }
+
+    private companion object {
+        const val SETTLE_MS = 1_200L
     }
 }
