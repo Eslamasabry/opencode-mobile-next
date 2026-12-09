@@ -9,7 +9,8 @@ import java.io.File
  */
 object GuestSystemGroups {
     private const val NAME = "_ssh"
-    private val systemGids = 100..999
+    private const val FIRST_SYSTEM_GID = 100
+    private const val LAST_SYSTEM_GID = 999
 
     /**
      * [groupFile] with an `_ssh` line at the lowest free system group id, or null when the group is already named
@@ -18,8 +19,8 @@ object GuestSystemGroups {
     fun merged(groupFile: String): String? {
         if (named(groupFile)) return null
         val used = groupFile.lineSequence().mapNotNull { it.split(':').getOrNull(2)?.toIntOrNull() }.toSet()
-        val gid = systemGids.firstOrNull { it !in used } ?: return null
-        return appended(groupFile, "$NAME:x:$gid:\n")
+        return (FIRST_SYSTEM_GID..LAST_SYSTEM_GID).firstOrNull { it !in used }
+            ?.let { appended(groupFile, "$NAME:x:$it:\n") }
     }
 
     /** [gshadowFile] with an `_ssh` line, or null when it already has one. */

@@ -125,7 +125,8 @@ class LinuxNotRootScreenTest {
     @Test
     fun `B-SETUP-049 pictures in light, dark and Arabic`() {
         val out = File("build/linux-not-root").apply { mkdirs() }
-        val looks = listOf(Triple("en_light", "en", false), Triple("en_dark", "en", true), Triple("ar_light", "ar", false))
+        val looks =
+            listOf(Triple("en_light", "en", false), Triple("en_dark", "en", true), Triple("ar_light", "ar", false))
         for ((name, locale, dark) in looks) {
             runComposeUiTest {
                 setContent {
