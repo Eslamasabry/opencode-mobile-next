@@ -442,13 +442,17 @@ internal class TurnFeedKeeper(private val sessionId: String) {
         }
     }
 
-    /** Reads every model's context window once per graph; a failed read leaves the ring hidden (B-CHAT-019). */
+    /**
+     * Reads every model's context window on each bind: a successful read replaces the windows, so a window the server
+     * grew reaches the ring; a failed read keeps the last ones (B-CHAT-019).
+     */
     suspend fun loadWindows(read: suspend () -> Outcome<CatalogSnapshot>) {
-        if (state.value.windows.isNotEmpty()) return
         val catalog = (read() as? Outcome.Ok)?.value ?: return
         val windows = HashMap<String, Long>()
-        for (m in catalog.models) if (m.contextLimit > 0) windows[TurnFeed.windowKey(m.providerId, m.id)] = m.contextLimit.toLong()
-        state.value = state.value.copy(windows = windows)
+        for (m in catalog.models) {
+            if (m.contextLimit > 0) windows[TurnFeed.windowKey(m.providerId, m.id)] = m.contextLimit.toLong()
+        }
+        if (windows != state.value.windows) state.value = state.value.copy(windows = windows)
     }
 }
 
