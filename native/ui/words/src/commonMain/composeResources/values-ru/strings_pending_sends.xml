@@ -20,4 +20,6 @@
         <item quantity="many">%1$s сообщений ждут отправки.</item>
         <item quantity="other">%1$s сообщения ждут отправки.</item>
     </plurals>
+    <string name="nativeSendCancel">Отменить отправку</string>
+    <string name="nativeSendStoppedWaiting">Ожидание остановлено. Сообщение ещё может прийти.</string>
 </resources>

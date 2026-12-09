@@ -17,4 +17,6 @@
     <plurals name="nativePendingCount">
         <item quantity="other">%1$s pesan menunggu dikirim.</item>
     </plurals>
+    <string name="nativeSendCancel">Batalkan pengiriman</string>
+    <string name="nativeSendStoppedWaiting">Berhenti menunggu. Pesan mungkin masih sampai.</string>
 </resources>

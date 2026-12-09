@@ -8217,6 +8217,8 @@ nativeSearchShortcutRefresh	70bd063bf7
 nativeSearchShortcutSend	2343b816ac
 nativeSearchShortcutTabs	91be216915
 nativeSearchShortcutsBody	8b0dad5f24
+nativeSendCancel	28a28109e7
+nativeSendStoppedWaiting	9614ed3dae
 nativeTelemetryConsentBody	ef4f42e264
 nativeTelemetryUsageDetail	6f2cad6231
 nativeToolsChooseModel	09388d8f7f
