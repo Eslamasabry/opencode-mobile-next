@@ -513,7 +513,11 @@ public class PromptDelivery(
                     Failure.Refused(RefusalReason.StaleScope),
                     left = false,
                 )
-            when (val applied = link.applySelection(ref.sessionId, request.model, request.agent)) {
+            // Issue 174: a choice the server never answers ends the send as not sent (the prompt never left).
+            val applied =
+                withTimeoutOrNull(SELECTION_WAIT) { link.applySelection(ref.sessionId, request.model, request.agent) }
+                    ?: Failure.TimedOut().failed()
+            when (applied) {
                 is Outcome.Failed ->
                     return failed(bubble, request, putBack, applied.failure, left = false)
                 is Outcome.Ok -> Unit
@@ -1124,6 +1128,12 @@ public class PromptDelivery(
 
         /** Issue 174: the longest a send waits for its transport before it ends as not sent. */
         public val TRANSPORT_WAIT: kotlin.time.Duration = 30.seconds
+
+        /**
+         * Issue 174: the longest a send waits for its model/agent choice (mutations and readback) before it ends as
+         * not sent: past the HTTP read bound (two minutes of silence), and no prompt has left while it runs.
+         */
+        public val SELECTION_WAIT: kotlin.time.Duration = 3.minutes
 
         /**
          * Issue 174: the longest a send on the wire is waited for, past the HTTP read bound (two minutes of silence)
