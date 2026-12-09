@@ -65,6 +65,7 @@ import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.kit.KitText
 import io.github.eslamasabry.oc.ui.kit.KitTheme
+import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHost
 import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
 import io.github.eslamasabry.oc.ui.kit.platform.KitPlatform
 import kotlin.test.Test
@@ -497,7 +498,7 @@ class TurnFactsTest {
             val presented = TurnFactsPresenter(FixedClock).present(k.feed.value, 10_000)
             val ctx = assertNotNull(presented.context)
             kitUiTest {
-                setContent { Root { ChatContextSheet(context = ctx, visible = true, onDismiss = {}) } }
+                setContent { Root { KitSheetHost { ChatContextSheet(context = ctx, visible = true, onDismiss = {}) } } }
                 onNodeWithText("500,000 of 1,000,000 tokens").assertIsDisplayed()
                 onAllNodesWithText("200,000", substring = true).assertCountEquals(0)
             }
