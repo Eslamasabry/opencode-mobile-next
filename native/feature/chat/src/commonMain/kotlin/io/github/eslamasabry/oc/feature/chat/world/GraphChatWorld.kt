@@ -2826,23 +2826,30 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
      * unsent: it turns unconfirmed and says it stopped waiting; its late answer is still honoured once.
      */
     override suspend fun cancelSend(localId: Long): Outcome<Unit> {
-        if (readOnlyNow()) return readOnlyFailure()
-        val a = currentAttached() ?: return Outcome.Failed(Failure.Network(NetworkWhy.Offline))
-        val id = deliveryIds[localId] ?: return Outcome.Failed(STALE)
-        val delivery = (a.graph as ChatGraphAccessors).chatDelivery
-        val engine = delivery.engine ?: return Outcome.Failed(Failure.Unavailable(FeatureId("cancelSend")))
-        val result =
-            when (val r = engine.cancelSend(id)) {
-                is Outcome.Failed -> return r
-                is Outcome.Ok -> r.value
+        val delivery = (currentAttached()?.graph as? ChatGraphAccessors)?.chatDelivery
+        val engine = delivery?.engine
+        val id = deliveryIds[localId]
+        val answer =
+            when {
+                readOnlyNow() -> readOnlyFailure()
+                engine == null || id == null -> Outcome.Failed(STALE)
+                else -> engine.cancelSend(id)
             }
+        return when (answer) {
+            is Outcome.Failed -> answer
+            is Outcome.Ok -> cancelled(localId, answer.value, delivery)
+        }
+    }
+
+    /** What the engine did with the person's Cancel, shown on the bubble. */
+    private fun cancelled(localId: Long, result: CancelResult, delivery: ConnectionDelivery?): Outcome<Unit> {
         when (result) {
             CancelResult.CalledOff -> calledOff(localId)
             CancelResult.StoppedWaiting ->
                 setPending(localId) { it.copy(state = PendingState.Unconfirmed, stoppedWaiting = true) }
             CancelResult.NotFound -> return Outcome.Failed(STALE)
         }
-        syncDelivery(delivery)
+        delivery?.let(::syncDelivery)
         return Outcome.Ok(Unit)
     }
 

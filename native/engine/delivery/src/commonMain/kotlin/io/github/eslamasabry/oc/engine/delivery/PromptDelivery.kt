@@ -683,7 +683,7 @@ public class PromptDelivery(
                 log.w { "prompt not sent: $where ($kind)" }
             }
             // No longer waited for: it already said Unconfirmed once; only its marker is settled now.
-            failed(bubble, request, putBack, reason, left, announce = !late)
+            if (late) settleLate(bubble, reason, left) else failed(bubble, request, putBack, reason, left)
         }
     }
 
@@ -728,12 +728,10 @@ public class PromptDelivery(
         putBack: Boolean,
         failure: Failure?,
         left: Boolean,
-        announce: Boolean = true,
     ) {
         val ref = bubble.ref
         removeBubble(bubble.localId)
-        // A send no longer waited for already ended its local turn; a newer send's must stay.
-        if (announce) clearLocalTurn(ref)
+        clearLocalTurn(ref)
         jobs -= bubble.localId
         stopAfterDispatch -= bubble.localId
         if (left) {
@@ -746,14 +744,14 @@ public class PromptDelivery(
                     error = failure?.let(QueueErrors::of) ?: QueueErrors.UNCONFIRMED,
                 )
             }
-            if (announce) emit { SendOutcome.Unconfirmed(it, ref, bubble.reviewId, failure, bubble.localId) }
+            emit { SendOutcome.Unconfirmed(it, ref, bubble.reviewId, failure, bubble.localId) }
         } else {
             bubble.reviewId?.let {
                 queue.finishOnline(it, dispatched = false, accepted = false, error = null)
             }
             forgetResolvedReviews()
             val reason = failure ?: Failure.Unknown()
-            if (putBack && announce)
+            if (putBack)
                 emit {
                     SendOutcome.PutBack(
                         it,
@@ -765,6 +763,20 @@ public class PromptDelivery(
                     )
                 }
         }
+    }
+
+    /**
+     * The late failure of a send no longer waited for: it already said Unconfirmed, so no second outcome. Only its
+     * marker settles, as [failed] would settle it (kept for review when it may have left, removed when it did not).
+     */
+    private suspend fun settleLate(bubble: PendingSend, failure: Failure?, left: Boolean) {
+        jobs -= bubble.localId
+        stopAfterDispatch -= bubble.localId
+        bubble.reviewId?.let {
+            val error = if (left) failure?.let(QueueErrors::of) ?: QueueErrors.UNCONFIRMED else null
+            queue.finishOnline(it, dispatched = left, accepted = false, error = error)
+        }
+        forgetResolvedReviews()
     }
 
     private suspend fun offline(
@@ -900,20 +912,28 @@ public class PromptDelivery(
         withContext(queue.lane) { cancelOnLane(id) }
 
     private suspend fun cancelOnLane(id: LocalSendId): Outcome<CancelResult> {
-        val waiting = wire.withLock {
-            val bubble = mutablePending.value.firstOrNull { it.localId == id } ?: return@withLock null
-            when (bubble.phase) {
-                SendPhase.Waiting -> bubble.also { removeBubble(id) }
-                SendPhase.OnWire -> {
-                    stopWaiting(bubble)
-                    return CancelResult.StoppedWaiting.ok()
-                }
-                SendPhase.Accepted -> null
+        val (result, waiting) = wire.withLock { takeForCancel(id) }
+        if (waiting != null) {
+            callOff(waiting)
+            endLocalTurnIfIdle(waiting.ref)
+        }
+        return result.ok()
+    }
+
+    /** Held under [wire]: what Cancel does to [id], and the waiting bubble it took away (to call off), if any. */
+    private fun takeForCancel(id: LocalSendId): Pair<CancelResult, PendingSend?> {
+        val bubble = mutablePending.value.firstOrNull { it.localId == id } ?: return CancelResult.NotFound to null
+        return when (bubble.phase) {
+            SendPhase.Waiting -> {
+                removeBubble(id)
+                CancelResult.CalledOff to bubble
             }
-        } ?: return CancelResult.NotFound.ok()
-        callOff(waiting)
-        endLocalTurnIfIdle(waiting.ref)
-        return CancelResult.CalledOff.ok()
+            SendPhase.OnWire -> {
+                stopWaiting(bubble)
+                CancelResult.StoppedWaiting to null
+            }
+            SendPhase.Accepted -> CancelResult.NotFound to null
+        }
     }
 
     /** [PROMPT_WAIT] spent: the send on the wire, if it still is, stops being waited for. */

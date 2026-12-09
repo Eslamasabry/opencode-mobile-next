@@ -864,12 +864,15 @@ internal fun ChatTranscriptList(
                                     ?.let { facts.clock.read() - it },
                         )
                     else null
-                CompositionLocalProvider(LocalPendingLiveStatus provides status) {
+                CompositionLocalProvider(
+                    LocalPendingLiveStatus provides status,
+                    LocalPendingCancel provides onCancelSend?.let { cancel -> { cancel(p.localId) } },
+                    LocalPendingStoppedWaiting provides p.stoppedWaiting,
+                ) {
                 PendingBubble(
                     p,
                     listWords,
                     onRetry = { onRetrySend(p.localId) },
-                    onCancel = onCancelSend?.let { cancel -> { cancel(p.localId) } },
                     check = receiptChecks[p.localId],
                     onCheck =
                         if (p.canCheckReceipt) onCheckReceipt?.let { check -> { check(p.localId) } }
@@ -1196,6 +1199,32 @@ internal fun ImmutableList<TranscriptRow>.distinctKeys(): ImmutableList<Transcri
 /** The live words a first send's bubble carries in its own status line (F28); null = the bubble says Sending. */
 private val LocalPendingLiveStatus = compositionLocalOf<LiveLineWords?> { null }
 
+/** Cancel for the bubble drawn here while it is still sending; null offers none. */
+private val LocalPendingCancel = compositionLocalOf<(() -> Unit)?> { null }
+
+/** The person's Cancel came after this bubble's request left: its notice says so and that it may still arrive. */
+private val LocalPendingStoppedWaiting = compositionLocalOf { false }
+
+/**
+ * The pending prompt itself, with the same thumbnails the echoed message will show (cached by address), so the swap
+ * does not flicker. While it is still sending and Cancel is offered, a tap opens its menu.
+ */
+@Composable
+private fun PendingPromptBubble(p: PendingSend, label: String) {
+    val sent =
+        rememberKitSentFiles(remember(p.files) { p.files.map { KitSentFile(it.name, it.mime, it.url) } })
+    val bubble: @Composable () -> Unit = {
+        KitPromptBubble(
+            p.text,
+            Modifier.kitPromptLift(p.localId, p.text),
+            photos = sent.photos,
+            attachments = sent.attachments,
+        )
+    }
+    val cancel = LocalPendingCancel.current?.takeIf { p.state == PendingState.Sending }
+    if (cancel != null) PendingCancelMenu(p, label, cancel, bubble) else bubble()
+}
+
 /** The bubble's one status line: "Sending", then the live words ("Thinking…") in the same place. */
 @Composable
 private fun PendingStatusLine(sending: String) {
@@ -1215,7 +1244,6 @@ private fun PendingBubble(
     p: PendingSend,
     words: ChatListWords,
     onRetry: () -> Unit,
-    onCancel: (() -> Unit)? = null,
     check: ReceiptCheckUi? = null,
     onCheck: (() -> Unit)? = null,
     onReview: (() -> Unit)? = null,
@@ -1223,21 +1251,7 @@ private fun PendingBubble(
     onSignIn: ((String) -> Unit)? = null,
 ) {
     Column {
-        // The same thumbnails the echoed message will show (cached by address), so the swap does not flicker.
-        val sent =
-            rememberKitSentFiles(
-                remember(p.files) { p.files.map { KitSentFile(it.name, it.mime, it.url) } }
-            )
-        val bubble: @Composable () -> Unit = {
-            KitPromptBubble(
-                p.text,
-                Modifier.kitPromptLift(p.localId, p.text),
-                photos = sent.photos,
-                attachments = sent.attachments,
-            )
-        }
-        val cancel = onCancel?.takeIf { p.state == PendingState.Sending }
-        if (cancel != null) PendingCancelMenu(p, words.messageActions, cancel, bubble) else bubble()
+        PendingPromptBubble(p, words.messageActions)
         val setUp = p.setUp?.takeIf { onSetUp != null && p.state != PendingState.Sending }
         val signInNeed = p.signIn?.takeIf { p.state != PendingState.Sending && words.signInAgainAction.isNotEmpty() }
         // Set up at first use: the agent was never set up, so the one way on is its set-up (the words stay above).
@@ -1276,7 +1290,6 @@ private fun PendingBubble(
                     onCheck,
                     onReview = onReview?.takeIf { p.reviewable },
                     onSendAgain = onRetry.takeIf { !p.reviewable },
-                    stoppedWaiting = p.stoppedWaiting,
                 )
             PendingState.Failed -> {
                 val failure = p.failure
@@ -1357,10 +1370,9 @@ private fun ReceiptCheckLine(
     onCheck: (() -> Unit)?,
     onReview: (() -> Unit)? = null,
     onSendAgain: (() -> Unit)? = null,
-    /** The person's Cancel came after the request left: say so, and that it may still arrive. */
-    stoppedWaiting: Boolean = false,
 ) {
     val checking = check?.checking == true
+    val stoppedWaiting = LocalPendingStoppedWaiting.current
     val words =
         when {
             checking -> stringResource(Res.string.chatReceiptChecking)
