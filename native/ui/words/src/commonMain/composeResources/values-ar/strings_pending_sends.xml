@@ -20,4 +20,6 @@
     <item quantity="many">%1$s رسالة بانتظار الإرسال.</item>
     <item quantity="other">%1$s رسالة بانتظار الإرسال.</item>
   </plurals>
+    <string name="nativeSendCancel">إلغاء الإرسال</string>
+    <string name="nativeSendStoppedWaiting">توقّف الانتظار. قد تصل الرسالة رغم ذلك.</string>
 </resources>
