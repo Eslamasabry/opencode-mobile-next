@@ -48,6 +48,7 @@ import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.design.style.Style
 import io.github.eslamasabry.oc.ui.gate.FrameMeter
+import io.github.eslamasabry.oc.ui.gate.flicker.FlickerMode
 import io.github.eslamasabry.oc.ui.gate.flicker.KitUiOptions
 import io.github.eslamasabry.oc.ui.gate.flicker.KitUiTest
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
@@ -356,7 +357,8 @@ class MultiAgentStreamWorkTest {
         fun measure(): Work {
             val counts = Counts()
             lateinit var harness: Harness
-            kitUiTest(360, 780, options = KitUiOptions(timeout = 10.minutes)) {
+            // Counts work, not motion: the script's bash call shows `npm test` for one 20 ms frame a second (recorded).
+            kitUiTest(360, 780, options = KitUiOptions(mode = FlickerMode.Report, timeout = 10.minutes)) {
                 harness = Harness(counts)
                 mainClock.autoAdvance = false
                 val meter = FrameMeter.attach(this)
