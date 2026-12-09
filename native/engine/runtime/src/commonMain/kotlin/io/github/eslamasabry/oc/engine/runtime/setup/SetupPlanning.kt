@@ -274,6 +274,9 @@ public object SetupPlanning {
     private const val STEP_STALLED_PREFIX = "[oc] Step stopped making progress"
     private const val LINUX_PROBE_FAILED = "Linux did not answer in normal or compatibility mode"
 
+    /** Byte-equal to LinuxProotProbe.NOT_ROOT_FAILURE in :android:linux (#164). */
+    private const val LINUX_NOT_ROOT = "Linux setup did not get administrator rights in normal or compatibility mode"
+
     /** A failed component as values for its row and for the whole job (`describeSetupFailure`). */
     public fun describeFailure(
         failed: SetupJobComponent,
@@ -311,6 +314,7 @@ public object SetupPlanning {
                 return both(SetupError.PortBusy(it))
             }
         if (NodeCompatScripts.cannotRun(reason, logTail)) return both(SetupError.NodeCannotRun)
+        if (reason == LINUX_NOT_ROOT) return both(SetupError.LinuxNotRoot)
         if (reason.startsWith(STEP_STALLED_PREFIX) || reason == LINUX_PROBE_FAILED) {
             return both(SetupError.StepTimedOut(title))
         }

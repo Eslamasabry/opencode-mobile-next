@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated with native/tools/strings/translate; English is the source. -->
+<resources>
+    <string name="phoneSetupErrorLinuxNotRoot">لم يمنح Linux المدمج على هذا الهاتف الإعدادَ صلاحيات المسؤول، حتى في وضع التوافق، لذا توقف الإعداد قبل تثبيت أي شيء. تابع الإعداد للمحاولة مرة أخرى. توضح «التفاصيل» ما وجده.</string>
+</resources>

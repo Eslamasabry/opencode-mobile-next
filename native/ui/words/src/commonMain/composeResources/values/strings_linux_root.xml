@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The setup shell in built-in Linux is not root on this phone (issue #164). -->
+<resources>
+    <string name="phoneSetupErrorLinuxNotRoot">Built-in Linux on this phone did not give setup administrator rights, also in compatibility mode, so setup stopped before installing anything. Continue setup to try again. Details show what it found.</string>
+</resources>
