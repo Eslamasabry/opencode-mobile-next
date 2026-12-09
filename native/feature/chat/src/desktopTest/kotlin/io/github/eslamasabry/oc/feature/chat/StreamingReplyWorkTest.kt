@@ -87,18 +87,33 @@ class StreamingReplyWorkTest {
         override fun get(index: Int): TranscriptRow {
             reads.n++
             if (reads.tracing) {
-                val frame =
-                    Throwable().stackTrace.firstOrNull {
-                        it.className.startsWith("io.github.eslamasabry.oc.feature.chat") &&
-                            "StreamingReplyWorkTest" !in it.className
-                    }
-                if (frame != null) {
-                    val name = "${frame.className.substringAfterLast('.')}.${frame.methodName}:${frame.lineNumber}"
-                    reads.callers[name] = (reads.callers[name] ?: 0) + 1
-                }
+                val name = reader(Throwable().stackTrace)
+                reads.callers[name] = (reads.callers[name] ?: 0) + 1
             }
             return inner[index]
         }
+
+        /**
+         * Who read the row: up to three of the app's own frames (any module), innermost first, past the test, the
+         * list view and the item keys; with none, the first frame outside the JDK and Kotlin, marked `ext:`.
+         */
+        private fun reader(stack: Array<StackTraceElement>): String {
+            val own =
+                stack
+                    .filter {
+                        it.className.startsWith("io.github.eslamasabry.oc.") &&
+                            "StreamingReplyWorkTest" !in it.className &&
+                            !it.className.endsWith(".NewestFirst") &&
+                            !it.className.endsWith("TranscriptRowFacts\$ItemKeys")
+                    }.take(3)
+            if (own.isNotEmpty()) return own.joinToString(" < ") { it.short() }
+            // The app's own frames left here are the skipped ones (the test, the list view, the keys).
+            val inside = listOf("java.", "kotlin.", "jdk.", "io.github.eslamasabry.oc.")
+            val ext = stack.firstOrNull { frame -> inside.none { frame.className.startsWith(it) } }
+            return "ext:" + (ext?.short() ?: "unknown")
+        }
+
+        private fun StackTraceElement.short(): String = "${className.substringAfterLast('.')}.$methodName:$lineNumber"
     }
 
     /** What the publishes cost; every figure but [callers] is per publish, warm-up included. */
@@ -124,7 +139,7 @@ class StreamingReplyWorkTest {
         }
 
         fun topCallers(): String =
-            callers.entries.sortedByDescending { it.value }.take(3).joinToString { "${it.key}=${it.value}" }
+            callers.entries.sortedByDescending { it.value }.take(5).joinToString { "${it.key}=${it.value}" }
 
         private fun Double.fmt(): String = String.format(Locale.ROOT, "%.1f", this)
     }
@@ -185,7 +200,7 @@ class StreamingReplyWorkTest {
                 TranscriptProbe.on = true
                 for (n in 1..PUBLISHES) {
                     reads.n = 0
-                    reads.tracing = trace && n <= TRACED
+                    reads.tracing = trace && n in TRACED
                     TranscriptProbe.rows.clear()
                     val a0 = allocated()
                     val t0 = System.nanoTime()
@@ -233,8 +248,10 @@ class StreamingReplyWorkTest {
 
     private companion object {
         const val PUBLISHES = 120
-        const val TRACED = 5
         const val WARM_UP = 10
+
+        /** Traced publishes: measured ones (after the warm-up), so the trace names who reads in the counted runs. */
+        val TRACED = WARM_UP + 1..WARM_UP + 5
         const val KB = 1024.0
         const val US = 1_000.0
     }
