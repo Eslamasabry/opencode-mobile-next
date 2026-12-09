@@ -1,6 +1,8 @@
 package io.github.eslamasabry.oc.engine.delivery
 
 import io.github.eslamasabry.oc.core.common.Outcome
+import io.github.eslamasabry.oc.core.model.ModelRef
+import io.github.eslamasabry.oc.core.model.ModelSelection
 import io.github.eslamasabry.oc.engine.delivery.receipts.DispatchScope
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -103,4 +105,26 @@ class StuckSendTest {
             runCurrent()
             assertEquals(1, w.link.attempts.size, "never sent again on its own")
         }
+
+    @Test
+    fun `B-STATE-STUCK-6 a model choice the server never answers ends not sent, its words back`() = runTest {
+        val w = World(Disk(), this)
+        w.link.selectionAnswer = { awaitCancellation() }
+        val d = w.delivery()
+        val choice = ModelSelection(ModelRef("anthropic", "claude-sonnet-4-6"), "Think")
+        val request = SendRequest(REF, "hello", model = choice, agent = "build", typedText = "hello")
+        val id = (d.send(request) as Outcome.Ok).value
+        runCurrent()
+        assertEquals(1, w.link.selections.size, "the choice went to the server and hangs")
+        assertEquals(SendPhase.Waiting, d.pending.value.single().phase, "the bubble waits on the choice")
+
+        advanceTimeBy(longAfter)
+        runCurrent()
+
+        assertTrue(d.pending.value.none { it.localId == id }, "never Sending for good")
+        val back = assertIs<SendOutcome.PutBack>(d.outcomes.value.single(), "nothing left: Try again")
+        assertEquals("hello", back.text)
+        assertTrue(w.queue.entries().isEmpty(), "nothing left the phone: no dispatch marker")
+        assertTrue(w.link.attempts.isEmpty(), "no prompt went out")
+    }
 }

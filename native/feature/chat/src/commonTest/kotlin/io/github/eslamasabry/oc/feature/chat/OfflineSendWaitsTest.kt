@@ -20,9 +20,11 @@ import io.github.eslamasabry.oc.core.domain.GatewayPair
 import io.github.eslamasabry.oc.core.domain.GatewaySpec
 import io.github.eslamasabry.oc.core.domain.ProbeResult
 import io.github.eslamasabry.oc.core.domain.ProbeTarget
+import io.github.eslamasabry.oc.core.domain.ServerGateway
 import io.github.eslamasabry.oc.core.model.BackendKind
 import io.github.eslamasabry.oc.core.model.ProfileTrust
 import io.github.eslamasabry.oc.core.model.ServerOrigin
+import io.github.eslamasabry.oc.core.model.ServerPage
 import io.github.eslamasabry.oc.core.model.ServerProfile
 import io.github.eslamasabry.oc.core.model.Session
 import io.github.eslamasabry.oc.core.model.SessionTime
@@ -80,6 +82,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -171,6 +174,20 @@ class OfflineSendWaitsTest {
             }
         var refusal: Failure? = null
         var connects = 0
+
+        /** True: every read of the conversation's history from now on never answers (the server went silent). */
+        var holdHistory = false
+
+        /** [base], except that its history reads hang while [holdHistory] is true. */
+        val live: ServerGateway =
+            object : ServerGateway by base {
+                override suspend fun messagePage(
+                    id: SessionId,
+                    cursor: String?,
+                    limit: Int,
+                ): Outcome<ServerPage<MessageWithParts>> =
+                    if (holdHistory) awaitCancellation() else base.messagePage(id, cursor, limit)
+            }
         val kv =
             PrefsKeyValueStore(
                 prefs,
@@ -198,7 +215,7 @@ class OfflineSendWaitsTest {
                         override suspend fun connect(spec: GatewaySpec): Outcome<GatewayPair> {
                             connects++
                             refusal?.let { return Outcome.Failed(it) }
-                            return Outcome.Ok(GatewayPair(base, FakeOperationsGateway()))
+                            return Outcome.Ok(GatewayPair(live, FakeOperationsGateway()))
                         }
                     }
                 ),
@@ -365,6 +382,33 @@ class OfflineSendWaitsTest {
         assertEquals(listOf("fix the login"), f.prompts(), "sent once")
         f.worlds.release(world)
     }
+
+    @Test
+    fun `B-STATE-STUCK-7 an accepted message whose history read never answers ends sent, never Sending for good`() =
+        runTest {
+            val f = Fixture(this)
+            f.base.events.connect()
+            assertIs<Outcome.Ok<*>>(f.registry.open(profile))
+            val world: ChatWorld = f.worlds.open(ref)
+            runCurrent()
+            assertEquals(ChatLoad.Live, world.load.value)
+
+            world.draftChanged("fix the login")
+            assertIs<Outcome.Ok<Unit>>(world.send("fix the login"))
+            runCurrent()
+            assertEquals(listOf("fix the login"), f.prompts(), "the server took it")
+            assertEquals(PendingState.Sending, world.pending.value.single().state, "no copy has shown yet")
+            f.holdHistory = true
+
+            advanceTimeBy(10 * 60_000L)
+            runCurrent()
+
+            assertTrue(world.pending.value.none { it.state == PendingState.Sending }, "never Sending for good")
+            assertTrue(world.pending.value.none { it.state == PendingState.Failed }, "it was sent: never Try again")
+            assertEquals(listOf("fix the login"), f.prompts(), "sent once")
+            f.holdHistory = false
+            f.worlds.release(world)
+        }
 
     @Test
     fun `B-CHAT-987 a send to a server never reached keeps its words and stores nothing`() = runTest {
