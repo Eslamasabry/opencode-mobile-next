@@ -175,13 +175,16 @@ internal fun ColumnScope.WhatWeCollectBody(privacy: PrivacyUi, actions: Settings
 /** Owner 2026-12-09: the always-on signals come first; no switch governs them. */
 @Composable
 private fun AlwaysSection() {
-    CollectSection(
-        label = stringResource(Res.string.collectAlwaysLabel),
-        items = HealthContract.items.getValue(CollectGroup.Always),
-        modifier = Modifier.testTag("collect-always"),
-        // Lead 2026-12-09: the same text style as the paragraph under it (the group note), not the larger body.
-        wordsRole = TypeRole.Secondary,
-    )
+    Column(Modifier.fillMaxWidth().testTag("collect-always")) {
+        KitSectionLabel(stringResource(Res.string.collectAlwaysLabel), gapBefore = LocalKitTokens.current.sectionGap.dp)
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = LocalKitTokens.current.gutter.dp),
+            verticalArrangement = Arrangement.spacedBy(Space.S3.dp),
+        ) {
+            // Lead 2026-12-09: the same text style as the paragraph under it (the group note), not the larger body.
+            HealthContract.items.getValue(CollectGroup.Always).forEach { CollectDisclosure(it, TypeRole.Secondary) }
+        }
+    }
 }
 
 @Composable
@@ -191,7 +194,6 @@ private fun CollectSection(
     modifier: Modifier = Modifier,
     toggle: (@Composable () -> Unit)? = null,
     closing: String? = null,
-    wordsRole: TypeRole = TypeRole.Body,
 ) {
     val gutter = LocalKitTokens.current.gutter
     Column(modifier.fillMaxWidth()) {
@@ -205,7 +207,7 @@ private fun CollectSection(
             Modifier.fillMaxWidth().padding(horizontal = gutter.dp),
             verticalArrangement = Arrangement.spacedBy(Space.S3.dp),
         ) {
-            items.forEach { CollectDisclosure(it, wordsRole) }
+            items.forEach { CollectDisclosure(it) }
             closing?.let { KitText(it, role = TypeRole.Body, tone = TextTone.Secondary) }
         }
     }
