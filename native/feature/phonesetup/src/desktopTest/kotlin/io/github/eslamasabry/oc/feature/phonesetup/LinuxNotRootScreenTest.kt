@@ -2,10 +2,13 @@
 
 package io.github.eslamasabry.oc.feature.phonesetup
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.SemanticsMatcher
@@ -15,8 +18,9 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Density
 import io.github.eslamasabry.oc.engine.runtime.setup.ComponentProgress
 import io.github.eslamasabry.oc.engine.runtime.setup.ComponentState
 import io.github.eslamasabry.oc.engine.runtime.setup.SetupComponent
@@ -33,14 +37,17 @@ import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
 import java.io.File
+import java.util.Locale
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
  * The stop when the setup shell in built-in Linux is not root in either proot mode (#164): one plain message, no
- * probe text on the page. Pictures for a person to look at are written to build/linux-not-root/ (light, dark, Arabic).
+ * probe text on the page. Pictures for a person to look at are written to build/linux-not-root/: English light and
+ * dark and Arabic light, at 360 and 438 dp, text scale 1.0 and 0.85.
  */
 class LinuxNotRootScreenTest {
     private class Actions : SetupJourneyActions {
@@ -137,26 +144,42 @@ class LinuxNotRootScreenTest {
 
     private val textScales = listOf(1f, 0.85f)
 
-    /** The stop page in [look] on a phone of [width] x [height] dp at text scale [scale]. */
-    private fun show(look: Look, width: Int, height: Int, scale: Float, block: ComposeUiTest.() -> Unit) =
-        runComposeUiTest {
-            setContent {
-                KitTheme(
-                    platform = DesktopKitPlatform(),
-                    appearance =
-                        KitAppearance(
-                            mode = if (look.dark) AppearanceMode.Dark else AppearanceMode.Light,
-                            motion = MotionLevel.Off,
-                        ),
-                    localeTag = look.locale,
-                    stillFrame = true,
-                ) {
-                    Box(Modifier.size(width.dp, height.dp)) { SetupJourneyScreen(state, Actions()) }
+    /**
+     * The stop page in [look] on a phone of [width] x [height] dp at text scale [scale], rendered as the setup goldens
+     * are (FlutterGoldenGate.render): the test window is the phone, so the kit sees a compact window (it reads the
+     * window, not a box inside it); density 1 with the text scale; and the default locale set, so `ar` resolves the
+     * Arabic words, not only the mirrored layout.
+     */
+    private fun show(look: Look, width: Int, height: Int, scale: Float, block: ComposeUiTest.() -> Unit) {
+        val before = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag(look.locale))
+        try {
+            runDesktopComposeUiTest(width, height) {
+                setContent {
+                    CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = scale)) {
+                        KitTheme(
+                            platform = DesktopKitPlatform(),
+                            appearance =
+                                KitAppearance(
+                                    mode = if (look.dark) AppearanceMode.Dark else AppearanceMode.Light,
+                                    motion = MotionLevel.Off,
+                                ),
+                            localeTag = look.locale,
+                            stillFrame = true,
+                        ) {
+                            Box(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
+                                SetupJourneyScreen(state, Actions())
+                            }
+                        }
+                    }
                 }
+                waitForIdle()
+                block()
             }
-            waitForIdle()
-            block()
+        } finally {
+            Locale.setDefault(before)
         }
+    }
 
     /** Every drawn line that ends inside a word, or is cut with an ellipsis. */
     private fun ComposeUiTest.cutWords(): List<String> =
