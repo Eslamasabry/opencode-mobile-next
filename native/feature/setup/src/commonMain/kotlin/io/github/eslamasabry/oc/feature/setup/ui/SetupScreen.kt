@@ -65,6 +65,7 @@ import io.github.eslamasabry.oc.ui.words.res.phoneServerPortBusy
 import io.github.eslamasabry.oc.ui.words.res.phoneSetupErrorChecksum
 import io.github.eslamasabry.oc.ui.words.res.phoneSetupErrorInstall
 import io.github.eslamasabry.oc.ui.words.res.phoneSetupErrorInterrupted
+import io.github.eslamasabry.oc.ui.words.res.phoneSetupErrorLinuxNotRoot
 import io.github.eslamasabry.oc.ui.words.res.phoneSetupErrorNoInternet
 import io.github.eslamasabry.oc.ui.words.res.phoneSetupErrorNoSpace
 import io.github.eslamasabry.oc.ui.words.res.phoneSetupErrorOffline
@@ -374,6 +375,7 @@ private fun failureLine(line: SetupFailureLine): String =
                 SetupError.OpenCodeWontRun -> stringResource(Res.string.phoneSetupErrorOpenCodeWontRun)
                 SetupError.OpenCodeNoStart -> stringResource(Res.string.phoneSetupErrorOpenCodeNoStart)
                 SetupError.NodeCannotRun -> stringResource(Res.string.phoneSetupErrorNodeCannotRun)
+                SetupError.LinuxNotRoot -> stringResource(Res.string.phoneSetupErrorLinuxNotRoot)
                 SetupError.Interrupted -> stringResource(Res.string.phoneSetupErrorInterrupted)
                 is SetupError.StepTimedOut -> stringResource(Res.string.setupStepTimedOut, e.title)
                 SetupError.NoInternet -> stringResource(Res.string.phoneSetupErrorNoInternet)

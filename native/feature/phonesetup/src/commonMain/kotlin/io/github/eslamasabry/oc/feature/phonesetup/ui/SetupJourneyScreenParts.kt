@@ -43,6 +43,7 @@ import io.github.eslamasabry.oc.ui.words.res.phoneSetupErrorCannotStart
 import io.github.eslamasabry.oc.ui.words.res.phoneSetupErrorChecksum
 import io.github.eslamasabry.oc.ui.words.res.phoneSetupErrorInstall
 import io.github.eslamasabry.oc.ui.words.res.phoneSetupErrorInterrupted
+import io.github.eslamasabry.oc.ui.words.res.phoneSetupErrorLinuxNotRoot
 import io.github.eslamasabry.oc.ui.words.res.phoneSetupErrorNoInternet
 import io.github.eslamasabry.oc.ui.words.res.phoneSetupErrorNoSpace
 import io.github.eslamasabry.oc.ui.words.res.phoneSetupErrorNodeCannotRun
@@ -356,6 +357,7 @@ private fun runtimeProblem(error: SetupError?): String =
         SetupError.OpenCodeWontRun -> stringResource(Res.string.phoneSetupErrorOpenCodeWontRun)
         SetupError.OpenCodeNoStart -> stringResource(Res.string.phoneSetupErrorOpenCodeNoStart)
         SetupError.NodeCannotRun -> stringResource(Res.string.phoneSetupErrorNodeCannotRun)
+        SetupError.LinuxNotRoot -> stringResource(Res.string.phoneSetupErrorLinuxNotRoot)
         else -> stringResource(Res.string.setupProgressViewFailedUnknown)
     }
 

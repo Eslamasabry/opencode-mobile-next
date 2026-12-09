@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated with native/tools/strings/translate; English is the source. -->
+<resources>
+    <string name="phoneSetupErrorLinuxNotRoot">Linux bawaan di ponsel ini tidak memberi penyiapan hak administrator, juga dalam mode kompatibilitas, sehingga penyiapan berhenti sebelum memasang apa pun. Lanjutkan penyiapan untuk mencoba lagi. Detail menunjukkan apa yang ditemukan.</string>
+</resources>
