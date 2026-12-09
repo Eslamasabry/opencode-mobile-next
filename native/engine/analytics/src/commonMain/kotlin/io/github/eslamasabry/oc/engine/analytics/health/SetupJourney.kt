@@ -38,6 +38,8 @@ public interface SetupJourneyMemory {
  * and `setup_abandoned` / `setup_resumed` when the person leaves an unfinished setup for [ABANDON_AFTER_MS] or more
  * (backgrounded and not running, or the app closed) and comes back. Nothing here carries text.
  */
+// One funnel for the whole setup job (start, end, away, stuck): its steps share the step table and the saved state.
+@Suppress("TooManyFunctions")
 public class SetupJourney(
     private val now: () -> Long,
     private val memory: SetupJourneyMemory,

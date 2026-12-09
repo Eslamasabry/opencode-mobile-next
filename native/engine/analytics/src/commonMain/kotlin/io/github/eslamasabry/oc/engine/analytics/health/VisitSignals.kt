@@ -93,7 +93,8 @@ public class VisitSignals(private val emit: (AnalyticsEvent) -> Unit) {
 
     /** The context size the app shows and the one the server reports for the same conversation. */
     public fun contextSizes(shown: Long, reported: Long) {
-        if (shown <= 0 || reported <= 0 || shown == reported || !markSizesSent()) return
+        val differ = shown > 0 && reported > 0 && shown != reported
+        if (!differ || !markSizesSent()) return
         val side = if (shown < reported) ShownSize.Smaller else ShownSize.Larger
         emit(ContextSizeMismatch(side, SizeGap.of(shown, reported)))
     }

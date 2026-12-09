@@ -51,9 +51,10 @@ class PrivacyNoticeSyncTest {
         val words: Set<String>,
         /** The fields only our own server gets, read from the code's one field list (`UmamiField`). */
         val ownServer: Set<String> = UmamiField.wires,
-        /** The always-on signals (owner 2026-12-09); `AlwaysSignalsPrivacyTest` checks their own rows and fields. */
-        val basic: Set<String> = AnalyticsSchema.ownServer.map { it.name }.toSet(),
     ) {
+        /** The always-on signals (owner 2026-12-09); `AlwaysSignalsPrivacyTest` checks their own rows and fields. */
+        val basic: Set<String> get() = AnalyticsSchema.ownServer.map { it.name }.toSet()
+
         val allFields: Set<String> get() = events.values.flatMap { it.keys }.toSet() + traces.values.flatMap { it.keys }
         val allValues: Set<String> get() = events.values.flatMap { f -> f.values.flatten() }.toSet() + traces.values.flatMap { f -> f.values.flatten() } + words
         val allNames: Set<String> get() = events.keys + traces.keys + properties + keys + failures

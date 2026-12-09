@@ -123,12 +123,7 @@ internal fun ColumnScope.WhatWeCollectBody(privacy: PrivacyUi, actions: Settings
             liveRegion = false,
         )
     }
-    // Owner 2026-12-09: the always-on signals come first; no switch governs them.
-    CollectSection(
-        label = stringResource(Res.string.collectAlwaysLabel),
-        items = HealthContract.items.getValue(CollectGroup.Always),
-        modifier = Modifier.testTag("collect-always"),
-    )
+    AlwaysSection()
     KitGroupNote(stringResource(Res.string.collectRules))
     CollectSection(
         label = stringResource(Res.string.collectUsageLabel),
@@ -174,6 +169,16 @@ internal fun ColumnScope.WhatWeCollectBody(privacy: PrivacyUi, actions: Settings
         label = stringResource(Res.string.collectNeverLabel),
         items = emptyList(),
         closing = stringResource(Res.string.collectNever),
+    )
+}
+
+/** Owner 2026-12-09: the always-on signals come first; no switch governs them. */
+@Composable
+private fun AlwaysSection() {
+    CollectSection(
+        label = stringResource(Res.string.collectAlwaysLabel),
+        items = HealthContract.items.getValue(CollectGroup.Always),
+        modifier = Modifier.testTag("collect-always"),
     )
 }
 

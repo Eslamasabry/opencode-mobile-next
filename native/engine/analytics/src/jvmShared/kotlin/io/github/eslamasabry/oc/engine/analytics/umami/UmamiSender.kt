@@ -65,10 +65,16 @@ public class UmamiSender(
     private val executor: Executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "oc-usage").apply { isDaemon = true }
     },
-    /** Which list this sender carries: the usage reports (behind the switch) or the always-on signals. */
-    private val list: UmamiList = UmamiList.Usage,
 ) {
     init { require(maxBytes in 1..MAX_BYTES) }
+
+    /**
+     * Which list this sender carries: the usage reports (behind the switch, the default) or the always-on signals
+     * ([UmamiList.Basic]: listed signals only, no session opening, no page and no envelope facts). Set it once, right
+     * after construction and before the first event.
+     */
+    @Volatile
+    public var list: UmamiList = UmamiList.Usage
 
     private val scope = CoroutineScope(SupervisorJob() + executor.asCoroutineDispatcher())
     private val lock = Any()
@@ -107,37 +113,33 @@ public class UmamiSender(
     }
 
     public fun event(name: String, props: Map<String, String>) {
-        if (list == UmamiList.Basic) return signal(name, props)
         synchronized(lock) {
             if (!enabled) return
             val at = now()
-            val details = device()
-            val source = UmamiSource(website, build, details)
-            val mapped = umamiEvent(name, props, page, source, at) ?: return
-            if (name == "screen_view") page = umamiPages.getValue(mapped.payload.data.getValue("screen"))
-            // First consent may happen after coldStart. Establish its session without replaying pre-consent events.
-            if (!opened) {
-                opened = true
-                if (name != "app_open") {
-                    append(umamiEvent("app_open", mapOf("kind" to "cold"), page, source, at)!!, at)
-                }
-            }
+            val source = UmamiSource(website, build, device())
+            val mapped =
+                when (list) {
+                    UmamiList.Basic -> umamiBasicEvent(name, props, source, at)
+                    UmamiList.Usage -> usageEvent(name, props, source, at)
+                } ?: return
             append(mapped, at)
             dirty = true
             schedule()
         }
     }
 
-    /** The always-on list: listed signals only, no session opening, no page, no envelope facts ([umamiBasicEvent]). */
-    private fun signal(name: String, props: Map<String, String>) {
-        synchronized(lock) {
-            if (!enabled) return
-            val at = now()
-            val mapped = umamiBasicEvent(name, props, UmamiSource(website, build, device()), at) ?: return
-            append(mapped, at)
-            dirty = true
-            schedule()
+    /** A usage report: it moves the page, and the first one of a session opens it (called under [lock]). */
+    private fun usageEvent(name: String, props: Map<String, String>, source: UmamiSource, at: Long): UmamiEvent? {
+        val mapped = umamiEvent(name, props, page, source, at) ?: return null
+        if (name == "screen_view") page = umamiPages.getValue(mapped.payload.data.getValue("screen"))
+        // First consent may happen after coldStart. Establish its session without replaying pre-consent events.
+        if (!opened) {
+            opened = true
+            if (name != "app_open") {
+                append(umamiEvent("app_open", mapOf("kind" to "cold"), page, source, at)!!, at)
+            }
         }
+        return mapped
     }
 
     private fun append(event: UmamiEvent, at: Long) {

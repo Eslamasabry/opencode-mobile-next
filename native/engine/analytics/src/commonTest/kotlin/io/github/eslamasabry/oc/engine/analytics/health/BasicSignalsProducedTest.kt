@@ -48,6 +48,14 @@ class BasicSignalsProducedTest {
     @Test
     fun `B-ANLY-016 each stutter, stuck-work and wrong-size fact produces one Basic event with no switch on`() {
         // Every switch is off: nothing is installed, the usage list sends nothing; the always-on list still records.
+        screenVisits()
+        stuckConnection()
+        stuckSendAndReply()
+        stuckSetupStep()
+        everyOneIsOnTheOwnServerList()
+    }
+
+    private fun screenVisits() {
         val visits = VisitSignals(record)
 
         // Slow frames per screen: one event per visit, when the visit ends.
@@ -93,8 +101,10 @@ class BasicSignalsProducedTest {
             drain(),
             "back from the background, the same screen is a new visit",
         )
+    }
 
-        // A connection still connecting: counted at 2 minutes and again at 5, never twice; a settled one never.
+    /** A connection still connecting: counted at 2 minutes and again at 5, never twice; a settled one never. */
+    private fun stuckConnection() {
         var now = 0L
         val stuck = StuckWatch({ now }, record)
         val connecting = stuck.start(StuckWork.Connection)
@@ -114,8 +124,10 @@ class BasicSignalsProducedTest {
         now = 900_000
         stuck.check()
         assertEquals(listOf<AnalyticsEvent>(WorkStuck(StuckWork.Connection, StuckFor.FiveMinutes)), drain())
+    }
 
-        // A send still on Sending, and its reply turn still not ended: both counted by the chat journey's tick.
+    /** A send still on Sending, and its reply turn still not ended: both counted by the chat journey's tick. */
+    private fun stuckSendAndReply() {
         var chatNow = 10_000L
         val chat = ChatJourney({ chatNow }, HealthFlow(), signals = record)
         chat.sent("s1", onPhone = false)
@@ -135,8 +147,10 @@ class BasicSignalsProducedTest {
         chatNow += 600_000
         chat.checkStalls()
         assertTrue(drain().none { it is WorkStuck }, "an ended reply turn is not stuck")
+    }
 
-        // A setup step still running.
+    /** A setup step still running. */
+    private fun stuckSetupStep() {
         var setupNow = 50_000L
         val setup = SetupJourney({ setupNow }, NoMemory(), HealthFlow(), signals = record)
         setup.observe("job1", SetupJobState.Running, listOf(SetupStepView("node", SetupStepState.Running)), true)
@@ -147,8 +161,10 @@ class BasicSignalsProducedTest {
         setupNow += 600_000
         setup.checkStuck()
         assertEquals(emptyList(), drain(), "a finished step is not stuck")
+    }
 
-        // Every one of them is BASIC, on the own-server list, and passes the one check before it may leave.
+    /** Every one of them is BASIC, on the own-server list, and passes the one check before it may leave. */
+    private fun everyOneIsOnTheOwnServerList() {
         val all =
             listOf(
                 ScreenSmoothness(ProductScreen.Chat, SlowShare.From15To30, FrozenFrames.From1To2),

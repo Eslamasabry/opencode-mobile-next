@@ -158,8 +158,11 @@ private fun signalSender(app: Context): UmamiSender? {
         store = FileUmamiStore(File(app.filesDir, "native/usage/signals-outbox.json")),
         transport = UmamiHttp(BuildConfig.UMAMI_URL) { kind().userAgent },
         executor = Executors.newSingleThreadExecutor { r -> Thread(r, "oc-signals").apply { isDaemon = true } },
-        list = UmamiList.Basic,
-    ).also { it.setUsage(true) }
+    ).apply {
+        list = UmamiList.Basic
+        // Always on: no switch governs this list (owner 2026-12-09).
+        setUsage(true)
+    }
 }
 
 private const val TABLET_MIN_DP = 600
