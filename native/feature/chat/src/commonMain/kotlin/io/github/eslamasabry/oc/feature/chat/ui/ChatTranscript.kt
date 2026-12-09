@@ -76,7 +76,6 @@ import io.github.eslamasabry.oc.feature.chat.presentation.FactsClock
 import io.github.eslamasabry.oc.feature.chat.presentation.LiveNoticeUi
 import io.github.eslamasabry.oc.feature.chat.presentation.TurnFactsUi
 import io.github.eslamasabry.oc.feature.chat.presentation.WorkEntryUi
-import io.github.eslamasabry.oc.feature.chat.presentation.lastBlockKeys
 import io.github.eslamasabry.oc.feature.chat.presentation.workOf
 import io.github.eslamasabry.oc.feature.chat.world.PendingSend
 import io.github.eslamasabry.oc.feature.chat.world.PendingState
@@ -572,7 +571,7 @@ internal fun ChatTranscriptList(
     val leaked = listFacts.leaked
     // B-CHAT-982: a leaked question answers with a tap only in the newest turn, with no reply running or send waiting.
     val leakedAnswerable = live == null && pending.isEmpty()
-    val lastBlocks = remember(unique) { lastBlockKeys(unique) }
+    val lastBlocks = remember(unique) { rowFacts.lastBlocks(unique) }
     val newestPrompt = unique.firstOrNull { it is PromptRow }?.key
     // B8: the newest turn's footer carries "Send again" when its reply was cut off before any words.
     val newestFooter =
@@ -1159,6 +1158,48 @@ internal class TranscriptRowFacts {
         return completedSettled
     }
 
+    /**
+     * B-CHAT-181: each text source's last block (highest start); the settled part is kept by identity, only the newest
+     * turn's rows are walked.
+     */
+    class LastBlocks(private val live: Map<String, BlockRow>, private val settled: Map<String, BlockRow>) {
+        operator fun get(source: String): String? {
+            val a = live[source]
+            val b = settled[source]
+            return when {
+                a == null -> b?.key
+                b == null || b.start <= a.start -> a.key
+                else -> b.key
+            }
+        }
+    }
+
+    private var blocksSource: List<TranscriptRow>? = null
+    private var blocksSettled: Map<String, BlockRow> = emptyMap()
+
+    fun lastBlocks(unique: List<TranscriptRow>): LastBlocks {
+        val source = unique.settledRows() ?: return LastBlocks(bestBlocks(unique, unique.size), emptyMap())
+        if (source !== blocksSource) {
+            blocksSource = source
+            blocksSettled = bestBlocks(source, source.size)
+        }
+        return LastBlocks(bestBlocks(unique, (unique.size - source.size).coerceAtLeast(0)), blocksSettled)
+    }
+
+    /** The block with the highest start per text source among [rows]' first [count] rows. */
+    private fun bestBlocks(rows: List<TranscriptRow>, count: Int): Map<String, BlockRow> {
+        val best = HashMap<String, BlockRow>()
+        for (i in 0 until count) {
+            visits++
+            val row = rows[i]
+            if (row !is BlockRow) continue
+            val source = row.key.removePrefix("b:").substringBeforeLast(':')
+            val prev = best[source]
+            if (prev == null || row.start > prev.start) best[source] = row
+        }
+        return best
+    }
+
     /** The list's item keys, newest first: [head], one per row, then [tail]; a view, not a copy of every key. */
     fun itemKeys(head: List<String>, unique: List<TranscriptRow>, tail: List<String>): List<String> =
         ItemKeys(head, unique, tail)
@@ -1177,6 +1218,25 @@ internal class TranscriptRowFacts {
                 index < head.size + rows.size -> rows[index - head.size].key
                 else -> tail[index - head.size - rows.size]
             }
+
+        /**
+         * B-CHAT-181: the list is handed on every publish and compared with the last one; two views over the same
+         * settled list hold the same settled keys, so only the newest turn's keys are compared. Same answer as a walk.
+         */
+        override fun equals(other: Any?): Boolean {
+            if (other !is ItemKeys) return super.equals(other)
+            val settled = rows.settledRows()
+            if (settled == null || settled !== other.rows.settledRows() || rows.size != other.rows.size) {
+                return super.equals(other)
+            }
+            if (head != other.head || tail != other.tail) return false
+            for (i in 0 until (rows.size - settled.size).coerceAtLeast(0)) {
+                if (rows[i].key != other.rows[i].key) return false
+            }
+            return true
+        }
+
+        override fun hashCode(): Int = super.hashCode()
     }
 }
 
