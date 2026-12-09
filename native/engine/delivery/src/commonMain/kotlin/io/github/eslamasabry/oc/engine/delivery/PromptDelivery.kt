@@ -38,6 +38,7 @@ import io.github.eslamasabry.oc.engine.delivery.receipts.PendingCommandJournals
 import kotlin.jvm.JvmInline
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
@@ -47,6 +48,7 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -276,6 +278,12 @@ public class PromptDelivery(
      */
     private val reviewIds = LinkedHashMap<LocalSendId, String>()
     private val stopAfterDispatch = HashSet<LocalSendId>()
+
+    /**
+     * Issue 174: sends on the wire that are no longer waited for (the person's Cancel, or [PROMPT_WAIT] spent). Their
+     * request runs on; its late answer settles the marker and adds no second outcome.
+     */
+    private val stoppedWaiting = HashSet<LocalSendId>()
     private val lastSendAtMs = HashMap<ConversationRef, Long>()
     private val selectionLocks = HashMap<ConversationRef, Mutex>()
 
@@ -383,7 +391,7 @@ public class PromptDelivery(
             return Failure.Unavailable(FeatureId("midTurnPrompt")).failed()
         // 3. "Stop and send" agents: stop first.
         if (route == SendRoute.RestartTurn) {
-            val ready = link.awaitActionTransport()
+            val ready = transportReady(link)
             if (ready is Outcome.Failed) return ready
             if (!sameTarget(link, origin)) return Failure.Refused(RefusalReason.StaleScope).failed()
             stopMemory.noteStopFromThisApp(ref)
@@ -433,7 +441,7 @@ public class PromptDelivery(
                 scope.launch(queue.lane) { dispatch(link, origin, bubble, request, putBack) }
         } else {
             // Steers stay transport-first: they need the exact message id.
-            val ready = link.awaitActionTransport()
+            val ready = transportReady(link)
             if (ready is Outcome.Failed || !sameTarget(link, origin)) {
                 // Nothing left the phone: the marker written above goes again, the words stay in the box.
                 reviewId?.let { queue.finishOnline(it, dispatched = false, accepted = false, error = null) }
@@ -457,8 +465,9 @@ public class PromptDelivery(
     ) {
         val ref = bubble.ref
         // 7. Transport, then the epoch: a changed connection dispatches to neither server, and the
-        // session's model is never mutated before both hold.
-        val ready = link.awaitActionTransport()
+        // session's model is never mutated before both hold. Issue 174: a transport that never comes back ends the
+        // wait (nothing left the phone: the words come back with Try again), never a bubble Sending for good.
+        val ready = transportReady(link)
         if (ready is Outcome.Failed)
             return failed(bubble, request, putBack, ready.failure, left = false)
         if (!sameTarget(link, origin))
@@ -782,7 +791,7 @@ public class PromptDelivery(
         kind: TypedKind,
     ): Outcome<LocalSendId> {
         val ref = request.ref
-        val ready = link.awaitActionTransport()
+        val ready = transportReady(link)
         if (ready is Outcome.Failed) return ready
         if (!sameTarget(link, origin)) return Failure.Refused(RefusalReason.StaleScope).failed()
         val result =
@@ -952,6 +961,10 @@ public class PromptDelivery(
         return !replaced && !moved && !switched
     }
 
+    /** Issue 174: the transport wait, bounded by [TRANSPORT_WAIT]; nothing is sent while it runs. */
+    private suspend fun transportReady(link: SendLink): Outcome<Unit> =
+        withTimeoutOrNull(TRANSPORT_WAIT) { link.awaitActionTransport() } ?: Failure.TimedOut().failed()
+
     private fun currentLink(ref: ConversationRef): SendLink? =
         connection.link.value?.takeIf { it.scope.profileId == ref.profileId }
 
@@ -1032,6 +1045,15 @@ public class PromptDelivery(
         public const val MAX_OUTCOMES: Int = 32
         public val OFFLINE_WAIT: kotlin.time.Duration = 10.seconds
         public val STOP_TRANSPORT_WAIT: kotlin.time.Duration = 5.seconds
+
+        /** Issue 174: the longest a send waits for its transport before it ends as not sent. */
+        public val TRANSPORT_WAIT: kotlin.time.Duration = 30.seconds
+
+        /**
+         * Issue 174: the longest a send on the wire is waited for, past the HTTP read bound (two minutes of silence)
+         * and the admission lookup after it (two minutes). Then it ends unconfirmed; its late answer still counts.
+         */
+        public val PROMPT_WAIT: kotlin.time.Duration = 5.minutes
 
         /** `MotionTokens.STOP_IGNORE_AFTER_SEND` (fix 49d067f2d). */
         public val STOP_IGNORE_AFTER_SEND: kotlin.time.Duration = 800.milliseconds
