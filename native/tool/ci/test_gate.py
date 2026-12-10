@@ -447,8 +447,6 @@ class KnownFailuresCeiling(unittest.TestCase):
         'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.NotificationsGateTest '
         '> settings_notifications_loaded[desktop]',
         'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.PrivacyGateTest '
-        '> B-STATE-080 byte readout rounds to one decimal and keeps its unit[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.PrivacyGateTest '
         '> settings_privacy_loaded[desktop]',
         'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.PrivacyGateTest '
         '> settings_privacy_loaded_1280x800[desktop]',
