@@ -104,8 +104,7 @@ Two kinds exist:
 * Skiko desktop goldens (`feature/{chat,chats,chat-composer,review,settings,usage,voice}/src/desktopTest/goldens`):
   compared with the committed PNG, re-recordable. The CI runner is the reference now.
 * Flutter gate shots (`FlutterGoldenGate`, the `rb/*GateTest` classes): compared with the frozen Flutter picture
-  extracted from git history; not re-recordable, they stay in the full and candidate lanes. Their failures are
-  listed one by one in `known_failures.txt`, each test by its exact name; no wildcard line covers them.
+  extracted from git history; not re-recordable, they stay in the full and candidate lanes.
 
 ## Guards that cannot run (a missing reference is never a pass)
 
@@ -157,11 +156,8 @@ without them. Only the complete candidate lane counts for a release; fast/full/c
 which `scripts/native-release.sh` reads through `release_verdict.py`. The newest candidate decides; missing/unknown/wrong-commit verdict artifacts fail closed rather than rescuing an older pass; missing completeness/security evidence or a red candidate cannot fall back to an older pass. Candidate plan/test artifacts include the SHA, complete task inventory, executed test statuses, whole quality/security and picture counts, and passing self-test counts. `ci-verdict.sh` can validate these reports without relying on job colours.
 
 Noise (does not FAIL): an individual failing test class from a test report that also fails in the base reports, is listed in
-`known_failures.txt`, or is quarantined. `known_failures.txt` can only shrink (`KnownFailuresCeiling` in
-`test_gate.py`) and it names exact tests only: each line is one test (`<module> :: <Class> > <test> | <reason>`).
-A wildcard line or a whole-class line is refused (B-CI-347), and so is a line listed twice. The Flutter gate failures
-are listed one by one. A line for another class, a wider line, or an exact line of a class that never had a line is
-refused. `tool/ci/test_gate.py` (run by the `plan` job) plants logs for each case.
+`known_failures.txt`, or is quarantined. `known_failures.txt` can only shrink (`KnownFailuresCeiling` in `test_gate.py`) and a
+line may name one test (`<module> :: <Class> > <test>`, exact). Replacing a class line by exact lines of that same class is a narrowing and passes the ceiling; a line for another class, a wider line, or an exact line of a class that had no class line is refused. `tool/ci/test_gate.py` (run by the `plan` job) plants logs for each case.
 
 ## Self-hosted runner (`oc-native`)
 
