@@ -7,7 +7,7 @@ Cases: a test-compile failure is FAIL; a strings drift-check failure is FAIL; a 
 a known test-class failure is PASS; a new test-class failure is FAIL; a drift test failure cannot be absorbed by the
 known list; a green run is PASS.
 """
-import json, os, re, shutil, subprocess, sys, tempfile, unittest
+import fnmatch, json, os, re, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = 'io.github.eslamasabry.oc'
@@ -79,8 +79,10 @@ class Gate(unittest.TestCase):
         log = ("> Task :ui:kit:testAndroidHostTest FAILED\n"
                "Execution failed for task ':ui:kit:testAndroidHostTest'.\n"
                "> There were failing tests. See the report at: file:///x\n")
+        cls = f'{PKG}.ui.kit.rb.o01.KitIconGateTest'
         code, md = run_gate(log, ':ui:kit:verifyRoborazziAndroidHostTest',
-                            [('ui/kit', f'{PKG}.ui.kit.rb.o01.KitIconGateTest', ('kit_icon_default[desktop]',))])
+                            [('ui/kit', cls, ('kit_icon_default[desktop]',))],
+                            known=f'ui/kit :: {cls} > kit_icon_default[desktop] | planted\n')
         self.assertEqual(code, 0, md)
         self.assertIn('known noise', md)
 
@@ -208,7 +210,8 @@ class Gate(unittest.TestCase):
 
     def test_flutter_gate_failure_is_noise(self):
         cls = f'{PKG}.feature.chats.rb.o41.ChatsGateTest'
-        code, md = run_gate(TEST_FAILED_LOG, ':feature:chats:desktopTest', [('feature/chats', cls, ('chats_loaded',))])
+        code, md = run_gate(TEST_FAILED_LOG, ':feature:chats:desktopTest', [('feature/chats', cls, ('chats_loaded',))],
+                            known=f'feature/chats :: {cls} > chats_loaded | planted\n')
         self.assertEqual(code, 0, md)
 
     def test_failed_compile_job_is_fail(self):
@@ -232,8 +235,9 @@ class CustomLane(unittest.TestCase):
 
     def gate(self, log, tasks, xml=(), result_custom='failure'):
         results = dict(self.RESULTS, RESULT_CUSTOM=result_custom)
+        known = ''.join(f'feature/chats :: {self.NOISE} > {t} | planted\n' for t in ('a', 'b', 'c'))
         return run_gate(log, tasks, xml, results=results, jobs=self.JOBS, detekt=None, security=None,
-                        name='custom', lane='custom tasks')
+                        name='custom', lane='custom tasks', known=known)
 
     def test_B_CI_342_custom_run_with_only_known_noise_failures_passes(self):
         xml = [('feature/chats', self.NOISE, ('a', 'b', 'c'))]
@@ -351,9 +355,12 @@ class OneTestAtATime(unittest.TestCase):
 class KnownFailuresCeiling(unittest.TestCase):
     """known_failures.txt only shrinks: a new or wider line fails here. To delete a line, delete it from the file AND
     from CEILING (the ceiling then stays lower for good)."""
-    CEILING = {
-        '* :: *.rb.*GateTest',
-    }
+    # Empty since 2026-12-10: the one pattern line ('* :: *.rb.*GateTest') was replaced by its exact failing tests.
+    CEILING = set()
+
+    # Frozen: the old pattern line, kept only to admit exact lines that narrow it (each must also be on EXACT_CEILING).
+    # It is never a line of known_failures.txt itself, and nothing may be added here.
+    BASE_PATTERNS = frozenset({'* :: *.rb.*GateTest'})
 
     # The classes that had a class-level line on the base of the narrowing work (2026-11-21). Frozen: an exact test line
     # may exist only for one of these, so a class that never had a line can not get one by the back door.
@@ -385,21 +392,343 @@ class KnownFailuresCeiling(unittest.TestCase):
         'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitConsequencesFoldedTest > kit_consequences_default_text2[desktop]',
         'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitConsequencesFoldedTest > kit_consequences_default_text2_1280x800[desktop]',
         'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitConsequencesFoldedTest > kit_consequences_default_1280x800[desktop]',
+        # The Flutter gate tests that failed in night run 48415402154; they replaced '* :: *.rb.*GateTest' (2026-12-10).
+        'feature/agents :: io.github.eslamasabry.oc.feature.agents.rb.o49.AgentsGateTest > account_code[desktop]',
+        'feature/agents :: io.github.eslamasabry.oc.feature.agents.rb.o49.AgentsGateTest > signed_in[desktop]',
+        'feature/agents :: io.github.eslamasabry.oc.feature.agents.rb.o49.AgentsGateTest > signed_out[desktop]',
+        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.Chat3ComposerGateTest > composerBusy[desktop]',
+        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.Chat3ComposerGateTest > composerText[desktop]',
+        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.Chat3ComposerGateTest > toolsSheet[desktop]',
+        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.ChatGateTest > failed[desktop]',
+        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.ChatGateTest > loading[desktop]',
+        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.ChatGateTest > transcriptWide[desktop]',
+        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.ChatGateTest > transcript[desktop]',
+        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.ChatStatesGateTest > modelError[desktop]',
+        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.ChatStatesGateTest > sendError[desktop]',
+        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o43.ChatApprovalGateTest > approvalAsk[desktop]',
+        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o43.ChatApprovalGateTest > approvalAuto[desktop]',
+        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o43.ChatApprovalGateTest > approvalConfirm[desktop]',
+        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o43.ChatApprovalGateTest '
+        '> approvalEverything[desktop]',
+        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o43.ChatApprovalGateTest > approvalPlus[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.AllConversationsGateTest > archived[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.AllConversationsGateTest > empty[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.AllConversationsGateTest > error[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.AllConversationsGateTest > loadedWide[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.AllConversationsGateTest > loaded[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.AllConversationsGateTest '
+        '> moveConfirm[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > emptyWide[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > empty[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > leftoverWide[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > leftover[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > mixedWide[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > mixed[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > noMatchWide[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > noMatch[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > projectSheetWide[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > projectSheet[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > runningWide[desktop]',
+        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > running[desktop]',
+        'feature/phone :: io.github.eslamasabry.oc.feature.phone.rb.o48.PhoneGateTest > running[desktop]',
+        'feature/servers :: io.github.eslamasabry.oc.feature.servers.rb.o45.ServersGateTest > saved_servers[desktop]',
+        'feature/servers :: io.github.eslamasabry.oc.feature.servers.rb.o45.ServersGateTest '
+        '> saved_servers_wide[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
+        '> settings_appearance_guided_brutal_home[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
+        '> settings_appearance_guided_brutal_style[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
+        '> settings_appearance_guided_soft_home[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
+        '> settings_appearance_guided_soft_style[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
+        '> settings_appearance_guided_solid_look[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
+        '> settings_appearance_guided_solid_mode[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
+        '> settings_appearance_guided_solid_style[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
+        '> settings_appearance_guided_solid_theme[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.LibraryGateTest '
+        '> library_commands_failed[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.LibraryGateTest '
+        '> library_references_sheet[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.LibraryGateTest '
+        '> library_skill_sheet_preview[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.NotificationsGateTest '
+        '> settings_notifications_loaded[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.PrivacyGateTest '
+        '> B-STATE-080 byte readout rounds to one decimal and keeps its unit[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.PrivacyGateTest '
+        '> settings_privacy_loaded[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.PrivacyGateTest '
+        '> settings_privacy_loaded_1280x800[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.SettingsHubGateTest '
+        '> settings_hub_loaded[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.SettingsScreensGateTest '
+        '> settings_about[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.SettingsScreensGateTest '
+        '> settings_appearance_guided_solid_returning[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.SettingsScreensGateTest '
+        '> settings_hub_loaded_1280x800[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.SettingsScreensGateTest '
+        '> settings_hub_report_problem[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.SettingsScreensGateTest '
+        '> settings_privacy[desktop]',
+        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.SettingsScreensGateTest '
+        '> settings_privacy_clear_drafts_sheet_confirming[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o01.KitTabSwitcherGateTest > states[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o01.KitTappableGateTest > focused[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o02.KitTokensGateTest > foundationWorkArabic[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o02.KitTokensGateTest > foundationWorkText2[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o02.KitTokensGateTest > foundationWorkWide[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o02.KitTokensGateTest > foundationWork[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o06.KitSectionLabelGateTest > kit_section_label_page[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o06.KitSectionLabelGateTest '
+        '> kit_section_label_page_1280x800[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o06.KitSectionLabelGateTest '
+        '> kit_section_label_page_text2[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_default[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_default_1280x800[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_disabled[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_focused[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_hover[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_menu_default[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_selected[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_server[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_unavailable[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitDetailsFoldGateTest '
+        '> kit_details_fold_open_values_in_sheet[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitDetailsFoldGateTest '
+        '> kit_details_fold_technical_details_sheet[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitSliverRowGroupGateTest '
+        '> kit_sliver_row_group_default[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitSliverRowGroupGateTest '
+        '> kit_sliver_row_group_default_1280x800[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitSliverRowGroupGateTest '
+        '> kit_sliver_row_group_default_text2[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitSwipeActionGateTest > kit_swipe_action_acted[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitSwipeActionGateTest > kit_swipe_action_revealing[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitSwipeActionGateTest '
+        '> kit_swipe_action_revealing_1280x800[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_attention[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_consequences[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_default[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_disabled[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_full_1280x800[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_half[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_keyboard_open[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_loading[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_not_dismissible[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_with_icon[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_with_icon_1280x800[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_with_icon_text2[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest '
+        '> kit_sheet_with_icon_text2_1280x800[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest > kit_confirm_destructive[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
+        '> kit_confirm_destructive_1280x800[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
+        '> kit_confirm_destructive_1600x1000[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
+        '> kit_confirm_destructive_360x800[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
+        '> kit_confirm_destructive_800x1280[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
+        '> kit_confirm_destructive_ar[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
+        '> kit_confirm_destructive_ar_1280x800[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
+        '> kit_confirm_destructive_text2[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
+        '> kit_confirm_destructive_text2_1280x800[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
+        '> kit_confirm_sheet_alternative[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
+        '> kit_confirm_sheet_alternative_1280x800[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest > kit_confirm_typed_ready[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o13.KitNavGateTest > kit_nav_rail_needs_you_1280x800[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o13.KitScreenGateTest > kit_screen_search[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitBoardLaneGateTest > kit_board_lane_lane_empty[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitBoardLaneGateTest > kit_board_lane_loaded[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitBoardLaneGateTest '
+        '> kit_board_lane_loaded_1280x800[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitBoardLaneGateTest > kit_board_lane_loaded_text2[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitBoardLaneGateTest '
+        '> kit_board_lane_loaded_text2_1280x800[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitBoardLaneGateTest > kit_board_lane_needs_you[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitWorkGraphGateTest > kit_work_graph_auto_1280x800[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitWorkGraphGateTest > kit_work_graph_layers[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitWorkGraphGateTest > kit_work_graph_rows[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitWorkGraphGateTest > kit_work_graph_rows_text2[desktop]',
+        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitWorkGraphGateTest '
+        '> kit_work_graph_rows_text2_1280x800[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitComposerGateTest > conditions[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitComposerGateTest > idle_and_busy[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitComposerGateTest > model_above[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitComposerGateTest > voice[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitDiffViewGateTest > loading_empty_error[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitMarkdownGateTest > pictures[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitMarkdownGateTest > reply[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitMarkdownGateTest > roles_paths_empty[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitQueuedMessageGateTest '
+        '> kit_queued_message_default[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitQueuedMessageGateTest '
+        '> kit_queued_message_states[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitToolRowGateTest > agent[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitToolRowGateTest > default_sizes[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitToolRowGateTest > done_states[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitToolRowGateTest > failed_and_not_run[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitToolRowGateTest > running_and_waiting[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitTurnGateTest > kit_turn_failed[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitTurnGateTest > kit_turn_interrupted[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o15.KitStepTimelineGateTest > expanded_sizes[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o15.KitStepTimelineGateTest > scenes[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o15.KitWorkLineGateTest > states[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o17.KitStepLightGateTest > arabic_text2[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o17.KitStepLightGateTest > changes_of_state[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o17.KitStepLightGateTest > first_and_last[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o17.KitStepLightGateTest > running_laps[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o17.KitStepLightGateTest > still_looks[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o17.KitStepLightGateTest '
+        '> waiting_background_stalled[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_answered[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_answered_1280x800[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_answered_text2[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_answered_text2_1280x800[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_default[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_default_1280x800[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_default_text2[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_default_text2_1280x800[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_disabled[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_disabled_1280x800[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_disabled_text2[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_disabled_text2_1280x800[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest > kit_steer_box_note[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_note_1280x800[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_note_text2[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_note_text2_1280x800[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_working[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_working_1280x800[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_working_text2[desktop]',
+        'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o20.KitSteerBoxGateTest '
+        '> kit_steer_box_working_text2_1280x800[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageGalleryGateTest '
+        '> kit_image_gallery_disabled[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageGalleryGateTest '
+        '> kit_image_gallery_disabled_1280x800[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageGalleryGateTest '
+        '> kit_image_gallery_error[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageGalleryGateTest '
+        '> kit_image_gallery_error_1280x800[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageGalleryGateTest '
+        '> kit_image_gallery_loading[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageGalleryGateTest '
+        '> kit_image_gallery_loading_1280x800[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageGalleryGateTest '
+        '> kit_image_gallery_working[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageGalleryGateTest '
+        '> kit_image_gallery_working_1280x800[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageGalleryGateTest '
+        '> kit_image_gallery_working_text2[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageGalleryGateTest '
+        '> kit_image_gallery_working_text2_1280x800[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageMarkupGateTest '
+        '> kit_image_markup_error[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageMarkupGateTest '
+        '> kit_image_markup_error_1280x800[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageMarkupGateTest '
+        '> kit_image_markup_loading[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageMarkupGateTest '
+        '> kit_image_markup_loading_1280x800[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageMarkupGateTest '
+        '> kit_image_markup_working[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageMarkupGateTest '
+        '> kit_image_markup_working_1280x800[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageMarkupGateTest '
+        '> kit_image_markup_working_text2[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitImageMarkupGateTest '
+        '> kit_image_markup_working_text2_1280x800[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitTerminalViewGateTest '
+        '> kit_terminal_view_empty[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitTerminalViewGateTest '
+        '> kit_terminal_view_output_all[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitTerminalViewGateTest '
+        '> kit_terminal_view_output_tail[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitTerminalViewGateTest '
+        '> kit_terminal_view_output_tail_ar[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitTerminalViewGateTest '
+        '> kit_terminal_view_output_tail_ar_1280x800[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitTerminalViewGateTest '
+        '> kit_terminal_view_output_tail_text2[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitTerminalViewGateTest '
+        '> kit_terminal_view_output_tail_text2_1280x800[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitTerminalViewGateTest '
+        '> kit_terminal_view_output_too_long[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitViewerGateTest '
+        '> kit_viewer_error[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitViewerGateTest '
+        '> kit_viewer_error_1280x800[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitViewerGateTest '
+        '> kit_viewer_loading[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitViewerGateTest '
+        '> kit_viewer_loading_1280x800[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitViewerGateTest '
+        '> kit_viewer_truncated[desktop]',
+        'ui/kit-content :: io.github.eslamasabry.oc.ui.kit.content.rb.o18.KitViewerGateTest '
+        '> kit_viewer_truncated_1280x800[desktop]',
     }
 
     @staticmethod
-    def violations(heads, ceiling, base_classes, exact_ceiling):
+    def violations(heads, ceiling, base_classes, exact_ceiling, base_patterns=()):
         """What in `heads` (the lines of known_failures.txt, reason cut off) the list may not hold. A class-level line must
         be on the ceiling. An exact test line ("<module> :: <Class> > <test>") narrows a class line and is allowed only
-        when its class had a class-level line on the base AND the line itself is on the exact ceiling; any other new
-        line (another class, a wider one, a class that never had a line) is refused."""
+        when its class had a class-level line on the base (or matches a frozen base pattern) AND the line itself is on
+        the exact ceiling; any other new line (another class, a wider one, a class that never had a line) is refused."""
         out = set()
         for head in heads:
             if ' > ' in head:
-                if head.split(' > ', 1)[0] not in base_classes or head not in exact_ceiling:
+                cls = head.split(' > ', 1)[0]
+                narrows = cls in base_classes or any(fnmatch.fnmatchcase(cls, p) for p in base_patterns)
+                if not narrows or head not in exact_ceiling:
                     out.add(head)
             elif head not in ceiling:
                 out.add(head)
+        return sorted(out)
+
+    @staticmethod
+    def pattern_lines(heads):
+        """The heads that are not one exact test (owner 2026-12-10): a head without ' :: ' or ' > ' (a whole class),
+        a class part (before the first ' > ') holding * ? [ or ], a test part that is empty or holds * or ?, and a
+        head listed more than once (returned once). Brackets in a test name ("[desktop]") are allowed."""
+        out, seen = set(), set()
+        for head in heads:
+            cls, sep, test = head.partition(' > ')
+            whole_class = ' :: ' not in head or not sep
+            wild_class = any(c in cls for c in '*?[]')
+            wild_test = not test.strip() or any(c in test for c in '*?')
+            if whole_class or wild_class or wild_test or head in seen:
+                out.add(head)
+            seen.add(head)
         return sorted(out)
 
     @staticmethod
@@ -413,9 +742,31 @@ class KnownFailuresCeiling(unittest.TestCase):
         return out
 
     def test_no_line_was_added_or_widened(self):
-        added = self.violations([h for h, _ in self.entries()], self.CEILING, self.BASE_CLASSES, self.EXACT_CEILING)
+        added = self.violations([h for h, _ in self.entries()], self.CEILING, self.BASE_CLASSES, self.EXACT_CEILING,
+                                self.BASE_PATTERNS)
         self.assertEqual(added, [], 'known_failures.txt may only shrink: fix the failing test instead of listing it. New or '
                                     'changed lines: ' + '; '.join(added))
+
+    def test_B_CI_347_no_line_is_a_pattern_or_a_whole_class(self):
+        bad = self.pattern_lines([h for h, _ in self.entries()])
+        self.assertEqual(bad, [], 'known_failures.txt names exact tests only (owner 2026-12-10): one '
+                                  '"<module> :: <Class> > <test>" per line, no wildcard, no whole class. Refused: '
+                                  + '; '.join(bad))
+
+    def test_B_CI_348_a_wildcard_a_whole_class_or_a_twice_listed_line_is_refused(self):
+        refused = ['* :: *.rb.*GateTest', 'ui/kit :: a.b.KitIconGateTest', 'ui/kit :: a.b.*GateTest > x',
+                   'ui/kit :: a.b.C? > x', 'ui/kit :: a.b.C > x*', 'ui/kit :: a.b.C > x?',
+                   'ui/kit :: a.b.D > y', 'ui/kit :: a.b.D > y']
+        accepted = ['ui/kit :: a.b.C > kit_icon_default[desktop]', 'feature/chats :: a.b.E > chats loaded']
+        self.assertEqual(self.pattern_lines(refused + accepted), sorted(set(refused)))
+
+    def test_B_CI_349_exact_lines_narrowing_the_old_pattern_pass_and_others_do_not(self):
+        p = {'* :: *.rb.*GateTest'}
+        h = 'ui/kit :: x.rb.o01.KitIconGateTest > a[desktop]'
+        self.assertEqual(self.violations([h], set(), set(), {h}, p), [])
+        self.assertEqual(self.violations([h], set(), set(), set(), p), [h])  # not on the exact ceiling
+        other = 'ui/kit :: x.KitIconTest > a'  # its class never matched the old pattern
+        self.assertEqual(self.violations([other], set(), set(), {other}, p), [other])
 
     def test_the_ceiling_follows_every_deletion(self):
         gone = sorted((self.CEILING | self.EXACT_CEILING) - {h for h, _ in self.entries()})
