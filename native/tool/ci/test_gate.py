@@ -418,18 +418,6 @@ class KnownFailuresCeiling(unittest.TestCase):
         'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.AllConversationsGateTest > loaded[desktop]',
         'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.AllConversationsGateTest '
         '> moveConfirm[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > emptyWide[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > empty[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > leftoverWide[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > leftover[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > mixedWide[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > mixed[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > noMatchWide[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > noMatch[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > projectSheetWide[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > projectSheet[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > runningWide[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.ChatsGateTest > running[desktop]',
         'feature/phone :: io.github.eslamasabry.oc.feature.phone.rb.o48.PhoneGateTest > running[desktop]',
         'feature/servers :: io.github.eslamasabry.oc.feature.servers.rb.o45.ServersGateTest > saved_servers[desktop]',
         'feature/servers :: io.github.eslamasabry.oc.feature.servers.rb.o45.ServersGateTest '
