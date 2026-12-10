@@ -82,14 +82,19 @@ internal object SetupStepRetry {
 /**
  * One bounded liveness probe through proot (issue #151): runs a trivial command in normal mode; if it hangs or fails,
  * kills that exact PID, persists the `proot-compat` marker, and probes once in compatibility mode. An existing marker
- * skips the normal-mode probe.
+ * skips the normal-mode probe. The probe also prints the setup shell's user id (issue #164): on some rooted phones
+ * the shell is not root in normal mode, so package installs would fail; that counts like a hang and tries
+ * compatibility mode, and a shell that is not root there either stops setup with [NOT_ROOT_FAILURE].
  */
 internal object LinuxProotProbe {
     const val TIMEOUT_MS: Long = 20_000L
     const val TOKEN: String = "OC-PROOT-OK"
-    const val COMMAND: String = "/bin/sh -c \"printf '%s\\n' '$TOKEN'\""
+    const val UID_PREFIX: String = "OC-PROOT-UID="
+    const val COMMAND: String = "printf '%s\\n' '$TOKEN'; printf '$UID_PREFIX%s\\n' \"\$(id -u)\""
     const val STAGE_FALLBACK: String = "Checking Linux on this phone…"
     const val FAILURE_DETAIL: String = "Linux did not answer in normal or compatibility mode"
+    const val NOT_ROOT_FAILURE: String =
+        "Linux setup did not get administrator rights in normal or compatibility mode"
 
     enum class Mode(val label: String) {
         NORMAL("normal"),
@@ -104,6 +109,9 @@ internal object LinuxProotProbe {
         data class Hung(val pid: Int?) : Attempt
 
         data object Cancelled : Attempt
+
+        /** The probe answered, but its shell ran as user [uid], not root (issue #164). */
+        data class NotRoot(val uid: Int) : Attempt
     }
 
     sealed interface Result {
@@ -132,8 +140,22 @@ internal object LinuxProotProbe {
         fun runOnce(mode: Mode, timeoutMs: Long, killPid: (Int) -> Unit): Attempt
     }
 
-    fun matchedOutput(exitCode: Int, output: String): Boolean =
-        exitCode == 0 && output.lineSequence().any { it.trim() == TOKEN }
+    /**
+     * What one finished probe run means: exit 0 with the token is [Attempt.Answered], unless its user id line names a
+     * user other than root ([Attempt.NotRoot]); a missing or unreadable id line still counts as answered. Anything
+     * else is [Attempt.Exited].
+     */
+    fun attemptOf(exitCode: Int, output: String): Attempt {
+        val lines = output.lineSequence().map { it.trim() }.toList()
+        if (exitCode != 0 || lines.none { it == TOKEN }) return Attempt.Exited(exitCode)
+        val uid = lines.firstOrNull { it.startsWith(UID_PREFIX) }
+            ?.removePrefix(UID_PREFIX)
+            ?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+            ?.toIntOrNull()
+        return if (uid == null || uid == 0) Attempt.Answered else Attempt.NotRoot(uid)
+    }
+
+    fun matchedOutput(exitCode: Int, output: String): Boolean = attemptOf(exitCode, output) == Attempt.Answered
 
     /**
      * Signals only the verified exact [pid] ([sendTerm], brief wait, then [sendKill] if still the same process).
@@ -190,6 +212,12 @@ internal object LinuxProotProbe {
                         "[oc] Linux probe failed (mode=compat, marker present, compat=exit ${attempt.exitCode})",
                     failure = FAILURE_DETAIL,
                 )
+            is Attempt.NotRoot ->
+                Result.Failed(
+                    detailLine =
+                        "[oc] Linux probe failed (mode=compat, marker present, compat=uid ${attempt.uid})",
+                    failure = NOT_ROOT_FAILURE,
+                )
         }
     }
 
@@ -212,6 +240,7 @@ internal object LinuxProotProbe {
             Attempt.Cancelled -> Result.Cancelled
             is Attempt.Hung -> retryInCompat(runner, timeoutMs, "timeout", onStage, killPid)
             is Attempt.Exited -> retryInCompat(runner, timeoutMs, "exit ${first.exitCode}", onStage, killPid)
+            is Attempt.NotRoot -> retryInCompat(runner, timeoutMs, "uid ${first.uid}", onStage, killPid)
         }
     }
 
@@ -248,6 +277,13 @@ internal object LinuxProotProbe {
                 Result.Failed(
                     detailLine = "[oc] Linux probe failed (normal=$firstReason, compat=exit ${second.exitCode})",
                     failure = FAILURE_DETAIL,
+                )
+            }
+            is Attempt.NotRoot -> {
+                runner.clearCompatMarker()
+                Result.Failed(
+                    detailLine = "[oc] Linux probe failed (normal=$firstReason, compat=uid ${second.uid})",
+                    failure = NOT_ROOT_FAILURE,
                 )
             }
         }

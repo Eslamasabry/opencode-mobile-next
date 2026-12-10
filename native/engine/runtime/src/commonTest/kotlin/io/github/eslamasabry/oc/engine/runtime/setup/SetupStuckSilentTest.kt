@@ -79,6 +79,24 @@ class SetupStuckSilentTest {
     }
 
     @Test
+    fun `B-SETUP-048 a setup shell that is not root maps to its own plain error`() {
+        val (row, job) =
+            SetupPlanning.describeFailure(
+                failed =
+                    SetupJobComponent(
+                        id = "linux",
+                        state = "failed",
+                        error = "Linux setup did not get administrator rights in normal or compatibility mode",
+                    ),
+                logTail = "[oc] Linux probe failed (normal=uid 10123, compat=uid 10123)\n",
+                title = "Linux base",
+            )
+
+        assertEquals(SetupError.LinuxNotRoot, row)
+        assertEquals(SetupError.LinuxNotRoot, job)
+    }
+
+    @Test
     fun `B-SETUP-016 active setup stages map to real activities instead of generic Working`() {
         assertEquals(SetupActivity.Checking, SetupActivity.fromLog("==> Checking Linux on this phone…\n"))
         assertEquals(SetupActivity.Downloading, SetupActivity.fromLog("==> Updating package lists\n"))
