@@ -49,8 +49,7 @@ private class Item(val node: SemanticsNode, val ancestors: List<SemanticsNode>) 
      * [SemanticsProperties.LinkTestMarker] and drawn exactly over one link of those words. Its height is the line's,
      * like the words around it, so it is held to every rule but the 48 dp target. A marker alone proves nothing.
      */
-    val inlineLink: Boolean =
-        SemanticsProperties.LinkTestMarker in config && ancestors.lastOrNull()?.let { isLinkOf(it, node) } == true
+    val inlineLink: Boolean = isComposeInlineLink(node, ancestors.lastOrNull())
 
     /** Inside a sideways scroller that carries the kit's cue: a partial word at its edge is the cue, not a fault. */
     val cued: Boolean = ancestors.any { SemanticsProperties.HorizontalScrollAxisRange in it.config } &&
@@ -306,8 +305,14 @@ private fun lost(layout: TextLayoutResult): Boolean {
 
 private fun offGrid(gap: Float): Boolean = abs(gap - round(gap / GRID) * GRID) > SLACK
 
-/** [link] sits exactly over one LinkAnnotation of [text]'s laid-out words, as Compose's text places its links. */
-private fun isLinkOf(text: SemanticsNode, link: SemanticsNode): Boolean {
+/**
+ * NIGHT-01: [link] is the link Compose's text lays over a run of its words: it carries Compose's
+ * [SemanticsProperties.LinkTestMarker] and sits exactly over one LinkAnnotation of its [text] parent's laid-out words.
+ * Such a link is as tall as its line, like the words around it, so the 48 dp target rules (here and in the align
+ * gate) spare it and nothing else; a marker alone proves nothing.
+ */
+internal fun isComposeInlineLink(link: SemanticsNode, text: SemanticsNode?): Boolean {
+    if (text == null || SemanticsProperties.LinkTestMarker !in link.config) return false
     val layout = layoutOf(text) ?: return false
     val words = layout.layoutInput.text
     val box = Rect(link.positionInWindow - text.positionInWindow, link.size.toSize())
