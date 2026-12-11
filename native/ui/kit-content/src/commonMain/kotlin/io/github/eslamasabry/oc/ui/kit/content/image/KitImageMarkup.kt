@@ -418,8 +418,16 @@ public fun KitImageMarkup(
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         KitImageWorkingMark(stringResource(Res.string.kitGalleryLoading))
                     }
-                else ->
-                    Box(Modifier.fillMaxSize().padding(Space.S2.dp)) {
+                else -> {
+                    val topGap = (Space.S2 - LocalKitTokens.current.loadingBar).coerceAtLeast(0).dp
+                    Box(
+                        Modifier.fillMaxSize().padding(
+                            start = Space.S2.dp,
+                            top = topGap,
+                            end = Space.S2.dp,
+                            bottom = Space.S2.dp,
+                        ),
+                    ) {
                         MarkupCanvas(
                             image = shown,
                             strokes = strokes,
@@ -430,6 +438,7 @@ public fun KitImageMarkup(
                             onDraft = { draft = it },
                         )
                     }
+                }
             }
         }
     }
