@@ -312,13 +312,18 @@ private fun offGrid(gap: Float): Boolean = abs(gap - round(gap / GRID) * GRID) >
  * gate) spare it and nothing else; a marker alone proves nothing.
  */
 internal fun isComposeInlineLink(link: SemanticsNode, text: SemanticsNode?): Boolean {
-    if (text == null || SemanticsProperties.LinkTestMarker !in link.config) return false
-    val layout = layoutOf(text) ?: return false
-    val words = layout.layoutInput.text
-    val box = Rect(link.positionInWindow - text.positionInWindow, link.size.toSize())
+    val layout = text?.takeIf { SemanticsProperties.LinkTestMarker in link.config }?.let { layoutOf(it) }
+    return text != null && layout != null &&
+        layout.drawsLinkOver(Rect(link.positionInWindow - text.positionInWindow, link.size.toSize()))
+}
+
+/** One LinkAnnotation of these words is drawn over [box] (the text's own px), within Compose's rounding. */
+private fun TextLayoutResult.drawsLinkOver(box: Rect): Boolean {
+    val words = layoutInput.text
     return words.getLinkAnnotations(0, words.length).any { range ->
-        val drawn = layout.getPathForRange(range.start, range.end).getBounds()
-        val gaps = listOf(drawn.left - box.left, drawn.top - box.top, drawn.right - box.right, drawn.bottom - box.bottom)
+        val drawn = getPathForRange(range.start, range.end).getBounds()
+        val gaps = listOf(drawn.left - box.left, drawn.top - box.top, drawn.right - box.right) +
+            (drawn.bottom - box.bottom)
         gaps.all { abs(it) <= LINK_PX }
     }
 }
