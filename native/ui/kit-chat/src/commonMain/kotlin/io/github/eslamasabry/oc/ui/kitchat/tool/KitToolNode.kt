@@ -19,12 +19,13 @@ import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.ui.design.color.SignalPalette
 import io.github.eslamasabry.oc.ui.design.effects.KitSurfaceStyle
 import io.github.eslamasabry.oc.ui.design.motion.MotionTokens
-import io.github.eslamasabry.oc.ui.design.color.StatusTone
+import io.github.eslamasabry.oc.ui.kit.foundation.kitTextScale
+import io.github.eslamasabry.oc.ui.kit.icon.KitIconSize
 import io.github.eslamasabry.oc.ui.kit.icon.KitIcons
-import io.github.eslamasabry.oc.ui.kit.icon.KitStatusIcon
 import io.github.eslamasabry.oc.ui.kit.motion.KitMotion
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitAppearance
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTokens
 import io.github.eslamasabry.oc.ui.kitchat.composer.rememberLoopPhase
 
 /**
@@ -197,7 +198,10 @@ private fun RailStepNode(
                     KitStepTile(icon, KitStepNodeLook.Plain, size)
                     StillOutline(colors.text2.copy(alpha = 1f - progress), size)
                 }
-            } else KitStatusIcon(StatusTone.Failure, modifier)
+            } else {
+                val markSize = (KitIconSize.Small.dp * minOf(kitTextScale(), LocalKitTokens.current.maxIconScale)).dp
+                KitToolGlyph(KitIcons.error, colors.text1, markSize, modifier)
+            }
         KitToolStatus.Stopped ->
             Box(modifier.size(size), contentAlignment = Alignment.Center) {
                 KitStepTile(icon, KitStepNodeLook.Plain, size)

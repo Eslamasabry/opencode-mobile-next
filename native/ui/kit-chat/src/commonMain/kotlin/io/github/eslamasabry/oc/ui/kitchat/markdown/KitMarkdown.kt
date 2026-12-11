@@ -86,7 +86,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.DisposableEffect
@@ -119,12 +122,16 @@ import io.github.eslamasabry.oc.ui.kit.foundation.kitSurface
 import io.github.eslamasabry.oc.ui.kit.foundation.kitSurfaceLook
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTokens
 import kotlin.math.roundToInt
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -1068,7 +1075,7 @@ public fun KitMarkdownQuote(
                     size = Size(w, size.height),
                 )
             }
-            .padding(start = Space.S2.dp),
+            .padding(start = Space.S1.dp),
     ) {
         val last = block.children.lastIndex
         block.children.forEachIndexed { i, child ->
@@ -1525,16 +1532,65 @@ private fun MdText(
         }
     val inlineSlot = rememberInlineTextSlot(active = !live)
     val placed = if (inlineSlot != null) Modifier.onGloballyPositioned { inlineSlot.coordinates = it } else Modifier
+    val links = remember(visible) { visible.getLinkAnnotations(0, visible.length) }
+    val display = remember(visible) { visible.withoutLinkNodes() }
+    val linkMod = Modifier.mdLinkSupport(visible, links) { holder.layout }
     Box(m) {
         BasicText(
-            text = visible,
+            text = display,
             style = directed,
             onTextLayout = {
                 holder.layout = it
                 inlineSlot?.layout = it
-                inlineSlot?.text = visible.text
+                inlineSlot?.text = display.text
             },
-            modifier = Modifier.fillMaxWidth().then(placed).then(textModifier),
+            modifier = Modifier.fillMaxWidth().then(placed).then(linkMod).then(textModifier),
         )
     }
+}
+
+private fun AnnotatedString.withoutLinkNodes(): AnnotatedString {
+    val links = getLinkAnnotations(0, length)
+    if (links.isEmpty()) return this
+    return buildAnnotatedString {
+        append(text)
+        spanStyles.forEach { addStyle(it.item, it.start, it.end) }
+        paragraphStyles.forEach { addStyle(it.item, it.start, it.end) }
+        links.forEach { range ->
+            range.item.styles?.style?.let { addStyle(it, range.start, range.end) }
+        }
+    }
+}
+
+private fun Modifier.mdLinkSupport(
+    text: AnnotatedString,
+    links: List<AnnotatedString.Range<LinkAnnotation>>,
+    layout: () -> TextLayoutResult?,
+): Modifier {
+    if (links.isEmpty()) return this
+    val actions = links.mapNotNull { range ->
+        val clickable = range.item as? LinkAnnotation.Clickable ?: return@mapNotNull null
+        val label = text.text.substring(range.start, range.end).trim().ifEmpty { clickable.tag }
+        CustomAccessibilityAction(label) {
+            clickable.linkInteractionListener?.onClick(clickable)
+            true
+        }
+    }
+    return this
+        .semantics { if (actions.isNotEmpty()) customActions = actions }
+        .pointerInput(links) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                if (up.isConsumed) return@awaitEachGesture
+                val moved = (up.position - down.position).getDistance()
+                val elapsed = up.uptimeMillis - down.uptimeMillis
+                if (moved > viewConfiguration.touchSlop || elapsed >= viewConfiguration.longPressTimeoutMillis) {
+                    return@awaitEachGesture
+                }
+                val offset = layout()?.getOffsetForPosition(up.position) ?: return@awaitEachGesture
+                val hit = links.firstOrNull { offset in it.start until it.end }?.item ?: return@awaitEachGesture
+                hit.linkInteractionListener?.onClick(hit)
+            }
+        }
 }

@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.ui.design.layout.CapRole
 import io.github.eslamasabry.oc.ui.design.tokens.KitShapeId
 import io.github.eslamasabry.oc.ui.design.tokens.Space
 import io.github.eslamasabry.oc.ui.design.type.TextTone
@@ -56,8 +57,10 @@ import io.github.eslamasabry.oc.ui.design.type.TypeRole
 import io.github.eslamasabry.oc.ui.kit.KitText
 import io.github.eslamasabry.oc.ui.kit.foundation.KitTappable
 import io.github.eslamasabry.oc.ui.kit.foundation.KitTappableRole
+import io.github.eslamasabry.oc.ui.kit.foundation.kitMaxWidth
 import io.github.eslamasabry.oc.ui.kit.foundation.kitTextScale
 import io.github.eslamasabry.oc.ui.kit.foundation.kitFontScale
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTypography
 import io.github.eslamasabry.oc.ui.kit.icon.KitIcon
 import io.github.eslamasabry.oc.ui.kit.icon.KitIconSize
 import io.github.eslamasabry.oc.ui.kit.icon.KitIcons
@@ -99,10 +102,15 @@ public fun KitStepTimeline(
     val colors = LocalKitColors.current
     val tokens = LocalKitTokens.current
     val rail = remember { StepRail() }
+    val headerFirst =
+        with(LocalDensity.current) {
+            LocalKitTypography.current.style(TypeRole.Secondary).lineHeight.takeIf { it.isSp }?.toDp()
+        } ?: m.first
+    val labelTop = ((m.first - headerFirst) / 2).coerceAtLeast(0.dp)
     // F: lib/ui/kit/chat/kit_step_timeline.dart:962 the glyph sits in the middle of the 48 dp target
-    val pad = maxOf(Space.S1.dp, (tokens.minTarget.dp - m.first) / 2) // F: lib/ui/kit/chat/kit_step_timeline.dart:962
+    val pad = maxOf(Space.S1.dp, (tokens.minTarget.dp - m.first) / 2)
     // F: lib/ui/kit/chat/kit_step_timeline.dart:1061 where the rail's stub starts under the line's glyph
-    val startY = pad + m.first / 2 + m.glyph / 2 + Space.S1.dp // F: lib/ui/kit/chat/kit_step_timeline.dart:1061
+    val startY = pad + m.first / 2 + m.glyph / 2 + Space.S1.dp
     // The first step's light comes down the rail from here (F: kit_step_light.dart:388-390 registry.headerStart).
     rail.headerStart = with(LocalDensity.current) { startY.toPx() }
     var stepsTop by remember { mutableFloatStateOf(0f) }
@@ -132,13 +140,18 @@ public fun KitStepTimeline(
                 role = KitTappableRole.Button,
                 shape = KitShapeId.Tile, // F: lib/ui/kit/chat/kit_step_timeline.dart:1052
                 modifier =
-                    lineModifier.semantics {
-                        if (spoken != null) stateDescription = spoken
-                        if (expanded) collapse { onPressed(); true } else expand { onPressed(); true }
-                    },
+                    lineModifier
+                        .kitMaxWidth(CapRole.Control)
+                        .semantics {
+                            if (spoken != null) stateDescription = spoken
+                            if (expanded) collapse { onPressed(); true } else expand { onPressed(); true }
+                        },
             ) {
                 Row(Modifier.padding(vertical = pad), verticalAlignment = Alignment.Top) {
-                    Box(Modifier.width(m.glyph).height(m.first).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.width(m.glyph).height(m.first).clearAndSetSemantics {},
+                        contentAlignment = Alignment.Center,
+                    ) {
                         when {
                             mark != null -> mark()
                             // F: lib/ui/kit/chat/kit_step_timeline.dart:976 the glyph carries the step light
@@ -151,12 +164,15 @@ public fun KitStepTimeline(
                     Spacer(Modifier.width(m.column - m.glyph)) // F: lib/ui/kit/chat/kit_step_timeline.dart:994
                     // Two lines cut at a word; from 1.3x text one line with an ellipsis (Flutter's Text with an ellipsis
                     // and no maxLines stops at its first line, as kit_work_line_default_text2 shows).
-                    Box(Modifier.weight(1f, fill = false)) {
+                    Box(Modifier.weight(1f, fill = false).padding(top = labelTop)) {
                         KitText(label, role = TypeRole.Secondary, tone = TextTone.Secondary, maxLines = if (m.wide) 1 else 2) // F: lib/ui/kit/chat/kit_step_timeline.dart:1008-1019
                     }
                     Spacer(Modifier.width(Space.S1.dp)) // F: lib/ui/kit/chat/kit_step_timeline.dart:1022
                     // F: lib/ui/kit/chat/kit_step_timeline.dart:1023 decoration: the line carries the expanded state
-                    Box(Modifier.height(m.first).testTag("kit-step-timeline-chevron").clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.height(m.first).testTag("kit-step-timeline-chevron").clearAndSetSemantics {},
+                        contentAlignment = Alignment.Center,
+                    ) {
                         // F: lib/ui/kit/motion/kit_motion_parts.dart:272-302 KitSpin.chevron: 20 dp text2, half a turn on STANDARD
                         KitSpin(if (expanded) .5f else 0f, pace = KitPace.Standard) { // F: lib/ui/kit/motion/kit_motion_parts.dart:295
                             KitIcon(KitIcons.chevronDown, size = KitIconSize.Small, tone = TextTone.Secondary)
@@ -175,7 +191,7 @@ public fun KitStepTimeline(
                         stepsBottom = stepsTop + c.size.height
                     }
                     // F: lib/ui/kit/chat/kit_step_timeline.dart:916 the node column kept free at the start
-                    .padding(start = m.column)
+                    .padding(start = m.column, top = Space.S1.dp)
             ) {
                 CompositionLocalProvider(LocalKitStepRail provides rail) {
                     if (head != null) head()
