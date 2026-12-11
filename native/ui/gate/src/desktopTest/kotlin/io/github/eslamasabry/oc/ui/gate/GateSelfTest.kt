@@ -1,5 +1,22 @@
 package io.github.eslamasabry.oc.ui.gate
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.ui.gate.FlutterGoldenGate.Frame
+import io.github.eslamasabry.oc.ui.gate.LayoutGuard.Window
 import java.awt.image.BufferedImage
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -49,5 +66,48 @@ class GateSelfTest {
         assertTrue(a.rtl); assertEquals(2f, a.scale); assertEquals(1280, a.w); assertEquals(800, a.h)
         val b = FlutterGoldenGate.axesOf("kit_text_type")
         assertTrue(!b.rtl); assertEquals(1f, b.scale); assertEquals(412, b.w); assertEquals(915, b.h)
+    }
+
+    /** The words a person sees, with one Compose inline link in the middle (a reply's or What's new's link). */
+    @Composable
+    private fun linkedWords() {
+        val words = buildAnnotatedString {
+            append("Read ")
+            withLink(LinkAnnotation.Clickable("https://example.com/docs") {}) { append("the docs") }
+            append(" before you merge.")
+        }
+        BasicText(words)
+    }
+
+    private fun smallTargets(content: @Composable () -> Unit): List<String> =
+        LayoutGuard.audit(LayoutGuard.Scene(Frame.Screen, content = content), listOf(Window.Phone))
+            .filter { it.rule == "small-target" }
+            .map { it.subject }
+
+    @Test
+    fun `E02-S13 a Compose inline link in words is no small target and a small button beside it still is`() {
+        val found = smallTargets {
+            Column(Modifier.padding(16.dp)) {
+                linkedWords()
+                Box(Modifier.semantics { contentDescription = "Small" }.clickable {}.size(32.dp))
+            }
+        }
+        assertEquals(listOf("Small"), found, "only the 32 dp button is a small target")
+    }
+
+    @Test
+    fun `E02-S13 a small control that only carries the link marker is still a small target`() {
+        val found = smallTargets {
+            Column(Modifier.padding(16.dp)) {
+                linkedWords()
+                Box(
+                    Modifier.semantics {
+                        contentDescription = "Fake link"
+                        this[SemanticsProperties.LinkTestMarker] = Unit
+                    }.clickable {}.size(80.dp, 20.dp),
+                )
+            }
+        }
+        assertEquals(listOf("Fake link"), found, "a marker without its link in the words proves nothing")
     }
 }
