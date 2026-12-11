@@ -13,7 +13,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.ui.design.generated.FlutterKitTokens
+import io.github.eslamasabry.oc.ui.design.layout.WindowClass
 import io.github.eslamasabry.oc.ui.design.tokens.Space
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitWindow
 import io.github.eslamasabry.oc.ui.gate.FlutterGoldenGate
 import io.github.eslamasabry.oc.ui.kit.KitAction
 import io.github.eslamasabry.oc.ui.kit.KitText
@@ -67,8 +69,11 @@ class KitNavGateTest {
     @Test fun kit_nav_rail_needs_you_1280x800() {
         FlutterGoldenGate.check("kit_nav_rail_needs_you_1280x800", frame = FlutterGoldenGate.Frame.Screen) {
             Row(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxHeight().padding(Space.S2.dp)) {
-                    KitNavRail(destinations(inbox = 1), selectedId = "work", onSelect = {})
+                // KitNavRail is a medium/expanded-window rail; compact windows have no bar (owner 2026-10-20).
+                if (LocalKitWindow.current.cls != WindowClass.Compact) {
+                    Box(Modifier.fillMaxHeight().padding(Space.S2.dp)) {
+                        KitNavRail(destinations(inbox = 1), selectedId = "work", onSelect = {})
+                    }
                 }
                 Box(Modifier.weight(1f)) { list(12, "Row")() }
             }

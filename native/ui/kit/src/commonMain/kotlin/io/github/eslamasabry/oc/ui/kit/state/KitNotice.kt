@@ -301,13 +301,16 @@ private fun NoticeBody(
     val calmNeutral = title == null && tone == StatusTone.Neutral && !liveRegion
     val messageRole = if (title == null && !calmNeutral) TypeRole.Body else TypeRole.Secondary
     val messageTone = if (title == null && !calmNeutral) TextTone.Primary else TextTone.Secondary
-    val mark = noticeMark(if (title == null) messageRole else TypeRole.RowTitle)
+    val leadRole = if (title == null) messageRole else TypeRole.RowTitle
+    val mark = noticeMark(leadRole)
+    val firstLine = with(LocalDensity.current) { LocalKitTypography.current.style(leadRole).lineHeight.toDp() }
+    val wordsTop = ((mark.height - firstLine) / 2).coerceAtLeast(0.dp)
     NoticeFrame(modifier, tag, liveRegion, key = tone to glyph) {
         Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.Top) {
                 NoticeMarkBox(mark, glyph, noticeTint(tone))
                 Spacer(Modifier.width(Space.S3.dp))
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).padding(top = wordsTop)) {
                     NoticeWords(title, message, notes, messageRole, messageTone)
                     if (!actionsAtEdge) NoticeActions(shown)
                 }

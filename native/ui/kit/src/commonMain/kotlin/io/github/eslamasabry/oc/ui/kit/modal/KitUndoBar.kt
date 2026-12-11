@@ -196,7 +196,11 @@ public fun KitUndoBar(
             .graphicsLayer { alpha = face.value }
             .widthIn(max = UNDO_MAX_DP.dp)
             .fillMaxWidth()
-            .padding(horizontal = kitPageGutter(), vertical = Space.S2.dp)
+            // Outer space2 + inner space3 puts words on the 20 dp rail (ALIGN-RULES start-edge).
+            .padding(
+                horizontal = if (kitPageGutter() > 0.dp) Space.S2.dp else 0.dp,
+                vertical = Space.S2.dp,
+            )
             .clip(shape)
             // The whole bar takes its touches: a tap on its words, or beside Undo, never reaches what lies under it
             // (in a chat the newest reply's menu sits exactly there; device QA 2026-11-11, run 5).
@@ -207,8 +211,8 @@ public fun KitUndoBar(
             }
             .then(styled?.let { Modifier.kitSurface(it) } ?: Modifier.background(colors.surface2).border(1.dp, colors.hairline, shape))
             .heightIn(min = tokens.rowHeightOne.dp)
-            // Undo's words keep a 12 dp margin from the bar's end (they sat 4 dp from the edge).
-            .padding(start = kitPageGutter(), end = Space.S3.dp)
+            // Symmetric space3 insets keep words on the 20 dp rail and Undo 12 dp from the bar's end.
+            .padding(horizontal = Space.S3.dp)
             .testTag("kit-undo")
             .then(
                 if (live) Modifier.semantics(mergeDescendants = false) { liveRegion = LiveRegionMode.Polite }

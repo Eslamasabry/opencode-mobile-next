@@ -1,6 +1,5 @@
 package io.github.eslamasabry.oc.ui.kit.state
 
-import androidx.compose.foundation.background
 import io.github.eslamasabry.oc.ui.kit.frame.kitPageGutter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,13 +12,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import io.github.eslamasabry.oc.ui.design.tokens.KitShapeId
 import io.github.eslamasabry.oc.ui.design.tokens.Space
-import io.github.eslamasabry.oc.ui.kit.foundation.shape
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTokens
 
@@ -55,11 +53,19 @@ public fun KitSkeletonRows(modifier: Modifier = Modifier, count: Int = 4) {
                 horizontalArrangement = Arrangement.spacedBy(Space.S3.dp),
             ) {
                 Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(20.dp).clip(KitShapeId.Circle.shape()).background(shape))
+                    Box(Modifier.size(20.dp).drawBehind { drawCircle(shape) })
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S2.dp)) {
-                    Box(Modifier.fillMaxWidth(TITLE_WIDTHS[i % TITLE_WIDTHS.size]).height(12.dp).clip(KitShapeId.Pill.shape()).background(shape))
-                    Box(Modifier.fillMaxWidth(LINE_WIDTH).height(9.dp).clip(KitShapeId.Pill.shape()).background(line))
+                    Box(
+                        Modifier.fillMaxWidth(TITLE_WIDTHS[i % TITLE_WIDTHS.size])
+                            .height(12.dp)
+                            .drawBehind { drawRoundRect(shape, cornerRadius = CornerRadius(size.height / 2f)) },
+                    )
+                    Box(
+                        Modifier.fillMaxWidth(LINE_WIDTH)
+                            .height(9.dp)
+                            .drawBehind { drawRoundRect(line, cornerRadius = CornerRadius(size.height / 2f)) },
+                    )
                 }
             }
         }

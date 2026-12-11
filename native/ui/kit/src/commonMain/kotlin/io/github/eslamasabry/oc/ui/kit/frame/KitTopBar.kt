@@ -476,6 +476,25 @@ public fun KitTopBar(
                 },
                 actions = if (barFit.tight) actionRow else stepped,
             )
+        } else if (under != null && scope == null) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = tokens.minTarget.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.S1.dp),
+            ) {
+                val vertical = if (kitFontScale() >= LARGE_BAR_SCALE) Space.S2.dp else Space.S1.dp
+                Column(Modifier.weight(1f).padding(start = titleStart, top = vertical, bottom = vertical)) {
+                    Box(Modifier.zIndex(1f).clipToBounds().endUnderText(titleLine, 0.dp)) {
+                        title()
+                    }
+                    Box(Modifier.riseToText(lineLine, TITLE_LINE_GAP, 0.dp)) {
+                        under()
+                    }
+                }
+                actionRow()
+                if (exit == KitTopBarExit.Close && onExit != null)
+                    ExitButton(ExitGlyph.Close, exitLabel.orEmpty(), onExit, 1f)
+            }
         } else {
         Row(
             Modifier.fillMaxWidth().heightIn(min = (if (hasLine) tokens.minTarget else tokens.rowHeightOne).dp),
