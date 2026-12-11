@@ -389,9 +389,6 @@ class KnownFailuresCeiling(unittest.TestCase):
     # Exact test lines allowed today (they replace class lines; they can only shrink too).
     EXACT_CEILING = {
         # The Flutter gate tests that failed in night run 48415402154; they replaced '* :: *.rb.*GateTest' (2026-12-10).
-        'feature/agents :: io.github.eslamasabry.oc.feature.agents.rb.o49.AgentsGateTest > account_code[desktop]',
-        'feature/agents :: io.github.eslamasabry.oc.feature.agents.rb.o49.AgentsGateTest > signed_in[desktop]',
-        'feature/agents :: io.github.eslamasabry.oc.feature.agents.rb.o49.AgentsGateTest > signed_out[desktop]',
         'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.Chat3ComposerGateTest > composerBusy[desktop]',
         'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.Chat3ComposerGateTest > composerText[desktop]',
         'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.Chat3ComposerGateTest > toolsSheet[desktop]',
@@ -415,9 +412,6 @@ class KnownFailuresCeiling(unittest.TestCase):
         'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.AllConversationsGateTest '
         '> moveConfirm[desktop]',
         'feature/phone :: io.github.eslamasabry.oc.feature.phone.rb.o48.PhoneGateTest > running[desktop]',
-        'feature/servers :: io.github.eslamasabry.oc.feature.servers.rb.o45.ServersGateTest > saved_servers[desktop]',
-        'feature/servers :: io.github.eslamasabry.oc.feature.servers.rb.o45.ServersGateTest '
-        '> saved_servers_wide[desktop]',
         'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
         '> settings_appearance_guided_brutal_home[desktop]',
         'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
@@ -434,20 +428,12 @@ class KnownFailuresCeiling(unittest.TestCase):
         '> settings_appearance_guided_solid_style[desktop]',
         'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
         '> settings_appearance_guided_solid_theme[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.LibraryGateTest '
-        '> library_commands_failed[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.LibraryGateTest '
-        '> library_references_sheet[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.LibraryGateTest '
-        '> library_skill_sheet_preview[desktop]',
         'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.NotificationsGateTest '
         '> settings_notifications_loaded[desktop]',
         'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.PrivacyGateTest '
         '> settings_privacy_loaded[desktop]',
         'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.PrivacyGateTest '
         '> settings_privacy_loaded_1280x800[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.SettingsHubGateTest '
-        '> settings_hub_loaded[desktop]',
         'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.SettingsScreensGateTest '
         '> settings_about[desktop]',
         'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.SettingsScreensGateTest '
