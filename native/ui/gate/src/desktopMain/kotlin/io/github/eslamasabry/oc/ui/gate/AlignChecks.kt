@@ -184,7 +184,7 @@ internal class ListRules(private val t: AlignTree, private val found: MutableLis
         for (rows in lists) {
             val kinds = rows.groupBy { r ->
                 val parts = t.descendants(r).filter { t.visible(it) }
-                Pair(parts.filter { it.kind == Kind.Text }.sumOf { it.lines }, parts.any { it.kind == Kind.Glyph })
+                Pair(stackedTextLines(parts.filter { it.kind == Kind.Text }), parts.any { it.kind == Kind.Glyph })
             }
             for (same in kinds.values.filter { it.size >= 2 }) {
                 val common = mode(same.map { it.box.h })
@@ -194,5 +194,18 @@ internal class ListRules(private val t: AlignTree, private val found: MutableLis
                 }
             }
         }
+    }
+
+    /** Vertical text lines in one row: text nodes sharing a Y band (e.g. title and trailing value) count once. */
+    private fun stackedTextLines(texts: List<Node>): Int {
+        if (texts.isEmpty()) return 0
+        val bands = ArrayList<MutableList<Node>>()
+        for (node in texts.sortedBy { it.box.t }) {
+            val band = bands.firstOrNull { group ->
+                group.any { overlapY(it.box, node.box) > minOf(it.box.h, node.box.h) / 2f }
+            }
+            if (band != null) band += node else bands += mutableListOf(node)
+        }
+        return bands.sumOf { band -> band.maxOf { it.lines } }
     }
 }

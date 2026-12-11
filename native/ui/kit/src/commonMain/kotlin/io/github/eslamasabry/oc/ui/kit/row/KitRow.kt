@@ -23,7 +23,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.HorizontalAlignmentLine
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -299,6 +302,11 @@ private fun RowBody(
                 end = if (rowTargetOnEdge(trailing) || action != null || chevronEnds) Space.S1.dp else kitRowGutter(),
             ))
             .testTag("kit-row")
+    val density = LocalDensity.current
+    val titleCenterPx = with(density) {
+        (LocalKitTypography.current.style(TypeRole.RowTitle).lineHeight.toPx() / 2f).roundToInt()
+    }
+    val ownTopPx = with(density) { if (padding == null) Space.S2.dp.roundToPx() else 0 }
     Row(base, verticalAlignment = Alignment.CenterVertically) {
         // Dart `padded`: the leading mark and the words keep space 2 above and below only on a row without its own
         // padding; a row with its own padding lays out as given (kit_row.dart:491-498).
@@ -306,7 +314,12 @@ private fun RowBody(
         val lead = if (own) Modifier.padding(vertical = Space.S2.dp) else Modifier
         when {
             leading is KitRowLeading.Glyph && !leading.tile -> {
-                Box(lead.size((tokens.iconTile * minOf(scale, TextScalePolicy.ICON_CAP)).dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                Box(
+                    lead.alignBy { it.measuredHeight / 2 }
+                        .size((tokens.iconTile * minOf(scale, TextScalePolicy.ICON_CAP)).dp)
+                        .clearAndSetSemantics {},
+                    contentAlignment = Alignment.Center,
+                ) {
                     // The platform's list icon (KitRowIconBare.size, kit_row.dart:1085) drawn from the glyph font as
                     // Flutter's Icon is, growing with the text up to the icon cap.
                     io.github.eslamasabry.oc.ui.kit.icon.KitIcon(
@@ -340,7 +353,16 @@ private fun RowBody(
                     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.S3.dp)) {
                         KitText(
                             if (titleIsFileName) kitBreakableFileName(title) else title,
-                            Modifier.weight(1f).kitGrowTitle(growKey).testTag("kit-row-title"),
+                            Modifier.weight(1f)
+                                .layout { measurable, constraints ->
+                                    val placeable = measurable.measure(constraints)
+                                    val line = minOf(titleCenterPx, placeable.height / 2)
+                                    layout(placeable.width, placeable.height, mapOf(RowTitleCenter to line)) {
+                                        placeable.place(0, 0)
+                                    }
+                                }
+                                .kitGrowTitle(growKey)
+                                .testTag("kit-row-title"),
                             role = TypeRole.RowTitle,
                             tone = if (!enabled || unavailable) TextTone.Tertiary else if (titleAccent) TextTone.Accent else TextTone.Primary,
                             maxLines =
@@ -482,9 +504,13 @@ private fun RowBody(
         // Trade-off: toggling `value == null` or crossing `large` moves `middle` between these two call sites, so
         // remembered state inside the row restarts once rather than paying a per-row `movableContentOf` allocation.
         if (value == null || large) {
-            middle(Modifier.weight(1f), value != null)
+            middle(Modifier.weight(1f).alignBy(RowTitleCenter), value != null)
         } else {
-            BoxWithConstraints(Modifier.weight(1f)) {
+            BoxWithConstraints(
+                Modifier.weight(1f).alignBy {
+                    if (supportLine != null || state != null) ownTopPx + titleCenterPx else it.measuredHeight / 2
+                },
+            ) {
                 val measurer = rememberTextMeasurer()
                 val typography = LocalKitTypography.current
                 val density = LocalDensity.current
@@ -536,6 +562,9 @@ internal fun chevronEndPad(size: Float): androidx.compose.ui.unit.Dp =
 internal const val CHOSEN_ROW_TINT: Float = 0.06f
 
 private const val CARET_INK_END = .28125f // F: lib/ui/kit/kit_optical.dart:26
+
+/** Aligns a bare leading glyph to the title's first-line centre on multi-line rows (ALIGN-RULES icon-label). */
+private val RowTitleCenter: HorizontalAlignmentLine = HorizontalAlignmentLine(::minOf)
 
 /** True when [trailing] is a 48 dp glyph target that ends near the row's edge, on the top bar's ⋯ line (P-112). */
 internal fun rowTargetOnEdge(trailing: KitRowTrailing?): Boolean =

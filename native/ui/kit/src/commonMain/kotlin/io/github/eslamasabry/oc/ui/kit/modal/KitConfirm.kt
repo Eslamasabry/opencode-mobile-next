@@ -30,6 +30,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -63,6 +64,7 @@ import io.github.eslamasabry.oc.ui.kit.state.KitNotice
 import io.github.eslamasabry.oc.ui.kit.state.KitTechnicalValue
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTokens
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTypography
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitWindow
 import io.github.eslamasabry.oc.ui.words.res.Res
 import io.github.eslamasabry.oc.ui.words.res.kitConfirmCancel
@@ -438,29 +440,37 @@ public fun KitMarkedConsequences(items: List<KitConsequence>, modifier: Modifier
     val colors = LocalKitColors.current
     val small = LocalKitTokens.current.smallIcon.dp
     val hairline = kitHairline()
+    val titleLine = with(LocalDensity.current) {
+        LocalKitTypography.current.style(TypeRole.RowTitle).lineHeight.toDp()
+    }
     KitSurfaceInset(
         modifier.kitMaxWidth(CapRole.Reading).fillMaxWidth().testTag("kit-consequences"),
         padding = KitSurfacePadding.None,
     ) {
         Column(Modifier.fillMaxWidth()) {
             items.forEachIndexed { index, item ->
-                // Between two facts a hairline that takes no room (Divider height 0), starting under the words: space 4 +
-                // the mark + space 3 (kit_consequences.dart:110-116); it mirrors in RTL.
+                // Between two facts a hairline that takes no room (Divider height 0), starting under the words:
+                // space 3 + the mark + space 2 = 40 dp (LEAD_COLUMN), landing words on AlignRules textEdges (B-494).
                 val rule =
                     if (index == 0) Modifier
                     else
                         Modifier.drawBehind {
-                            val inset = (Space.S4.dp + small + Space.S3.dp).toPx()
+                            val inset = (Space.S3.dp + small + Space.S2.dp).toPx()
                             val x0 = if (layoutDirection == LayoutDirection.Rtl) 0f else inset
                             val x1 = if (layoutDirection == LayoutDirection.Rtl) size.width - inset else size.width
                             drawLine(colors.hairline, Offset(x0, 0f), Offset(x1, 0f), hairline.toPx())
                         }
                 Row(
-                    Modifier.fillMaxWidth().then(rule).padding(horizontal = Space.S4.dp, vertical = Space.S3.dp),
+                    Modifier.fillMaxWidth()
+                        .then(rule)
+                        .semantics(mergeDescendants = true) {}
+                        .padding(horizontal = Space.S3.dp, vertical = Space.S3.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    ConsequenceMark(item) // decoration: no semantics node of its own
-                    Spacer(Modifier.width(Space.S3.dp))
+                    Box(Modifier.height(titleLine), contentAlignment = Alignment.Center) {
+                        ConsequenceMark(item) // decoration: no semantics node of its own
+                    }
+                    Spacer(Modifier.width(Space.S2.dp))
                     KitText(item.text, Modifier.weight(1f), role = TypeRole.RowTitle)
                 }
             }

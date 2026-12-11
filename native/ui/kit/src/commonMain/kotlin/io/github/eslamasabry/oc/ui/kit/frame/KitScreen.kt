@@ -908,7 +908,15 @@ public fun KitScreen(
                         // E20-S08: a step under the field, so the page's first part (an empty state's heading)
                         // never sits against it.
                         val gutter = LocalKitTokens.current.gutter.dp
-                        Box(Modifier.padding(start = gutter, end = gutter, bottom = Space.S2.dp)) {
+                        val loadingBar = LocalKitTokens.current.loadingBar
+                        Box(
+                            Modifier.padding(
+                                start = gutter,
+                                end = gutter,
+                                // Keep search bottom + KitLoadingBar (2 dp) on the 4 dp grid (Space.S2 total).
+                                bottom = (Space.S2 - loadingBar).coerceAtLeast(0).dp,
+                            ),
+                        ) {
                             it()
                         }
                     }
