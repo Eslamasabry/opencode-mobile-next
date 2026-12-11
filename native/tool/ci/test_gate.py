@@ -703,6 +703,18 @@ class KnownFailuresCeiling(unittest.TestCase):
             f'ui/kit has {len(ui_kit)} line(s) in known_failures.txt; all 68 must be fixed and deleted',
         )
 
+    def test_ui_kit_chat_and_content_have_no_known_failure_lines(self):
+        left = [
+            h for h, _ in self.entries()
+            if h.startswith('ui/kit-chat :: ') or h.startswith('ui/kit-content :: ')
+        ]
+        self.assertEqual(
+            left,
+            [],
+            f'ui/kit-chat / ui/kit-content has {len(left)} line(s) in known_failures.txt; '
+            'all 78 must be fixed and deleted',
+        )
+
     NARROW_CLASS = 'ui/kit :: io.github.eslamasabry.oc.ui.kit.PartADesktopTest'
     OTHER_CLASS = 'feature/chats :: io.github.eslamasabry.oc.feature.chats.BrandNewTest'
     EXACT_A = NARROW_CLASS + ' > N1 B-KIT-029 first'
