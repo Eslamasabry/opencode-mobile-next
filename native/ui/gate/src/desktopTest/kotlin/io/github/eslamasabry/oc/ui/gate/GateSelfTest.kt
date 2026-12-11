@@ -84,30 +84,53 @@ class GateSelfTest {
             .filter { it.rule == "small-target" }
             .map { it.subject }
 
+    /** The align gate's `target` findings (ALIGN-RULES.md) of the same render, by subject. */
+    private fun alignTargets(content: @Composable () -> Unit): List<String> {
+        var result: AlignGuard.Result? = null
+        LayoutGuard.audit(LayoutGuard.Scene(Frame.Screen, content = content), listOf(Window.Phone)) { roots, window ->
+            if (result == null) result = AlignGuard.inspect(roots, window.w, window.h, true)
+        }
+        return result!!.findings.filter { it.rule == "target" }.map { it.subject }
+    }
+
+    @Composable
+    private fun linkAndSmallButton() =
+        Column(Modifier.padding(16.dp)) {
+            linkedWords()
+            Box(Modifier.semantics { contentDescription = "Small" }.clickable {}.size(32.dp))
+        }
+
+    @Composable
+    private fun linkAndFakeLink() =
+        Column(Modifier.padding(16.dp)) {
+            linkedWords()
+            Box(
+                Modifier.semantics {
+                    contentDescription = "Fake link"
+                    this[SemanticsProperties.LinkTestMarker] = Unit
+                }.clickable {}.size(80.dp, 20.dp),
+            )
+        }
+
     @Test
     fun `E02-S13 a Compose inline link in words is no small target and a small button beside it still is`() {
-        val found = smallTargets {
-            Column(Modifier.padding(16.dp)) {
-                linkedWords()
-                Box(Modifier.semantics { contentDescription = "Small" }.clickable {}.size(32.dp))
-            }
-        }
-        assertEquals(listOf("Small"), found, "only the 32 dp button is a small target")
+        assertEquals(listOf("Small"), smallTargets { linkAndSmallButton() }, "only the 32 dp button is a small target")
     }
 
     @Test
     fun `E02-S13 a small control that only carries the link marker is still a small target`() {
-        val found = smallTargets {
-            Column(Modifier.padding(16.dp)) {
-                linkedWords()
-                Box(
-                    Modifier.semantics {
-                        contentDescription = "Fake link"
-                        this[SemanticsProperties.LinkTestMarker] = Unit
-                    }.clickable {}.size(80.dp, 20.dp),
-                )
-            }
-        }
+        val found = smallTargets { linkAndFakeLink() }
         assertEquals(listOf("Fake link"), found, "a marker without its link in the words proves nothing")
+    }
+
+    @Test
+    fun `E02-S13 the align gate holds a small button to 48 dp and not a Compose inline link`() {
+        assertEquals(listOf("\"Small\""), alignTargets { linkAndSmallButton() }, "only the 32 dp button is a target")
+    }
+
+    @Test
+    fun `E02-S13 the align gate still holds a control that only carries the link marker to 48 dp`() {
+        val found = alignTargets { linkAndFakeLink() }
+        assertEquals(listOf("\"Fake link\""), found, "a marker without its link in the words proves nothing")
     }
 }
