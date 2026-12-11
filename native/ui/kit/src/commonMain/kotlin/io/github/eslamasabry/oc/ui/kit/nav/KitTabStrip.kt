@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.style.TextDirection
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -377,6 +378,7 @@ internal fun TabStrip(
     // padding (8 dp), shrinks large text toward spec size, and falls back to 4 dp only on narrow widths.
     var pack by remember(tabs, appDensity.fontScale) { mutableIntStateOf(0) }
     var fit by remember(tabs, appDensity.fontScale) { mutableFloatStateOf(1f) }
+    var extraGap by remember(tabs, appDensity.fontScale) { mutableIntStateOf(0) }
     val rest: (Int) -> Int = { v ->
         val s = model.slots
         TabRules.restSnap(v, scroll.maxValue, scroll.viewportSize.toFloat(), s.lefts, s.widths, selected, padPx, rtl) ?: v
@@ -406,20 +408,30 @@ internal fun TabStrip(
     }
     // A strip that overflows never comes to rest with a tab cut by an edge: once the pages stop and no finger is on it,
     // it eases to the nearest place that starts and ends between tabs and keeps the chosen tab whole.
-    LaunchedEffect(model, scroll, rtl, selected, pack, fit) {
+    LaunchedEffect(model, scroll, rtl, selected, pack, fit, extraGap) {
         snapshotFlow {
             val s = model.slots
             if (s.lefts.isEmpty() || scroll.viewportSize == 0 || scroll.isScrollInProgress) null else Triple(position(), scroll.value, s)
         }.filterNotNull().collectLatest {
             delay(STRIP_SETTLE_MS)
             val s = model.slots
-            val goal = TabRules.restSnap(scroll.value, scroll.maxValue, scroll.viewportSize.toFloat(), s.lefts, s.widths, selected, padPx, rtl)
+            val view = scroll.viewportSize.toFloat()
+            val goal = TabRules.restSnap(scroll.value, scroll.maxValue, view, s.lefts, s.widths, selected, padPx, rtl)
             when {
                 goal == null && pack == 0 -> pack = 1
                 goal == null && appDensity.fontScale > 1f && fit > TabRules.MIN_FIT ->
-                    fit = TabRules.fitAfter(fit, scroll.viewportSize.toFloat(), s.content)
+                    fit = TabRules.fitAfter(fit, view, s.content)
                 goal == null && pack == 1 -> pack = 2
-                goal != null && goal != scroll.value -> scroll.animateScrollTo(goal)
+                goal == null -> {
+                    val fallback = TabRestFallback.centerWithinViewport(s, scroll.value, scroll.maxValue, view, rtl)
+                    if (fallback != null) {
+                        if (fallback != scroll.value) scroll.animateScrollTo(fallback)
+                    } else if (extraGap < (view / MAX_SPREAD_DIVISOR).toInt()) {
+                        val step = TabRestFallback.spreadToClearCut(s, view, selected, rtl)
+                        if (step > 0) extraGap += step
+                    }
+                }
+                goal != scroll.value -> scroll.animateScrollTo(goal)
             }
         }
     }
@@ -569,7 +581,7 @@ internal fun TabStrip(
         ) { measurables, constraints ->
             val n = tabs.size
             val pad = gutter.roundToPx()
-            val between = (if (pack > 0) Space.S1.dp else gap).roundToPx()
+            val between = (if (pack > 0) Space.S1.dp else gap).roundToPx() + extraGap
             val loose = Constraints(maxHeight = constraints.maxHeight)
             val base = ArrayList<Placeable>(n)
             var height = 0
@@ -626,6 +638,68 @@ private const val STRIP_RETURN: Float = 2f
 
 /** How far outside a tab a window's edge is put: inside the gap between two tabs (they are at least 4 dp apart). */
 private const val EDGE_IN_GAP: Float = 2f
+
+/** Half-pixel edge tolerance when checking whether a tab is clipped by the strip viewport. */
+private const val TAB_EDGE_TOL: Float = 0.5f
+
+/** Maximum extra inter-tab gap share of the viewport width used to clear an un-snappable edge cut. */
+private const val MAX_SPREAD_DIVISOR: Float = 4f
+
+/** Fallback adjustments used after tab-strip packing is exhausted so no resting tab is cut by an edge. */
+private object TabRestFallback {
+    /**
+     * When every tab fits inside [view] after packing has already been exhausted, returns a scroll offset inside the
+     * outer gutters so no tab is clipped by either edge.
+     */
+    fun centerWithinViewport(slots: TabSlots, value: Int, max: Int, view: Float, rtl: Boolean): Int? {
+        val lefts = slots.lefts
+        val widths = slots.widths
+        val minLeft = if (max > 0) lefts.minOrNull() else null
+        val maxRight =
+            if (minLeft != null) lefts.indices.maxOf { lefts[it] + widths[it] } else Float.POSITIVE_INFINITY
+        if (minLeft == null || maxRight - minLeft > view + TAB_EDGE_TOL) return null
+        val here = if (rtl) (max - value).toFloat() else value.toFloat()
+        val lo = (maxRight - view).coerceAtLeast(0f)
+        val hi = minLeft.coerceAtMost(max.toFloat())
+        val centered = ((minLeft + maxRight - view) / 2f).coerceIn(0f, max.toFloat())
+        val x = if (lo <= hi) here.coerceIn(lo, hi) else centered
+        return (if (rtl) max - x else x).roundToInt().coerceIn(0, max)
+    }
+
+    /**
+     * Extra gap per tab (px) when even packed tabs have no scroll offset that leaves every visible tab whole: nudges
+     * the partially visible tab just past the viewport edge so the resting strip never shows a cut tab.
+     */
+    fun spreadToClearCut(slots: TabSlots, view: Float, selected: Int, rtl: Boolean): Int {
+        val n = slots.lefts.size
+        if (n < 2 || view <= 0f) return 0
+        val sel = selected.coerceIn(0, n - 1)
+        val endRight = slots.lefts[sel] + slots.widths[sel] + EDGE_IN_GAP
+        val startEdge = if (sel == 0) 0f else (slots.lefts[sel] - EDGE_IN_GAP).coerceAtLeast(0f)
+        val afterEdge = if (!rtl) startEdge + view else endRight - view
+        val beforeEdge = if (!rtl) endRight - view else endRight
+        return cutClearanceStep(slots, sel, sel + 1 until n, afterEdge, pushRight = !rtl)
+            ?: cutClearanceStep(slots, sel, sel - 1 downTo 0, beforeEdge, pushRight = rtl)
+            ?: 0
+    }
+
+    private fun cutClearanceStep(
+        slots: TabSlots,
+        sel: Int,
+        indices: IntProgression,
+        edge: Float,
+        pushRight: Boolean,
+    ): Int? {
+        val lefts = slots.lefts
+        val widths = slots.widths
+        val cut = indices.firstOrNull { i ->
+            lefts[i] < edge - TAB_EDGE_TOL && lefts[i] + widths[i] > edge + TAB_EDGE_TOL
+        } ?: return null
+        val needed =
+            if (pushRight) edge - lefts[cut] + EDGE_IN_GAP else lefts[cut] + widths[cut] - edge + EDGE_IN_GAP
+        return ceil(needed / abs(cut - sel)).toInt().coerceAtLeast(1)
+    }
+}
 
 /** How long a strip stays still before it eases to a place where no tab is cut. */
 private const val STRIP_SETTLE_MS: Long = 120L

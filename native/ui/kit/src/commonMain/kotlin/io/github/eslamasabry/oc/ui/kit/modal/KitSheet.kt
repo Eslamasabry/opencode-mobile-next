@@ -881,11 +881,13 @@ private fun SheetPanel(
                 // A body that fills keeps the header in place at any size: there is no one scroll for it to join.
                 if (!scrollHeader || entry.fills) {
                     SheetHeader(entry, handle)
-                    KitLoadingBar(entry.loading, stringResource(Res.string.kitSheetLoading))
                 }
                 if (entry.fills)
-                    Column(Modifier.weight(1f).fillMaxWidth().padding(top = Space.S2.dp).testTag("kit-sheet-fill")) {
-                        androidx.compose.runtime.CompositionLocalProvider(io.github.eslamasabry.oc.ui.kit.row.LocalKitOnRail provides true) { entry.body(this) }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        Column(Modifier.fillMaxSize().padding(top = Space.S2.dp).testTag("kit-sheet-fill")) {
+                            androidx.compose.runtime.CompositionLocalProvider(io.github.eslamasabry.oc.ui.kit.row.LocalKitOnRail provides true) { entry.body(this) }
+                        }
+                        KitLoadingBar(entry.loading, stringResource(Res.string.kitSheetLoading))
                     }
                 else {
                 val scroll = rememberScrollState()
@@ -894,10 +896,10 @@ private fun SheetPanel(
                 val pinned = entry.primary != null || entry.secondary != null || entry.tertiary.isNotEmpty()
                 // A field in the body comes to rest above the fade, and again when the keyboard resizes the body.
                 val intoView = rememberSheetBodyIntoView { if (pinned) fadePx else 0f }
+                Box(Modifier.weight(1f, fill = false).fillMaxWidth()) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalKitSheetTyping provides intoView) {
                 Column(
-                    Modifier.weight(1f, fill = false)
-                        .fillMaxWidth()
+                    Modifier.fillMaxWidth()
                         // A body that runs on below the pinned buttons fades out above them (nothing is hidden: no fade).
                         .kitScrollEdges(
                             clearAbove = null,
@@ -938,6 +940,10 @@ private fun SheetPanel(
                             )
                         } else androidx.compose.runtime.CompositionLocalProvider(io.github.eslamasabry.oc.ui.kit.row.LocalKitOnRail provides true) { io.github.eslamasabry.oc.ui.kit.row.KitStackScope { entry.body(this) } }
                     }
+                }
+                }
+                if (!scrollHeader) {
+                    KitLoadingBar(entry.loading, stringResource(Res.string.kitSheetLoading))
                 }
                 }
                 }
@@ -988,6 +994,7 @@ private fun SheetHeader(entry: SheetEntry, handle: Boolean) {
                 start = if (lead != null) Space.S1.dp else FlutterKitTokens.RAIL.dp,
                 top = if (handle) 0.dp else Space.S3.dp,
                 end = closeEnd,
+                // Keep header bottom at Space.S1 (4 dp) so both loading and idle bodies start on the 4 dp grid.
                 bottom = Space.S1.dp,
             )
     ) {

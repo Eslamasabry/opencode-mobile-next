@@ -23,6 +23,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
 import io.github.eslamasabry.oc.ui.kit.foundation.rememberKitClipboard
 import io.github.eslamasabry.oc.ui.kit.foundation.KitClipboardMode
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -217,6 +219,7 @@ private fun FoldToggle(label: String, expanded: Boolean, onTap: () -> Unit) {
         onClick = onTap,
         modifier =
             Modifier.fillMaxWidth()
+                .bleedHorizontal(Space.S3.dp)
                 .semantics { if (expanded) collapse { onTap(); true } else expand { onTap(); true } }
                 .testTag("kit-details-toggle"),
         onClickLabel = hint,
@@ -279,7 +282,11 @@ private fun DetailsContent(
             val fill = FlutterKitTokenRoles.detailsSurface(roles) // Dart tokens.detailsSurface
             val look = kitSurfaceLook(KitSurfaceInput(SurfaceRole.Code, KitShapeId.Code, ownFill = androidx.compose.ui.graphics.Color(fill.v)))
             Column(
-                Modifier.fillMaxWidth().then(look.modifier).padding(Space.S3.dp).testTag("kit-details-body"), // F: lib/ui/kit/kit_details_fold.dart:386-391
+                Modifier.fillMaxWidth()
+                    .bleedHorizontal(Space.S3.dp)
+                    .then(look.modifier)
+                    .padding(Space.S3.dp)
+                    .testTag("kit-details-body"), // F: lib/ui/kit/kit_details_fold.dart:386-391
                 verticalArrangement = Arrangement.spacedBy(Space.S3.dp), // F: lib/ui/kit/kit_details_fold.dart:397
             ) {
                 sections.forEach { it() }
@@ -406,4 +413,24 @@ private fun LtrValue(text: String, modifier: Modifier = Modifier) {
 @Composable
 private fun TertiaryInset(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) { content() }
+}
+
+/**
+ * Widens the details surface and toggle by [amount] on both sides so their inner [amount] padding keeps the words
+ * aligned with the host rail or gutter (B-642 and ALIGN-RULES start-edge).
+ */
+private fun Modifier.bleedHorizontal(amount: Dp): Modifier = layout { measurable, constraints ->
+    val extra = amount.roundToPx()
+    val wide =
+        if (constraints.hasBoundedWidth) {
+            constraints.copy(
+                minWidth = (constraints.minWidth + 2 * extra).coerceAtLeast(0),
+                maxWidth = (constraints.maxWidth + 2 * extra).coerceAtLeast(0),
+            )
+        } else {
+            constraints
+        }
+    val placeable = measurable.measure(wide)
+    val width = (placeable.width - 2 * extra).coerceAtLeast(0)
+    layout(width, placeable.height) { placeable.placeRelative(-extra, 0) }
 }

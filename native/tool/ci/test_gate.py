@@ -388,10 +388,6 @@ class KnownFailuresCeiling(unittest.TestCase):
     }
     # Exact test lines allowed today (they replace class lines; they can only shrink too).
     EXACT_CEILING = {
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitConsequencesFoldedTest > kit_consequences_default[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitConsequencesFoldedTest > kit_consequences_default_text2[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitConsequencesFoldedTest > kit_consequences_default_text2_1280x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitConsequencesFoldedTest > kit_consequences_default_1280x800[desktop]',
         # The Flutter gate tests that failed in night run 48415402154; they replaced '* :: *.rb.*GateTest' (2026-12-10).
         'feature/agents :: io.github.eslamasabry.oc.feature.agents.rb.o49.AgentsGateTest > account_code[desktop]',
         'feature/agents :: io.github.eslamasabry.oc.feature.agents.rb.o49.AgentsGateTest > signed_in[desktop]',
@@ -478,92 +474,6 @@ class KnownFailuresCeiling(unittest.TestCase):
         '> settings_privacy[desktop]',
         'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.SettingsScreensGateTest '
         '> settings_privacy_clear_drafts_sheet_confirming[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o01.KitTabSwitcherGateTest > states[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o01.KitTappableGateTest > focused[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o02.KitTokensGateTest > foundationWorkArabic[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o02.KitTokensGateTest > foundationWorkText2[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o02.KitTokensGateTest > foundationWorkWide[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o02.KitTokensGateTest > foundationWork[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o06.KitSectionLabelGateTest > kit_section_label_page[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o06.KitSectionLabelGateTest '
-        '> kit_section_label_page_1280x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o06.KitSectionLabelGateTest '
-        '> kit_section_label_page_text2[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_default[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_default_1280x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_disabled[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_focused[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_hover[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_menu_default[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_selected[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_server[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o08.KitRowGateTest > kit_row_unavailable[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitDetailsFoldGateTest '
-        '> kit_details_fold_open_values_in_sheet[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitDetailsFoldGateTest '
-        '> kit_details_fold_technical_details_sheet[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitSliverRowGroupGateTest '
-        '> kit_sliver_row_group_default[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitSliverRowGroupGateTest '
-        '> kit_sliver_row_group_default_1280x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitSliverRowGroupGateTest '
-        '> kit_sliver_row_group_default_text2[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitSwipeActionGateTest > kit_swipe_action_acted[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitSwipeActionGateTest > kit_swipe_action_revealing[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitSwipeActionGateTest '
-        '> kit_swipe_action_revealing_1280x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_attention[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_consequences[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_default[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_disabled[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_full_1280x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_half[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_keyboard_open[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_loading[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_not_dismissible[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_with_icon[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_with_icon_1280x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest > kit_sheet_with_icon_text2[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o11.KitSheetGateTest '
-        '> kit_sheet_with_icon_text2_1280x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest > kit_confirm_destructive[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
-        '> kit_confirm_destructive_1280x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
-        '> kit_confirm_destructive_1600x1000[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
-        '> kit_confirm_destructive_360x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
-        '> kit_confirm_destructive_800x1280[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
-        '> kit_confirm_destructive_ar[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
-        '> kit_confirm_destructive_ar_1280x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
-        '> kit_confirm_destructive_text2[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
-        '> kit_confirm_destructive_text2_1280x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
-        '> kit_confirm_sheet_alternative[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest '
-        '> kit_confirm_sheet_alternative_1280x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o12.KitConfirmSheetGateTest > kit_confirm_typed_ready[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o13.KitNavGateTest > kit_nav_rail_needs_you_1280x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o13.KitScreenGateTest > kit_screen_search[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitBoardLaneGateTest > kit_board_lane_lane_empty[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitBoardLaneGateTest > kit_board_lane_loaded[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitBoardLaneGateTest '
-        '> kit_board_lane_loaded_1280x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitBoardLaneGateTest > kit_board_lane_loaded_text2[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitBoardLaneGateTest '
-        '> kit_board_lane_loaded_text2_1280x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitBoardLaneGateTest > kit_board_lane_needs_you[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitWorkGraphGateTest > kit_work_graph_auto_1280x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitWorkGraphGateTest > kit_work_graph_layers[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitWorkGraphGateTest > kit_work_graph_rows[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitWorkGraphGateTest > kit_work_graph_rows_text2[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o18.KitWorkGraphGateTest '
-        '> kit_work_graph_rows_text2_1280x800[desktop]',
         'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitComposerGateTest > conditions[desktop]',
         'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitComposerGateTest > idle_and_busy[desktop]',
         'ui/kit-chat :: io.github.eslamasabry.oc.ui.kitchat.rb.o14.KitComposerGateTest > model_above[desktop]',
@@ -784,6 +694,14 @@ class KnownFailuresCeiling(unittest.TestCase):
         text = ' '.join(h for h, _ in self.entries())
         self.assertNotIn('ConversationDraftsTest', text)
         self.assertNotIn('E06RequestCardsTest', text)
+
+    def test_ui_kit_has_no_known_failure_lines(self):
+        ui_kit = [h for h, _ in self.entries() if h.startswith('ui/kit :: ')]
+        self.assertEqual(
+            ui_kit,
+            [],
+            f'ui/kit has {len(ui_kit)} line(s) in known_failures.txt; all 68 must be fixed and deleted',
+        )
 
     NARROW_CLASS = 'ui/kit :: io.github.eslamasabry.oc.ui.kit.PartADesktopTest'
     OTHER_CLASS = 'feature/chats :: io.github.eslamasabry.oc.feature.chats.BrandNewTest'

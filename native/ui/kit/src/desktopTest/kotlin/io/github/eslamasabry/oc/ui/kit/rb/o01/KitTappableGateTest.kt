@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.ui.design.layout.CapRole
 import io.github.eslamasabry.oc.ui.design.tokens.KitShapeId
 import io.github.eslamasabry.oc.ui.design.type.TextTone
 import io.github.eslamasabry.oc.ui.design.type.TypeRole
@@ -30,6 +31,7 @@ import io.github.eslamasabry.oc.ui.kit.foundation.KitSurfacePadding
 import io.github.eslamasabry.oc.ui.kit.foundation.KitSurfacePanel
 import io.github.eslamasabry.oc.ui.kit.foundation.KitTappable
 import io.github.eslamasabry.oc.ui.kit.foundation.KitTappableRole
+import io.github.eslamasabry.oc.ui.kit.foundation.kitMaxWidth
 import io.github.eslamasabry.oc.ui.kit.icon.KitIcons
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitRoles
 import kotlin.test.Test
@@ -46,7 +48,9 @@ class KitTappableGateTest {
     private fun row(enabled: Boolean, disabledReason: String? = null, asRow: Boolean = false): @Composable () -> Unit = {
         Box(Modifier.padding(20.dp).fillMaxWidth()) {
             val roles = LocalKitRoles.current
-            KitSurfacePanel(Modifier.fillMaxWidth(), padding = KitSurfacePadding.None) {
+            val panelModifier =
+                if (asRow) Modifier.fillMaxWidth() else Modifier.kitMaxWidth(CapRole.Control).fillMaxWidth()
+            KitSurfacePanel(panelModifier, padding = KitSurfacePadding.None) {
                 KitTappable(onClick = {}, modifier = Modifier.fillMaxWidth(), enabled = enabled, disabledReason = disabledReason, shape = KitShapeId.Panel, role = if (asRow) KitTappableRole.Row else KitTappableRole.Button) {
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Image(KitIcons.archive, null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(Color((if (enabled) roles.text2 else roles.text3).v)))
