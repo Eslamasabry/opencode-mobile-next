@@ -7,7 +7,6 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.toSize
 import io.github.eslamasabry.oc.ui.design.generated.FlutterKitTokens
 import io.github.eslamasabry.oc.ui.design.layout.Layout
 import io.github.eslamasabry.oc.ui.design.tokens.Space
@@ -25,7 +24,6 @@ private const val TARGET = 48f // F: kit-v2.md §8.3 "Touch targets stay 48 dp e
 private const val SUBJECT = 48 // NV: characters of a node's words kept in a finding
 private const val TITLE_EDGE = 1f // NV: titles within 1 dp share an edge
 private const val CUT = 1f // NV: words lost when the laid-out paragraph exceeds its box by more than 1 dp
-private const val LINK_PX = 1.5f // NV: Compose rounds an inline link's box to whole pixels
 private val stepGap: Float = (Space.S6 * 2).toFloat() // NV: gaps past two S6 steps are page layout, not a spacing step
 private val gutter: Float = FlutterKitTokens.GUTTER.toFloat()
 private val controlEdge: Float = Space.S1.toFloat()
@@ -304,29 +302,6 @@ private fun lost(layout: TextLayoutResult): Boolean {
 }
 
 private fun offGrid(gap: Float): Boolean = abs(gap - round(gap / GRID) * GRID) > SLACK
-
-/**
- * NIGHT-01: [link] is the link Compose's text lays over a run of its words: it carries Compose's
- * [SemanticsProperties.LinkTestMarker] and sits exactly over one LinkAnnotation of its [text] parent's laid-out words.
- * Such a link is as tall as its line, like the words around it, so the 48 dp target rules (here and in the align
- * gate) spare it and nothing else; a marker alone proves nothing.
- */
-internal fun isComposeInlineLink(link: SemanticsNode, text: SemanticsNode?): Boolean {
-    val layout = text?.takeIf { SemanticsProperties.LinkTestMarker in link.config }?.let { layoutOf(it) }
-    return text != null && layout != null &&
-        layout.drawsLinkOver(Rect(link.positionInWindow - text.positionInWindow, link.size.toSize()))
-}
-
-/** One LinkAnnotation of these words is drawn over [box] (the text's own px), within Compose's rounding. */
-private fun TextLayoutResult.drawsLinkOver(box: Rect): Boolean {
-    val words = layoutInput.text
-    return words.getLinkAnnotations(0, words.length).any { range ->
-        val drawn = getPathForRange(range.start, range.end).getBounds()
-        val gaps = listOf(drawn.left - box.left, drawn.top - box.top, drawn.right - box.right) +
-            (drawn.bottom - box.bottom)
-        gaps.all { abs(it) <= LINK_PX }
-    }
-}
 
 private fun layoutOf(node: SemanticsNode): TextLayoutResult? {
     val action = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action ?: return null
