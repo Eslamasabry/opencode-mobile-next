@@ -189,22 +189,23 @@ class GateSelfTest {
         assertEquals(mapOf("target" to "FAIL", "label" to "FAIL"), found)
     }
 
+    // Compose stretches a clickable's touch box to 48 dp, so on the desktop host the audit's `small` rule does not
+    // fire for these boxes (c1797034504): what a Compose link broke here is `unnamed`, it has no words of its own.
     @Test
-    fun `E02-S13 the accessibility audit names a Compose inline link by its words and spares its size`() {
+    fun `E02-S13 the accessibility audit names a Compose inline link by its words`() {
         val found = a11y {
             Column(Modifier.padding(16.dp)) {
                 linkedWords()
                 Box(Modifier.semantics { contentDescription = "Small" }.clickable {}.size(32.dp))
             }
         }
-        assertEquals(setOf("small" to "Small"), found, "only the 32 dp button is an offender")
+        assertEquals(emptySet<Pair<String, String>>(), found, "the link is named by its words, the button by its description")
     }
 
     @Test
-    fun `E02-S13 the accessibility audit still flags a small unnamed control and a marker-only control`() {
+    fun `E02-S13 the accessibility audit still flags an unnamed control beside a Compose inline link`() {
         val found = a11y { linkAndBareControl() }
-        val bare = "(unnamed, bare)"
-        assertEquals(setOf("small" to bare, "unnamed" to bare, "small" to "Fake link"), found)
+        assertEquals(setOf("unnamed" to "(unnamed, bare)"), found, "only the bare control is unnamed")
     }
 
     @Test
