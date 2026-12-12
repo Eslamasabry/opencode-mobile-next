@@ -1,11 +1,15 @@
 package io.github.eslamasabry.oc.ui.kit.row
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -16,6 +20,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -25,6 +30,9 @@ import io.github.eslamasabry.oc.ui.kit.FakeKitPlatform
 import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.icon.KitIcons
 import io.github.eslamasabry.oc.ui.kit.modal.KitMenuItem
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
+import java.io.File
+import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -164,7 +172,84 @@ class KitRowVerticalAlignmentTest {
         )
     }
 
+    /** One row of the pictures: its frame's tag, its title and the row itself. */
+    private class Shot(val tag: String, val title: String, val row: @Composable () -> Unit)
+
+    private val shots = listOf(
+        Shot("plain", "Theme") { KitRow("Theme", onClick = {}) },
+        Shot("value", "Language") { KitRow("Language", trailing = KitRowTrailing.Value("English"), onClick = {}) },
+        Shot("tile", "Projects") {
+            KitRow("Projects", leading = KitRowLeading.Glyph(KitIcons.globe, tile = true), onClick = {})
+        },
+        Shot("glyph", "Appearance") {
+            KitRow("Appearance", leading = KitRowLeading.Glyph(KitIcons.globe), onClick = {})
+        },
+        Shot("menu", "README.md") {
+            KitRow(
+                "README.md",
+                trailing = KitRowTrailing.Menu("README.md", listOf(KitMenuItem("Copy path", {}))),
+                onClick = {},
+            )
+        },
+        Shot("two", "Notifications") { KitRow("Notifications", supporting = "On for replies", onClick = {}) },
+        Shot("tall", TALL) {
+            KitRow(TALL, supporting = "Ask before running tools", leading = KitRowLeading.Glyph(KitIcons.globe))
+        },
+    )
+
+    /**
+     * Pictures, nothing asserted: the rows above at 360 dp, English at text 1.0 and 1.3 and Arabic right to left,
+     * into `build/renders/kitrow-align/` with each row's measured spare height beside them. A picture is named
+     * "before" or "after" by what it shows: "after" when the plain row's spare height is balanced.
+     */
+    @Test
+    fun `B-KIT-571 renders of the rows at 360 dp for a person to compare`() {
+        shoot("en", 1f, "t10")
+        shoot("en", 1.3f, "t13")
+        shoot("ar", 1f, "t10")
+    }
+
+    private fun shoot(locale: String, scale: Float, size: String) {
+        runDesktopComposeUiTest(SHOT_W_PX, SHOT_H_PX) {
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(SHOT_DENSITY, scale)) {
+                    KitTheme(
+                        appearance = KitAppearance(motion = MotionLevel.Off),
+                        platform = FakeKitPlatform(),
+                        localeTag = locale,
+                        stillFrame = true,
+                    ) {
+                        val colors = LocalKitColors.current
+                        Column(Modifier.width(360.dp).background(colors.ground).testTag("shot")) {
+                            shots.forEach { shot ->
+                                Box(Modifier.testTag(shot.tag)) { shot.row() }
+                                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.text3))
+                            }
+                        }
+                    }
+                }
+            }
+            val lines = shots.map { shot ->
+                val row = frame(shot.tag)
+                val title = words(shot.title)
+                "${shot.tag}: ${(title.top - row.top).value} dp above the title, " +
+                    "${(row.bottom - title.bottom).value} dp below, row ${row.height()} dp"
+            }
+            val plain = frame("plain")
+            val theme = words("Theme")
+            val balanced = abs((theme.top - plain.top).value - (plain.bottom - theme.bottom).value) <= SLACK
+            val name = "${if (balanced) "after" else "before"}-$locale-$size"
+            val out = File("build/renders/kitrow-align").also(File::mkdirs)
+            ImageIO.write(onNodeWithTag("shot").captureToImage().toAwtImage(), "png", File(out, "$name.png"))
+            File(out, "$name.txt").writeText(lines.joinToString("\n", postfix = "\n"))
+        }
+    }
+
     private companion object {
+        const val TALL = "Permissions and automatic actions for every project"
+        const val SHOT_DENSITY = 2.5f // NV: a phone's density, so the pictures read like a screenshot
+        const val SHOT_W_PX = 900 // NV: 360 dp at SHOT_DENSITY
+        const val SHOT_H_PX = 1600 // NV: room for every row at text 1.3
         const val SLACK = 1f // NV: one dp of rounding between the spare height above and below
         const val GLYPH_SLACK = 1.5f // NV: a glyph's ink may sit half a pixel off its box's centre either way
         const val INK = 0.1f // NV: a channel this far from the ground is the glyph's ink
