@@ -387,66 +387,7 @@ class KnownFailuresCeiling(unittest.TestCase):
         'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.walkfix.KitStatusLineStackTest',
     }
     # Exact test lines allowed today (they replace class lines; they can only shrink too).
-    EXACT_CEILING = {
-        # The Flutter gate tests that failed in night run 48415402154; they replaced '* :: *.rb.*GateTest' (2026-12-10).
-        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.Chat3ComposerGateTest > composerBusy[desktop]',
-        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.Chat3ComposerGateTest > composerText[desktop]',
-        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.Chat3ComposerGateTest > toolsSheet[desktop]',
-        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.ChatGateTest > failed[desktop]',
-        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.ChatGateTest > loading[desktop]',
-        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.ChatGateTest > transcriptWide[desktop]',
-        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.ChatGateTest > transcript[desktop]',
-        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.ChatStatesGateTest > modelError[desktop]',
-        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o42.ChatStatesGateTest > sendError[desktop]',
-        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o43.ChatApprovalGateTest > approvalAsk[desktop]',
-        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o43.ChatApprovalGateTest > approvalAuto[desktop]',
-        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o43.ChatApprovalGateTest > approvalConfirm[desktop]',
-        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o43.ChatApprovalGateTest '
-        '> approvalEverything[desktop]',
-        'feature/chat :: io.github.eslamasabry.oc.feature.chat.rb.o43.ChatApprovalGateTest > approvalPlus[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.AllConversationsGateTest > archived[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.AllConversationsGateTest > empty[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.AllConversationsGateTest > error[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.AllConversationsGateTest > loadedWide[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.AllConversationsGateTest > loaded[desktop]',
-        'feature/chats :: io.github.eslamasabry.oc.feature.chats.rb.o41.AllConversationsGateTest '
-        '> moveConfirm[desktop]',
-        'feature/phone :: io.github.eslamasabry.oc.feature.phone.rb.o48.PhoneGateTest > running[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
-        '> settings_appearance_guided_brutal_home[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
-        '> settings_appearance_guided_brutal_style[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
-        '> settings_appearance_guided_soft_home[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
-        '> settings_appearance_guided_soft_style[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
-        '> settings_appearance_guided_solid_look[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
-        '> settings_appearance_guided_solid_mode[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
-        '> settings_appearance_guided_solid_style[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.AppearanceGuideGateTest '
-        '> settings_appearance_guided_solid_theme[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.NotificationsGateTest '
-        '> settings_notifications_loaded[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.PrivacyGateTest '
-        '> settings_privacy_loaded[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.PrivacyGateTest '
-        '> settings_privacy_loaded_1280x800[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.SettingsScreensGateTest '
-        '> settings_about[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.SettingsScreensGateTest '
-        '> settings_appearance_guided_solid_returning[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.SettingsScreensGateTest '
-        '> settings_hub_loaded_1280x800[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.SettingsScreensGateTest '
-        '> settings_hub_report_problem[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.SettingsScreensGateTest '
-        '> settings_privacy[desktop]',
-        'feature/settings :: io.github.eslamasabry.oc.feature.settings.rb.o44.SettingsScreensGateTest '
-        '> settings_privacy_clear_drafts_sheet_confirming[desktop]',
-    }
+    EXACT_CEILING = set()
 
     @staticmethod
     def violations(heads, ceiling, base_classes, exact_ceiling, base_patterns=()):
