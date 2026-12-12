@@ -172,6 +172,56 @@ class KitRowVerticalAlignmentTest {
         )
     }
 
+    @Test
+    fun `B-KIT-572 a two-line row with a bare glyph centres its title and supporting line as one group`() =
+        runComposeUiTest {
+            setContent {
+                Themed {
+                    Box(Modifier.width(360.dp).testTag("server")) {
+                        KitRow(
+                            "Server",
+                            supporting = "laptop · Connected",
+                            leading = KitRowLeading.Glyph(KitIcons.globe),
+                        )
+                    }
+                }
+            }
+            val title = words("Server")
+            val supporting = words("laptop · Connected")
+            val group = DpRect(title.left, title.top, supporting.right, supporting.bottom)
+            assertBalanced("title and supporting line beside a bare glyph", frame("server"), group)
+        }
+
+    @Test
+    fun `B-KIT-573 a bare glyph on a tall row's first line adds no height above the words`() = runComposeUiTest {
+        val supporting = "No longer needed · The run is ending, so nothing was sent."
+        setContent {
+            Themed {
+                Column(Modifier.width(360.dp)) {
+                    Box(Modifier.testTag("glyph")) {
+                        KitRow(
+                            TALL,
+                            supporting = supporting,
+                            supportingMaxLines = 2,
+                            leading = KitRowLeading.Glyph(KitIcons.globe),
+                        )
+                    }
+                    Box(Modifier.testTag("tile")) {
+                        KitRow(
+                            TALL,
+                            supporting = supporting,
+                            supportingMaxLines = 2,
+                            leading = KitRowLeading.Glyph(KitIcons.globe, tile = true),
+                        )
+                    }
+                }
+            }
+        }
+        val glyph = frame("glyph").height()
+        val tile = frame("tile").height()
+        assertTrue(abs(glyph - tile) <= HALF_DP, "a tall row is $glyph dp with a bare glyph, $tile dp with a tile")
+    }
+
     /** One row of the pictures: its frame's tag, its title and the row itself. */
     private class Shot(val tag: String, val title: String, val row: @Composable () -> Unit)
 
@@ -252,6 +302,7 @@ class KitRowVerticalAlignmentTest {
         const val SHOT_H_PX = 1600 // NV: room for every row at text 1.3
         const val SLACK = 1f // NV: one dp of rounding between the spare height above and below
         const val GLYPH_SLACK = 1.5f // NV: a glyph's ink may sit half a pixel off its box's centre either way
+        const val HALF_DP = 0.5f // NV: rows of the same words differ by less than a rounding step
         const val INK = 0.1f // NV: a channel this far from the ground is the glyph's ink
     }
 }
