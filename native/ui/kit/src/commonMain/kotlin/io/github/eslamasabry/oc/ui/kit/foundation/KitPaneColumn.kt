@@ -60,12 +60,13 @@ public fun KitPaneColumnPage(
 
 internal object PaneColumn {
     /**
-     * A cap follows [LocalKitPaneColumn] when it is centred and at least the conversation's width
-     * ([Layout.CONVERSATION_WIDTH]): [CapRole.Conversation], [CapRole.Reading], [CapRole.List] and the chat's own
-     * column with its gutters do; every modal or small part ([CapRole.Sheet] and narrower) does not.
+     * A cap follows [LocalKitPaneColumn] when it is centred, at least the conversation's width
+     * ([Layout.CONVERSATION_WIDTH]), and narrower than [Layout.LIST_WIDTH]: [CapRole.Conversation], [CapRole.Reading],
+     * and the chat's own column with its gutters do; [CapRole.List] stays capped at [Layout.LIST_WIDTH] (960 dp), and
+     * every modal or small part ([CapRole.Sheet] and narrower) keeps its own cap.
      */
     fun follows(maxWidth: Dp, align: CapAlign): Boolean =
-        align == CapAlign.Center && maxWidth >= Layout.CONVERSATION_WIDTH.dp
+        align == CapAlign.Center && maxWidth >= Layout.CONVERSATION_WIDTH.dp && maxWidth < Layout.LIST_WIDTH.dp
 
     /**
      * [maxWidth] grown by what the pane's column adds to the conversation's width, so every part of the column keeps
