@@ -139,7 +139,7 @@ class SharedFrameFillTest {
                 )
                 val left = bar.left.value
                 val right = w - bar.right.value
-                if (w <= PAGE_CAP) {
+                if (w <= CAP) {
                     assertTrue(left <= 1f && right <= 1f, "$at: the page fills the pane ($left, $right)")
                 } else {
                     assertTrue(abs(left - right) <= 1f, "$at: past the cap two equal margins ($left, $right)")
@@ -163,6 +163,5 @@ class SharedFrameFillTest {
     private companion object {
         const val GUTTER = 16f
         const val CAP = 960
-        const val PAGE_CAP = 1000
     }
 }

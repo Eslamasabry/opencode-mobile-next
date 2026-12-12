@@ -33,6 +33,7 @@ private class Item(val node: SemanticsNode, val ancestors: List<SemanticsNode>) 
     val config = node.config
     val bounds: Rect = node.boundsInWindow
     val text: Boolean = SemanticsProperties.Text in config && SemanticsProperties.EditableText !in config
+    val iconGlyph: Boolean = isIconGlyph(node)
     val tap: Boolean = SemanticsActions.OnClick in config
     val control: Boolean = tap || SemanticsProperties.EditableText in config || SemanticsActions.SetText in config
     val bleed: Boolean = config.getOrNull(KitLayoutMarks.Edge) == KitEdge.Bleed
@@ -269,13 +270,19 @@ internal class LayoutWalk(private val window: Window, roots: List<SemanticsNode>
 
     /** The start (left, LTR) of the first line of words inside a row: the top-most text node, then the start-most. */
     private fun titleStart(row: Item): Float? =
-        items.filter { it.text && it.visible && it.ancestors.any { a -> a.id == row.node.id } }
+        items.filter { it.text && it.visible && !it.iconGlyph && it.ancestors.any { a -> a.id == row.node.id } }
             .minWithOrNull(compareBy({ round(it.bounds.top) }, { it.bounds.left }))?.bounds?.left
 }
 
 private fun isList(n: SemanticsNode): Boolean =
     KitLayoutMarks.List in n.config || SemanticsProperties.CollectionInfo in n.config ||
         SemanticsProperties.VerticalScrollAxisRange in n.config
+
+/** A Private Use Area icon glyph (e.g. a Phosphor font char from KitIcon), not readable words. */
+private fun isIconGlyph(node: SemanticsNode): Boolean {
+    val raw = node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }.orEmpty()
+    return raw.isNotEmpty() && raw.all { it in '\uE000'..'\uF8FF' }
+}
 
 private fun sharesColumns(a: Rect, b: Rect): Boolean = minOf(a.right, b.right) - maxOf(a.left, b.left) > SLACK
 

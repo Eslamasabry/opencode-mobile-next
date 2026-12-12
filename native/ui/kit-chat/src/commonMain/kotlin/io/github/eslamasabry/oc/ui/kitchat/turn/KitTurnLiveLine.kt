@@ -31,7 +31,9 @@ import io.github.eslamasabry.oc.ui.design.type.TypeRole
 import io.github.eslamasabry.oc.ui.kit.KitButton
 import io.github.eslamasabry.oc.ui.kit.KitButtonRole
 import io.github.eslamasabry.oc.ui.kit.KitText
+import io.github.eslamasabry.oc.ui.kit.foundation.KitEdge
 import io.github.eslamasabry.oc.ui.kit.foundation.KitTappable
+import io.github.eslamasabry.oc.ui.kit.foundation.kitEdge
 import io.github.eslamasabry.oc.ui.kit.motion.KitReveal
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTypography
@@ -80,7 +82,8 @@ public fun KitTurnLiveLine(
     val above = if (rail != null) (rail.stepLine - rail.first) / 2 else 0.dp
     val (dotColor, ink) = liveLineColors(tone)
     val line: @Composable (Modifier) -> Unit = { m ->
-        LiveLineRow(words, spoken, tone, dotColor, ink, firstLine, dot, lead, gap, m)
+        val edge = if (onRail) Modifier else Modifier.kitEdge(KitEdge.Chrome)
+        LiveLineRow(words, spoken, tone, dotColor, ink, firstLine, dot, lead, gap, m.then(edge))
     }
     val under = lead + dot + gap
     Column(modifier.padding(top = above)) {

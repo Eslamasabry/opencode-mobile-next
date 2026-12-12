@@ -26,7 +26,9 @@ import io.github.eslamasabry.oc.ui.design.type.TextTone
 import io.github.eslamasabry.oc.ui.design.type.TypeRole
 import io.github.eslamasabry.oc.ui.kit.KitText
 import io.github.eslamasabry.oc.ui.kit.KitTextKind
+import io.github.eslamasabry.oc.ui.kit.foundation.KitEdge
 import io.github.eslamasabry.oc.ui.kit.foundation.KitSurfaceInput
+import io.github.eslamasabry.oc.ui.kit.foundation.kitEdge
 import io.github.eslamasabry.oc.ui.kit.foundation.kitPaneInset
 import io.github.eslamasabry.oc.ui.kit.foundation.kitSurfaceLook
 import io.github.eslamasabry.oc.ui.kit.foundation.shape
@@ -59,6 +61,7 @@ public fun KitAppearancePreview(
             .fillMaxWidth()
             .then(card.modifier)
             .padding(Space.S3.dp + kitPaneInset())
+            .kitEdge(KitEdge.Chrome)
             .clearAndSetSemantics { contentDescription = spoken }
             .testTag("kit-appearance-preview"),
         verticalArrangement = Arrangement.spacedBy(Space.S2.dp),

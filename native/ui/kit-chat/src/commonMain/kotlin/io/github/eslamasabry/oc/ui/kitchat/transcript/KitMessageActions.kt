@@ -100,12 +100,14 @@ import kotlin.math.roundToInt
  * Its menu opens on the message's face (F4, option C): a surface inside [content] that reports itself
  * (`kitMessageFace`, the prompt's bubble), else the content's own box; the page dims around that face.
  */
+@Suppress("LongParameterList") // composable part; rule retired for @Composable in the 3.0.1 rule-set review
 @Composable
 public fun KitMessageActions(
     label: String,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     words: String? = null,
+    bubble: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val minTarget = LocalKitTokens.current.minTarget.dp
@@ -126,7 +128,7 @@ public fun KitMessageActions(
     Box(
         modifier
             .heightIn(min = minTarget)
-            .kitEdge(KitEdge.Bleed)
+            .kitEdge(if (bubble) KitEdge.Chrome else KitEdge.Bleed)
             .messageTap(
                 label = label,
                 onOpen = {

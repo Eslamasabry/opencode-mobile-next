@@ -30,7 +30,7 @@ import kotlin.test.assertEquals
  */
 @OptIn(ExperimentalTestApi::class)
 class KitPaneColumnTest {
-    private val tags = listOf("conversation", "reading", "state", "dialog", "chat")
+    private val tags = listOf("conversation", "reading", "list", "state", "dialog", "chat")
 
     private fun bounds(pane: Int, column: Dp?, rtl: Boolean = false): Map<String, Pair<Float, Float>> {
         var out: Map<String, Pair<Float, Float>> = emptyMap()
@@ -45,6 +45,7 @@ class KitPaneColumnTest {
                     Column(Modifier.width(pane.dp)) {
                         Part(Modifier.kitMaxWidth(CapRole.Conversation), "conversation")
                         Part(Modifier.kitMaxWidth(CapRole.Reading), "reading")
+                        Part(Modifier.kitMaxWidth(CapRole.List), "list")
                         Part(Modifier.kitMaxWidth(CapRole.State), "state")
                         Part(Modifier.kitMaxWidth(CapRole.Dialog), "dialog")
                         // The chat's own column: the conversation's width with its gutters, as a plain width.
@@ -69,7 +70,10 @@ class KitPaneColumnTest {
         assertEquals(210f to 690f, narrow["dialog"], "a dialog keeps its cap, centred")
         val wide = bounds(pane = 1200, column = COLUMN.dp)
         assertEquals(120f to 1080f, wide["conversation"], "past the cap: two equal margins")
+        assertEquals(120f to 1080f, wide["list"], "list stays capped at 960 dp even in a wider pane")
         assertEquals(104f to 1096f, wide["chat"], "the chat's column keeps its gutters round the same edges")
+        val pageMax = bounds(pane = 1200, column = KitPaneColumn.PAGE_MAX_DP.dp)
+        assertEquals(120f to 1080f, pageMax["list"], "list never grows past 960 dp at PAGE_MAX_DP")
         val rtl = bounds(pane = 1200, column = COLUMN.dp, rtl = true)
         assertEquals(120f to 1080f, rtl["conversation"], "right to left: the same two margins")
         val phone = bounds(pane = 1000, column = null)

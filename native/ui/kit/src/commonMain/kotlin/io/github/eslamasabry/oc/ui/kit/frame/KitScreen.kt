@@ -909,12 +909,14 @@ public fun KitScreen(
                         // never sits against it.
                         val gutter = LocalKitTokens.current.gutter.dp
                         val loadingBar = LocalKitTokens.current.loadingBar
+                        val bottomGap =
+                            if (pageHeader != null) Space.S2 else (Space.S2 - loadingBar).coerceAtLeast(0)
                         Box(
                             Modifier.padding(
                                 start = gutter,
                                 end = gutter,
-                                // Keep search bottom + KitLoadingBar (2 dp) on the 4 dp grid (Space.S2 total).
-                                bottom = (Space.S2 - loadingBar).coerceAtLeast(0).dp,
+                                // Keep search bottom (+ KitLoadingBar when no pageHeader sits between) on Space.S2.
+                                bottom = bottomGap.dp,
                             ),
                         ) {
                             it()

@@ -1618,6 +1618,7 @@ private fun ChatRow(
                         label = listWords.messageActions,
                         onOpen = { onOpenMenu(row.key) },
                         words = remember(row.text) { CardAnswerDisplay.text(row.text) },
+                        bubble = true,
                     ) {
                         SentPromptBubble(row)
                     }
@@ -2127,11 +2128,13 @@ private fun replyAskUseItems(useGroup: KitMenuGroup, actions: ChatActions): List
  * The extra gap above [row] that makes its turn read as Flutter's `KitTurn` column (kit_turn.dart:484-516): 16 dp
  * from the prompt to the turn's body (`add(blocks, tokens.space4)`), and its blocks 12 dp apart (`space3`, C-025).
  * Each row already brings its own inset (a reply block 4 dp above and below, the work line's own line box), so this
- * adds only the rest. [older] is the row just above it in reading order; another turn adds nothing.
+ * adds only the rest. [older] is the row just above it in reading order; another turn adds [Space.S4] (16 dp + 4 + 4).
  */
-internal fun turnGap(row: TranscriptRow, older: TranscriptRow?): Int {
-    if (older == null || older.turnId != row.turnId) return 0
-    return when {
+internal fun turnGap(row: TranscriptRow, older: TranscriptRow?): Int =
+    when {
+        older == null -> 0
+        // F: kit_turn.dart:587 sectionGap (24 dp) between turns; each row brings space1 (4 dp) on its own edge.
+        older.turnId != row.turnId -> Space.S4
         // F: kit_turn.dart:516 space4 between the prompt and the body; the rows' own insets give space1.
         older is PromptRow && (row is WorkLineRow || row is BlockRow) -> Space.S3
         // F: kit_turn.dart:498 space3 between blocks; the work line and the reply block bring space1.
@@ -2140,7 +2143,6 @@ internal fun turnGap(row: TranscriptRow, older: TranscriptRow?): Int {
         older is BlockRow && row is BlockRow && !row.continued -> Space.S1
         else -> 0
     }
-}
 
 /** NV: LAYOUT-RULES.md edge-tap: a target keeps 4 dp from the window edge. */
 private const val FOOTER_EDGE_INSET_DP = 4 // NV: LAYOUT-RULES.md edge-tap minimum

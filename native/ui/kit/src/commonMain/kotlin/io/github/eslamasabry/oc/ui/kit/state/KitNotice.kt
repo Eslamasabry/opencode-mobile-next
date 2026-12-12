@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import io.github.eslamasabry.oc.ui.kit.frame.LocalKitScreenFloating
 import io.github.eslamasabry.oc.ui.kit.frame.kitFloatingPart
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.eslamasabry.oc.ui.kit.foundation.rememberKitClipboard
@@ -44,6 +45,7 @@ import io.github.eslamasabry.oc.ui.kit.KitText
 import io.github.eslamasabry.oc.ui.kit.action.KitIconButton
 import io.github.eslamasabry.oc.ui.kit.foundation.KitEnabled
 import io.github.eslamasabry.oc.ui.kit.foundation.KitLineAction
+import io.github.eslamasabry.oc.ui.kit.foundation.LocalKitNested
 import io.github.eslamasabry.oc.ui.kit.foundation.kitMaxWidth
 import io.github.eslamasabry.oc.ui.kit.frame.kitBleedGutter
 import io.github.eslamasabry.oc.ui.kit.foundation.kitTextScale
@@ -228,7 +230,9 @@ private fun NoticeFrame(
     key: Any?,
     content: @Composable () -> Unit,
 ) {
-    KitEntrance(modifier.kitBleedGutter().kitMaxWidth(CapRole.Reading).fillMaxWidth().testTag(tag), key = key) {
+    val floating = LocalKitScreenFloating.current && !LocalKitNested.current
+    val outer = (if (floating) modifier else modifier.kitBleedGutter()).kitMaxWidth(CapRole.Reading).fillMaxWidth()
+    KitEntrance(outer.testTag(tag), key = key) {
         Box(
             Modifier.fillMaxWidth()
                 .semantics { if (liveRegion) this.liveRegion = LiveRegionMode.Polite }
