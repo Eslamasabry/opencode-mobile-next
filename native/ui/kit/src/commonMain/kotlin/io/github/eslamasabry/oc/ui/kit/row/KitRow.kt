@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -307,13 +308,18 @@ private fun RowBody(
         (LocalKitTypography.current.style(TypeRole.RowTitle).lineHeight.toPx() / 2f).roundToInt()
     }
     val ownTopPx = with(density) { if (padding == null) Space.S2.dp.roundToPx() else 0 }
-    Row(base, verticalAlignment = Alignment.CenterVertically) {
+    // Only a bare glyph lines up with the title's first line; every other row centres its parts (NIGHT-03).
+    val glyphLead = leading is KitRowLeading.Glyph && !leading.tile
+    // A Row lays the children it aligns by a line from its top, so under `heightIn(min)` every spare dp fell below
+    // them. The Row takes its natural height and that group is centred in the minimum height; the tap target and the
+    // semantics sit on the modifiers before this one and keep the full height (NIGHT-03).
+    Row(base.wrapContentHeight(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
         // Dart `padded`: the leading mark and the words keep space 2 above and below only on a row without its own
         // padding; a row with its own padding lays out as given (kit_row.dart:491-498).
         val own = padding == null
         val lead = if (own) Modifier.padding(vertical = Space.S2.dp) else Modifier
         when {
-            leading is KitRowLeading.Glyph && !leading.tile -> {
+            glyphLead && leading is KitRowLeading.Glyph -> {
                 Box(
                     lead.alignBy { it.measuredHeight / 2 }
                         .size((tokens.iconTile * minOf(scale, TextScalePolicy.ICON_CAP)).dp)
@@ -504,12 +510,16 @@ private fun RowBody(
         // Trade-off: toggling `value == null` or crossing `large` moves `middle` between these two call sites, so
         // remembered state inside the row restarts once rather than paying a per-row `movableContentOf` allocation.
         if (value == null || large) {
-            middle(Modifier.weight(1f).alignBy(RowTitleCenter), value != null)
+            val toGlyph = if (glyphLead) Modifier.alignBy(RowTitleCenter) else Modifier
+            middle(Modifier.weight(1f).then(toGlyph), value != null)
         } else {
             BoxWithConstraints(
-                Modifier.weight(1f).alignBy {
-                    if (supportLine != null || state != null) ownTopPx + titleCenterPx else it.measuredHeight / 2
-                },
+                Modifier.weight(1f).then(
+                    if (!glyphLead) Modifier
+                    else Modifier.alignBy {
+                        if (supportLine != null || state != null) ownTopPx + titleCenterPx else it.measuredHeight / 2
+                    },
+                ),
             ) {
                 val measurer = rememberTextMeasurer()
                 val typography = LocalKitTypography.current
