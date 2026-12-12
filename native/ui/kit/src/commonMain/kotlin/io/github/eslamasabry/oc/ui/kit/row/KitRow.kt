@@ -320,8 +320,10 @@ private fun RowBody(
         val lead = if (own) Modifier.padding(vertical = Space.S2.dp) else Modifier
         when {
             glyphLead && leading is KitRowLeading.Glyph -> {
+                // No `lead` padding here: the glyph sits on the title's first line, which the words' own space 2
+                // already holds; the padding made its box overhang that line by 3 dp and the row grow (NIGHT-03).
                 Box(
-                    lead.alignBy { it.measuredHeight / 2 }
+                    Modifier.alignBy { it.measuredHeight / 2 }
                         .size((tokens.iconTile * minOf(scale, TextScalePolicy.ICON_CAP)).dp)
                         .clearAndSetSemantics {},
                     contentAlignment = Alignment.Center,
