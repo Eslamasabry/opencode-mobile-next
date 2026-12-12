@@ -915,7 +915,7 @@ public fun KitScreen(
                             Modifier.padding(
                                 start = gutter,
                                 end = gutter,
-                                // Keep search bottom (+ KitLoadingBar when no pageHeader sits between them) on Space.S2.
+                                // Keep search bottom (+ KitLoadingBar when no pageHeader sits between) on Space.S2.
                                 bottom = bottomGap.dp,
                             ),
                         ) {

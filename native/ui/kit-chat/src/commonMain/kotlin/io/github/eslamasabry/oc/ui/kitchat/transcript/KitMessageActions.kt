@@ -100,6 +100,7 @@ import kotlin.math.roundToInt
  * Its menu opens on the message's face (F4, option C): a surface inside [content] that reports itself
  * (`kitMessageFace`, the prompt's bubble), else the content's own box; the page dims around that face.
  */
+@Suppress("LongParameterList") // composable part; rule retired for @Composable in the 3.0.1 rule-set review
 @Composable
 public fun KitMessageActions(
     label: String,

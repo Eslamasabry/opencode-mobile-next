@@ -191,7 +191,7 @@ public fun KitRecentRow(
     timeSpoken: String? = null,
 ) {
     val colors = LocalKitColors.current
-    val gutter = if (LocalKitInRowPanel.current) Space.S3.dp else kitRowGutter()
+    val gutter = kitRecentRowGutter()
     val large = LocalDensity.current.fontScale > LARGE_TEXT
     val line = KitRecentRowRules.line(preview, meta)
     val shownProject = project?.trim()?.takeIf { it.isNotEmpty() }
@@ -244,13 +244,7 @@ public fun KitRecentRow(
                     // fixed end column never squeezes the title to a few words (look of build 10093 at 200 %).
                     if (KitRecentRowRules.endStacked(large, waiting, time, state)) End(time, state, stacked = true)
                 }
-                if (waiting) {
-                    Spacer(Modifier.width(Space.S3.dp))
-                    WaitingEnd()
-                } else if (!large && KitRecentRowRules.endShown(time, state)) {
-                    Spacer(Modifier.width(Space.S3.dp))
-                    End(time, state, Modifier.widthIn(max = endMax))
-                }
+                RecentRowTrailing(large, waiting, time, state, endMax)
             }
         }
     }
@@ -264,6 +258,26 @@ public fun KitRecentRow(
                     .padding(start = KitRecentRowRules.textStartDp(gutter.value.toInt()).dp, end = gutter, bottom = Space.S3.dp)
             ) { it() }
         }
+    }
+}
+
+@Composable
+private fun kitRecentRowGutter(): Dp = if (LocalKitInRowPanel.current) Space.S3.dp else kitRowGutter()
+
+@Composable
+private fun RecentRowTrailing(
+    large: Boolean,
+    waiting: Boolean,
+    time: String?,
+    state: KitRowState?,
+    endMax: Dp,
+) {
+    if (waiting) {
+        Spacer(Modifier.width(Space.S3.dp))
+        WaitingEnd()
+    } else if (!large && KitRecentRowRules.endShown(time, state)) {
+        Spacer(Modifier.width(Space.S3.dp))
+        End(time, state, Modifier.widthIn(max = endMax))
     }
 }
 
@@ -284,23 +298,8 @@ private fun SecondLine(project: String?, line: String?, previewLines: Int) {
         // Words that decide something (a command to allow) read in full on their own lines, under the project.
         Column(Modifier.fillMaxWidth()) {
             if (project != null) {
-                val palette = KitRecentRowRules.palette(colors)
-                val slot = remember(project, palette.size) { KitRecentRowRules.paletteSlot(project, palette.size) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.size(KitRecentRowRules.DOT_DP.dp)
-                            .clip(CircleShape)
-                            .background(palette.getOrElse(slot) { colors.text3 })
-                            .testTag("kit-recent-project-dot")
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    BasicText(
-                        "\u2068$project\u2069",
-                        Modifier.kitMayTruncate("recent-project"),
-                        style = style.copy(color = colors.text1.copy(alpha = PROJECT_ALPHA)),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    ProjectTag(project, style)
                 }
             }
             BasicText(
@@ -318,22 +317,7 @@ private fun SecondLine(project: String?, line: String?, previewLines: Int) {
         val projectMax = if (line != null) maxWidth * PROJECT_SHARE else maxWidth
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (project != null) {
-                val palette = KitRecentRowRules.palette(colors)
-                val slot = remember(project, palette.size) { KitRecentRowRules.paletteSlot(project, palette.size) }
-                Box(
-                    Modifier.size(KitRecentRowRules.DOT_DP.dp)
-                        .clip(CircleShape)
-                        .background(palette.getOrElse(slot) { colors.text3 })
-                        .testTag("kit-recent-project-dot")
-                )
-                Spacer(Modifier.width(6.dp))
-                BasicText(
-                    "\u2068$project\u2069",
-                    Modifier.widthIn(max = projectMax).kitMayTruncate("recent-project"),
-                    style = style.copy(color = colors.text1.copy(alpha = PROJECT_ALPHA)),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                ProjectTag(project, style, Modifier.widthIn(max = projectMax))
                 if (line != null) BasicText("\u00a0·\u00a0", style = style, maxLines = 1)
             }
             if (line != null)
@@ -346,6 +330,31 @@ private fun SecondLine(project: String?, line: String?, previewLines: Int) {
                 )
         }
     }
+}
+
+@Composable
+private fun ProjectTag(
+    project: String,
+    style: androidx.compose.ui.text.TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalKitColors.current
+    val palette = KitRecentRowRules.palette(colors)
+    val slot = remember(project, palette.size) { KitRecentRowRules.paletteSlot(project, palette.size) }
+    Box(
+        Modifier.size(KitRecentRowRules.DOT_DP.dp)
+            .clip(CircleShape)
+            .background(palette.getOrElse(slot) { colors.text3 })
+            .testTag("kit-recent-project-dot")
+    )
+    Spacer(Modifier.width(6.dp))
+    BasicText(
+        "\u2068$project\u2069",
+        modifier.kitMayTruncate("recent-project"),
+        style = style.copy(color = colors.text1.copy(alpha = PROJECT_ALPHA)),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /**
@@ -477,11 +486,11 @@ public fun KitRowPanel(
                 .clip(look.shape)
                 .then(grow)
         ) {
-            // A panel sits 8 dp off the edge with 12 dp inner padding so marks sit on the 20 dp rail and words at 60 dp.
+            // Panel sits 8 dp off the edge with 12 dp inner padding so marks sit on 20 dp and words at 60 dp.
             CompositionLocalProvider(LocalKitOnRail provides false, LocalKitInRowPanel provides true) {
                 val innerGutter = Space.S3
                 val inset = if (leadingMarks) KitRecentRowRules.textStartDp(innerGutter) else innerGutter
-                // The lines stop short of the end edge where the style asks (Glass: one inner gutter, clear of the rim).
+                // Stop dividers short of the end edge where the style asks (Glass: one inner gutter from rim).
                 val endInset = innerGutter * LocalKitStyle.current.spec.tokens.dividerEndGutters
                 KitHairlineColumn(
                     inset.dp,
