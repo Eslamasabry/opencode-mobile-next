@@ -17,7 +17,7 @@ internal class NodeRules(private val t: AlignTree, private val found: MutableLis
     }
 
     fun check(n: Node) {
-        if (n.tap && minOf(n.box.w, n.box.h) < t.spec.target - s) {
+        if (n.tap && !n.inlineLink && minOf(n.box.w, n.box.h) < t.spec.target - s) {
             add(n, "target", "${fmt(n.box.w)} x ${fmt(n.box.h)} dp, needs ${fmt(t.spec.target)}")
         }
         ellipsisFrame(n)

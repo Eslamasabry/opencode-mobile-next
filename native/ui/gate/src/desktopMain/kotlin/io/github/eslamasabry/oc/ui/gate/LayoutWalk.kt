@@ -43,6 +43,13 @@ private class Item(val node: SemanticsNode, val ancestors: List<SemanticsNode>) 
     val button: Boolean = config.getOrNull(SemanticsProperties.Role) == Role.Button
     val pageRules: Boolean = !chrome && !sideScroll
 
+    /**
+     * NIGHT-01: the link Compose lays over a run of its parent's words (a LinkAnnotation): marked with Compose's
+     * [SemanticsProperties.LinkTestMarker] and drawn exactly over one link of those words. Its height is the line's,
+     * like the words around it, so it is held to every rule but the 48 dp target. A marker alone proves nothing.
+     */
+    val inlineLink: Boolean = isComposeInlineLink(node, ancestors.lastOrNull())
+
     /** Inside a sideways scroller that carries the kit's cue: a partial word at its edge is the cue, not a fault. */
     val cued: Boolean = ancestors.any { SemanticsProperties.HorizontalScrollAxisRange in it.config } &&
         (ancestors + node).any { KitLayoutMarks.ScrollCue in it.config }
@@ -127,7 +134,7 @@ internal class LayoutWalk(private val window: Window, roots: List<SemanticsNode>
 
     private fun targets(n: Item) {
         val size = n.node.size
-        if (n.tap && minOf(size.width, size.height) < TARGET - SLACK) {
+        if (n.tap && !n.inlineLink && minOf(size.width, size.height) < TARGET - SLACK) {
             add(n, "small-target", "${size.width} x ${size.height} dp, needs 48")
         }
     }

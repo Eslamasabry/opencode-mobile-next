@@ -483,11 +483,15 @@ object FlutterGoldenGate {
         try {
             render(axes, false, MotionLevel.Off, Style.Solid, frame, wrap, content, onRoot = {
                 val nodes = onAllNodes(SemanticsMatcher("clickable") { SemanticsProperties.Role in it.config || androidx.compose.ui.semantics.SemanticsActions.OnClick in it.config }).fetchSemanticsNodes()
+                // NIGHT-01: a proven Compose inline link is as tall as its line and is labelled by its own words.
+                val links = A11yAudit.inlineLinks(this)
                 for (n in nodes) {
+                    val link = links[n.id]
                     val s = minOf(n.size.width, n.size.height).toDouble()
-                    if (s < smallest) smallest = s
+                    if (link == null && s < smallest) smallest = s
                     val cfg = n.config
-                    val hasText = SemanticsProperties.Text in cfg || SemanticsProperties.ContentDescription in cfg ||
+                    val own = SemanticsProperties.Text in cfg || SemanticsProperties.ContentDescription in cfg
+                    val hasText = own || !link.isNullOrBlank() ||
                         n.children.any { SemanticsProperties.Text in it.config || SemanticsProperties.ContentDescription in it.config }
                     if (!hasText) unlabelled++
                 }
