@@ -191,7 +191,7 @@ public fun KitRecentRow(
     timeSpoken: String? = null,
 ) {
     val colors = LocalKitColors.current
-    val gutter = kitRecentRowGutter()
+    val gutter = if (LocalKitInRowPanel.current) Space.S3.dp else kitRowGutter()
     val large = LocalDensity.current.fontScale > LARGE_TEXT
     val line = KitRecentRowRules.line(preview, meta)
     val shownProject = project?.trim()?.takeIf { it.isNotEmpty() }
@@ -244,7 +244,7 @@ public fun KitRecentRow(
                     // fixed end column never squeezes the title to a few words (look of build 10093 at 200 %).
                     if (KitRecentRowRules.endStacked(large, waiting, time, state)) End(time, state, stacked = true)
                 }
-                RecentRowTrailing(large, waiting, time, state, endMax)
+                RecentRowParts.Trailing(large, waiting, time, state, endMax)
             }
         }
     }
@@ -261,23 +261,41 @@ public fun KitRecentRow(
     }
 }
 
-@Composable
-private fun kitRecentRowGutter(): Dp = if (LocalKitInRowPanel.current) Space.S3.dp else kitRowGutter()
+private object RecentRowParts {
+    @Composable
+    fun Trailing(large: Boolean, waiting: Boolean, time: String?, state: KitRowState?, endMax: Dp) {
+        if (waiting) {
+            Spacer(Modifier.width(Space.S3.dp))
+            WaitingEnd()
+        } else if (!large && KitRecentRowRules.endShown(time, state)) {
+            Spacer(Modifier.width(Space.S3.dp))
+            End(time, state, Modifier.widthIn(max = endMax))
+        }
+    }
 
-@Composable
-private fun RecentRowTrailing(
-    large: Boolean,
-    waiting: Boolean,
-    time: String?,
-    state: KitRowState?,
-    endMax: Dp,
-) {
-    if (waiting) {
-        Spacer(Modifier.width(Space.S3.dp))
-        WaitingEnd()
-    } else if (!large && KitRecentRowRules.endShown(time, state)) {
-        Spacer(Modifier.width(Space.S3.dp))
-        End(time, state, Modifier.widthIn(max = endMax))
+    @Composable
+    fun ProjectTag(
+        project: String,
+        style: androidx.compose.ui.text.TextStyle,
+        modifier: Modifier = Modifier,
+    ) {
+        val colors = LocalKitColors.current
+        val palette = KitRecentRowRules.palette(colors)
+        val slot = remember(project, palette.size) { KitRecentRowRules.paletteSlot(project, palette.size) }
+        Box(
+            Modifier.size(KitRecentRowRules.DOT_DP.dp)
+                .clip(CircleShape)
+                .background(palette.getOrElse(slot) { colors.text3 })
+                .testTag("kit-recent-project-dot")
+        )
+        Spacer(Modifier.width(6.dp))
+        BasicText(
+            "\u2068$project\u2069",
+            modifier.kitMayTruncate("recent-project"),
+            style = style.copy(color = colors.text1.copy(alpha = PROJECT_ALPHA)),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -299,7 +317,7 @@ private fun SecondLine(project: String?, line: String?, previewLines: Int) {
         Column(Modifier.fillMaxWidth()) {
             if (project != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ProjectTag(project, style)
+                    RecentRowParts.ProjectTag(project, style)
                 }
             }
             BasicText(
@@ -317,7 +335,7 @@ private fun SecondLine(project: String?, line: String?, previewLines: Int) {
         val projectMax = if (line != null) maxWidth * PROJECT_SHARE else maxWidth
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (project != null) {
-                ProjectTag(project, style, Modifier.widthIn(max = projectMax))
+                RecentRowParts.ProjectTag(project, style, Modifier.widthIn(max = projectMax))
                 if (line != null) BasicText("\u00a0·\u00a0", style = style, maxLines = 1)
             }
             if (line != null)
@@ -330,31 +348,6 @@ private fun SecondLine(project: String?, line: String?, previewLines: Int) {
                 )
         }
     }
-}
-
-@Composable
-private fun ProjectTag(
-    project: String,
-    style: androidx.compose.ui.text.TextStyle,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalKitColors.current
-    val palette = KitRecentRowRules.palette(colors)
-    val slot = remember(project, palette.size) { KitRecentRowRules.paletteSlot(project, palette.size) }
-    Box(
-        Modifier.size(KitRecentRowRules.DOT_DP.dp)
-            .clip(CircleShape)
-            .background(palette.getOrElse(slot) { colors.text3 })
-            .testTag("kit-recent-project-dot")
-    )
-    Spacer(Modifier.width(6.dp))
-    BasicText(
-        "\u2068$project\u2069",
-        modifier.kitMayTruncate("recent-project"),
-        style = style.copy(color = colors.text1.copy(alpha = PROJECT_ALPHA)),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
 }
 
 /**
