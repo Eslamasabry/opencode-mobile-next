@@ -49,20 +49,30 @@ object A11yAudit {
         return listOfNotNull(text, description).joinToString(" ").trim().ifEmpty { null }
     }
 
+    /** id -> words of every proven Compose inline link ([composeInlineLinkWords]), read in the unmerged tree. */
+    internal fun inlineLinks(test: ComposeUiTest): Map<Int, String> =
+        test.onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true).fetchSemanticsNodes()
+            .mapNotNull { n -> composeInlineLinkWords(n, n.parent)?.let { n.id to it } }
+            .toMap()
+
     fun run(scene: String, test: ComposeUiTest, sceneWidthPx: Float, densityScale: Float = test.density.density): List<Offender> {
         test.waitForIdle()
         val found = ArrayList<Offender>()
         val always = SemanticsMatcher("any") { true }
         val acting = test.onAllNodes(SemanticsMatcher("acts") { act(it) }).fetchSemanticsNodes().filter { it.boundsInRoot.width > 0f && it.boundsInRoot.height > 0f }
+        val links = inlineLinks(test)
         for (n in acting) {
-            val name = words(n)
+            // NIGHT-01: a proven Compose inline link is named by its words and is as tall as its line, not a 48 dp box.
+            val link = links[n.id]
+            val name = words(n) ?: link?.ifBlank { null }
             val label = name ?: "(unnamed, ${n.config.getOrNull(SemanticsProperties.TestTag) ?: "no tag"})"
             // The box a finger can hit, or the laid-out box, whichever is larger: a scroll area clips the first of a control
             // that is only partly in view, and a control may lay out a little under 48 dp while its touch box is whole.
             val touch = n.touchBoundsInRoot
             val w = maxOf(touch.width, n.size.width.toFloat()) / densityScale
             val h = maxOf(touch.height, n.size.height.toFloat()) / densityScale
-            if (w < 47.5f || h < 47.5f) found += Offender(scene, "small", label, "${w.toInt()}x${h.toInt()} dp")
+            val small = w < 47.5f || h < 47.5f
+            if (link == null && small) found += Offender(scene, "small", label, "${w.toInt()}x${h.toInt()} dp")
             if (name == null) found += Offender(scene, "unnamed", label, "a screen reader reads nothing")
             val b = n.boundsInRoot
             if (b.left < -1f || b.right > sceneWidthPx + 1f) found += Offender(scene, "outside", label, "x ${b.left.toInt()}..${b.right.toInt()} of $sceneWidthPx px")

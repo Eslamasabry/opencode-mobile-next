@@ -199,7 +199,8 @@ class GateSelfTest {
                 Box(Modifier.semantics { contentDescription = "Small" }.clickable {}.size(32.dp))
             }
         }
-        assertEquals(emptySet<Pair<String, String>>(), found, "the link is named by its words, the button by its description")
+        val none = emptySet<Pair<String, String>>()
+        assertEquals(none, found, "the link is named by its words, the button by its description")
     }
 
     @Test
