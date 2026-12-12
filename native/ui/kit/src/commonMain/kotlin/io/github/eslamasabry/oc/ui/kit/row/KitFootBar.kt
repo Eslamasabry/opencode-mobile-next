@@ -17,7 +17,9 @@ import io.github.eslamasabry.oc.ui.design.tokens.KitShapeId
 import io.github.eslamasabry.oc.ui.design.tokens.Space
 import io.github.eslamasabry.oc.ui.design.tokens.SurfaceLevel
 import io.github.eslamasabry.oc.ui.kit.action.KitFab
+import io.github.eslamasabry.oc.ui.kit.foundation.KitEdge
 import io.github.eslamasabry.oc.ui.kit.foundation.KitSurfaceInput
+import io.github.eslamasabry.oc.ui.kit.foundation.kitEdge
 import io.github.eslamasabry.oc.ui.kit.foundation.kitSurfaceLook
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
 
@@ -48,8 +50,10 @@ public fun KitFootBar(
     fabLight: Boolean = false,
 ) {
     val colors = LocalKitColors.current
-    val look = kitSurfaceLook(KitSurfaceInput(SurfaceRole.Content, KitShapeId.Panel, SurfaceLevel.Surface1, ownFill = colors.surface1))
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    val look = kitSurfaceLook(
+        KitSurfaceInput(SurfaceRole.Content, KitShapeId.Panel, SurfaceLevel.Surface1, ownFill = colors.surface1),
+    )
+    Row(modifier.fillMaxWidth().kitEdge(KitEdge.Chrome), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f).then(look.modifier).clip(look.shape)) {
             CompositionLocalProvider(LocalKitOnRail provides false) { KitPanelLinkRow(label, count, onLink) }
         }

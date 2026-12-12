@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -56,6 +57,7 @@ import io.github.eslamasabry.oc.ui.kit.foundation.KitSurfaceInput
 import io.github.eslamasabry.oc.ui.kit.foundation.KitTappable
 import io.github.eslamasabry.oc.ui.kit.foundation.KitTappableRole
 import io.github.eslamasabry.oc.ui.kit.foundation.kitMaxWidth
+import io.github.eslamasabry.oc.ui.kit.foundation.kitMayTruncate
 import io.github.eslamasabry.oc.ui.kit.foundation.kitProminentRule
 import io.github.eslamasabry.oc.ui.kit.foundation.kitSurfaceLook
 import io.github.eslamasabry.oc.ui.kit.wait.KitWaitKind
@@ -90,7 +92,7 @@ public object KitRecentRowRules {
     public const val MARK_DP: Int = 28
 
     /** From the mark's end to the words. */
-    public const val MARK_GAP_DP: Int = 14
+    public const val MARK_GAP_DP: Int = Space.S3
 
     /** The row's least height: two lines of words with room above and below (A1: about 76 dp). */
     public const val MIN_HEIGHT_DP: Int = 76
@@ -189,7 +191,7 @@ public fun KitRecentRow(
     timeSpoken: String? = null,
 ) {
     val colors = LocalKitColors.current
-    val gutter = kitRowGutter()
+    val gutter = if (LocalKitInRowPanel.current) Space.S3.dp else kitRowGutter()
     val large = LocalDensity.current.fontScale > LARGE_TEXT
     val line = KitRecentRowRules.line(preview, meta)
     val shownProject = project?.trim()?.takeIf { it.isNotEmpty() }
@@ -229,8 +231,9 @@ public fun KitRecentRow(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S1.dp)) {
                         BasicText(
                             title,
-                            Modifier.weight(1f, fill = false).kitGrowTitle(growKey),
-                            style = LocalKitTypography.current.style(TypeRole.RowTitle).copy(color = colors.text1, fontWeight = FontWeight.SemiBold),
+                            Modifier.weight(1f, fill = false).kitGrowTitle(growKey).kitMayTruncate("title"),
+                            style = LocalKitTypography.current.style(TypeRole.RowTitle)
+                                .copy(color = colors.text1, fontWeight = FontWeight.SemiBold),
                             maxLines = if (large) 2 else 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -293,13 +296,20 @@ private fun SecondLine(project: String?, line: String?, previewLines: Int) {
                     Spacer(Modifier.width(6.dp))
                     BasicText(
                         "\u2068$project\u2069",
+                        Modifier.kitMayTruncate("recent-project"),
                         style = style.copy(color = colors.text1.copy(alpha = PROJECT_ALPHA)),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            BasicText(line, Modifier.fillMaxWidth(), style = style, maxLines = previewLines, overflow = TextOverflow.Ellipsis)
+            BasicText(
+                line,
+                Modifier.fillMaxWidth().kitMayTruncate("recent-preview"),
+                style = style,
+                maxLines = previewLines,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         return
     }
@@ -319,7 +329,7 @@ private fun SecondLine(project: String?, line: String?, previewLines: Int) {
                 Spacer(Modifier.width(6.dp))
                 BasicText(
                     "\u2068$project\u2069",
-                    Modifier.widthIn(max = projectMax),
+                    Modifier.widthIn(max = projectMax).kitMayTruncate("recent-project"),
                     style = style.copy(color = colors.text1.copy(alpha = PROJECT_ALPHA)),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -327,7 +337,13 @@ private fun SecondLine(project: String?, line: String?, previewLines: Int) {
                 if (line != null) BasicText("\u00a0·\u00a0", style = style, maxLines = 1)
             }
             if (line != null)
-                BasicText(line, Modifier.weight(1f), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(
+                    line,
+                    Modifier.weight(1f).kitMayTruncate("recent-preview"),
+                    style = style,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
         }
     }
 }
@@ -341,13 +357,20 @@ private fun SecondLine(project: String?, line: String?, previewLines: Int) {
 private fun End(time: String?, state: KitRowState?, modifier: Modifier = Modifier, stacked: Boolean = false) {
     val colors = LocalKitColors.current
     val typography = LocalKitTypography.current
+    val endTextAlign = if (stacked) TextAlign.Start else TextAlign.End
     Column(
         modifier,
         horizontalAlignment = if (stacked) Alignment.Start else Alignment.End,
         verticalArrangement = Arrangement.spacedBy(Space.S1.dp),
     ) {
         if (time != null)
-            KitText(time.replace(' ', ' '), role = TypeRole.Caption, tone = io.github.eslamasabry.oc.ui.design.type.TextTone.Secondary, maxLines = 1)
+            KitText(
+                time.replace(' ', ' '),
+                role = TypeRole.Caption,
+                tone = io.github.eslamasabry.oc.ui.design.type.TextTone.Secondary,
+                maxLines = 1,
+                textAlign = endTextAlign,
+            )
         val word = state?.word
         if (state != null && word != null) {
             val tone = state.tone
@@ -357,11 +380,17 @@ private fun End(time: String?, state: KitRowState?, modifier: Modifier = Modifie
                     Box(Modifier.size(6.dp).clip(CircleShape).background(color).testTag("kit-recent-live-dot"))
                 BasicText(
                     word,
-                    Modifier.weight(1f, fill = false),
+                    Modifier.weight(1f, fill = false).kitMayTruncate("recent-state"),
                     style =
                         typography.style(TypeRole.Secondary).copy(
                             color = color,
-                            fontWeight = if (tone == KitRowStateTone.NeedsYou || tone == KitRowStateTone.Running) FontWeight.SemiBold else null,
+                            fontWeight =
+                                if (tone == KitRowStateTone.NeedsYou || tone == KitRowStateTone.Running) {
+                                    FontWeight.SemiBold
+                                } else {
+                                    null
+                                },
+                            textAlign = endTextAlign,
                         ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -443,17 +472,24 @@ public fun KitRowPanel(
         label?.let { KitSectionLabel(it, gapBefore = gapBefore, trailing = status) }
         Box(
             Modifier.fillMaxWidth()
-                .padding(horizontal = tokens.gutter.dp)
+                .padding(horizontal = Space.S2.dp)
                 .then(look.modifier)
                 .clip(look.shape)
                 .then(grow)
         ) {
-            // A panel is a surface of its own: its rows keep their gutter inside it.
-            CompositionLocalProvider(LocalKitOnRail provides false) {
-                val inset = if (leadingMarks) KitRecentRowRules.textStartDp(tokens.gutter) else tokens.gutter
-                // The lines stop short of the end edge where the style asks (Glass: one gutter, clear of the rim).
-                val endInset = tokens.gutter * LocalKitStyle.current.spec.tokens.dividerEndGutters
-                KitHairlineColumn(inset.dp, endInset.dp, colors.hairline, if (prominentDividers) kitProminentRule() else null, rows)
+            // A panel sits 8 dp off the edge with 12 dp inner padding so marks sit on the 20 dp rail and words at 60 dp.
+            CompositionLocalProvider(LocalKitOnRail provides false, LocalKitInRowPanel provides true) {
+                val innerGutter = Space.S3
+                val inset = if (leadingMarks) KitRecentRowRules.textStartDp(innerGutter) else innerGutter
+                // The lines stop short of the end edge where the style asks (Glass: one inner gutter, clear of the rim).
+                val endInset = innerGutter * LocalKitStyle.current.spec.tokens.dividerEndGutters
+                KitHairlineColumn(
+                    inset.dp,
+                    endInset.dp,
+                    colors.hairline,
+                    if (prominentDividers) kitProminentRule() else null,
+                    rows,
+                )
             }
         }
     }
@@ -543,7 +579,7 @@ private fun LabelStatusWords(words: String, mark: KitWaitKind?, maxLines: Int) {
 @Composable
 public fun KitPanelLinkRow(label: String, count: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalKitColors.current
-    val gutter = kitRowGutter()
+    val gutter = if (LocalKitInRowPanel.current) Space.S3.dp else kitRowGutter()
     KitTappable(
         onClick,
         modifier.fillMaxWidth().kitMaxWidth(CapRole.List).testTag("kit-panel-link-row").semantics(mergeDescendants = true) {
@@ -566,6 +602,9 @@ public fun KitPanelLinkRow(label: String, count: String?, onClick: () -> Unit, m
         }
     }
 }
+
+private val LocalKitInRowPanel: androidx.compose.runtime.ProvidableCompositionLocal<Boolean> =
+    androidx.compose.runtime.staticCompositionLocalOf { false }
 
 private const val LINK_ROW_DP = 56
 private const val LARGE_TEXT = 1.3f
