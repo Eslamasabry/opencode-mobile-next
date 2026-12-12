@@ -106,6 +106,7 @@ public fun KitMessageActions(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     words: String? = null,
+    bubble: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val minTarget = LocalKitTokens.current.minTarget.dp
@@ -126,7 +127,7 @@ public fun KitMessageActions(
     Box(
         modifier
             .heightIn(min = minTarget)
-            .kitEdge(KitEdge.Bleed)
+            .kitEdge(if (bubble) KitEdge.Chrome else KitEdge.Bleed)
             .messageTap(
                 label = label,
                 onOpen = {

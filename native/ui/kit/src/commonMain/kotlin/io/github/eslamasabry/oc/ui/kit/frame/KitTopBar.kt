@@ -337,6 +337,7 @@ public fun KitTopBar(
     // The title starts on the page gutter (E20-S08: Back, when there is one, takes the line above); the project ·
     // branch line or the subtitle starts under the title's first letter, one left edge for both.
     val back = hasBack
+    val besideBack = hasBack && !large
     val titleRole = TopBarTitle.role(switcher = onTitleTap != null)
     // B-KIT-029: the side a Close bar's title words start on (their own direction): their extra room never moves them.
     val wordsRtl = hasClose && titleReadsRtl(title)
@@ -355,8 +356,13 @@ public fun KitTopBar(
                 Modifier.weight(1f, fill = false)
                     .then(if (hasClose) Modifier.wholeLineRoom(wordsRtl) else Modifier)
                     .semantics { heading() }
-                    // A pushed page's title starts on the 56 dp text rail beside Back (Flutter), not on the content edge.
-                    .then(if (oneRowBack) Modifier else Modifier.kitContentEdge("bar-title")).kitGrowPageTitle()
+                    // A pushed page's title beside Back (oneRowBack or backBesideTitle) or inside a floating capsule
+                    // does not sit on the 16 dp page content edge.
+                    .then(
+                        if (besideBack || LocalKitHeaderCapsule.current) Modifier
+                        else Modifier.kitContentEdge("bar-title")
+                    )
+                    .kitGrowPageTitle()
                     .testTag("kit-top-bar-title"),
                 role = if (branded) TypeRole.Headline else titleRole,
                 kind = KitTextKind.Frame,
@@ -406,7 +412,10 @@ public fun KitTopBar(
                         // Flutter `_KitTopBarTailLine`: a bar that is not a switcher starts its line with the
                         // attention-toned "Needs you · " (the switcher carries the count as a badge instead).
                         val needs = if (needsYou > 0 && onTitleTap == null) kitNeedsYouSpan(needsYou).text else null
-                        Row(Modifier.padding(horizontal = Space.S2.dp).then(if (oneRowBack) Modifier else Modifier.kitContentEdge("bar-subtitle"))) {
+                        val subtitleEdge =
+                            if (besideBack || LocalKitHeaderCapsule.current) Modifier
+                            else Modifier.kitContentEdge("bar-subtitle")
+                        Row(Modifier.padding(horizontal = Space.S2.dp).then(subtitleEdge)) {
                             if (needs != null)
                                 KitText(needs, role = TypeRole.Secondary, tone = TextTone.Attention, kind = KitTextKind.Frame, maxLines = 1)
                             KitText(

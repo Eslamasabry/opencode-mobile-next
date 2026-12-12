@@ -41,7 +41,9 @@ import io.github.eslamasabry.oc.ui.design.generated.FlutterKitTokens
 import io.github.eslamasabry.oc.ui.design.tokens.KitShapeId
 import io.github.eslamasabry.oc.ui.design.tokens.Space
 import io.github.eslamasabry.oc.ui.design.type.TypeRole
+import io.github.eslamasabry.oc.ui.kit.foundation.KitEdge
 import io.github.eslamasabry.oc.ui.kit.foundation.KitTappable
+import io.github.eslamasabry.oc.ui.kit.foundation.kitEdge
 import io.github.eslamasabry.oc.ui.kit.foundation.kitHairline
 import io.github.eslamasabry.oc.ui.kit.foundation.kitMessageFace
 import io.github.eslamasabry.oc.ui.kit.foundation.KitSurfaceInput
@@ -156,6 +158,7 @@ public fun KitPromptBubble(
                 // Plain words hug their longest line; anything with attachments takes the whole share
                 // (kit_message.dart:629-641).
                 (if (attachments.isEmpty()) Modifier else Modifier.fillMaxWidth())
+                    .kitEdge(KitEdge.Chrome)
                     .testTag(PROMPT_BUBBLE_TAG)
                     // F4, option C: inside a message's actions the bubble is the face its menu opens on.
                     .kitMessageFace(dressed?.shape ?: shape)

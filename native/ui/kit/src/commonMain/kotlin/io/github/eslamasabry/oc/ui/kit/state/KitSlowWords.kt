@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import io.github.eslamasabry.oc.ui.design.type.TextTone
 import io.github.eslamasabry.oc.ui.kit.KitText
 import io.github.eslamasabry.oc.ui.kit.motion.KitReveal
@@ -37,6 +38,6 @@ public fun KitSlowWords(
         slow = true
     }
     KitReveal(visible = slow && words != null, modifier = modifier) {
-        KitText(words.orEmpty(), textModifier, tone = TextTone.Secondary)
+        KitText(words.orEmpty(), textModifier, tone = TextTone.Secondary, textAlign = TextAlign.Center)
     }
 }
