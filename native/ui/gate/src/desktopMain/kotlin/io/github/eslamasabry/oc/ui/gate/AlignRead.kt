@@ -26,9 +26,9 @@ internal object AlignRead {
 
     fun nodes(roots: List<SemanticsNode>): List<Node> {
         val out = ArrayList<Node>()
-        fun walk(n: SemanticsNode, parent: Int?, d: Float) {
+        fun walk(n: SemanticsNode, parent: SemanticsNode?, d: Float) {
             out += node(n, parent, d)
-            n.children.forEach { walk(it, n.id, d) }
+            n.children.forEach { walk(it, n, d) }
         }
         // Window px over the root's density: a scene that scales a layer (FlutterCapture draws at 3x and scales by a
         // third) is measured where it lands, not in its own px.
@@ -36,7 +36,7 @@ internal object AlignRead {
         return out
     }
 
-    private fun node(n: SemanticsNode, parent: Int?, d: Float): Node {
+    private fun node(n: SemanticsNode, parent: SemanticsNode?, d: Float): Node {
         val c = n.config
         val at = n.positionInWindow
         val coordinates = n.layoutInfo.coordinates
@@ -56,13 +56,14 @@ internal object AlignRead {
         val edge = c.getOrNull(KitLayoutMarks.Edge)
         val base = Node(
             id = n.id,
-            parent = parent,
+            parent = parent?.id,
             box = box,
             shown = shown(n, d),
             kind = kindOf(isText, glyph),
             words = words.ifBlank { c.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ").orEmpty() },
             tag = c.getOrNull(SemanticsProperties.TestTag),
             tap = SemanticsActions.OnClick in c,
+            inlineLink = isComposeInlineLink(n, parent),
             bleed = edge == KitEdge.Bleed,
             chrome = edge == KitEdge.Chrome,
             scroller = SemanticsProperties.VerticalScrollAxisRange in c || SemanticsProperties.CollectionInfo in c,
