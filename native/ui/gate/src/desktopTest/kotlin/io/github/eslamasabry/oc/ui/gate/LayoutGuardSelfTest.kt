@@ -180,6 +180,24 @@ class LayoutGuardSelfTest {
     }
 
     @Test
+    fun `E02-S13 a leading Phosphor icon glyph is skipped when comparing row title edges`() {
+        @Composable
+        fun row(title: String, iconGlyph: Boolean) =
+            Box(tap(Modifier.fillMaxWidth().height(56.dp).kitEdge(KitEdge.Bleed))) {
+                if (iconGlyph) BasicText("\uE2A0", Modifier.padding(start = 18.dp))
+                BasicText(title, Modifier.padding(start = 56.dp, end = 16.dp))
+            }
+        val found = rules {
+            Column(Modifier.kitList("test")) {
+                row("Server", iconGlyph = true)
+                row("Updates", iconGlyph = true)
+                row("Installed", iconGlyph = false)
+            }
+        }
+        assertTrue("title-edge" !in found, found.toString())
+    }
+
+    @Test
     fun `E20-S08 a floating panel running past the window's bottom is reported`() {
         val past = rules(frame = Frame.Part) { Box(Modifier.offset(y = 880.dp).size(200.dp, 100.dp).kitFloating("menu")) }
         assertTrue("off-window" in past, past.toString())
