@@ -49,6 +49,7 @@ import io.github.eslamasabry.oc.ui.kitchat.code.KitCodeKind
 import io.github.eslamasabry.oc.ui.kitchat.header.KitClipboardEffect
 import io.github.eslamasabry.oc.ui.routes.ServerIntegrationPage
 import io.github.eslamasabry.oc.ui.routes.ServerSettingsPage
+import io.github.eslamasabry.oc.ui.words.modelEffortWords
 import io.github.eslamasabry.oc.ui.words.res.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -384,7 +385,9 @@ private fun ServerLocalBody(state: ServerSettingsUi, actions: ServerSettingsActi
         KitRow(
             title = stringResource(Res.string.settingsV3ModelNew),
             supporting =
-                local.model?.let { serverModelLabel(it, local.variant, state.modelChoices) }
+                local.model?.let {
+                    serverModelLabel(it, local.variant, state.modelChoices, modelEffortWords(local.variant))
+                }
                     ?: stringResource(Res.string.settingsV3ServerPick),
             // The label wins the line: a long model name goes under it, never cut (screen standard §5).
             supportingMaxLines = 2,
@@ -461,10 +464,15 @@ private fun ServerModelBody(state: ServerSettingsUi, actions: ServerSettingsActi
                         enabled = enabled,
                     )
                 )
+                // The key keeps the raw variant; the row says it as the thinking panel does, once.
                 for (variant in choice.variants) add(
                     KitChoice(
                         choice.model to variant,
-                        choice.name + " · " + variant,
+                        io.github.eslamasabry.oc.core.model.ModelEffort.label(
+                            choice.name,
+                            variant,
+                            modelEffortWords(variant),
+                        ),
                         supporting = choice.provider,
                         enabled = enabled,
                     )

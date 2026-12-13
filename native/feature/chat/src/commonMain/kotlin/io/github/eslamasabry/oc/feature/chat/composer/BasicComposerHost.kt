@@ -187,6 +187,7 @@ import io.github.eslamasabry.oc.ui.words.res.tipSendLaterTitle
 import io.github.eslamasabry.oc.ui.words.res.upgradeComposerAsk
 import io.github.eslamasabry.oc.ui.words.res.workspaceDismissNotice
 import kotlinx.coroutines.launch
+import io.github.eslamasabry.oc.ui.words.modelEffortWords
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -1479,6 +1480,8 @@ private fun modelWords(state: BasicComposerUi, chrome: ComposerChrome): String {
                 ),
             state.models.variant,
             state.models.agent,
+            // ASTRA-08: the level in the thinking panel's own words ("Ultra", "فائق"); the id stays the variant.
+            levelShown = modelEffortWords(state.models.variant),
         )
     // One rule (audit 1, f2/x1): the chip says the model's name and nothing else, as the list and the home do. A free
     // model is marked by the list's own quiet "Free" tag; a suffix here appeared only once the free list had loaded.

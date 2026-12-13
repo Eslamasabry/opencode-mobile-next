@@ -72,6 +72,7 @@ import io.github.eslamasabry.oc.ui.kit.state.KitStateKind
 import io.github.eslamasabry.oc.ui.kit.state.KitStateSize
 import io.github.eslamasabry.oc.ui.kit.state.KitStateView
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTokens
+import io.github.eslamasabry.oc.ui.words.modelEffortWords
 import io.github.eslamasabry.oc.ui.words.res.*
 import io.github.eslamasabry.oc.ui.words.res.Res
 import io.github.eslamasabry.oc.ui.words.res.kitCopyDetails
@@ -857,6 +858,8 @@ private fun LazyListScope.breakdowns(
                     io.github.eslamasabry.oc.core.model.ModelEffort.label(
                         m.modelId,
                         m.variant?.takeIf { it.isNotBlank() },
+                        // ASTRA-08: the level in the thinking panel's words; unknown ids are shown as they are.
+                        m.variant?.takeIf { it.isNotBlank() }?.let { modelEffortWords(it) },
                     )
                 KitRow(
                     title = name,
