@@ -239,4 +239,40 @@ class UsageScreenTest {
             onNodeWithTag("usage-chart").assertDoesNotExist()
             onNodeWithText("This server reports activity by day, so there is no hourly chart for 24 hours.").assertExists()
         }
+
+    // ---- ASTRA-08: the by-model row says its thinking level as the thinking panel does ----
+
+    private val levels =
+        persistentListOf(
+            UsageModel("openai", "gpt-sol", "ultra", 40, UsageTokens(input = 4_000), 2.0),
+            UsageModel("openai", "gpt-luna", "persistent", 30, UsageTokens(input = 3_000), 1.5),
+            UsageModel("openai", "gpt-terra", "turbo-x", 20, UsageTokens(input = 2_000), 0.5),
+            UsageModel("google", "gemini-flash-high", "high", 10, UsageTokens(input = 2_000), 0.3),
+            UsageModel("anthropic", "claude-x", null, 5, UsageTokens(input = 1_000), 0.2),
+        )
+
+    @Test
+    fun `B-USAGE-EFFORT-1 a model row says its level in the app language, unknown ids as is, a carried level once`() {
+        val cases =
+            listOf(
+                "en" to listOf("gpt-sol · Ultra", "gpt-luna · Persistent"),
+                "ar" to listOf("gpt-sol · فائق", "gpt-luna · متواصل"),
+            )
+        for ((locale, shown) in cases) {
+            Locale.setDefault(Locale.forLanguageTag(locale))
+            runDesktopComposeUiTest(412, 4000) {
+                setContent { Screen(ready().copy(report = report.copy(models = levels)), Actions(), locale) }
+                for (words in shown) onNodeWithText(words, useUnmergedTree = true).assertExists("$locale: $words")
+                onNodeWithText("gpt-terra · turbo-x", useUnmergedTree = true).assertExists("$locale: unknown id as is")
+                onNodeWithText("gemini-flash-high", useUnmergedTree = true).assertExists("$locale: the name alone")
+                onNodeWithText("claude-x", useUnmergedTree = true).assertExists("$locale: no level, no suffix")
+                assertTrue(
+                    onAllNodesWithText("gemini-flash-high · ", substring = true, useUnmergedTree = true)
+                        .fetchSemanticsNodes()
+                        .isEmpty(),
+                    "$locale: a name that carries its level does not say it again",
+                )
+            }
+        }
+    }
 }
