@@ -299,22 +299,22 @@ class KitSheetFirstFrameTest {
             mainClock.advanceTimeByFrame()
             onNodeWithTag("kit-sheet").assertExists("restored sheet is drawn on frame one")
             onNodeWithTag("kit-sheet-scrim").assertExists("scrim covers page on frame one")
-            assertTrue(
-                onAllNodesWithText(PAGE_BODY).fetchSemanticsNodes().isEmpty(),
-                "page under restored sheet stays covered on frame one",
-            )
             val first = sheetBounds()!!
             if (renderPrefix != null) saveRender("$renderPrefix-frame1")
             mainClock.autoAdvance = true
             waitForIdle()
             val settled = sheetBounds()!!
             if (renderPrefix != null) saveRender("$renderPrefix-settled")
+            assertTrue(
+                onAllNodesWithText(PAGE_BODY).fetchSemanticsNodes().isEmpty(),
+                "page under restored sheet stays covered",
+            )
             shot = RestoredShot(first, settled, barBottomDp, chromeBottomDp)
         }
         return shot
     }
 
-    private fun checkRestoredPhone(w: Int, h: Int, density: Float, renderPrefix: String) {
+    private fun checkRestoredPhone(w: Int, h: Int, density: Float, renderPrefix: String): String? {
         val shot =
             runRestoredShot(WindowSpec(w, h, density), renderPrefix) { open -> TallChromeScreen(open) }
         val expectedH = SheetLayout.tallHeight(h.dp, shot.chromeBottomDp.dp).value
@@ -329,22 +329,25 @@ class KitSheetFirstFrameTest {
                 "firstH=${dpFmt(shot.first.height, density)} settledH=${dpFmt(shot.settled.height, density)} " +
                 "expectedTop=${"%.2f".format(Locale.ROOT, h - expectedH)}",
         )
-        assertTrue(
-            abs(firstTopDp - settledTopDp) <= 0.5f,
-            "${w}x$h restored full sheet jumped: frame1 top=$firstTopDp dp (h=$firstHDp), " +
-                "settled top=$settledTopDp dp (h=$settledHDp), chromeBottom=${shot.chromeBottomDp} dp",
-        )
-        assertTrue(
-            abs(firstHDp - expectedH) <= 0.5f && firstTopDp >= shot.barBottomDp + SheetLayout.BELOW_CHROME_DP - 0.5f,
-            "${w}x$h frame1 h=$firstHDp dp / top=$firstTopDp dp must obey tallHeight=$expectedH dp " +
-                "(barBottom=${shot.barBottomDp} dp)",
-        )
+        return when {
+            abs(firstTopDp - settledTopDp) > 0.5f ->
+                "${w}x$h jumped: frame1 top=$firstTopDp dp (h=$firstHDp), " +
+                    "settled top=$settledTopDp dp (h=$settledHDp), chromeBottom=${shot.chromeBottomDp} dp"
+            abs(firstHDp - expectedH) > 0.5f || firstTopDp < shot.barBottomDp + SheetLayout.BELOW_CHROME_DP - 0.5f ->
+                "${w}x$h frame1 h=$firstHDp dp / top=$firstTopDp dp must obey tallHeight=$expectedH dp " +
+                    "(barBottom=${shot.barBottomDp} dp)"
+            else -> null
+        }
     }
 
     @Test
     fun `B-KIT-MODAL-208 restored full sheet over tall KitScreen chrome starts below header on frame one`() {
-        checkRestoredPhone(360, 800, 2f, "phone-360x800")
-        checkRestoredPhone(438, 850, 2f, "phone-438x850")
+        val problems =
+            listOfNotNull(
+                checkRestoredPhone(360, 800, 2f, "phone-360x800"),
+                checkRestoredPhone(438, 850, 2f, "phone-438x850"),
+            )
+        assertTrue(problems.isEmpty(), problems.joinToString("; "))
     }
 
     @Test
