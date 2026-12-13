@@ -233,11 +233,12 @@ class KitThinkingLevelsTest {
     fun `B-KIT-2043 renders of the levels on a phone and wide, before and after a new choice`() {
         val out = File("build/renders/thinking-levels").also(File::mkdirs)
         val moved = mutableListOf<String>()
-        for (look in listOf(PHONE_13, PHONE_10, RTL_13, WIDE)) {
+        for (look in listOf(RAIL_13, PHONE_13, PHONE_10, RTL_13, WIDE)) {
             runDesktopComposeUiTest((look.widthDp * look.density).toInt(), WINDOW_H_PX) {
                 val page = Page(EIGHT, selected = 0)
                 setContent { Levels(look, page) }
                 settle()
+                val tick = width(tickBounds())
                 val first = spots(EIGHT)
                 val firstShot = onNodeWithTag(PAGE).captureToImage().toAwtImage()
                 hit(EIGHT[PERSISTENT]).performTouchInput { click() }
@@ -247,7 +248,7 @@ class KitThinkingLevelsTest {
                     first[it].hit.near(second[it].hit) && first[it].label.near(second[it].label)
                 }
                 if (!still) moved += look.name
-                val name = "${if (still) "after" else "before"}-${look.name}"
+                val name = "${if (still) "after" else "before"}-${look.name}-tick${tick.toInt()}dp"
                 ImageIO.write(firstShot, "png", File(out, "$name-1-default.png"))
                 val secondShot = onNodeWithTag(PAGE).captureToImage().toAwtImage()
                 ImageIO.write(secondShot, "png", File(out, "$name-2-persistent.png"))
@@ -262,6 +263,57 @@ class KitThinkingLevelsTest {
         }
         assertTrue(moved.isEmpty(), "a press on persistent moved levels in: $moved")
     }
+
+    @Test
+    fun `B-KIT-2045 at a 320 dp phone and text 1_3 the level rows touch as 48 dp targets and the tick has room`() {
+        for (look in listOf(RAIL_13, RAIL_RTL_13)) {
+            runDesktopComposeUiTest(look.widthDp * 2, WINDOW_H_PX) {
+                val page = Page(EIGHT, selected = 0)
+                setContent { Levels(look, page) }
+                settle()
+                val hits = EIGHT.map { hit(it).getUnclippedBoundsInRoot() }
+                hits.forEachIndexed { i, h ->
+                    assertEquals(TARGET, height(h), SLACK, "${look.name}: \"${EIGHT[i]}\" touch height")
+                }
+                val rows = hits.map { it.top.value }.sorted()
+                    .fold(listOf<Float>()) { seen, top ->
+                        if (seen.any { abs(it - top) <= SLACK }) seen else seen + top
+                    }
+                assertTrue(rows.size > 1, "${look.name}: the eight levels wrap at 320 dp, rows at $rows")
+                rows.zipWithNext().forEach { (above, below) ->
+                    assertEquals(TARGET, below - above, SLACK, "${look.name}: touch rows at $rows (no gap, no overlap)")
+                }
+                for (index in listOf(0, PERSISTENT)) {
+                    page.selected = index
+                    settle()
+                    assertTick(look, EIGHT[index])
+                }
+            }
+        }
+    }
+
+    /** The tick on [label]: 16 dp, 8 dp in from the chip's start edge, 4 dp or more clear of centred words. */
+    private fun ComposeUiTest.assertTick(look: Look, label: String) {
+        val on = hit(label).getUnclippedBoundsInRoot()
+        val words = words(label).getUnclippedBoundsInRoot()
+        val check = tickBounds()
+        val what = "${look.name}, \"$label\" chosen: tick ${check.show()} on ${on.show()}, words ${words.show()}"
+        assertEquals(TICK, width(check), SLACK, "$what: tick size")
+        val rtl = look.locale == "ar"
+        val inset = if (rtl) (on.right - check.right).value else (check.left - on.left).value
+        val gap = if (rtl) (check.left - words.right).value else (words.left - check.right).value
+        assertEquals(TICK_INSET, inset, SLACK, "$what: tick inset from the curved edge")
+        assertTrue(gap >= TICK_GAP - SLACK, "$what: $gap dp between tick and words")
+        val centre = ((words.left + words.right) / 2 - (on.left + on.right) / 2).value
+        assertTrue(abs(centre) <= SLACK * 2, "$what: words $centre dp off the chip's centre")
+    }
+
+    private fun ComposeUiTest.tickBounds(): DpRect =
+        onAllNodesWithTag("kit-chip-check", useUnmergedTree = true)[0].getUnclippedBoundsInRoot()
+
+    private fun width(r: DpRect): Float = (r.right - r.left).value
+
+    private fun height(r: DpRect): Float = (r.bottom - r.top).value
 
     /** A chosen chip outside the thinking levels is unchanged: it still makes room for its check. */
     private fun assertOrdinaryChipUnchanged() =
@@ -295,11 +347,17 @@ class KitThinkingLevelsTest {
         const val WINDOW_H_PX = 1_400 // NV: room for eight levels on four lines at text 1.3
         const val PERSISTENT = 7
         const val CHECK_ROOM = 24f // NV: the 20 dp check and its 4 dp gap at text 1.0
+        const val TARGET = 48f // NV: a chip's touch height (tokens.minTarget)
+        const val TICK = 16f // NV: the lead's tick size (Space.S4), at every text size
+        const val TICK_INSET = 8f // NV: the tick's room from the curved edge (Space.S2)
+        const val TICK_GAP = 4f // NV: between tick and words (Space.S1)
         val EIGHT = listOf("Default", "Low", "Medium", "High", "Extra high", "Max", "ultra", "persistent")
         val SHORT = listOf("Default", "Low", "High")
         val PHONE_13 = Look("phone-360dp-text1_3", 360, 2f, 1.3f, "en")
         val RTL_13 = Look("rtl-360dp-text1_3", 360, 2f, 1.3f, "ar")
         val PHONE_10 = Look("phone-360dp-text1_0", 360, 2f, 1f, "en")
         val WIDE = Look("wide-1280dp-text1_0", 1280, 1f, 1f, "en")
+        val RAIL_13 = Look("phone-320dp-text1_3", 320, 2f, 1.3f, "en")
+        val RAIL_RTL_13 = Look("rtl-320dp-text1_3", 320, 2f, 1.3f, "ar")
     }
 }
