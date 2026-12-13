@@ -118,6 +118,10 @@ class NewConversationPhoneAgentTest {
         /** The setup a previous visit left (null: none). */
         var remembered: NewConversationSetup? = null
 
+        /** The server's own models on the next setup read, and the one it names as chosen. */
+        var serverModels = listOf(NewConversationModel(serverModel, "Server model"))
+        var serverChosen: ModelRef? = serverModel
+
         /** How many times the page read its setup from the server. */
         var setupReads = 0
 
@@ -131,9 +135,9 @@ class NewConversationPhoneAgentTest {
                 NewConversationSetup(
                     directory = directory,
                     projects = projectList,
-                    models = listOf(NewConversationModel(serverModel, "Server model")),
+                    models = serverModels,
                     agents = emptyList(),
-                    model = serverModel,
+                    model = serverChosen,
                     phone =
                         NewConversationPhone(
                             helper,
@@ -729,5 +733,146 @@ class NewConversationPhoneAgentTest {
         assertEquals(listOf(claudeModel), vm.state.value.shownModels.map { it.model }, "the fresh read replaces the stale list")
         assertEquals(claudeModel, vm.state.value.phoneModel)
         assertFalse(vm.state.value.modelsLoading)
+    }
+
+    // ---- ASTRA-02: one model with thinking levels, and a level kept when its own model is tapped again
+
+    private val astra = ModelRef("codex", "gpt-6.3-astra")
+    private val astraLevels = listOf("low", "medium", "high", "xhigh", "max", "ultra", "persistent")
+
+    private fun astraModel(levels: List<String> = astraLevels) =
+        NewConversationModel(astra, "GPT-6.3-Astra", variants = levels)
+
+    /** A page on [host], on the phone helper's agent when [phone], else on the server's own setup. */
+    private fun ready(host: Host, phone: Boolean): NewConversationViewModel {
+        val vm = vm(host)
+        if (phone) vm.choosePhoneAgent("claude")
+        return vm
+    }
+
+    /** A host whose phone helper and server both list [models], the server naming the first as chosen. */
+    private fun hostWith(models: List<NewConversationModel>): Host =
+        Host().apply {
+            agentModels = models
+            serverModels = models
+            serverChosen = models.firstOrNull()?.model
+        }
+
+    @Test
+    fun `B-NAV-034 one model with thinking levels opens Models, a model with no real choice stays inert`() {
+        for (phone in listOf(true, false)) {
+            val where = if (phone) "the phone helper" else "the server"
+            val vm = ready(hostWith(listOf(astraModel())), phone)
+            assertTrue(vm.state.value.modelChoosable, "$where offers one model with levels to choose: the row opens")
+            vm.sheet(NewConversationSheet.Models)
+            assertEquals(NewConversationSheet.Models, vm.state.value.sheet, "$where: the existing row opens Models")
+            assertEquals(astraLevels, vm.state.value.shownVariants, "$where: its levels stand in the sheet")
+        }
+        val unnamed = uiWith(listOf(astraModel()))
+        assertTrue(unnamed.modelChoosable, "the server's one model with levels, its default unknown")
+        assertNull(unnamed.shownModel, "an unknown server default is never turned into a choice")
+        assertTrue(unnamed.shownVariants.isEmpty(), "no level is offered for a model nobody named")
+        val placeholder = NewConversationModel(ModelRef("p", "default"), "Default", variants = astraLevels)
+        assertTrue(uiWith(listOf(placeholder, astraModel())).modelChoosable, "a placeholder beside the one real model")
+        assertFalse(uiWith(named(1)).modelChoosable, "one model with no levels")
+        val bare = listOf(astraModel(emptyList()))
+        assertFalse(uiWith(named(1), phone = bare).modelChoosable, "a helper model with no levels")
+        assertFalse(uiWith(emptyList(), phone = emptyList()).modelChoosable, "no models")
+        assertFalse(uiWith(listOf(placeholder)).modelChoosable, "a placeholder only, whatever levels it lists")
+        val flash = ModelRef("g", "gemini-3.8-flash-high")
+        val fixed = NewConversationModel(flash, "Gemini 3.8 Flash (High)", variants = listOf("low", "high"))
+        assertFalse(uiWith(listOf(fixed)).modelChoosable, "a name that carries its effort: nothing more to choose")
+        assertFalse(uiWith(named(1), phone = listOf(fixed)).modelChoosable, "the same on the phone helper")
+        assertTrue(uiWith(named(2)).modelChoosable, "several models as before")
+        assertTrue(uiWith(named(5), phone = emptyList(), busy = true).modelChoosable, "a list being read as before")
+    }
+
+    @Test
+    fun `B-AGENT-172 a level kept on reselecting its model goes out once, a true change or a lost level does not`() {
+        val elsewhere = ModelRef("openai", "gpt-6.3-astra")
+        val models =
+            listOf(
+                astraModel(),
+                NewConversationModel(codexSol, "GPT-6.1-Sol", variants = listOf("low", "persistent")),
+                NewConversationModel(elsewhere, "GPT-6.3-Astra", providerName = "OpenAI", variants = astraLevels),
+            )
+        for (phone in listOf(true, false)) {
+            val where = if (phone) "the phone helper" else "the server"
+            val host = hostWith(models)
+            val vm = ready(host, phone)
+            vm.sheet(NewConversationSheet.Models)
+            vm.chooseVariant("persistent")
+            vm.chooseVariant("turbo")
+            assertEquals("persistent", vm.state.value.variant, "$where: a level the model does not offer is ignored")
+            vm.chooseModel(astra)
+            assertNull(vm.state.value.sheet, "$where: tapping the model closes the sheet")
+            assertEquals("persistent", vm.state.value.variant, "$where: the same model keeps its level")
+            vm.draftChanged("hello")
+            vm.start()
+            assertEquals(listOf<String?>("persistent"), host.efforts, "$where: the first message carries it once")
+            assertEquals(astra, host.starts.single().model, "$where")
+        }
+        fun firstEffort(phone: Boolean, change: (NewConversationViewModel, Host) -> Unit): List<String?> {
+            val host = hostWith(models)
+            val vm = ready(host, phone)
+            vm.chooseVariant("persistent")
+            change(vm, host)
+            vm.draftChanged("hello")
+            vm.start()
+            return host.efforts
+        }
+        val none = listOf<String?>(null)
+        for (phone in listOf(true, false)) {
+            val where = if (phone) "the phone helper" else "the server"
+            assertEquals(none, firstEffort(phone) { vm, _ -> vm.chooseModel(codexSol) }, "$where: Sol gets no leak")
+            assertEquals(none, firstEffort(phone) { vm, _ -> vm.chooseModel(elsewhere) }, "$where: another provider")
+            assertEquals(none, firstEffort(phone) { vm, _ -> vm.chooseVariant(null) }, "$where: cleared to default")
+            assertEquals(none, firstEffort(phone) { vm, _ -> vm.chooseModel(null) }, "$where: the server default")
+        }
+        assertEquals(
+            none,
+            firstEffort(true) { vm, _ ->
+                vm.choosePhoneAgent(null)
+                vm.choosePhoneAgent("claude")
+            },
+            "another phone agent and back starts from the default",
+        )
+        assertEquals(
+            none,
+            firstEffort(true) { vm, host ->
+                host.agentModels = listOf(astraModel(astraLevels - "persistent"))
+                vm.agents()
+                vm.shown()
+            },
+            "the helper stopped offering the level",
+        )
+        assertEquals(
+            none,
+            firstEffort(true) { vm, host ->
+                host.agentModels = models.drop(1)
+                vm.agents()
+                vm.shown()
+            },
+            "a reread that names Sol as the helper's model does not hand it Astra's level",
+        )
+    }
+
+    @Test
+    fun `B-AGENT-172 a helper offering only Astra keeps persistent through the sheet and sends it once`() {
+        for (phone in listOf(true, false)) {
+            val where = if (phone) "the phone helper" else "the server"
+            val host = hostWith(listOf(astraModel()))
+            val vm = ready(host, phone)
+            vm.sheet(NewConversationSheet.Models)
+            assertEquals(NewConversationSheet.Models, vm.state.value.sheet, "$where: Models opens for its one model")
+            vm.chooseVariant("persistent")
+            vm.chooseModel(astra)
+            assertNull(vm.state.value.sheet, "$where")
+            assertEquals("persistent", vm.state.value.variant, "$where: tapping the same model keeps the level")
+            vm.draftChanged("hello")
+            vm.start()
+            assertEquals(listOf<String?>("persistent"), host.efforts, "$where: sent once, with the first message")
+            assertEquals(astra, host.starts.single().model, "$where")
+        }
     }
 }
