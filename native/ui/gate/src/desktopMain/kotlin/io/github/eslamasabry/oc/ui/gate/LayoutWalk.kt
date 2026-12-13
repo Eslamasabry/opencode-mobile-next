@@ -210,11 +210,23 @@ internal class LayoutWalk(private val window: Window, roots: List<SemanticsNode>
             for (i in sorted.indices) {
                 val a = sorted[i]
                 val below = sorted.subList(i + 1, sorted.size).firstOrNull {
-                    sharesColumns(a.bounds, it.bounds) && stacked(a.bounds, it.bounds) && !nested(a.bounds, it.bounds)
+                    sharesColumns(a.bounds, it.bounds) && stacked(a.bounds, it.bounds) &&
+                        !nested(a.bounds, it.bounds) && !besideInWords(a, it)
                 }
                 if (below != null) pair(a, below)
             }
         }
+    }
+
+    /**
+     * NIGHT-04: two proven inline links of one paragraph whose words are apart on every line they share sit beside
+     * each other in the words, not one under the other: their boxes overlap only by those shared lines
+     * ([inlineLinksBeside]).
+     */
+    private fun besideInWords(a: Item, b: Item): Boolean {
+        val text = a.ancestors.lastOrNull() ?: return false
+        val sameWords = b.ancestors.lastOrNull()?.id == text.id
+        return a.inlineLink && b.inlineLink && sameWords && inlineLinksBeside(a.node, b.node, text)
     }
 
     private fun pair(a: Item, c: Item) {
