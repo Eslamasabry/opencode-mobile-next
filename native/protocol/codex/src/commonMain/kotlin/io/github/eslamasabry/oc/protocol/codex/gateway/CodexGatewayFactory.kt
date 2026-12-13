@@ -11,7 +11,6 @@ import io.github.eslamasabry.oc.core.domain.GatewayPair
 import io.github.eslamasabry.oc.core.domain.GatewaySpec
 import io.github.eslamasabry.oc.core.domain.ProbeResult
 import io.github.eslamasabry.oc.core.domain.ProbeTarget
-import io.github.eslamasabry.oc.core.domain.ServerOperationsGateway
 import io.github.eslamasabry.oc.core.model.BackendKind
 import io.github.eslamasabry.oc.protocol.codex.CodexCapabilities
 import io.github.eslamasabry.oc.protocol.codex.CodexEndpoint
@@ -66,7 +65,8 @@ public class CodexGatewayFactory(
 
     /**
      * Opens the socket and runs the handshake (so a refused token fails here), then starts listening. The pair's
-     * operations surface is all defaults (Failure.Unavailable): Codex offers no Project tab tools (B-AGENT-068).
+     * operations ([CodexOperations]) offer the server's model catalog and starting model; everything else stays
+     * Failure.Unavailable: Codex offers no Project tab tools (B-AGENT-068).
      */
     override suspend fun connect(spec: GatewaySpec): Outcome<GatewayPair> {
         val endpoint = CodexEndpoint.parse(spec.profile.origin.toString())
@@ -80,7 +80,7 @@ public class CodexGatewayFactory(
             return connected
         }
         gateway.startListening()
-        return Outcome.Ok(GatewayPair(gateway, object : ServerOperationsGateway {}))
+        return Outcome.Ok(GatewayPair(gateway, CodexOperations(gateway)))
     }
 
     /** One gateway with no I/O until first use. */
