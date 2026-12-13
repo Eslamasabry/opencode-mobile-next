@@ -537,7 +537,8 @@ public fun KitSheetHost(modifier: Modifier = Modifier, content: @Composable () -
  *
  * States: closed, open, asking (discard), predictive back, grown Text: frame (header), reading
  * (body) Cap: Sheet (640 / 560 / 440) Motion: rises on the spatial spring, scrim fades STANDARD;
- * Half → Full grows on the spatial spring; back gesture shrinks it; Off = instant Replaces:
+ * Half → Full grows on the spatial spring; a separate Full sheet replacing a shown bottom Half one travels up from
+ * the Half's height on the spatial spring; back gesture shrinks it; Off = instant Replaces:
  * showKitSheet, KitSheet, KitSheetHeight, showKitFramedSheet (lib/ui/kit/kit_sheet*.dart)
  */
 @Composable
@@ -675,6 +676,8 @@ private fun SheetLayer(state: KitSheetHostState) {
         when (placement) {
             KitSheetPlacement.Bottom ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    val lastPanel = remember { ShownPanel() }
+                    val ease = panelEase(state, entry, lastPanel, maxSheet)
                     // A sheet that grows out of its card (kitMorphSource) lets the morph carry it; it only fades. With no
                     // grow host (the shell composes pages outside a shared-transition layout) there is no morph: slide.
                     val morphs = entry.morph != null && KitMotion.state.travels && LocalKitGrowHost.current != null
@@ -691,28 +694,16 @@ private fun SheetLayer(state: KitSheetHostState) {
                                 else slideOutVertically(specs.exit<IntOffset>()) { it }
                             },
                     ) {
-                        val sized =
-                            when {
-                                entry.grows && entry.height != KitSheetHeight.Content ->
-                                    Modifier.grownHeight(growth)
-                                entry.height == KitSheetHeight.Content ->
-                                    Modifier.heightIn(max = maxSheet)
-                                // Finding 16 (cut audit 2): a Half sheet is at least half the window and grows to
-                                // show its whole body up to the content cap, so no section is cut under the pinned
-                                // actions (the agent sheet's Mode heading showed above Done with its control hidden
-                                // in Solid, and the whole section hid below the fold in Glass's taller panel). Only a
-                                // body taller than the cap scrolls. A body that fills keeps the exact half.
-                                entry.height == KitSheetHeight.Half && !entry.fills -> Modifier.heightIn(min = half, max = maxSheet)
-                                entry.height == KitSheetHeight.Half -> Modifier.height(half)
-                                else -> Modifier.height(maxSheet)
-                            }
                         SheetPanel(
                             entry,
                             Modifier.widthIn(max = SheetLayout.BOTTOM_MAX_DP.dp)
                                 .fillMaxWidth()
-                                .then(sized)
+                                .then(bottomSize(entry, ease, growth, half, maxSheet))
                                 .kitMorphTarget(entry.morph, state.shown.targetState, KitGrowMotion.ROW_CORNER)
-                                .onSizeChanged { drag.height = it.height }
+                                .onSizeChanged {
+                                    drag.height = it.height
+                                    lastPanel.height = it.height
+                                }
                                 .graphicsLayer { translationY = drag.offset.value }
                                 .predictiveShrink(back, TransformOrigin(0.5f, 1f))
                                 .clip(KitShapeId.Sheet.shape()),
@@ -800,6 +791,76 @@ private fun sheetGrowth(entry: SheetEntry, half: Dp, full: Dp): Animatable<Dp, A
         } else grow.snapTo(target)
     }
     return grow
+}
+
+/** A bottom panel's height: travelling up from the sheet it replaced, growing in place, or resting at its detent. */
+private fun bottomSize(
+    entry: SheetEntry,
+    ease: PanelEase,
+    growth: Animatable<Dp, AnimationVector1D>,
+    half: Dp,
+    full: Dp,
+): Modifier =
+    when {
+        ease.travelling -> Modifier.grownHeight(ease.height)
+        entry.grows && entry.height != KitSheetHeight.Content -> Modifier.grownHeight(growth)
+        entry.height == KitSheetHeight.Content -> Modifier.heightIn(max = full)
+        // Finding 16 (cut audit 2): a Half sheet is at least half the window and grows to show its whole body up to
+        // the content cap, so no section is cut under the pinned actions (the agent sheet's Mode heading showed above
+        // Done with its control hidden in Solid, and the whole section hid below the fold in Glass's taller panel).
+        // Only a body taller than the cap scrolls. A body that fills keeps the exact half.
+        entry.height == KitSheetHeight.Half && !entry.fills -> Modifier.heightIn(min = half, max = full)
+        entry.height == KitSheetHeight.Half -> Modifier.height(half)
+        else -> Modifier.height(full)
+    }
+
+/** The bottom panel as last drawn: which sheet it showed, whether at Half, and its measured height (px). */
+private class ShownPanel {
+    var entry: SheetEntry? = null
+    var half: Boolean = false
+    var height: Int = 0
+}
+
+/** A Full sheet's height on its way up from the panel it replaced; not [travelling] once it rests (or never moved). */
+@Stable
+private class PanelEase(from: Dp?) {
+    val height: Animatable<Dp, AnimationVector1D> = Animatable(from ?: 0.dp, Dp.VectorConverter)
+    var travelling: Boolean by mutableStateOf(from != null)
+    var started: Boolean = false
+}
+
+/**
+ * ASTRA-06: a shown, settled bottom Half sheet replaced by a separate Full sheet on the same host (New conversation's
+ * Agents sheet, then its Model sheet) travels from the height the person saw to the Full detent on the spatial spring,
+ * its bottom edge staying put; the jump was the whole difference in one frame. Only at Full motion: under Calm and Off
+ * the new sheet takes its height at once. The height is read in the layout phase. A window change mid-way snaps.
+ */
+@Composable
+private fun panelEase(state: KitSheetHostState, entry: SheetEntry, last: ShownPanel, full: Dp): PanelEase {
+    val specs = KitMotion.specs
+    val travels = KitMotion.state.travels
+    val density = LocalDensity.current
+    val ease =
+        remember(entry) {
+            val replacesHalf =
+                last.entry.let { it != null && it !== entry } && last.half && last.height > 0 &&
+                    entry.height == KitSheetHeight.Full && !entry.grows &&
+                    state.shown.isIdle && state.shown.currentState
+            PanelEase(if (travels && replacesHalf) with(density) { last.height.toDp() } else null)
+        }
+    LaunchedEffect(ease, full) {
+        if (ease.travelling && ease.started) ease.travelling = false
+        else if (ease.travelling) {
+            ease.started = true
+            ease.height.animateTo(full, specs.spatial())
+            ease.travelling = false
+        }
+    }
+    SideEffect {
+        last.entry = entry
+        last.half = entry.height == KitSheetHeight.Half
+    }
+    return ease
 }
 
 /** Reads the growing height in the layout phase: the spring never recomposes the sheet's body. */
