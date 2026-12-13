@@ -122,6 +122,9 @@ class NewConversationPhoneAgentTest {
         var serverModels = listOf(NewConversationModel(serverModel, "Server model"))
         var serverChosen: ModelRef? = serverModel
 
+        /** Whether the next setup read still offers Claude Code as a phone agent (false: removed or signed out). */
+        var claudeOffered = true
+
         /** How many times the page read its setup from the server. */
         var setupReads = 0
 
@@ -141,7 +144,8 @@ class NewConversationPhoneAgentTest {
                     phone =
                         NewConversationPhone(
                             helper,
-                            listOf(claude) + listOfNotNull(listedOnceChosen?.takeIf { it.id == picked }),
+                            listOfNotNull(claude.takeIf { claudeOffered }) +
+                                listOfNotNull(listedOnceChosen?.takeIf { it.id == picked }),
                             listOf(codex),
                             selected = picked,
                         ),
@@ -874,5 +878,57 @@ class NewConversationPhoneAgentTest {
             assertEquals(listOf<String?>("persistent"), host.efforts, "$where: sent once, with the first message")
             assertEquals(astra, host.starts.single().model, "$where")
         }
+    }
+
+    @Test
+    fun `B-AGENT-172 a level never outlives its agent or its offer when the lists are read again`() {
+        val dropped = astraLevels - "persistent"
+        // The phone agent is gone on return from Agents: the server's model never inherits its level.
+        val gone = hostWith(listOf(astraModel()))
+        val vm = ready(gone, phone = true)
+        vm.chooseVariant("persistent")
+        gone.claudeOffered = false
+        vm.agents()
+        vm.shown()
+        assertNull(vm.state.value.phoneAgent, "the removed agent falls back to the server's own")
+        assertNull(vm.state.value.variant, "the server's model, which also offers persistent, does not inherit it")
+        vm.draftChanged("hello")
+        vm.start()
+        assertEquals(listOf<String?>(null), gone.efforts)
+        assertEquals(server, gone.starts.single().profile)
+        // The server's own setup read again without the level: it is cleared at once.
+        val onServer = hostWith(listOf(astraModel()))
+        val serverVm = ready(onServer, phone = false)
+        serverVm.chooseVariant("persistent")
+        onServer.serverModels = listOf(astraModel(dropped))
+        serverVm.agents()
+        serverVm.shown()
+        assertNull(serverVm.state.value.variant, "the server stopped offering persistent")
+        // The helper's same model read again without the level, then with it again: it stays cleared.
+        val helper = hostWith(listOf(astraModel()))
+        val phone = ready(helper, phone = true)
+        phone.chooseVariant("persistent")
+        helper.agentModels = listOf(astraModel(dropped))
+        phone.agents()
+        phone.shown()
+        assertNull(phone.state.value.variant, "the helper stopped offering persistent for the same model")
+        helper.agentModels = listOf(astraModel())
+        phone.agents()
+        phone.shown()
+        assertNull(phone.state.value.variant, "a level offered again is not chosen again by itself")
+        phone.draftChanged("hello")
+        phone.start()
+        assertEquals(listOf<String?>(null), helper.efforts)
+        // The remembered setup shown first, then the fresh read without the level: cleared in place.
+        val cached = hostWith(listOf(astraModel()))
+        cached.remembered = remembered.copy(models = listOf(astraModel()), model = astra)
+        val gate = CompletableDeferred<Unit>()
+        cached.setupGate = gate
+        val behind = vm(cached)
+        behind.chooseVariant("persistent")
+        assertEquals("persistent", behind.state.value.variant, "chosen on the remembered setup")
+        cached.serverModels = listOf(astraModel(dropped))
+        gate.complete(Unit)
+        assertNull(behind.state.value.variant, "the fresh read no longer offers persistent")
     }
 }
