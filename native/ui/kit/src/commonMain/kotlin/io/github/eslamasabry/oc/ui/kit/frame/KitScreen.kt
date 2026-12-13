@@ -18,10 +18,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -122,6 +124,22 @@ internal const val STATUS_ROOM_SHARE: Float = 0.4f
 /** The status line's height cap in px for [room] px under the bar (P-106); unbounded room leaves it uncapped. */
 internal fun statusRoomCap(room: Int): Int =
     if (room == Constraints.Infinity) Constraints.Infinity else (room * STATUS_ROOM_SHARE).toInt()
+
+/** Measured pixel heights of stacked top chrome parts, populated in the same measure pass before SheetLayer. */
+private class StackedChromeHeights {
+    var top: Int = 0
+    var status: Int = 0
+    var search: Int = 0
+    var loading: Int = 0
+}
+
+/** Records this node's measured height via [record] during the measure pass. */
+private fun Modifier.measureHeight(record: (Int) -> Unit): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        record(placeable.height)
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
 
 /** Holds the status line to [STATUS_ROOM_SHARE] of the room it is offered (P-106). */
 private fun Modifier.kitStatusRoom(): Modifier =
@@ -525,6 +543,8 @@ public fun KitScreen(
                         override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp = 0.dp
                     }
                 }
+            val outerConsumed = remember { arrayOf(WindowInsets(0, 0, 0, 0)) }
+            SideEffect { if (topPart == null) sheetHost?.releaseChrome(chromeMark) }
             Box(
                 Modifier.fillMaxSize()
                     .then(
@@ -535,8 +555,13 @@ public fun KitScreen(
                             // gesture area's top): its bottom block carries the bottom inset instead.
                             edgesFade && floatChrome ->
                                 Modifier.windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal))
-                            edgesFade -> Modifier.windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-                            else -> Modifier.windowInsetsPadding(insets)
+                            edgesFade ->
+                                Modifier.windowInsetsPadding(
+                                    insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                                )
+                            else ->
+                                Modifier.onConsumedWindowInsetsChanged { outerConsumed[0] = it }
+                                    .windowInsetsPadding(insets)
                         }
                     )
                     .testTag("kit-screen")
@@ -621,11 +646,26 @@ public fun KitScreen(
                     Column(
                         Modifier.align(Alignment.TopCenter)
                             .fillMaxWidth()
+                            .then(
+                                if (topPart == null || sheetHost == null) Modifier
+                                else
+                                    Modifier.layout { measurable, constraints ->
+                                        val placeable = measurable.measure(constraints)
+                                        val outerTop =
+                                            if (framed && !edgesFade) insets.exclude(outerConsumed[0]).getTop(this)
+                                            else 0
+                                        sheetHost.holdChromeMeasured(
+                                            chromeMark,
+                                            (outerTop + placeable.height).toFloat(),
+                                        )
+                                        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                                    }
+                            )
                             .then(if (statusPx > 0) Modifier.padding(top = with(density) { statusPx.toDp() }) else Modifier)
                             .onSizeChanged { topPx = it.height }
                             .onGloballyPositioned {
                                 topBottom = it.positionInRoot().y + it.size.height
-                                if (topPart != null) sheetHost?.holdChrome(chromeMark, topBottom)
+                                if (topPart != null) sheetHost?.holdChrome(chromeMark, it, it.size.height.toFloat())
                             }
                             .then(if (edgesFade || barFace != null) Modifier else Modifier.kitChromeGround(FrostRole.ChatHeader, frost, reach = insetTop))
                     ) {
@@ -805,18 +845,29 @@ public fun KitScreen(
             val topDissolve: () -> Float = { dissolvePx * topUnder() }
             // The bar's copy of the recording: at least a pixel, as its copy clears nothing without a rim.
             val barDissolve: () -> Float = { topDissolve().coerceAtLeast(1f) }
+            val outerConsumed = remember { arrayOf(WindowInsets(0, 0, 0, 0)) }
+            val stackedHeights = remember { StackedChromeHeights() }
+            SideEffect {
+                if (frost != null || (stackTop == null && search == null)) sheetHost?.releaseChrome(chromeMark)
+            }
             Column(
                 Modifier.fillMaxSize()
-                    .then(if (framed) Modifier.windowInsetsPadding(insets) else Modifier)
+                    .then(
+                        if (framed)
+                            Modifier.onConsumedWindowInsetsChanged { outerConsumed[0] = it }
+                                .windowInsetsPadding(insets)
+                        else Modifier
+                    )
                     .testTag("kit-screen")
             ) {
                 if (stackTop != null) {
                     Box(
-                        Modifier.windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(
-                                WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-                            )
-                        ).then(
+                        Modifier.measureHeight { stackedHeights.top = it }
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(
+                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                                )
+                            ).then(
                             when {
                                 // The floating bar: the bar and its second row pinned over the body, on no ground of
                                 // their own. A bar that is the page's own heading keeps the body's width.
@@ -874,10 +925,12 @@ public fun KitScreen(
                 // so a short window kept little room for the list. As Flutter's slot, the line takes at most
                 // 40 % of the room under the bar and scrolls its own words beyond that.
                 if (ownsLine)
-                    KitStatusLineFold(
-                        line,
-                        Modifier.kitStatusRoom().verticalScroll(rememberScrollState()).testTag("kit-screen-status"),
-                    )
+                    Box(Modifier.measureHeight { stackedHeights.status = it }) {
+                        KitStatusLineFold(
+                            line,
+                            Modifier.kitStatusRoom().verticalScroll(rememberScrollState()).testTag("kit-screen-status"),
+                        )
+                    }
                 Column(
                     Modifier.fillMaxWidth().weight(1f)
                         .then(
@@ -912,12 +965,13 @@ public fun KitScreen(
                         val bottomGap =
                             if (pageHeader != null) Space.S2 else (Space.S2 - loadingBar).coerceAtLeast(0)
                         Box(
-                            Modifier.padding(
-                                start = gutter,
-                                end = gutter,
-                                // Keep search bottom (+ KitLoadingBar when no pageHeader sits between) on Space.S2.
-                                bottom = bottomGap.dp,
-                            ),
+                            Modifier.measureHeight { stackedHeights.search = it }
+                                .padding(
+                                    start = gutter,
+                                    end = gutter,
+                                    // Keep search bottom (+ KitLoadingBar when no pageHeader sits between) on Space.S2.
+                                    bottom = bottomGap.dp,
+                                ),
                         ) {
                             it()
                         }
@@ -954,10 +1008,29 @@ public fun KitScreen(
                     val pageEdges =
                         if (frost != null) stackedEdges
                         else
-                            Modifier.onGloballyPositioned { c ->
-                                // Only a page with chrome pinned at its top tells its sheets where that chrome ends.
-                                if (stackTop != null || search != null) sheetHost?.holdChrome(chromeMark, c.positionInRoot().y + topClear())
-                            }
+                            Modifier.then(
+                                if ((stackTop == null && search == null) || sheetHost == null) Modifier
+                                else
+                                    Modifier.layout { measurable, constraints ->
+                                        val placeable = measurable.measure(constraints)
+                                        val outerTop =
+                                            if (framed) insets.exclude(outerConsumed[0]).getTop(this) else 0
+                                        val chromePx =
+                                            outerTop +
+                                                (if (stackTop != null) stackedHeights.top else 0) +
+                                                (if (ownsLine) stackedHeights.status else 0) +
+                                                (if (search != null) stackedHeights.search else 0) +
+                                                (if (pageHeader == null) stackedHeights.loading else 0)
+                                        sheetHost.holdChromeMeasured(chromeMark, chromePx.toFloat())
+                                        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                                    }
+                            )
+                                .onGloballyPositioned { c ->
+                                    // Only a page with pinned top chrome reports where its chrome ends.
+                                    if (stackTop != null || search != null) {
+                                        sheetHost?.holdChrome(chromeMark, c, topClear())
+                                    }
+                                }
                                 .kitScrollEdges(
                                     clearAbove = topClear,
                                     topReach = 0.dp,
@@ -1006,7 +1079,12 @@ public fun KitScreen(
                         } else {
                             // Dart: KitLoadingBar(loading:, label:) always takes its 2 dp, so the page never jumps.
                             Column(m) {
-                                KitLoadingBar(lineInFlow, loadingLabel.orEmpty(), if (lineInFlow) Modifier.testTag("kit-screen-loading") else Modifier)
+                                KitLoadingBar(
+                                    lineInFlow,
+                                    loadingLabel.orEmpty(),
+                                    Modifier.measureHeight { stackedHeights.loading = it }
+                                        .then(if (lineInFlow) Modifier.testTag("kit-screen-loading") else Modifier),
+                                )
                                 Box(Modifier.fillMaxWidth().weight(1f).nestedScroll(edgeWatch).then(pageEdges)) { pageBody() }
                             }
                         }
