@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
@@ -255,10 +256,16 @@ class KitModelSheetDeviceTest {
         onNodeWithTag("chat-model-header").fetchSemanticsNode().config
             .getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.maxValue?.invoke() ?: 0f
 
-    /** Chooses every level from first to last, each brought into view by scrolling as a finger would. */
+    /**
+     * Chooses every level from first to last. Where the levels scroll on their own, each is first brought into view as
+     * a finger would; a chip's word is its own (unmerged) node.
+     */
     private fun ComposeUiTest.chooseEveryLevel(scene: Scene) {
+        val scrolls = SemanticsActions.ScrollBy in onNodeWithTag("chat-model-header").fetchSemanticsNode().config
         LEVELS.forEachIndexed { i, label ->
-            onNodeWithText(label).performScrollTo().performClick()
+            val chip = onNode(hasText(label), useUnmergedTree = true)
+            if (scrolls) chip.performScrollTo()
+            chip.performClick()
             settle()
             assertEquals(i, scene.level, "tapping \"$label\" chose level ${scene.level}")
         }
