@@ -106,21 +106,12 @@ class ChipEffortOnceTest {
         shot: String?,
         state: BasicComposerUi = ui(),
         chrome: ComposerChrome = this.chrome,
-        actions: Actions = Actions(),
-        height: Int = 200,
-        sheets: Boolean = false,
         check: ComposeUiTest.() -> Unit,
     ) =
-        kitUiTest(360, height) {
+        kitUiTest(360, 200) {
             setContent {
                 E20Scene(scale = scale, locale = locale) {
-                    val box = @androidx.compose.runtime.Composable {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                            BasicComposer(state, actions, chrome)
-                        }
-                    }
-                    // The model sheet opens only under a sheet host, as in the app; the other scenes keep their frame.
-                    if (sheets) KitSheetHost { box() } else box()
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { BasicComposer(state, Actions(), chrome) }
                 }
             }
             waitForIdle()
@@ -226,7 +217,18 @@ class ChipEffortOnceTest {
     fun `B-CHAT-EFFORT-13 the open sheet and the chip behind it name the same level, and a choice sends the raw id`() =
         inLocale("ar") {
             val actions = Actions()
-            scene("ar", 1f, null, ui(thinker, "ultra"), bare, actions, height = 800, sheets = true) {
+            // The model sheet opens only under a sheet host, as in the app; a tall phone so the sheet has its room.
+            kitUiTest(360, 800) {
+                setContent {
+                    E20Scene(locale = "ar") {
+                        KitSheetHost {
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                                BasicComposer(ui(thinker, "ultra"), actions, bare)
+                            }
+                        }
+                    }
+                }
+                waitForIdle()
                 onNodeWithContentDescription("النموذج").performClick()
                 waitForIdle()
                 onNodeWithContentDescription("فائق").assertIsSelected()

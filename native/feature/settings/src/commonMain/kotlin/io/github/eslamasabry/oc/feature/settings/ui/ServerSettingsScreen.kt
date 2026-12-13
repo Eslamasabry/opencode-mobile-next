@@ -377,6 +377,7 @@ private fun IntegrationDoor(
 @Composable
 private fun ServerLocalBody(state: ServerSettingsUi, actions: ServerSettingsActions) {
     val local = state.local ?: return
+    val level = modelEffortWords(local.variant) // ASTRA-08: as the thinking panel says it; the id stays raw
     val enabled =
         if (state.working) KitEnabled.Disabled(stringResource(Res.string.serverSettingsSaving))
         else KitEnabled.Enabled
@@ -385,9 +386,7 @@ private fun ServerLocalBody(state: ServerSettingsUi, actions: ServerSettingsActi
         KitRow(
             title = stringResource(Res.string.settingsV3ModelNew),
             supporting =
-                local.model?.let {
-                    serverModelLabel(it, local.variant, state.modelChoices, modelEffortWords(local.variant))
-                }
+                local.model?.let { serverModelLabel(it, local.variant, state.modelChoices, level) }
                     ?: stringResource(Res.string.settingsV3ServerPick),
             // The label wins the line: a long model name goes under it, never cut (screen standard §5).
             supportingMaxLines = 2,
