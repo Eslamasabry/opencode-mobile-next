@@ -13,11 +13,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
@@ -37,11 +39,14 @@ import io.github.eslamasabry.oc.ui.design.style.StyleResolver
 import io.github.eslamasabry.oc.ui.design.style.SurfaceDecoration
 import io.github.eslamasabry.oc.ui.design.style.SurfaceRequest
 import io.github.eslamasabry.oc.ui.design.style.SurfaceRole
+import io.github.eslamasabry.oc.ui.design.tokens.Space
 import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.foundation.drawGlassFace
 import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
 import io.github.eslamasabry.oc.ui.kit.row.KitRowPanel
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTokens
+import java.io.File
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -146,13 +151,51 @@ class GlassInTheKitStep1KitTest {
         assertTrue(kotlin.math.abs(straight[199, 2].red - .155f) < .03f, "a straight rim's middle (${straight[199, 2].red})")
     }
 
-    /** Whether the panel's seam row is painted at [xDp] (dp from the panel's start), under [style]. */
-    private fun seamAt(style: Style, xDp: (gutter: Int) -> Float): Boolean {
-        var painted = false
+    private data class PanelSeamCapture(
+        val pageGutterDp: Int,
+        val panelLeftDp: Float,
+        val panelRightDp: Float,
+        val map: PixelMap,
+    ) {
+        fun paintedAtDp(xDp: Float): Boolean = paintedAtPx((xDp * PANEL_DENSITY).toInt())
+
+        fun paintedAtPx(xPx: Int): Boolean {
+            // The seam lies 40 dp down (120 px); the rows' own face is sampled 60 dp down in the same column.
+            val seam = map[xPx, SEAM_Y_PX]
+            val face = map[xPx, FACE_Y_PX]
+            return kotlin.math.abs(seam.red - face.red) > SEAM_THRESHOLD ||
+                kotlin.math.abs(seam.green - face.green) > SEAM_THRESHOLD ||
+                kotlin.math.abs(seam.blue - face.blue) > SEAM_THRESHOLD
+        }
+
+        /** Contiguous painted divider run through panel centre, in dp from parent start (reporting only). */
+        fun lineExtentDp(): Pair<Float, Float>? {
+            val leftPx = (panelLeftDp * PANEL_DENSITY).toInt()
+            val rightPx = (panelRightDp * PANEL_DENSITY).toInt() - 1
+            val centerPx = ((panelLeftDp + panelRightDp) / 2f * PANEL_DENSITY).toInt()
+            if (!paintedAtPx(centerPx)) return null
+            var first = centerPx
+            while (first > leftPx && paintedAtPx(first - 1)) first--
+            var last = centerPx
+            while (last < rightPx && paintedAtPx(last + 1)) last++
+            return first / PANEL_DENSITY to (last + 1) / PANEL_DENSITY
+        }
+
+        /** All painted pixel columns inside the final inner gutter (reporting only). */
+        fun paintedInGutterPx(innerGutterDp: Float): List<Int> {
+            val startPx = ((panelRightDp - innerGutterDp) * PANEL_DENSITY).toInt()
+            val endPx = (panelRightDp * PANEL_DENSITY).toInt() - 1
+            return (startPx..endPx).filter(::paintedAtPx)
+        }
+    }
+
+    /** Captures the rendered panel and independently measured row bounds inside the 300 dp parent, under [style]. */
+    private fun capturePanel(style: Style, renderName: String): PanelSeamCapture {
+        lateinit var capture: PanelSeamCapture
         runComposeUiTest {
             var gutter = 0
             setContent {
-                CompositionLocalProvider(LocalDensity provides Density(3f)) {
+                CompositionLocalProvider(LocalDensity provides Density(PANEL_DENSITY)) {
                     KitTheme(
                         platform = DesktopKitPlatform(),
                         appearance = KitAppearance(mode = AppearanceMode.Dark, motion = MotionLevel.Off, style = style),
@@ -160,34 +203,70 @@ class GlassInTheKitStep1KitTest {
                         localeTag = "en",
                     ) {
                         gutter = LocalKitTokens.current.gutter
-                        Box(Modifier.width(300.dp).testTag("panel")) {
+                        Box(Modifier.width(PANEL_BOX_DP.dp).testTag("panel")) {
                             KitRowPanel(leadingMarks = false, prominentDividers = true) {
-                                Box(Modifier.fillMaxWidth().height(40.dp))
-                                Box(Modifier.fillMaxWidth().height(40.dp))
+                                Box(Modifier.fillMaxWidth().height(ROW_HEIGHT_DP.dp).testTag("row-0"))
+                                Box(Modifier.fillMaxWidth().height(ROW_HEIGHT_DP.dp))
                             }
                         }
                     }
                 }
             }
-            val map = onNodeWithTag("panel").captureToImage().toPixelMap()
-            val x = (xDp(gutter) * 3f).toInt()
-            // The seam lies 40 dp down (120 px); the rows' own face is sampled 60 dp down (mid second row, below any top glow), in the same column.
-            val seam = map[x, 121]
-            val face = map[x, 180]
-            painted = kotlin.math.abs(seam.red - face.red) > .01f || kotlin.math.abs(seam.green - face.green) > .01f ||
-                kotlin.math.abs(seam.blue - face.blue) > .01f
+            val parent = onNodeWithTag("panel").getUnclippedBoundsInRoot()
+            val row = onNodeWithTag("row-0", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val image = onNodeWithTag("panel").captureToImage()
+            val out = File("build/renders/glass-divider").also(File::mkdirs)
+            ImageIO.write(image.toAwtImage(), "png", File(out, "$renderName.png"))
+            capture =
+                PanelSeamCapture(
+                    pageGutterDp = gutter,
+                    panelLeftDp = (row.left - parent.left).value,
+                    panelRightDp = (row.right - parent.left).value,
+                    map = image.toPixelMap(),
+                )
         }
-        return painted
+        return capture
     }
 
     @Test
     fun `B-KIT-037 1c under Glass a panel's row lines stop one gutter before its end edge, in Solid they run to it`() {
-        // The panel sits on the page gutter: its end edge is 300 - gutter dp from the start.
-        val middle: (Int) -> Float = { 150f }
-        val nearEnd: (Int) -> Float = { g -> 300f - g - g / 2f }
-        assertTrue(seamAt(Style.Glass, middle), "Glass: the line is there mid-panel")
-        assertTrue(!seamAt(Style.Glass, nearEnd), "Glass: no line in the last gutter, clear of the rim")
-        assertTrue(seamAt(Style.Solid, middle), "Solid: the line is there mid-panel")
-        assertTrue(seamAt(Style.Solid, nearEnd), "Solid: the line still runs to the edge")
+        val glass = capturePanel(Style.Glass, "before-glass-panel")
+        val solid = capturePanel(Style.Solid, "before-solid-panel")
+        val innerGutter = Space.S3.toFloat()
+        val gutterStart = glass.panelRightDp - innerGutter
+        val middle = 150f
+        val oldNearEnd = PANEL_BOX_DP - glass.pageGutterDp - glass.pageGutterDp / 2f
+        val glassSpan = glass.lineExtentDp()
+        val solidSpan = solid.lineExtentDp()
+        val glassGutterPx = glass.paintedInGutterPx(innerGutter)
+        val solidGutterPx = solid.paintedInGutterPx(innerGutter)
+        val details =
+            "panel=[${glass.panelLeftDp}..${glass.panelRightDp}] dp, " +
+                "solidPanel=[${solid.panelLeftDp}..${solid.panelRightDp}] dp, " +
+                "innerGutter=[$gutterStart..${glass.panelRightDp}] dp, " +
+                "oldNearEnd=$oldNearEnd dp (pageGutter=${glass.pageGutterDp}), " +
+                "glassLine=$glassSpan dp, solidLine=$solidSpan dp, " +
+                "glassGutterPx=${glassGutterPx.firstOrNull()}..${glassGutterPx.lastOrNull()} " +
+                "(n=${glassGutterPx.size}), " +
+                "solidGutterPx=${solidGutterPx.firstOrNull()}..${solidGutterPx.lastOrNull()} " +
+                "(n=${solidGutterPx.size}), " +
+                "glassAtOld=${glass.paintedAtDp(oldNearEnd)}, solidAtOld=${solid.paintedAtDp(oldNearEnd)}"
+        File("build/renders/glass-divider").also(File::mkdirs)
+            .resolve("before-geometry.txt")
+            .writeText("$details\n")
+        assertTrue(glass.paintedAtDp(middle), "Glass: the line is there mid-panel ($details)")
+        assertTrue(oldNearEnd >= gutterStart, "Old nearEnd misses the panel's last inner gutter ($details)")
+        assertTrue(!glass.paintedAtDp(oldNearEnd), "Glass: no line in the last gutter, clear of the rim ($details)")
+        assertTrue(solid.paintedAtDp(middle), "Solid: the line is there mid-panel ($details)")
+        assertTrue(solid.paintedAtDp(oldNearEnd), "Solid: the line still runs to the edge ($details)")
+    }
+
+    private companion object {
+        const val PANEL_DENSITY = 3f
+        const val PANEL_BOX_DP = 300f
+        const val ROW_HEIGHT_DP = 40
+        const val SEAM_Y_PX = 121
+        const val FACE_Y_PX = 180
+        const val SEAM_THRESHOLD = .01f
     }
 }
