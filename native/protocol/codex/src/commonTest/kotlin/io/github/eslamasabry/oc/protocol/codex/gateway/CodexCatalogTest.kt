@@ -65,7 +65,6 @@ class CodexCatalogTest {
         default: Any? = false,
         defaultEffort: Any? = null,
         supported: Any? = null,
-        hidden: Boolean = false,
     ): JsonObject =
         JsonObject(
             jsonOf(
@@ -73,7 +72,7 @@ class CodexCatalogTest {
                 "model" to id,
                 "displayName" to name,
                 "description" to serverWords,
-                "hidden" to hidden,
+                "hidden" to false,
                 "isDefault" to default,
                 "defaultReasoningEffort" to defaultEffort,
                 "supportedReasoningEfforts" to supported,
@@ -93,13 +92,9 @@ class CodexCatalogTest {
             listOf(
                 astraModel(astraDefault, astraEffort),
                 olderModel(olderDefault),
-                entry(
-                    "gpt-hidden-fixture",
-                    "Hidden fixture",
-                    default = true,
-                    hidden = true,
-                    defaultEffort = "low",
-                    supported = efforts("low"),
+                JsonObject(
+                    entry("gpt-hidden-fixture", "Hidden fixture", true, "low", efforts("low")) +
+                        ("hidden" to JsonPrimitive(true)),
                 ),
             ),
             listOf(
