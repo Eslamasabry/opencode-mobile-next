@@ -382,4 +382,6 @@
     <string name="claudeAgentCheckAgain">再確認</string>
     <string name="claudeAgentCheckAgainLabel">Claude Agentを再確認</string>
     <string name="claudeAgentReady">Claude Agentの準備が整いました。モデルには「お試し」の印が付いています。</string>
+    <string name="modelEffortUltra">ウルトラ</string>
+    <string name="modelEffortPersistent">持続</string>
 </resources>

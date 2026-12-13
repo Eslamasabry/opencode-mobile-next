@@ -24,6 +24,7 @@ import io.github.eslamasabry.oc.ui.kit.modal.KitModelSheet
 import io.github.eslamasabry.oc.ui.kit.row.KitRowGroup
 import io.github.eslamasabry.oc.ui.kit.row.KitSectionLabel
 import io.github.eslamasabry.oc.ui.kit.state.KitNotice
+import io.github.eslamasabry.oc.ui.words.modelEffortWords
 import io.github.eslamasabry.oc.ui.words.res.Res
 import io.github.eslamasabry.oc.ui.words.res.chatCycleNext
 import io.github.eslamasabry.oc.ui.words.res.chatCyclePrevious
@@ -35,13 +36,6 @@ import io.github.eslamasabry.oc.ui.words.res.composerPreviewModelsEmpty
 import io.github.eslamasabry.oc.ui.words.res.composerPreviewModelsFailed
 import io.github.eslamasabry.oc.ui.words.res.composerPreviewModelsLoading
 import io.github.eslamasabry.oc.ui.words.res.composerPreviewModelsRetry
-import io.github.eslamasabry.oc.ui.words.res.modelEffortExtraHigh
-import io.github.eslamasabry.oc.ui.words.res.modelEffortHigh
-import io.github.eslamasabry.oc.ui.words.res.modelEffortLow
-import io.github.eslamasabry.oc.ui.words.res.modelEffortMax
-import io.github.eslamasabry.oc.ui.words.res.modelEffortMedium
-import io.github.eslamasabry.oc.ui.words.res.modelEffortMinimal
-import io.github.eslamasabry.oc.ui.words.res.modelEffortNone
 import io.github.eslamasabry.oc.ui.words.res.modelPickerAgentBuild
 import io.github.eslamasabry.oc.ui.words.res.modelPickerAgentBuildName
 import io.github.eslamasabry.oc.ui.words.res.modelPickerModeAutoName
@@ -168,7 +162,7 @@ internal fun ModelSheet(
                             if (it.isEmpty()) {
                                 stringResource(Res.string.composerFullThinkingDefault)
                             } else {
-                                effortWords(it)
+                                modelEffortWords(it)
                             }
                         },
                     selected = levels.indexOf(models.variant),
@@ -204,20 +198,6 @@ internal fun ModelSheet(
 
 private fun kitOption(model: ComposerModel): KitModelOption =
     KitModelOption(model.providerId, model.modelId, model.label, model.providerName)
-
-/** A thinking level as people read it (Flutter `presentedEffort`): "Extra high" for `xhigh`; unknown ids as they are. */
-@Composable
-private fun effortWords(id: String): String =
-    when (id.trim().lowercase()) {
-        "none" -> stringResource(Res.string.modelEffortNone)
-        "minimal" -> stringResource(Res.string.modelEffortMinimal)
-        "low" -> stringResource(Res.string.modelEffortLow)
-        "medium" -> stringResource(Res.string.modelEffortMedium)
-        "high" -> stringResource(Res.string.modelEffortHigh)
-        "xhigh" -> stringResource(Res.string.modelEffortExtraHigh)
-        "max" -> stringResource(Res.string.modelEffortMax)
-        else -> id
-    }
 
 /** The built-in agents by name ("Build", "Plan"); any other agent by the name its server gave it (Flutter). */
 @Composable
