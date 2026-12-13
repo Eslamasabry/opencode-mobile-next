@@ -113,6 +113,7 @@ import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTokens
 import io.github.eslamasabry.oc.ui.kitchat.transcript.KitStartingConversation
 import io.github.eslamasabry.oc.ui.kitchat.transcript.KitStartingPhase
+import io.github.eslamasabry.oc.ui.words.modelEffortWords
 import io.github.eslamasabry.oc.ui.words.res.*
 import io.github.eslamasabry.oc.ui.words.res.Res
 import org.jetbrains.compose.resources.pluralStringResource
@@ -921,7 +922,7 @@ private fun NewConversationModelSheet(state: NewConversationUi, actions: NewConv
                             if (it == null) {
                                 stringResource(Res.string.composerFullThinkingDefault)
                             } else {
-                                effortWords(it)
+                                modelEffortWords(it)
                             }
                         },
                     selected = levels.indexOf(state.variant),
@@ -932,20 +933,6 @@ private fun NewConversationModelSheet(state: NewConversationUi, actions: NewConv
         },
     )
 }
-
-/** A thinking effort as people read it (the chat's model sheet, Flutter `presentedEffort`); unknown ids as they are. */
-@Composable
-private fun effortWords(id: String): String =
-    when (id.trim().lowercase()) {
-        "none" -> stringResource(Res.string.modelEffortNone)
-        "minimal" -> stringResource(Res.string.modelEffortMinimal)
-        "low" -> stringResource(Res.string.modelEffortLow)
-        "medium" -> stringResource(Res.string.modelEffortMedium)
-        "high" -> stringResource(Res.string.modelEffortHigh)
-        "xhigh" -> stringResource(Res.string.modelEffortExtraHigh)
-        "max" -> stringResource(Res.string.modelEffortMax)
-        else -> id
-    }
 
 private fun KitModelOption.matches(ref: ModelRef): Boolean =
     providerId == ref.providerId && modelId == ref.modelId

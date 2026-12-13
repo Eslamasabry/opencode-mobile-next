@@ -7934,6 +7934,8 @@ modelEffortMax	1b9f963976
 modelEffortMedium	1213b077ee
 modelEffortMinimal	35557cf89c
 modelEffortNone	7a156952a3
+modelEffortPersistent	5474324fe1
+modelEffortUltra	c27a24509f
 modelFavorites	70c64b22b5
 modelNewBadge	744f394805
 modelNextFavorite	c2e1033cd8

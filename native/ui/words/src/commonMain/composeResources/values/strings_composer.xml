@@ -125,6 +125,8 @@
     <string name="modelEffortHigh">High</string>
     <string name="modelEffortExtraHigh">Extra high</string>
     <string name="modelEffortMax">Max</string>
+    <string name="modelEffortUltra">Ultra</string>
+    <string name="modelEffortPersistent">Persistent</string>
     <string name="kitModelServerDefault">Server default</string>
     <string name="kitModelChoose">Choose a model</string>
     <string name="kitModelChange">Change model</string>
