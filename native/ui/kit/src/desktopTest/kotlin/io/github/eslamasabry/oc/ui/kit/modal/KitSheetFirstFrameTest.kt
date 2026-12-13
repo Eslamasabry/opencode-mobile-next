@@ -15,8 +15,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
@@ -215,29 +218,32 @@ class KitSheetFirstFrameTest {
         height: KitSheetHeight = KitSheetHeight.Full,
         overlayChrome: Boolean = false,
         tallContent: Boolean = false,
+        onBodyTop: (Float) -> Unit = {},
     ) {
-        KitScreen(
-            page = true,
-            overlayChrome = overlayChrome,
-            topBar = {
-                Box(Modifier.fillMaxWidth().testTag("tall-bar")) {
-                    KitTopBar(
-                        title = "New conversation",
-                        scope = {
-                            Box(Modifier.fillMaxWidth().height(36.dp)) {
-                                KitText("This phone · oc_app")
-                            }
-                        },
-                        exit = KitTopBarExit.Close,
-                        exitLabel = "Close",
-                        onExit = {},
-                    )
+        KitSheetHost(Modifier.fillMaxSize()) {
+            KitScreen(
+                page = true,
+                overlayChrome = overlayChrome,
+                topBar = {
+                    Box(Modifier.fillMaxWidth().testTag("tall-bar")) {
+                        KitTopBar(
+                            title = "New conversation",
+                            scope = {
+                                Box(Modifier.fillMaxWidth().height(36.dp)) {
+                                    KitText("This phone · oc_app")
+                                }
+                            },
+                            exit = KitTopBarExit.Close,
+                            exitLabel = "Close",
+                            onExit = {},
+                        )
+                    }
+                },
+            ) {
+                Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).testTag("page-body-top"))
+                    KitText(PAGE_BODY)
                 }
-            },
-        ) {
-            Column(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxWidth().height(1.dp).testTag("page-body-top"))
-                KitText(PAGE_BODY)
             }
             KitSheet(
                 visible = sheetOpen,
@@ -246,10 +252,29 @@ class KitSheetFirstFrameTest {
                 height = height,
                 bodyFills = height == KitSheetHeight.Full,
             ) {
+                val track = Modifier.onGloballyPositioned { onBodyTop(it.boundsInRoot().top) }
                 if (tallContent) {
-                    repeat(40) { i -> KitText("Model option $i") }
+                    repeat(40) { i -> KitText("Model option $i", if (i == 0) track else Modifier) }
                 } else {
-                    KitText("Server default")
+                    KitText("Server default", track)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun PhoneWindow(
+        spec: WindowSpec,
+        motion: MotionLevel = MotionLevel.Off,
+        content: @Composable () -> Unit,
+    ) {
+        val insets = WindowInsets(top = 24.dp, bottom = 16.dp)
+        CompositionLocalProvider(LocalDensity provides Density(spec.density)) {
+            KitTheme(KitAppearance(motion = motion), FakeKitPlatform(), "en", stillFrame = true) {
+                CompositionLocalProvider(LocalKitScreenInsets provides insets) {
+                    InWindow(spec.w, spec.h) {
+                        Box(Modifier.fillMaxSize().padding(top = spec.offsetDp.dp)) { content() }
+                    }
                 }
             }
         }
@@ -262,29 +287,31 @@ class KitSheetFirstFrameTest {
         val settled: Rect,
         val barBottomDp: Float,
         val chromeBottomDp: Float,
+        val firstDrawJumpDp: Float,
     )
 
     private fun runRestoredShot(
         spec: WindowSpec,
         renderPrefix: String? = null,
-        screen: @Composable (Boolean) -> Unit,
+        screen: @Composable (Boolean, (Float) -> Unit) -> Unit,
     ): RestoredShot {
         lateinit var shot: RestoredShot
-        val insets = WindowInsets(top = 24.dp, bottom = 16.dp)
         runDesktopComposeUiTest((spec.w * spec.density).toInt(), (spec.h * spec.density).toInt()) {
             var placed by mutableStateOf(true)
             var sheetOpen by mutableStateOf(false)
+            var watching = false
+            var liveBodyTop = Float.NaN
+            var firstDrawBodyTop = Float.NaN
             setContent {
-                CompositionLocalProvider(LocalDensity provides Density(spec.density)) {
-                    KitTheme(KitAppearance(motion = MotionLevel.Off), FakeKitPlatform(), "en", stillFrame = true) {
-                        CompositionLocalProvider(LocalKitScreenInsets provides insets) {
-                            InWindow(spec.w, spec.h) {
-                                Box(Modifier.fillMaxSize().padding(top = spec.offsetDp.dp)) {
-                                    if (placed) screen(sheetOpen)
-                                }
+                PhoneWindow(spec) {
+                    Box(
+                        Modifier.fillMaxSize().drawWithContent {
+                            if (watching && firstDrawBodyTop.isNaN() && !liveBodyTop.isNaN()) {
+                                firstDrawBodyTop = liveBodyTop
                             }
-                        }
-                    }
+                            drawContent()
+                        },
+                    ) { if (placed) screen(sheetOpen) { liveBodyTop = it } }
                 }
             }
             waitForIdle()
@@ -294,6 +321,9 @@ class KitSheetFirstFrameTest {
             waitForIdle()
             runOnIdle { placed = false }
             waitForIdle()
+            liveBodyTop = Float.NaN
+            firstDrawBodyTop = Float.NaN
+            watching = true
             mainClock.autoAdvance = false
             runOnUiThread { placed = true }
             mainClock.advanceTimeByFrame()
@@ -304,19 +334,55 @@ class KitSheetFirstFrameTest {
             mainClock.autoAdvance = true
             waitForIdle()
             val settled = sheetBounds()!!
+            val jumpDp = if (firstDrawBodyTop.isNaN()) Float.NaN else (liveBodyTop - firstDrawBodyTop) / spec.density
             if (renderPrefix != null) saveRender("$renderPrefix-settled")
             assertTrue(
                 onAllNodesWithText(PAGE_BODY).fetchSemanticsNodes().isEmpty(),
                 "page under restored sheet stays covered",
             )
-            shot = RestoredShot(first, settled, barBottomDp, chromeBottomDp)
+            shot = RestoredShot(first, settled, barBottomDp, chromeBottomDp, jumpDp)
         }
         return shot
     }
 
+    private fun checkInitialOpenFirstDraw(w: Int, h: Int, density: Float): String? {
+        var liveBodyTop = Float.NaN
+        var firstDrawBodyTop = Float.NaN
+        var settledBodyTop = Float.NaN
+        runDesktopComposeUiTest((w * density).toInt(), (h * density).toInt()) {
+            setContent {
+                PhoneWindow(WindowSpec(w, h, density)) {
+                    Box(
+                        Modifier.fillMaxSize().drawWithContent {
+                            if (firstDrawBodyTop.isNaN() && !liveBodyTop.isNaN()) {
+                                firstDrawBodyTop = liveBodyTop
+                            }
+                            drawContent()
+                        },
+                    ) { TallChromeScreen(sheetOpen = true, onBodyTop = { liveBodyTop = it }) }
+                }
+            }
+            waitForIdle()
+            settledBodyTop = liveBodyTop
+        }
+        val firstDp = firstDrawBodyTop / density
+        val settledDp = settledBodyTop / density
+        recordCoords("initial-open ${w}x$h d$density firstDrawBodyTop=$firstDp settledBodyTop=$settledDp")
+        return when {
+            firstDrawBodyTop.isNaN() || settledBodyTop.isNaN() ->
+                "initial-open ${w}x$h did not draw sheet on first frame (first=$firstDp, settled=$settledDp)"
+            abs(firstDp - settledDp) > 0.5f ->
+                "initial-open ${w}x$h jumped on first draw: firstDrawBodyTop=$firstDp dp, " +
+                    "settledBodyTop=$settledDp dp (delta=${settledDp - firstDp} dp)"
+            else -> null
+        }
+    }
+
     private fun checkRestoredPhone(w: Int, h: Int, density: Float, renderPrefix: String): String? {
         val shot =
-            runRestoredShot(WindowSpec(w, h, density), renderPrefix) { open -> TallChromeScreen(open) }
+            runRestoredShot(WindowSpec(w, h, density), renderPrefix) { open, onTop ->
+                TallChromeScreen(open, onBodyTop = onTop)
+            }
         val expectedH = SheetLayout.tallHeight(h.dp, shot.chromeBottomDp.dp).value
         val firstTopDp = shot.first.top / density
         val settledTopDp = shot.settled.top / density
@@ -327,12 +393,15 @@ class KitSheetFirstFrameTest {
                 "chromeBottom=${dpFmt(shot.chromeBottomDp * density, density)} " +
                 "firstTop=${dpFmt(shot.first.top, density)} settledTop=${dpFmt(shot.settled.top, density)} " +
                 "firstH=${dpFmt(shot.first.height, density)} settledH=${dpFmt(shot.settled.height, density)} " +
+                "firstDrawJump=${"%.2f".format(Locale.ROOT, shot.firstDrawJumpDp)} " +
                 "expectedTop=${"%.2f".format(Locale.ROOT, h - expectedH)}",
         )
         return when {
             abs(firstTopDp - settledTopDp) > 0.5f ->
                 "${w}x$h jumped: frame1 top=$firstTopDp dp (h=$firstHDp), " +
                     "settled top=$settledTopDp dp (h=$settledHDp), chromeBottom=${shot.chromeBottomDp} dp"
+            !shot.firstDrawJumpDp.isNaN() && abs(shot.firstDrawJumpDp) > 0.5f ->
+                "${w}x$h first-draw body jumped by ${shot.firstDrawJumpDp} dp"
             abs(firstHDp - expectedH) > 0.5f || firstTopDp < shot.barBottomDp + SheetLayout.BELOW_CHROME_DP - 0.5f ->
                 "${w}x$h frame1 h=$firstHDp dp / top=$firstTopDp dp must obey tallHeight=$expectedH dp " +
                     "(barBottom=${shot.barBottomDp} dp)"
@@ -344,6 +413,8 @@ class KitSheetFirstFrameTest {
     fun `B-KIT-MODAL-208 restored full sheet over tall KitScreen chrome starts below header on frame one`() {
         val problems =
             listOfNotNull(
+                checkInitialOpenFirstDraw(360, 800, 2f),
+                checkInitialOpenFirstDraw(438, 850, 2f),
                 checkRestoredPhone(360, 800, 2f, "phone-360x800"),
                 checkRestoredPhone(438, 850, 2f, "phone-438x850"),
             )
@@ -356,7 +427,7 @@ class KitSheetFirstFrameTest {
         val offsetDp = 60
         val hostHeightDp = 800 - offsetDp
         val spec = WindowSpec(360, 800, density, offsetDp)
-        val shot = runRestoredShot(spec, "offset-host") { open -> TallChromeScreen(open) }
+        val shot = runRestoredShot(spec, "offset-host") { open, onTop -> TallChromeScreen(open, onBodyTop = onTop) }
         val chromeLocalDp = shot.chromeBottomDp - offsetDp
         val expectedH = SheetLayout.tallHeight(hostHeightDp.dp, chromeLocalDp.dp).value
         val firstTopDp = shot.first.top / density
@@ -385,19 +456,10 @@ class KitSheetFirstFrameTest {
             val density = 2f
             val offsetDp = 60
             val hostHeightDp = 800 - offsetDp
-            val insets = WindowInsets(top = 24.dp, bottom = 16.dp)
             var sheetOpen by mutableStateOf(false)
             setContent {
-                CompositionLocalProvider(LocalDensity provides Density(density)) {
-                    KitTheme(KitAppearance(motion = MotionLevel.Full), FakeKitPlatform(), "en", stillFrame = true) {
-                        CompositionLocalProvider(LocalKitScreenInsets provides insets) {
-                            InWindow(360, 800) {
-                                Box(Modifier.fillMaxSize().padding(top = offsetDp.dp)) {
-                                    TallChromeScreen(sheetOpen)
-                                }
-                            }
-                        }
-                    }
+                PhoneWindow(WindowSpec(360, 800, density, offsetDp), MotionLevel.Full) {
+                    TallChromeScreen(sheetOpen)
                 }
             }
             waitForIdle()
@@ -431,8 +493,8 @@ class KitSheetFirstFrameTest {
     fun `B-KIT-MODAL-210 restored tall content sheet over tall chrome stays put on frame one`() {
         val density = 2f
         val shot =
-            runRestoredShot(WindowSpec(360, 800, density)) { open ->
-                TallChromeScreen(open, KitSheetHeight.Content, tallContent = true)
+            runRestoredShot(WindowSpec(360, 800, density)) { open, onTop ->
+                TallChromeScreen(open, KitSheetHeight.Content, tallContent = true, onBodyTop = onTop)
             }
         val expectedH = SheetLayout.tallHeight(800.dp, shot.chromeBottomDp.dp).value
         recordCoords(
@@ -451,8 +513,8 @@ class KitSheetFirstFrameTest {
     fun `B-KIT-MODAL-210 restored full sheet over overlayChrome starts below overlaid header`() {
         val density = 2f
         val shot =
-            runRestoredShot(WindowSpec(360, 800, density)) { open ->
-                TallChromeScreen(open, KitSheetHeight.Full, overlayChrome = true)
+            runRestoredShot(WindowSpec(360, 800, density)) { open, onTop ->
+                TallChromeScreen(open, KitSheetHeight.Full, overlayChrome = true, onBodyTop = onTop)
             }
         val expectedH = SheetLayout.tallHeight(800.dp, shot.barBottomDp.dp).value
         recordCoords(
@@ -470,7 +532,9 @@ class KitSheetFirstFrameTest {
     @Test
     fun `B-KIT-MODAL-210 wide restored full sheet renders as end sheet on frame one and settled`() {
         val shot =
-            runRestoredShot(WindowSpec(1000, 800, 1f), "wide-1000x800") { open -> TallChromeScreen(open) }
+            runRestoredShot(WindowSpec(1000, 800, 1f), "wide-1000x800") { open, onTop ->
+                TallChromeScreen(open, onBodyTop = onTop)
+            }
         recordCoords(
             "wide 1000x800 first=${shot.first.left},${shot.first.top},${shot.first.width}x${shot.first.height} " +
                 "settled=${shot.settled.left},${shot.settled.top},${shot.settled.width}x${shot.settled.height}",
