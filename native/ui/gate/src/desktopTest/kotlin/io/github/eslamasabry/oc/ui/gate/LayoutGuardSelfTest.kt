@@ -208,6 +208,18 @@ class LayoutGuardSelfTest {
     }
 
     @Test
+    fun `E02-S13 two links' words that cross or touch on a shared line, or share none, are never apart`() {
+        // NIGHT-04's measured runs (text px): line 1 is shared, the words stand at 0..62.4 and 213.3..283.5.
+        val shot = mapOf(0 to 197.2f..353.2f, 1 to 0f..62.4f)
+        val test = mapOf(1 to 213.3f..283.5f, 2 to 0f..195f)
+        assertTrue(runsApart(shot, test) && runsApart(test, shot), "apart on the one shared line")
+        assertTrue(!runsApart(shot, mapOf(1 to 60f..120f)), "words that cross on the shared line collide")
+        assertTrue(!runsApart(shot, mapOf(1 to 62.4f..120f)), "words that touch on the shared line collide")
+        assertTrue(!runsApart(shot, mapOf(1 to 100f..120f, 0 to 300f..400f)), "apart on one line, crossed on another")
+        assertTrue(!runsApart(shot, mapOf(2 to 0f..50f)), "no shared line: nothing proven, the boxes decide")
+    }
+
+    @Test
     fun `B-KIT-066 a gap wider than two spacing steps is page layout not a spacing step`() {
         val found = rules {
             Column(Modifier.padding(16.dp)) {

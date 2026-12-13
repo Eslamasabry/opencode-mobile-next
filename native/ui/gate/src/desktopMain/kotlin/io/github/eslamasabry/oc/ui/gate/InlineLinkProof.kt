@@ -14,6 +14,9 @@ import kotlin.math.abs
 
 private const val LINK_PX = 1.5f // NV: Compose rounds an inline link's box to whole pixels
 
+/** One link's words per laid-out line: the line's index to the left..right (the text's px) drawn on it. */
+internal typealias LineRuns = Map<Int, ClosedFloatingPointRange<Float>>
+
 /**
  * NIGHT-01: [link] is the link Compose's text lays over a run of its words: it carries Compose's
  * [SemanticsProperties.LinkTestMarker] and sits exactly over one LinkAnnotation of its [text] parent's laid-out words.
@@ -26,8 +29,56 @@ internal fun isComposeInlineLink(link: SemanticsNode, text: SemanticsNode?): Boo
 /** The words of the proven inline link [link] ([isComposeInlineLink]), what a screen reader reads; else null. */
 internal fun composeInlineLinkWords(link: SemanticsNode, text: SemanticsNode?): String? {
     val layout = text?.takeIf { SemanticsProperties.LinkTestMarker in link.config }?.let { textLayoutOf(it) }
-    val range = text?.let { t -> layout?.linkOver(Rect(originIn(t, link), link.size.toSize())) }
+    val range = if (text != null && layout != null) provenRange(link, text, layout) else null
     return range?.let { layout?.layoutInput?.text?.text?.substring(it.start, it.end)?.trim() }
+}
+
+/**
+ * NIGHT-04: [a] and [b] are two proven inline links ([isComposeInlineLink]) of the same words [text], over two
+ * different LinkAnnotations, that share at least one laid-out line and whose words are apart on every line they share.
+ * Each link's box spans every line its words touch, so two such boxes overlap by the shared lines; yet Compose clips
+ * each link's touch to its own words, so no point of one is a point of the other. Anything less proven is false.
+ */
+internal fun inlineLinksBeside(a: SemanticsNode, b: SemanticsNode, text: SemanticsNode?): Boolean {
+    val layout = text?.let { textLayoutOf(it) }
+    if (text == null || layout == null) return false
+    val first = provenRange(a, text, layout)
+    val second = provenRange(b, text, layout)
+    return first != null && second != null && (first.start != second.start || first.end != second.end) &&
+        runsApart(layout.lineRuns(first.start, first.end), layout.lineRuns(second.start, second.end))
+}
+
+/**
+ * Two links' words per line ([lineRuns]): true when they share at least one line and on each shared line a gap stands
+ * between the runs. Runs that touch or cross on any shared line are treated as a collision: false.
+ */
+internal fun runsApart(a: LineRuns, b: LineRuns): Boolean {
+    val shared = a.keys intersect b.keys
+    return shared.isNotEmpty() && shared.all { line ->
+        val x = a.getValue(line)
+        val y = b.getValue(line)
+        x.endInclusive < y.start || y.endInclusive < x.start
+    }
+}
+
+/** The LinkAnnotation of [text]'s words that the marked link [link] is drawn over, or null. */
+private fun provenRange(
+    link: SemanticsNode,
+    text: SemanticsNode,
+    layout: TextLayoutResult,
+): AnnotatedString.Range<LinkAnnotation>? =
+    layout.takeIf { SemanticsProperties.LinkTestMarker in link.config }
+        ?.linkOver(Rect(originIn(text, link), link.size.toSize()))
+
+/** Per laid-out line, the left..right (the text's px) of the words [start, end) drawn there; empty runs left out. */
+private fun TextLayoutResult.lineRuns(start: Int, end: Int): LineRuns {
+    if (end <= start) return emptyMap()
+    return (getLineForOffset(start)..getLineForOffset(end - 1)).mapNotNull { line ->
+        val from = maxOf(start, getLineStart(line))
+        val to = minOf(end, getLineEnd(line))
+        val drawn = if (to > from) getPathForRange(from, to).getBounds() else null
+        drawn?.takeIf { it.width > 0f }?.let { line to it.left..it.right }
+    }.toMap()
 }
 
 /**
