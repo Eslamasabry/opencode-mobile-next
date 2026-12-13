@@ -47,6 +47,7 @@ import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.chip.KitThinkingLevels
 import java.io.File
 import javax.imageio.ImageIO
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -319,11 +320,13 @@ class KitModelSheetDeviceTest {
                 val scene = Scene()
                 setContent { ReachSheet(scene, room) }
                 settle()
-                ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(out, "${room.name}.png"))
                 val sheet = onNodeWithTag("kit-sheet").fetchSemanticsNode().boundsInRoot
                 val header = onNodeWithTag("chat-model-header").fetchSemanticsNode().boundsInRoot
                 val viewport = listViewport()
                 val range = headerScrollRange()
+                // The picture's name carries the list it shows, so the pulled pictures alone record the measure.
+                val picture = File(out, "${room.name}-list${viewport.roundToInt()}dp.png")
+                ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", picture)
                 lines += "${room.name} window=${room.width}x${room.height}dp text=${room.fontScale} " +
                     "sheet=${sheet.width}x${sheet.height}dp header=${header.height}dp headerScroll=${range}dp " +
                     "list=${viewport}dp"
