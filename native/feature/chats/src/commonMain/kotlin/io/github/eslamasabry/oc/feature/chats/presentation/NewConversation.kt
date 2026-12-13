@@ -794,11 +794,19 @@ public data class NewConversationUi(
         get() = if (phoneAgent != null) phoneModels else setup?.models.orEmpty()
 
     /**
-     * Whether the Model row is a control: a person can name at least two models, or the phone agent's list is
-     * still being read. With one model or none there is nothing to choose, so the row only states the model.
+     * Whether the Model row is a control: a person can name at least two models, the one model offers thinking
+     * efforts to choose between, or the phone agent's list is still being read. With one model that offers no effort,
+     * or none, there is nothing to choose, so the row only states the model.
      */
     val modelChoosable: Boolean
-        get() = (phoneAgent != null && phoneModelsBusy) || filterNewConversationModels(shownModels, "").size >= 2
+        get() {
+            if (phoneAgent != null && phoneModelsBusy) return true
+            val named = filterNewConversationModels(shownModels, "")
+            return named.size >= 2 ||
+                named.singleOrNull()?.let {
+                    it.variants.isNotEmpty() && io.github.eslamasabry.oc.core.model.ModelEffort.offersChoice(it.name)
+                } == true
+        }
 
     /** The efforts the shown model offers (none when it offers none, or no model is named). */
     val shownVariants: List<String>
@@ -1598,12 +1606,15 @@ public class NewConversationViewModel(
         val shown = mutable.value
         val phone = shown.phoneAgent
         val profile = shown.profile
+        // Tapping the model already shown keeps its effort while the model still offers it; another model starts
+        // from its own default.
+        val variant = shown.variant?.takeIf { model != null && model == shown.shownModel && it in shown.shownVariants }
         if (phone != null && profile != null) {
-            mutable.update { it.copy(phoneModel = model, variant = null, sheet = null) }
+            mutable.update { it.copy(phoneModel = model, variant = variant, sheet = null) }
             viewModelScope.launch { host.savePhoneAgentModel(profile, phone, model) }
             return
         }
-        mutable.update { it.copy(model = model, variant = null, sheet = null) }
+        mutable.update { it.copy(model = model, variant = variant, sheet = null) }
         saveChoices()
     }
 
@@ -1738,6 +1749,8 @@ public class NewConversationViewModel(
                                 phoneModels = answer.value.models,
                                 phoneModel = answer.value.model,
                                 phoneModelsBusy = false,
+                                // A read that names another model never hands it the chosen effort.
+                                variant = it.variant.takeIf { _ -> answer.value.model == it.phoneModel },
                             )
                         is Outcome.Failed -> it.copy(phoneModelsBusy = false)
                     }
