@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import io.github.eslamasabry.oc.ui.kit.foundation.kitPaneInset
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.VectorConverter
@@ -819,6 +820,13 @@ private class ShownPanel {
     var entry: SheetEntry? = null
     var half: Boolean = false
     var height: Int = 0
+
+    /** True when [next], a separate Full sheet, takes the place of this shown and settled Half panel. */
+    fun replacedBy(next: SheetEntry, shown: MutableTransitionState<Boolean>): Boolean {
+        val other = entry.let { it != null && it !== next }
+        val toFull = next.height == KitSheetHeight.Full && !next.grows
+        return other && half && height > 0 && toFull && shown.isIdle && shown.currentState
+    }
 }
 
 /** A Full sheet's height on its way up from the panel it replaced; not [travelling] once it rests (or never moved). */
@@ -826,7 +834,19 @@ private class ShownPanel {
 private class PanelEase(from: Dp?) {
     val height: Animatable<Dp, AnimationVector1D> = Animatable(from ?: 0.dp, Dp.VectorConverter)
     var travelling: Boolean by mutableStateOf(from != null)
-    var started: Boolean = false
+    private var started: Boolean = false
+
+    /** Travels once to [full]; a second call (the window changed mid-way) ends the travel, so the panel snaps. */
+    suspend fun travel(full: Dp, spec: AnimationSpec<Dp>) {
+        if (!travelling) return
+        if (started) {
+            travelling = false
+            return
+        }
+        started = true
+        height.animateTo(full, spec)
+        travelling = false
+    }
 }
 
 /**
@@ -842,20 +862,10 @@ private fun panelEase(state: KitSheetHostState, entry: SheetEntry, last: ShownPa
     val density = LocalDensity.current
     val ease =
         remember(entry) {
-            val replacesHalf =
-                last.entry.let { it != null && it !== entry } && last.half && last.height > 0 &&
-                    entry.height == KitSheetHeight.Full && !entry.grows &&
-                    state.shown.isIdle && state.shown.currentState
-            PanelEase(if (travels && replacesHalf) with(density) { last.height.toDp() } else null)
+            val eases = travels && last.replacedBy(entry, state.shown)
+            PanelEase(if (eases) with(density) { last.height.toDp() } else null)
         }
-    LaunchedEffect(ease, full) {
-        if (ease.travelling && ease.started) ease.travelling = false
-        else if (ease.travelling) {
-            ease.started = true
-            ease.height.animateTo(full, specs.spatial())
-            ease.travelling = false
-        }
-    }
+    LaunchedEffect(ease, full) { ease.travel(full, specs.spatial()) }
     SideEffect {
         last.entry = entry
         last.half = entry.height == KitSheetHeight.Half
