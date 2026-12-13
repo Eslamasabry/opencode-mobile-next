@@ -383,4 +383,6 @@
     <string name="claudeAgentReady">Claude Agent đã sẵn sàng. Các mô hình của nó được đánh dấu Dùng thử.</string>
     <string name="modelPickerModeDefaultName">Mặc định</string>
     <string name="modelPickerModeAutoName">Tự động</string>
+    <string name="modelEffortUltra">Siêu cao</string>
+    <string name="modelEffortPersistent">Bền bỉ</string>
 </resources>

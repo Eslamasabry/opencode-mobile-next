@@ -405,4 +405,6 @@
     <string name="claudeAgentReady">Claude Agent è pronto. I suoi modelli sono contrassegnati come Prova.</string>
     <string name="modelPickerModeDefaultName">Predefinito</string>
     <string name="modelPickerModeAutoName">Auto</string>
+    <string name="modelEffortUltra">Ultra alto</string>
+    <string name="modelEffortPersistent">Persistente</string>
 </resources>

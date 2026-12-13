@@ -406,4 +406,6 @@
     <string name="claudeAgentReady">O Claude Agent está pronto. Os modelos dele estão marcados como Teste.</string>
     <string name="modelPickerModeDefaultName">Padrão</string>
     <string name="modelPickerModeAutoName">Automático</string>
+    <string name="modelEffortUltra">Ultra-alto</string>
+    <string name="modelEffortPersistent">Persistente</string>
 </resources>

@@ -417,4 +417,6 @@
     <string name="claudeAgentReady">Агент Claude готов. Его модели помечены меткой «Пробная».</string>
     <string name="modelPickerModeDefaultName">По умолчанию</string>
     <string name="modelPickerModeAutoName">Авто</string>
+    <string name="modelEffortUltra">Ультра</string>
+    <string name="modelEffortPersistent">Упорный</string>
 </resources>

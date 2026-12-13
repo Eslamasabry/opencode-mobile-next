@@ -383,4 +383,6 @@
     <string name="claudeAgentReady">Claude Agent siap. Modelnya ditandai Uji coba.</string>
     <string name="modelPickerModeDefaultName">Bawaan</string>
     <string name="modelPickerModeAutoName">Otomatis</string>
+    <string name="modelEffortUltra">Ultra tinggi</string>
+    <string name="modelEffortPersistent">Persisten</string>
 </resources>

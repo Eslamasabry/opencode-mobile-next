@@ -439,4 +439,6 @@
     <string name="claudeAgentReady">Claude Agent جاهز. نماذجه موسومة بكلمة تجربة.</string>
     <string name="modelPickerModeDefaultName">الافتراضي</string>
     <string name="modelPickerModeAutoName">تلقائي</string>
+    <string name="modelEffortUltra">فائق</string>
+    <string name="modelEffortPersistent">متواصل</string>
 </resources>
