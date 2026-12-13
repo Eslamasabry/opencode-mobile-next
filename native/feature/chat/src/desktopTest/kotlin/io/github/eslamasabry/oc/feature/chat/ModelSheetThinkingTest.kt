@@ -241,7 +241,7 @@ class ModelSheetThinkingTest {
                 onNodeWithContentDescription("  CustomTier ").performClick()
                 waitForIdle()
                 assertEquals(
-                    listOf(
+                    listOf<Pair<ComposerModel?, String>>(
                         codexThinker to "ultra",
                         codexThinker to "persistent",
                         codexThinker to "  CustomTier ",
