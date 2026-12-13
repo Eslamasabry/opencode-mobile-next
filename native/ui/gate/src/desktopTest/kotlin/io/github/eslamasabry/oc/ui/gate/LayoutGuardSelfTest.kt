@@ -18,8 +18,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.eslamasabry.oc.ui.gate.FlutterGoldenGate.Frame
 import io.github.eslamasabry.oc.ui.gate.LayoutGuard.Window
 import io.github.eslamasabry.oc.ui.kit.KitButton
@@ -151,6 +159,52 @@ class LayoutGuardSelfTest {
             }
         }
         assertTrue("overlap" in stacked, stacked.toString())
+    }
+
+    /**
+     * Words with two Compose inline links, as one paragraph: a `\n` in a link breaks its line where a long path wraps.
+     * Whole-dp lines (24 dp), so each link's box (all its lines) is exact.
+     */
+    @Composable
+    private fun twoLinks(first: String, between: String, second: String) {
+        val words = buildAnnotatedString {
+            withLink(LinkAnnotation.Clickable("first") {}) { append(first) }
+            append(between)
+            withLink(LinkAnnotation.Clickable("second") {}) { append(second) }
+            append(" now.")
+        }
+        BasicText(words, style = TextStyle(fontSize = 16.sp, lineHeight = 24.sp))
+    }
+
+    /** NIGHT-04's geometry: the first link runs over lines 0-2, the second starts beside its end on line 2. */
+    @Composable
+    private fun linksSharingALine() = twoLinks("Open the first\nits middle\nits end", " or ", "the next\nfile")
+
+    @Composable
+    private fun fakeLink(name: String, modifier: Modifier = Modifier) = Box(
+        modifier.semantics {
+            contentDescription = name
+            this[SemanticsProperties.LinkTestMarker] = Unit
+        }.clickable {}.size(200.dp, 48.dp),
+    )
+
+    @Test
+    fun `E02-S13 two links of one paragraph apart on their shared line are no overlap and real overlaps still are`() {
+        val shared = rules { Column(Modifier.padding(16.dp)) { linksSharingALine() } }
+        assertTrue("overlap" !in shared && "tight" !in shared, "links beside each other on a shared line: $shared")
+        val button = findings {
+            Column(Modifier.padding(16.dp)) {
+                linksSharingALine()
+                Box(tap(Modifier.offset(y = (-12).dp).semantics { contentDescription = "Button" }.size(200.dp, 48.dp)))
+            }
+        }
+        assertTrue(button.any { it.rule == "overlap" && it.subject == "Button" }, "a button over the words: $button")
+        val fakes = findings {
+            Column(Modifier.padding(16.dp)) { fakeLink("Fake one"); fakeLink("Fake two", Modifier.offset(y = (-8).dp)) }
+        }
+        assertTrue(fakes.any { it.rule == "overlap" && it.subject == "Fake two" }, "marker-only lookalikes: $fakes")
+        val noSharedLine = rules { Column(Modifier.padding(16.dp)) { twoLinks("alpha beta", "\n", "gamma delta") } }
+        assertTrue("tight" in noSharedLine || "overlap" in noSharedLine, "links on lines of their own: $noSharedLine")
     }
 
     @Test
