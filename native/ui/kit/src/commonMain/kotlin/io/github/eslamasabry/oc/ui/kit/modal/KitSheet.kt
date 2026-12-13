@@ -57,8 +57,9 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -248,22 +249,83 @@ public class KitSheetHostState internal constructor() {
     }
 
     /**
-     * Where the page's top chrome ends (root px; NaN: no page has said), so a tall sheet rests below the bar's words and
-     * never through them (audit 2, 2026-11-14). The page that said it last holds it until it leaves.
+     * Where the page's top chrome ends in this host's own coordinates (host-local px; NaN: no page has said), so a
+     * tall sheet rests below the bar's words and never through them (audit 2, 2026-11-14). The page that said it last
+     * holds it until it leaves.
      */
     internal var chromeBottom: Float by mutableFloatStateOf(Float.NaN)
         private set
 
     private var chromeOwner: Any? = null
 
-    internal fun holdChrome(owner: Any, bottom: Float) {
-        chromeOwner = owner
-        if (chromeBottom != bottom) chromeBottom = bottom
+    /** This host's own placed coordinates, kept on the host itself so it is ready before any sheet opens. */
+    private var hostCoords: LayoutCoordinates? = null
+
+    /** Last placed coordinates and bottom offset of [chromeOwner]'s chrome node. */
+    private var chromeCoords: LayoutCoordinates? = null
+    private var chromeExtraY: Float = 0f
+
+    /** Last measured chrome height from [chromeOwner]'s own top, and its top offset inside this host (px). */
+    private var measuredChromeHeight: Float = Float.NaN
+    private var ownerOffsetInHost: Float = 0f
+
+    /** Host-local chrome bottom recorded during the current measure pass (read by [SheetLayer] in the same pass). */
+    private var measuredChromeLocal: Float = Float.NaN
+
+    internal fun updateHostCoords(coords: LayoutCoordinates) {
+        hostCoords = coords
+        applyPositionedChrome()
+    }
+
+    internal fun clearHostCoords() {
+        hostCoords = null
+    }
+
+    internal fun holdChromeMeasured(owner: Any, chromeHeight: Float) {
+        if (chromeOwner !== owner) {
+            chromeOwner = owner
+            chromeCoords = null
+            chromeExtraY = 0f
+            ownerOffsetInHost = 0f
+        }
+        measuredChromeHeight = chromeHeight
+        measuredChromeLocal = ownerOffsetInHost + chromeHeight
+    }
+
+    internal fun holdChrome(owner: Any, coords: LayoutCoordinates, extraY: Float) {
+        if (chromeOwner !== owner) {
+            chromeOwner = owner
+            measuredChromeHeight = Float.NaN
+            ownerOffsetInHost = 0f
+        }
+        chromeCoords = coords
+        chromeExtraY = extraY
+        applyPositionedChrome()
+    }
+
+    internal fun effectiveChromeBottom(): Float {
+        val positioned = chromeBottom
+        return if (!measuredChromeLocal.isNaN()) measuredChromeLocal else positioned
+    }
+
+    private fun applyPositionedChrome() {
+        val host = hostCoords
+        val chrome = chromeCoords
+        if (host == null || !host.isAttached || chrome == null || !chrome.isAttached) return
+        val local = host.localPositionOf(chrome, Offset(0f, chromeExtraY)).y
+        if (!measuredChromeHeight.isNaN()) ownerOffsetInHost = local - measuredChromeHeight
+        measuredChromeLocal = local
+        if (chromeBottom != local) chromeBottom = local
     }
 
     internal fun releaseChrome(owner: Any) {
         if (chromeOwner !== owner) return
         chromeOwner = null
+        chromeCoords = null
+        chromeExtraY = 0f
+        measuredChromeHeight = Float.NaN
+        ownerOffsetInHost = 0f
+        measuredChromeLocal = Float.NaN
         chromeBottom = Float.NaN
     }
 
@@ -352,6 +414,7 @@ private fun PageKeyboard(held: PageFocus) {
 public fun KitSheetHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val state = remember { KitSheetHostState() }
     SideEffect { state.composedOnce = true }
+    DisposableEffect(state) { onDispose { state.clearHostCoords() } }
     // Any sheet or dialog of this host dims the page: the kit says so to whatever floats above it.
     KitReportsModal(state.isShowing || state.isDialogShowing)
     // Liquid glass: the page as the sheets and menus over it see it, recorded only while one of them is liquid.
@@ -362,7 +425,7 @@ public fun KitSheetHost(modifier: Modifier = Modifier, content: @Composable () -
     val menus = remember { KitMenuLayerState() }
     // The page's live picture, for the sheets' and menus' liquid faces (they follow its every frame).
     val livePicture = remember { io.github.eslamasabry.oc.ui.kit.foundation.KitLivePicture() }
-    Box(modifier) {
+    Box(modifier.onGloballyPositioned { state.updateHostCoords(it) }) {
         CompositionLocalProvider(
             LocalKitSheetHost provides state,
             LocalKitLiquidPage provides page,
@@ -579,8 +642,7 @@ private fun SheetLayer(state: KitSheetHostState) {
                 .then(if (state.shown.targetState) Modifier.pointerInput(entry) { detectTapGestures { entry.requestDismiss() } } else Modifier)
         )
     }
-    val hostTop = remember { floatArrayOf(0f) }
-    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { hostTop[0] = it.positionInRoot().y }) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         // A growing sheet keeps one place for both of its heights.
         val placement =
             SheetLayout.placement(
@@ -590,8 +652,12 @@ private fun SheetLayer(state: KitSheetHostState) {
         // Audit 2 (2026-11-14: the tall model sheet's top edge sliced the bar's subtitle): a sheet's resting top lies
         // clearly below the page's top chrome, never through a line of its words (SheetLayout.tallHeight).
         val density = LocalDensity.current
-        val chromeDp = with(density) { (state.chromeBottom - hostTop[0]).toDp() }
-        val maxSheet = SheetLayout.tallHeight(maxHeight, if (state.chromeBottom.isNaN()) null else chromeDp)
+        val chromeLocal = state.effectiveChromeBottom()
+        val maxSheet =
+            SheetLayout.tallHeight(
+                maxHeight,
+                if (chromeLocal.isNaN()) null else with(density) { chromeLocal.toDp() },
+            )
         val centredMax = maxHeight * SheetLayout.CONTENT_MAX_SHARE
         val half = maxHeight * 0.5f
         val growth = sheetGrowth(entry, half, maxSheet)
