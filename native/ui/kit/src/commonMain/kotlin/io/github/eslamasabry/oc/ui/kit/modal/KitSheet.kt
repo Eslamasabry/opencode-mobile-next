@@ -256,77 +256,29 @@ public class KitSheetHostState internal constructor() {
     internal var chromeBottom: Float by mutableFloatStateOf(Float.NaN)
         private set
 
-    private var chromeOwner: Any? = null
+    private val chrome = HostChromeTracker { local -> if (chromeBottom != local) chromeBottom = local }
 
-    /** This host's own placed coordinates, kept on the host itself so it is ready before any sheet opens. */
-    private var hostCoords: LayoutCoordinates? = null
+    internal val effectiveChromeBottom: Float
+        get() {
+            val positioned = chromeBottom
+            val measured = chrome.measuredLocal
+            return if (!measured.isNaN()) measured else positioned
+        }
 
-    /** Last placed coordinates and bottom offset of [chromeOwner]'s chrome node. */
-    private var chromeCoords: LayoutCoordinates? = null
-    private var chromeExtraY: Float = 0f
-
-    /** Last measured chrome height from [chromeOwner]'s own top, and its top offset inside this host (px). */
-    private var measuredChromeHeight: Float = Float.NaN
-    private var ownerOffsetInHost: Float = 0f
-
-    /** Host-local chrome bottom recorded during the current measure pass (read by [SheetLayer] in the same pass). */
-    private var measuredChromeLocal: Float = Float.NaN
-
-    internal fun updateHostCoords(coords: LayoutCoordinates) {
-        hostCoords = coords
-        applyPositionedChrome()
-    }
-
-    internal fun clearHostCoords() {
-        hostCoords = null
+    internal fun setHostCoords(coords: LayoutCoordinates?) {
+        chrome.setHostCoords(coords)
     }
 
     internal fun holdChromeMeasured(owner: Any, chromeHeight: Float) {
-        if (chromeOwner !== owner) {
-            chromeOwner = owner
-            chromeCoords = null
-            chromeExtraY = 0f
-            ownerOffsetInHost = 0f
-        }
-        measuredChromeHeight = chromeHeight
-        measuredChromeLocal = ownerOffsetInHost + chromeHeight
+        chrome.holdMeasured(owner, chromeHeight)
     }
 
     internal fun holdChrome(owner: Any, coords: LayoutCoordinates, extraY: Float) {
-        if (chromeOwner !== owner) {
-            chromeOwner = owner
-            measuredChromeHeight = Float.NaN
-            ownerOffsetInHost = 0f
-        }
-        chromeCoords = coords
-        chromeExtraY = extraY
-        applyPositionedChrome()
-    }
-
-    internal fun effectiveChromeBottom(): Float {
-        val positioned = chromeBottom
-        return if (!measuredChromeLocal.isNaN()) measuredChromeLocal else positioned
-    }
-
-    private fun applyPositionedChrome() {
-        val host = hostCoords
-        val chrome = chromeCoords
-        if (host == null || !host.isAttached || chrome == null || !chrome.isAttached) return
-        val local = host.localPositionOf(chrome, Offset(0f, chromeExtraY)).y
-        if (!measuredChromeHeight.isNaN()) ownerOffsetInHost = local - measuredChromeHeight
-        measuredChromeLocal = local
-        if (chromeBottom != local) chromeBottom = local
+        chrome.holdPositioned(owner, coords, extraY)
     }
 
     internal fun releaseChrome(owner: Any) {
-        if (chromeOwner !== owner) return
-        chromeOwner = null
-        chromeCoords = null
-        chromeExtraY = 0f
-        measuredChromeHeight = Float.NaN
-        ownerOffsetInHost = 0f
-        measuredChromeLocal = Float.NaN
-        chromeBottom = Float.NaN
+        chrome.release(owner)
     }
 
     internal fun releaseDialog(d: DialogEntry) {
@@ -340,6 +292,65 @@ public class KitSheetHostState internal constructor() {
     /** True while a dialog is up or animating. */
     public val isDialogShowing: Boolean
         get() = dialogShown.currentState || dialogShown.targetState
+}
+
+/** Tracks the owning page's top-chrome bottom in the sheet host's local coordinates across measure and placement. */
+private class HostChromeTracker(private val onLocalBottom: (Float) -> Unit) {
+    private var owner: Any? = null
+    private var hostCoords: LayoutCoordinates? = null
+    private var chromeCoords: LayoutCoordinates? = null
+    private var chromeExtraY: Float = 0f
+    private var measuredHeight: Float = Float.NaN
+    private var ownerOffsetInHost: Float = 0f
+    var measuredLocal: Float = Float.NaN
+        private set
+
+    fun setHostCoords(coords: LayoutCoordinates?) {
+        hostCoords = coords
+        reconcile()
+    }
+
+    fun holdMeasured(chromeOwner: Any, chromeHeight: Float) {
+        if (owner !== chromeOwner) {
+            owner = chromeOwner
+            chromeCoords = null
+            chromeExtraY = 0f
+            ownerOffsetInHost = 0f
+        }
+        measuredHeight = chromeHeight
+        measuredLocal = ownerOffsetInHost + chromeHeight
+    }
+
+    fun holdPositioned(chromeOwner: Any, coords: LayoutCoordinates, extraY: Float) {
+        if (owner !== chromeOwner) {
+            owner = chromeOwner
+            measuredHeight = Float.NaN
+            ownerOffsetInHost = 0f
+        }
+        chromeCoords = coords
+        chromeExtraY = extraY
+        reconcile()
+    }
+
+    fun release(chromeOwner: Any) {
+        if (owner !== chromeOwner) return
+        owner = null
+        chromeCoords = null
+        chromeExtraY = 0f
+        measuredHeight = Float.NaN
+        ownerOffsetInHost = 0f
+        measuredLocal = Float.NaN
+        onLocalBottom(Float.NaN)
+    }
+
+    private fun reconcile() {
+        val host = hostCoords?.takeIf { it.isAttached } ?: return
+        val chrome = chromeCoords?.takeIf { it.isAttached } ?: return
+        val local = host.localPositionOf(chrome, Offset(0f, chromeExtraY)).y
+        if (!measuredHeight.isNaN()) ownerOffsetInHost = local - measuredHeight
+        measuredLocal = local
+        onLocalBottom(local)
+    }
 }
 
 internal class SheetEntry {
@@ -414,7 +425,7 @@ private fun PageKeyboard(held: PageFocus) {
 public fun KitSheetHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val state = remember { KitSheetHostState() }
     SideEffect { state.composedOnce = true }
-    DisposableEffect(state) { onDispose { state.clearHostCoords() } }
+    DisposableEffect(state) { onDispose { state.setHostCoords(null) } }
     // Any sheet or dialog of this host dims the page: the kit says so to whatever floats above it.
     KitReportsModal(state.isShowing || state.isDialogShowing)
     // Liquid glass: the page as the sheets and menus over it see it, recorded only while one of them is liquid.
@@ -425,7 +436,7 @@ public fun KitSheetHost(modifier: Modifier = Modifier, content: @Composable () -
     val menus = remember { KitMenuLayerState() }
     // The page's live picture, for the sheets' and menus' liquid faces (they follow its every frame).
     val livePicture = remember { io.github.eslamasabry.oc.ui.kit.foundation.KitLivePicture() }
-    Box(modifier.onGloballyPositioned { state.updateHostCoords(it) }) {
+    Box(modifier.onGloballyPositioned { state.setHostCoords(it) }) {
         CompositionLocalProvider(
             LocalKitSheetHost provides state,
             LocalKitLiquidPage provides page,
@@ -652,7 +663,7 @@ private fun SheetLayer(state: KitSheetHostState) {
         // Audit 2 (2026-11-14: the tall model sheet's top edge sliced the bar's subtitle): a sheet's resting top lies
         // clearly below the page's top chrome, never through a line of its words (SheetLayout.tallHeight).
         val density = LocalDensity.current
-        val chromeLocal = state.effectiveChromeBottom()
+        val chromeLocal = state.effectiveChromeBottom
         val maxSheet =
             SheetLayout.tallHeight(
                 maxHeight,
