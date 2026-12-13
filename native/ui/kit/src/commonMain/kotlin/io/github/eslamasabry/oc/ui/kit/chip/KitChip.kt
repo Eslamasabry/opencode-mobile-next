@@ -4,6 +4,7 @@ import io.github.eslamasabry.oc.ui.kit.effects.kitLiquidPressLight
 import io.github.eslamasabry.oc.ui.kit.effects.kitLiquidSwell
 import io.github.eslamasabry.oc.ui.kit.effects.rememberKitLiquidPress
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -85,6 +86,12 @@ internal val LocalKitChipFullWidth = staticCompositionLocalOf { false }
 
 /** Inner slot width available to a full-width action chip ([Dp.Unspecified] elsewhere). */
 internal val LocalKitChipSlotWidth = staticCompositionLocalOf { Dp.Unspecified }
+
+/**
+ * True inside [KitThinkingLevels]: every choosable worded chip keeps room for the check on both sides of its words, and
+ * the chosen one draws its check in the room at its start, so a new choice moves no words and no touch area (ASTRA-03).
+ */
+internal val LocalKitChipSteadyCheck = staticCompositionLocalOf { false }
 
 /** Flutter's worded pill, with independent body/remove targets and a decorative custom glyph slot. */
 @Composable
@@ -182,6 +189,8 @@ public fun KitChip(
     val minHeight = tokens.chipHeight.dp + if (track && !adaptiveModel) Space.S1.dp else 0.dp
     val focusWidth = (2f / LocalDensity.current.density).dp // F: lib/ui/kit/kit_chip.dart:801
     val fullWidth = LocalKitChipFullWidth.current
+    val steadyCheck = LocalKitChipSteadyCheck.current && selected != null && glyph == null && icon == null &&
+        !adaptiveModel && !fullWidth
     val target =
         modifier
             .kitMaxWidth(if (adaptiveModel) CapRole.Conversation else CapRole.Chip)
@@ -235,7 +244,9 @@ public fun KitChip(
     // Liquid glass answers the finger: the drop swells a little and its edge catches light (KitLiquidTouch.kt).
     val liquidPress = rememberKitLiquidPress(bodySource.face, on = liquid != null && onClick != null)
     val chipContent: @Composable BoxScope.(narrow: Boolean, modelPairFits: Boolean) -> Unit = { narrow, modelPairFits ->
-        val pillH = ChipLayoutRules.horizontalPadding(adaptiveModel, narrow, track, fullWidth)
+        val pillH = ChipLayoutRules.horizontalPadding(adaptiveModel, narrow, track, fullWidth).let {
+            if (steadyCheck) ChipLayoutRules.steadyPadding(it) else it
+        }
         val pillV = if (fullWidth) Space.S1.dp else 0.dp
         val wrapsLabel = ChipLayoutRules.wraps(wraps, kind, adaptiveModel)
         val labelMaxLines = ChipLayoutRules.maxLines(wraps, kind, adaptiveModel, density.fontScale)
@@ -254,7 +265,7 @@ public fun KitChip(
             icon != null &&
                 (iconWidthPx == null ||
                     ChipLayoutRules.fitsWholeWords(measurer, text, style, labelMaxLines, iconWidthPx))
-        val hasStart = selected == true || glyph != null || showIcon
+        val hasStart = !steadyCheck && (selected == true || glyph != null || showIcon)
         val labelStyle = if (fullWidth && !hasStart) style.copy(textAlign = TextAlign.Center) else style
         Row(
             Modifier.onSizeChanged { faceSize = it }
@@ -316,6 +327,7 @@ public fun KitChip(
                     Modifier.padding(start = if (narrow) 0.dp else Space.S1.dp).testTag("kit-chip-chevron").then(if (expanded == true) Modifier.rotate(180f) else Modifier)) // NV: Flutter kit_chip.dart:384 half-turn converted to Compose degrees
             }
         }
+        if (steadyCheck) SteadyCheck(selected == true, c.accent)
         Box(Modifier.matchParentSize().drawWithContent {
             // The hit zones remain 48 dp; their native ripple paints only on the shared visible pill.
             val face = Size(faceSize.width.toFloat(), faceSize.height.toFloat())
@@ -366,12 +378,36 @@ public fun KitChip(
 @Composable
 public fun KitChipWrap(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val tokens = LocalKitTokens.current
-    FlowRow(modifier.kitMaxWidth(CapRole.Reading), horizontalArrangement = Arrangement.spacedBy(Space.S2.dp), verticalArrangement = Arrangement.spacedBy((tokens.minTarget - tokens.chipHeight).dp)) { content() }
+    // The thinking levels' 48 dp targets already hold 16 dp around each 32 dp face: their rows touch, no gap added.
+    val rowGap = if (LocalKitChipSteadyCheck.current) 0.dp else (tokens.minTarget - tokens.chipHeight).dp
+    FlowRow(
+        modifier.kitMaxWidth(CapRole.Reading),
+        horizontalArrangement = Arrangement.spacedBy(Space.S2.dp),
+        verticalArrangement = Arrangement.spacedBy(rowGap),
+    ) { content() }
 }
 
 @Composable
 public fun KitStepChip(label: String, checked: Boolean, selected: Boolean, onClick: () -> Unit) {
     KitChip(label = label, kind = KitChipKind.Action, icon = if (checked) KitIcons.check else null, selected = selected, onClick = onClick)
+}
+
+/** The check of a steady chip ([LocalKitChipSteadyCheck]): drawn in the room at the chip's start, taking none. */
+@Composable
+private fun BoxScope.SteadyCheck(visible: Boolean, ink: Color) {
+    val side = ChipLayoutRules.steadyTick
+    val specs = KitMotion.specs
+    AnimatedVisibility(
+        visible = visible,
+        modifier = Modifier.align(Alignment.CenterStart).padding(start = ChipLayoutRules.steadyInset),
+        enter = fadeIn(specs.quick()),
+        exit = fadeOut(specs.quick()),
+        label = "kit-chip-steady-check",
+    ) {
+        Box(Modifier.size(side).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+            KitGlyph(KitIcons.check, ink, side, Modifier.testTag("kit-chip-check"))
+        }
+    }
 }
 
 /** Each zone sends all interactions to its pill, and only native press ink to the hit-zone indication. */
@@ -391,6 +427,17 @@ private class ChipZoneInteractions(private val nativeInk: Boolean) : MutableInte
 
 private object ChipLayoutRules {
     const val WRAP_MAX_LINES = 2
+
+    /**
+     * A steady chip's tick: one size at every text size (lead, ASTRA-03 addendum), clear of the pill's curved end by
+     * [steadyInset] and of its words by [steadyGap].
+     */
+    val steadyTick: Dp = Space.S4.dp
+    val steadyInset: Dp = Space.S2.dp
+    val steadyGap: Dp = Space.S1.dp
+
+    /** A steady chip's padding each side: room for its tick at the start, mirrored at the end so the words centre. */
+    fun steadyPadding(padding: Dp): Dp = maxOf(padding, steadyInset + steadyTick + steadyGap)
 
     fun horizontalPadding(adaptiveModel: Boolean, narrow: Boolean, track: Boolean, fullWidth: Boolean): Dp =
         when {

@@ -24,6 +24,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,7 +35,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -45,6 +48,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.ui.design.generated.FlutterKitTokens
@@ -420,31 +424,9 @@ private fun ColumnScope.ModelSheetBody(
         }
         return
     }
-    // The caller's framing choice stands first, directly under the title and above the search field; the list scrolls
-    // under it. It takes no room when it has nothing to say (a model without levels).
-    KitStackScope {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = rail, end = rail)
-                .stepUnder(Space.S2.dp)
-                .testTag("chat-model-header"),
-            verticalArrangement = gap,
-        ) { header() }
-    }
     // The search is read from the field itself, in the same frame as the key: a local list needs no wait.
     val search = remember(resetKey) { TextFieldState() }
     val query = search.text.toString()
-    // The search field stands directly under the title; the caller's notices lead each list instead (they scroll
-    // with it), so the sheet's head is always the same three things: title, search, tabs.
-    if (options.size >= KIT_MODEL_SEARCH_FROM)
-        KitSearchField(
-            label = stringResource(Res.string.chatModelsSearch),
-            onSearch = {},
-            state = search,
-            // P-008: a step (8 dp) between the field and what follows it.
-            modifier = Modifier.fillMaxWidth().padding(start = rail, end = rail, bottom = Space.S2.dp).testTag("chat-model-search"),
-        )
     val canFavorite = onToggleFavorite != null
     val pages = remember(options, favorites, recent, current, canFavorite) { KitModelPages.pages(options, favorites, recent, current, canFavorite) }
     val twins = remember(options) { KitModelPages.twins(options) }
@@ -458,6 +440,40 @@ private fun ColumnScope.ModelSheetBody(
     val tabs = if (tabbed) rememberKitTabsState(index, pages.size) { pageKey = pages.getOrNull(it)?.key } else null
     val picksLabel = stringResource(Res.string.chat_model_favorites)
     val labels = pages.map { if (it.providerId == null) picksLabel else kitProviderName(it.providerId, it.providerName) }
+    // The caller's framing choice stands first, directly under the title, and the search field under it; the caller's
+    // notices lead each list instead (they scroll with it). The framing choice takes no room when it has nothing to say
+    // (a model without levels), and on a short sheet it gives way so a model row stays in reach (ModelSheetHead).
+    val room = remember { HeadRoom() }
+    ModelSheetHead(
+        room = room,
+        tabbed = tabbed,
+        header = { scroll ->
+            KitStackScope {
+                Column(
+                    Modifier
+                        .testTag("chat-model-header")
+                        .then(scroll)
+                        .fillMaxWidth()
+                        .padding(start = rail, end = rail)
+                        .stepUnder(Space.S2.dp),
+                    verticalArrangement = gap,
+                ) { header() }
+            }
+        },
+        search = {
+            if (options.size >= KIT_MODEL_SEARCH_FROM)
+                KitSearchField(
+                    label = stringResource(Res.string.chatModelsSearch),
+                    onSearch = {},
+                    state = search,
+                    // P-008: a step (8 dp) between the field and what follows it.
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .padding(start = rail, end = rail, bottom = Space.S2.dp)
+                            .testTag("chat-model-search"),
+                )
+        },
+    )
     // The rows of the page the sheet opened on rise in once, one after another; a page reached later is simply there.
     val entrance = rememberRowEntrance()
     val entrancePage = remember(resetKey) { pages.getOrNull(index)?.key }
@@ -494,7 +510,7 @@ private fun ColumnScope.ModelSheetBody(
                         onSelected = tabs::choose,
                         position = tabs.place,
                         elastic = TabRules.pillStretches(KitMotion.state.level),
-                        modifier = Modifier.testTag("chat-model-tabs"),
+                        modifier = Modifier.testTag("chat-model-tabs").onSizeChanged { room.tabs = it.height },
                         semanticsLabel = null,
                         gutter = rail,
                         maxTabs = Int.MAX_VALUE,
@@ -515,6 +531,74 @@ private fun ColumnScope.ModelSheetBody(
         }
     }
 }
+
+/** The tab strip's last measured height in px (-1 before it is laid out), read by the head while laying out only. */
+private class HeadRoom {
+    var tabs: Int by mutableIntStateOf(-1)
+}
+
+/**
+ * The sheet's head: the caller's [header] (the thinking levels) and the search field under it. The header stands whole
+ * and still wherever it fits. Where it would leave the list under the tabs less than one model row (a short sheet,
+ * large text, many levels), it is held to the room that is left and scrolls on its own, its edges fading where more
+ * lies beyond, so a model row and every level stay in reach. The search field is measured first and never shrinks;
+ * the header keeps at least one touch target's height. [header] gets the scroll to put on its box.
+ */
+@Composable
+private fun ModelSheetHead(
+    room: HeadRoom,
+    tabbed: Boolean,
+    header: @Composable (scroll: Modifier) -> Unit,
+    search: @Composable () -> Unit,
+) {
+    val tokens = LocalKitTokens.current
+    val scroll = rememberScrollState()
+    val reach = LIST_TOP_FADE.dp
+    val reachPx = with(LocalDensity.current) { reach.toPx() }
+    // The fades (and their layer) are there only while the header overflows: a header that fits pays nothing.
+    val edges =
+        if (scroll.maxValue <= 0) Modifier
+        else
+            Modifier.kitScrollEdges(
+                clearAbove = { 0f },
+                topReach = reach,
+                fadeFromBottom = { reachPx },
+                bottomReach = reach,
+                strength = { scroll.value / reachPx },
+                bottomStrength = { (scroll.maxValue - scroll.value) / reachPx },
+            )
+    Layout(
+        content = {
+            Box(Modifier.layoutId(HEAD_HEADER)) { header(edges.verticalScroll(scroll)) }
+            Box(Modifier.layoutId(HEAD_SEARCH)) { search() }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minHeight = 0)
+        val field = measurables.first { it.layoutId == HEAD_SEARCH }.measure(loose)
+        val least = tokens.minTarget.dp.roundToPx()
+        val headMax =
+            if (!constraints.hasBoundedHeight) Constraints.Infinity
+            else {
+                // What the list needs under the head: the tab strip (its last height; a touch target before it has
+                // one) and one model row at its floor.
+                val tabs = if (!tabbed) 0 else room.tabs.takeIf { it >= 0 } ?: least
+                val left = (constraints.maxHeight - field.height).coerceAtLeast(0)
+                (left - tabs - tokens.rowHeightTwo.dp.roundToPx()).coerceIn(minOf(least, left), left)
+            }
+        val head = measurables.first { it.layoutId == HEAD_HEADER }.measure(loose.copy(maxHeight = headMax))
+        val width = maxOf(head.width, field.width).coerceIn(constraints.minWidth, constraints.maxWidth)
+        val height = (head.height + field.height).coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(width, height) {
+            head.place(0, 0)
+            field.place(0, head.height)
+        }
+    }
+}
+
+/** The head's two parts. */
+private const val HEAD_HEADER: String = "header"
+private const val HEAD_SEARCH: String = "search"
 
 /** The one quiet row of an empty sheet whose list is on its way; announced politely when it appears. */
 @Composable
