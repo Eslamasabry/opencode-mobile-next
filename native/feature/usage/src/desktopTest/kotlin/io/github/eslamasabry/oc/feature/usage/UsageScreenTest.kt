@@ -7,6 +7,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -34,7 +36,9 @@ import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
+import java.io.File
 import java.util.Locale
+import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -266,6 +270,9 @@ class UsageScreenTest {
                 onNodeWithText("gpt-terra · turbo-x", useUnmergedTree = true).assertExists("$locale: unknown id as is")
                 onNodeWithText("gemini-flash-high", useUnmergedTree = true).assertExists("$locale: the name alone")
                 onNodeWithText("claude-x", useUnmergedTree = true).assertExists("$locale: no level, no suffix")
+                // The by-model rows, for a person to look at (build/renders, pulled after the check run).
+                val file = File("build/renders/astra08/usage-models-412-$locale.png").apply { parentFile.mkdirs() }
+                ImageIO.write(onNodeWithText(shown.first()).captureToImage().toAwtImage(), "png", file)
                 assertTrue(
                     onAllNodesWithText("gemini-flash-high · ", substring = true, useUnmergedTree = true)
                         .fetchSemanticsNodes()

@@ -26,6 +26,7 @@ import io.github.eslamasabry.oc.feature.chat.world.DraftFacts
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
 import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHost
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.Locale
 import java.util.Base64
 import javax.imageio.ImageIO
@@ -182,6 +183,12 @@ class ChipEffortOnceTest {
             .fetchSemanticsNodes()
             .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
 
+    /** The scene as the test left it, for a person to look at (build/renders, pulled after the check run). */
+    private fun ComposeUiTest.savePicture(name: String) {
+        val file = File("build/renders/astra08/$name.png").apply { parentFile.mkdirs() }
+        ImageIO.write(picture(), "png", file)
+    }
+
     /** The app's words follow the JVM's language on the desktop (as in ComposerModelsFilesTest's Arabic rows). */
     private fun inLocale(tag: String, block: () -> Unit) {
         val before = Locale.getDefault()
@@ -209,6 +216,20 @@ class ChipEffortOnceTest {
                 assertTrue("GPT 9 · $shown" in words, "$where: the chip says the picker's word for the level: $words")
                 assertFalse(words.any { it.endsWith("· $id") }, "$where: the chip never says the raw id: $words")
                 if (scale == 1f) assertFalse(isCut("GPT 9 · $shown"), "$where: the chip is whole")
+                savePicture("chip-360-$locale-$id-text-$scale")
+            }
+            // The same chip on a wide window (a tablet or a desktop), for a person to look at.
+            kitUiTest(840, 200) {
+                setContent {
+                    E20Scene(locale = locale) {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                            BasicComposer(ui(thinker, id), Actions(), chrome)
+                        }
+                    }
+                }
+                waitForIdle()
+                assertTrue("GPT 9 · $shown" in wordsOf("GPT 9"), "840 dp, $locale, $id: ${wordsOf("GPT 9")}")
+                savePicture("chip-840-$locale-$id")
             }
         }
     }
@@ -234,6 +255,7 @@ class ChipEffortOnceTest {
                 onNodeWithContentDescription("فائق").assertIsSelected()
                 val words = wordsOf("GPT 9")
                 assertTrue("GPT 9 · فائق" in words, "the chip behind the open sheet says the sheet's word: $words")
+                savePicture("sheet-open-360-ar-ultra")
                 onNodeWithContentDescription("متواصل").performClick()
                 waitForIdle()
                 assertEquals(listOf("persistent"), actions.variants, "the choice sends the level's id, never its words")
