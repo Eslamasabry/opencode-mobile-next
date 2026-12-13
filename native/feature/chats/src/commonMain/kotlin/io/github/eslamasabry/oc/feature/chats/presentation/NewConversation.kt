@@ -869,6 +869,18 @@ public data class NewConversationUi(
         directory != null && projectPathKey(project.directory) == projectPathKey(directory)
 }
 
+/**
+ * [next] after a list was read again, keeping the effort chosen in [before] only for the same agent and model and only
+ * while that model still offers it (never handed to another model, never left stale).
+ */
+private fun keptEffort(before: NewConversationUi, next: NewConversationUi): NewConversationUi =
+    next.copy(
+        variant =
+            before.variant?.takeIf {
+                next.phoneAgent == before.phoneAgent && next.shownModel == before.shownModel && it in next.shownVariants
+            },
+    )
+
 /** One spelling per folder: no trailing "/" (the root stays "/"). */
 internal fun projectPathKey(path: String): String = path.trim().trimEnd('/').ifEmpty { if (path.isBlank()) "" else "/" }
 
@@ -1081,11 +1093,14 @@ public class NewConversationViewModel(
                     val kept =
                         it.phoneAgent?.takeIf { id -> loaded.value.phone?.choices?.any { c -> c.id == id } == true }
                     reread = kept
-                    it.copy(
-                        setup = loaded.value,
-                        phoneAgent = kept,
-                        phoneModels = if (kept == null) emptyList() else it.phoneModels,
-                        phoneModel = if (kept == null) null else it.phoneModel,
+                    keptEffort(
+                        it,
+                        it.copy(
+                            setup = loaded.value,
+                            phoneAgent = kept,
+                            phoneModels = if (kept == null) emptyList() else it.phoneModels,
+                            phoneModel = if (kept == null) null else it.phoneModel,
+                        ),
                     )
                 } else it
             }
@@ -1248,7 +1263,9 @@ public class NewConversationViewModel(
                         if (cached != null) {
                             // Behind a page already showing the remembered setup: the fresh lists replace the old in place;
                             // the person's words, folder, model and agent stay as they are.
-                            mutable.update { it.copy(setup = loaded.value, favorites = loaded.value.favorites) }
+                            mutable.update {
+                                keptEffort(it, it.copy(setup = loaded.value, favorites = loaded.value.favorites))
+                            }
                         } else applySetup(profile, ticket, loaded.value)
                     }
             }
@@ -1745,12 +1762,14 @@ public class NewConversationViewModel(
                 else
                     when (answer) {
                         is Outcome.Ok ->
-                            it.copy(
-                                phoneModels = answer.value.models,
-                                phoneModel = answer.value.model,
-                                phoneModelsBusy = false,
-                                // A read that names another model never hands it the chosen effort.
-                                variant = it.variant.takeIf { _ -> answer.value.model == it.phoneModel },
+                            // A read that names another model, or no longer offers the effort, drops it.
+                            keptEffort(
+                                it,
+                                it.copy(
+                                    phoneModels = answer.value.models,
+                                    phoneModel = answer.value.model,
+                                    phoneModelsBusy = false,
+                                ),
                             )
                         is Outcome.Failed -> it.copy(phoneModelsBusy = false)
                     }
