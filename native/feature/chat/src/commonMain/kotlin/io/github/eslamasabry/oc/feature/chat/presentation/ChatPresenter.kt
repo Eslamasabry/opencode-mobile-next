@@ -1721,11 +1721,24 @@ public class ChatPresenter(
         local.update { it.copy(reasoningExpanded = !it.reasoningExpanded) }
     }
 
+    private var compacting: Boolean = false
+
+    private fun canCompactNow(): Boolean =
+        !compacting &&
+            !world.transcript.value.run.busy &&
+            world.capabilities.value.sessionCompact &&
+            world.readOnly.value == null
+
     override fun compactAgain() {
-        if (world.transcript.value.run.busy || !world.capabilities.value.sessionCompact) return
+        if (!canCompactNow()) return
+        compacting = true
         launcher.launch {
-            val result = world.compact()
-            if (result is Outcome.Failed) local.update { it.copy(actionFailure = result.failure) }
+            try {
+                val result = world.compact()
+                if (result is Outcome.Failed) local.update { it.copy(actionFailure = result.failure) }
+            } finally {
+                compacting = false
+            }
         }
     }
 
@@ -1775,13 +1788,21 @@ public class ChatPresenter(
     }
 
     override fun compactRequested() {
-        if (world.transcript.value.run.busy || !world.capabilities.value.sessionCompact) return
+        if (!canCompactNow()) return
         local.update { it.copy(confirm = ChatConfirm.Compact) }
     }
 
     override fun confirmCompact() {
         if (local.value.confirm != ChatConfirm.Compact) return
         local.update { it.copy(confirm = null) }
+        if (!canCompactNow()) return
+        if (
+            io.github.eslamasabry.oc.feature.chat.composer.presentation.TypedCompact.matches(
+                world.draft.value.text
+            ) && world.draft.value.attachments.isEmpty()
+        ) {
+            world.draftChanged("")
+        }
         compactAgain()
     }
 
