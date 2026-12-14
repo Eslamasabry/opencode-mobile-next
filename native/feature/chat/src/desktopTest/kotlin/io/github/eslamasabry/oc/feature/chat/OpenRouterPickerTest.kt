@@ -111,7 +111,13 @@ class OpenRouterPickerTest {
             providerName = "Anthropic",
         )
 
-    private val listed = listOf(mirror, lookalike, base, floor, nitro, direct)
+    /** Enough rows for the sheet's search field (it shows from eight models). */
+    private val fillers =
+        (1..3).map {
+            ComposerModel("anthropic", "claude-extra-$it", "Claude Extra $it", true, providerName = "Anthropic")
+        }
+
+    private val listed = listOf(mirror, lookalike, base, floor, nitro, direct) + fillers
 
     @Composable
     private fun Sheet(
