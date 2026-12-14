@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -1349,7 +1348,7 @@ private fun StorageFoldersSheet(state: NewConversationUi, actions: NewConversati
                     Column(
                         Modifier.weight(1f)
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(kitPageScrollState())
                             .padding(start = rail, end = rail, bottom = Space.S2.dp),
                         verticalArrangement = Arrangement.spacedBy(LocalKitTokens.current.labelGap.dp),
                     ) {
