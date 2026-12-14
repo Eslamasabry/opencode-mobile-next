@@ -89,17 +89,11 @@ class PaseoPhoneInstallTest {
     private val thirdName = "$thirdVersion-fedcba987654"
     private val thirdDirectory get() = "$parent/$thirdName"
 
-    private fun pinRecipe(script: String, newer: Boolean, third: Boolean) = when {
-        third -> recipeOf(script, thirdName, thirdVersion)
-        newer -> newerRecipe(script)
-        else -> script
-    }
+    private fun pinRecipe(script: String, newer: Boolean, third: Boolean) =
+        if (third) recipeOf(script, thirdName, thirdVersion) else if (newer) newerRecipe(script) else script
 
-    private fun pinDirectory(newer: Boolean, third: Boolean) = when {
-        third -> thirdDirectory
-        newer -> newerDirectory
-        else -> directory
-    }
+    private fun pinDirectory(newer: Boolean, third: Boolean) =
+        if (third) thirdDirectory else if (newer) newerDirectory else directory
 
     /** One synthetic helper for every pin: it answers the version of the folder it was started from. */
     private val versionByPlace get() = "case \"\$(readlink -f \"\$0\")\" in " +
@@ -726,8 +720,9 @@ sync() {
 
     @Test
     fun `B-AGENTS-10-03 a running helper leaves installs, sign-in, launcher and rollback intact, unread`() {
+        val read = Regex("/(cmdline|environ)")
         for (script in listOf(PaseoPhoneScripts.install(lock, JvmPaseoLockCodec), PaseoPhoneScripts.check)) {
-            for (word in listOf("/cmdline", "/environ")) assertFalse(word in script, "a script reads $word")
+            assertFalse(read.containsMatchIn(script), "a script reads a command line or an environment")
         }
         val shipped = shippedThenNewer()
         val outputs = StringBuilder()
@@ -736,8 +731,7 @@ sync() {
             // The phone dies after C took the launcher, before the switch was committed; the next check puts B back.
             assertEquals(137, step(runInstall(Install(third = true, killAt = thirdDirectory))).exitCode)
             assertNotEquals(0, step(runCheck(third = true)).exitCode)
-            assertFalse(exists("$launcher.oc-pending"))
-            assertFalse(exists(thirdDirectory))
+            for (gone in listOf("$launcher.oc-pending", thirdDirectory)) assertFalse(exists(gone), gone)
             assertRelaunches(newerVersion, newerDirectory)
             // The retry that completes, and the cleanups after it, keep every copy, the launcher and the sign-in.
             assertOk(step(runInstall(Install(third = true))), "the completed retry")
@@ -774,8 +768,7 @@ private class LiveNodeHelper(binDir: String?, cwd: String, late: String, val rea
         mkdirs(cwd)
         val script = "IFS= read -r go || exit 70\ncat '$late' > '${read.path}' || exit 71\nexit 0\n"
         val builder = ProcessBuilder(shell, "-c", script, HELPER_SENTINEL).directory(File(cwd))
-            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD)
         builder.environment()["OC_HELPER_SENTINEL"] = HELPER_SENTINEL
         process = builder.start()
     }
@@ -788,7 +781,6 @@ private class LiveNodeHelper(binDir: String?, cwd: String, late: String, val rea
     }
 
     override fun close() {
-        process.destroyForcibly()
-        process.waitFor(10, TimeUnit.SECONDS)
+        process.destroyForcibly().waitFor(10, TimeUnit.SECONDS)
     }
 }
