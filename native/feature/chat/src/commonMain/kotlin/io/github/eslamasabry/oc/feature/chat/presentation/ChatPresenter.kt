@@ -1797,18 +1797,20 @@ public class ChatPresenter(
     }
 
     override fun confirmCompactStarted(): Boolean {
-        if (local.value.confirm != ChatConfirm.Compact) return false
-        local.update { it.copy(confirm = null) }
-        if (!canCompactNow()) return false
-        if (
-            io.github.eslamasabry.oc.feature.chat.composer.presentation.TypedCompact.matches(
-                world.draft.value.text
-            ) && world.draft.value.attachments.isEmpty()
-        ) {
-            world.draftChanged("")
+        val asked = local.value.confirm == ChatConfirm.Compact
+        if (asked) local.update { it.copy(confirm = null) }
+        val starts = asked && canCompactNow()
+        if (starts) {
+            if (
+                io.github.eslamasabry.oc.feature.chat.composer.presentation.TypedCompact.matches(
+                    world.draft.value.text
+                ) && world.draft.value.attachments.isEmpty()
+            ) {
+                world.draftChanged("")
+            }
+            compactAgain()
         }
-        compactAgain()
-        return true
+        return starts
     }
 
     override fun openTimeline() {
