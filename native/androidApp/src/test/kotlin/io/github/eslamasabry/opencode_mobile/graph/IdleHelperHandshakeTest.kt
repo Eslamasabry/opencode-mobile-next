@@ -10,6 +10,7 @@ import io.github.eslamasabry.oc.protocol.paseo.PaseoFailureKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -153,8 +154,9 @@ class IdleHelperHandshakeTest {
 
         // The helper refuses to start: no socket is opened and nothing completes.
         val unstarted = Scripted(this) { error("never asked") }
-        unstarted.startResult = Outcome.Failed(Failure.Runtime(RuntimeProblem.ServerStartUnavailable))
-        assertEquals(unstarted.startResult, unstarted.resume())
+        val unstartable = Failure.Runtime(RuntimeProblem.ServerStartUnavailable)
+        unstarted.startResult = Outcome.Failed(unstartable)
+        assertEquals(unstartable, assertIs<Outcome.Failed>(unstarted.resume()).failure)
         assertEquals(0, unstarted.opened)
         assertEquals(0, unstarted.completes)
 
@@ -166,7 +168,7 @@ class IdleHelperHandshakeTest {
         job.cancel()
         job.join()
         assertTrue(job.isCancelled)
-        assertEquals(null, finished, "a cancelled resume returns nothing")
+        assertNull(finished, "a cancelled resume returns nothing")
         assertEquals(1, pending.starts)
         assertEquals(0, pending.completes)
         assertEquals(pending.opened, pending.closed, "the pending socket is closed on cancellation")
