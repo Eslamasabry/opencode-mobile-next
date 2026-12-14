@@ -12,6 +12,7 @@ import io.github.eslamasabry.oc.protocol.oc2.wire.Oc2AgentInfo
 import io.github.eslamasabry.oc.protocol.oc2.wire.Oc2ModelInfo
 import io.github.eslamasabry.oc.protocol.oc2.wire.Oc2ModelRef
 import io.github.eslamasabry.oc.protocol.oc2.wire.Oc2ProviderInfo
+import io.github.eslamasabry.oc.protocol.oc2.wire.nonBlank
 import io.github.eslamasabry.oc.protocol.oc2.wire.obj
 import io.github.eslamasabry.oc.protocol.oc2.wire.str
 import kotlinx.collections.immutable.toImmutableList
@@ -120,6 +121,10 @@ internal object Oc2SessionSelection {
                     ModelCost(it.input, it.output, it.cacheRead, it.cacheWrite)
                 },
             releasedAtMs = model.released?.takeIf { it > 0 },
+            upstreamModelId =
+                (if (model.raw.isNotEmpty()) model.raw.nonBlank("modelID") else model.modelID)
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() },
         )
 
     private fun catalogVariants(model: Oc2ModelInfo): List<CatalogVariant> =
