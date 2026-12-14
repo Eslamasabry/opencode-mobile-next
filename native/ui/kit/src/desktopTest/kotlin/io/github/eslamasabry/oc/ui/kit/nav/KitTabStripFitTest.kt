@@ -178,7 +178,7 @@ class KitTabStripFitTest {
     }
 
     @Test
-    fun `B-KIT-2056 a tap cut short by another after a swipe leaves no glide: the next page change moves smoothly`() =
+    fun `B-KIT-2056 a tap cut short by another after a swipe leaves no glide, the next page change moves smoothly`() =
         runComposeUiTest {
             setContent { BrowsedStrip() }
             rest()
