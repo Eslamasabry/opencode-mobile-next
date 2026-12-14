@@ -149,6 +149,8 @@ class PhoneRouteConfirmationTest {
         look: Look = Look(),
         ref: ConversationRef? = REF,
         onDismiss: () -> Unit = {},
+        visible: Boolean = true,
+        key: String = "p/s",
     ) {
         CompositionLocalProvider(LocalDensity provides Density(look.density, look.scale)) {
             KitTheme(
@@ -159,7 +161,7 @@ class PhoneRouteConfirmationTest {
             ) {
                 Box(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
                     CompositionLocalProvider(LocalPhoneRouteRef provides ref) {
-                        KitSheetHost { ModelSheet(true, "p/s", models, actions, onDismiss = onDismiss) }
+                        KitSheetHost { ModelSheet(visible, key, models, actions, onDismiss = onDismiss) }
                     }
                 }
             }
@@ -441,6 +443,98 @@ class PhoneRouteConfirmationTest {
                 onAllNodesWithText(BUSY, useUnmergedTree = true).assertCountEquals(0)
             }
             assertEquals(1, actions.consents.size, "no retry after a change: ${actions.consents}")
+        }
+    }
+
+    /**
+     * The composer always starts with the sheet closed (after a recreation, on a return to the chat): a pending or
+     * failed route the conversation published waits for the person to open the sheet. Only their own close puts it
+     * away; another conversation never shows it; nothing is ever sent again.
+     */
+    @Test
+    fun `B-ROUTE-08-13 a published pending or failure waits for the sheet to open after recreation or chat return`() {
+        val statuses =
+            listOf(
+                PhoneRouteStatus.Failed(PhoneRouteProblem.Busy) to BUSY,
+                PhoneRouteStatus.Pending(nitro.modelId, PhoneRouteProblem.NotListed) to PENDING,
+            )
+        for ((status, words) in statuses) {
+            val recreated = Actions()
+            kitUiTest(360, 800) {
+                var open by mutableStateOf(false)
+                setContent { Sheet(phone(status), recreated, visible = open) }
+                waitForIdle()
+                open = true
+                waitForIdle()
+                shows(words)
+                keepsDefault()
+                // The person's own close puts it away; opening again does not bring it back.
+                open = false
+                waitForIdle()
+                mainClock.advanceTimeBy(HOLD_MS)
+                open = true
+                waitForIdle()
+                onAllNodesWithText(words, useUnmergedTree = true).assertCountEquals(0)
+            }
+            assertEquals(emptyList(), recreated.consents, "no write or restart again: $status")
+            val returned = Actions()
+            kitUiTest(360, 800) {
+                var open by mutableStateOf(false)
+                var key by mutableStateOf("p/other")
+                var models by mutableStateOf(phone())
+                setContent { Sheet(models, returned, visible = open, key = key) }
+                waitForIdle()
+                // Another conversation shows nothing of this one's route.
+                open = true
+                waitForIdle()
+                onAllNodesWithText(words, useUnmergedTree = true).assertCountEquals(0)
+                open = false
+                waitForIdle()
+                mainClock.advanceTimeBy(HOLD_MS)
+                // Back in this conversation, the sheet closed; the person opens it.
+                key = "p/s"
+                models = phone(status)
+                waitForIdle()
+                open = true
+                waitForIdle()
+                shows(words)
+                keepsDefault()
+            }
+            assertEquals(emptyList(), returned.consents, "no write or restart on a chat return: $status")
+            assertEquals(emptyList(), returned.selections)
+        }
+    }
+
+    /**
+     * Matched phone and desktop pictures of the sheet opened after a recreation, with a published failure or pending
+     * route. A picture is `before` when the opened sheet does not say it (the hidden mount put it away), else `after`.
+     */
+    @Test
+    fun `B-ROUTE-08-14 render the sheet opened after a recreation for review`() {
+        val scenes =
+            listOf(
+                Triple("failed", PhoneRouteStatus.Failed(PhoneRouteProblem.Busy), BUSY),
+                Triple("pending", PhoneRouteStatus.Pending(nitro.modelId, PhoneRouteProblem.NotListed), PENDING),
+            )
+        for (shot in SHOTS.filter { it.locale == "en" }) {
+            for ((scene, status, words) in scenes) renderReopened(shot, scene, phone(status), words)
+        }
+    }
+
+    private fun renderReopened(shot: Shot, scene: String, models: ComposerModels, words: String) {
+        val size = (shot.widthDp * shot.density).toInt() to (shot.heightDp * shot.density).toInt()
+        kitUiTest(size.first, size.second) {
+            var open by mutableStateOf(false)
+            setContent { Sheet(models, Actions(), Look(shot.density, shot.scale, shot.mode), visible = open) }
+            waitForIdle()
+            open = true
+            waitForIdle()
+            val says = onAllNodesWithText(words, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            val image = onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage()
+            val phase = if (says) "after" else "before"
+            val file = File("build/renders/route-08-$phase-${shot.name}-reopened-$scene.png")
+            file.parentFile.mkdirs()
+            ImageIO.write(image, "png", file)
         }
     }
 
