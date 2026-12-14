@@ -454,11 +454,15 @@ private fun ServerModelBody(state: ServerSettingsUi, actions: ServerSettingsActi
                     enabled = enabled,
                 )
             )
+            val defaultWords = stringResource(Res.string.composerFullThinkingDefault)
             for (choice in state.modelChoices) {
+                // A model with levels names its base row as the thinking panel does ("Default"), so it never reads
+                // like a level row whose name already carries the level; the key stays the blank variant.
                 add(
                     KitChoice(
                         choice.model to "",
-                        choice.name,
+                        if (choice.variants.isEmpty()) choice.name
+                        else io.github.eslamasabry.oc.core.model.ModelEffort.label(choice.name, null, defaultWords),
                         supporting = choice.provider,
                         enabled = enabled,
                     )
