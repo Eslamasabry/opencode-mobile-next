@@ -9,7 +9,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.feature.chat.E20Goldens.picture
 import io.github.eslamasabry.oc.feature.chat.composer.BasicComposer
@@ -21,7 +24,10 @@ import io.github.eslamasabry.oc.feature.chat.world.ComposerModel
 import io.github.eslamasabry.oc.feature.chat.world.ComposerModels
 import io.github.eslamasabry.oc.feature.chat.world.DraftFacts
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
+import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHost
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.Locale
 import java.util.Base64
 import javax.imageio.ImageIO
 import kotlin.test.Test
@@ -37,13 +43,18 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 class ChipEffortOnceTest {
     private class Actions : BasicComposerActions {
+        val variants = mutableListOf<String>()
+
         override fun draftChanged(text: String) {}
 
         override suspend fun send(text: String): Boolean = true
 
         override fun loadModels() {}
 
-        override suspend fun selectModel(choice: ComposerModel?, variant: String): Boolean = true
+        override suspend fun selectModel(choice: ComposerModel?, variant: String): Boolean {
+            variants += variant
+            return true
+        }
 
         override fun attachFile() {}
 
@@ -161,4 +172,107 @@ class ChipEffortOnceTest {
         for (scale in listOf(1f, 1.3f)) for (locale in listOf("en", "ar"))
             scene(locale, scale, "only-$locale-$scale", chrome = bare) {}
     }
+
+    // ---- ASTRA-08: the chosen level on the closed chip reads in the app's language, as the picker says it ----
+
+    private val thinker =
+        ComposerModel("openai", "gpt-9", "GPT 9", true, variants = listOf("high", "ultra", "persistent", "turbo-x"))
+
+    private fun ComposeUiTest.wordsOf(name: String): List<String> =
+        onAllNodes(hasText(name, substring = true), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
+
+    /** The scene as the test left it, for a person to look at (build/renders, pulled after the check run). */
+    private fun ComposeUiTest.savePicture(name: String) {
+        val file = File("build/renders/astra08/$name.png").apply { parentFile.mkdirs() }
+        ImageIO.write(picture(), "png", file)
+    }
+
+    /** The app's words follow the JVM's language on the desktop (as in ComposerModelsFilesTest's Arabic rows). */
+    private fun inLocale(tag: String, block: () -> Unit) {
+        val before = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag(tag))
+        try {
+            block()
+        } finally {
+            Locale.setDefault(before)
+        }
+    }
+
+    @Test
+    fun `B-CHAT-EFFORT-12 a chosen Ultra or Persistent reads in the app language on the closed chip, en and ar`() {
+        val cases =
+            listOf(
+                Triple("en", "ultra", "Ultra"),
+                Triple("en", "persistent", "Persistent"),
+                Triple("ar", "ultra", "فائق"),
+                Triple("ar", "persistent", "متواصل"),
+            )
+        for ((locale, id, shown) in cases) inLocale(locale) {
+            for (scale in listOf(1f, 1.3f)) scene(locale, scale, "level-$locale-$id-$scale", ui(thinker, id), bare) {
+                val where = "360 dp, text $scale, $locale, $id"
+                val words = wordsOf("GPT 9")
+                assertTrue("GPT 9 · $shown" in words, "$where: the chip says the picker's word for the level: $words")
+                assertFalse(words.any { it.endsWith("· $id") }, "$where: the chip never says the raw id: $words")
+                if (scale == 1f) assertFalse(isCut("GPT 9 · $shown"), "$where: the chip is whole")
+                savePicture("chip-360-$locale-$id-text-$scale")
+            }
+            // The same chip on a wide window (a tablet or a desktop), for a person to look at.
+            kitUiTest(840, 200) {
+                setContent {
+                    E20Scene(locale = locale) {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                            BasicComposer(ui(thinker, id), Actions(), chrome)
+                        }
+                    }
+                }
+                waitForIdle()
+                assertTrue("GPT 9 · $shown" in wordsOf("GPT 9"), "840 dp, $locale, $id: ${wordsOf("GPT 9")}")
+                savePicture("chip-840-$locale-$id")
+            }
+        }
+    }
+
+    @Test
+    fun `B-CHAT-EFFORT-13 the open sheet and the chip behind it name the same level, and a choice sends the raw id`() =
+        inLocale("ar") {
+            val actions = Actions()
+            // The model sheet opens only under a sheet host, as in the app; a tall phone so the sheet has its room.
+            kitUiTest(360, 800) {
+                setContent {
+                    E20Scene(locale = "ar") {
+                        KitSheetHost {
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                                BasicComposer(ui(thinker, "ultra"), actions, bare)
+                            }
+                        }
+                    }
+                }
+                waitForIdle()
+                onNodeWithContentDescription("النموذج").performClick()
+                waitForIdle()
+                onNodeWithContentDescription("فائق").assertIsSelected()
+                val words = wordsOf("GPT 9")
+                assertTrue("GPT 9 · فائق" in words, "the chip behind the open sheet says the sheet's word: $words")
+                savePicture("sheet-open-360-ar-ultra")
+                onNodeWithContentDescription("متواصل").performClick()
+                waitForIdle()
+                assertEquals(listOf("persistent"), actions.variants, "the choice sends the level's id, never its words")
+            }
+        }
+
+    @Test
+    fun `B-CHAT-EFFORT-14 an unfamiliar level stays as the server names it, a name with its level says it once`() =
+        inLocale("ar") {
+            scene("ar", 1f, null, ui(thinker, "turbo-x"), bare) {
+                val words = wordsOf("GPT 9")
+                assertTrue("GPT 9 · turbo-x" in words, "an unfamiliar id is shown as it is: $words")
+            }
+            scene("ar", 1f, null, ui(model, "high"), bare) {
+                val words = chipWords()
+                assertTrue("Gemini 3.8 Flash (High)" in words, "the name says its own level: $words")
+                assertEquals(emptyList(), words.filter { it.contains("·") }, "the level is said once: $words")
+            }
+        }
 }

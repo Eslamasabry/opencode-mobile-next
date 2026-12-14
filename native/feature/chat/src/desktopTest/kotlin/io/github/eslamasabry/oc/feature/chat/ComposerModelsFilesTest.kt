@@ -309,7 +309,7 @@ class ComposerModelsFilesTest {
                     agent = "build",
                 )
             setContent { Theme { KitSheetHost { BasicComposer(ui(models = models), actions, chrome) } } }
-            onNodeWithText("build · Thinker · high", useUnmergedTree = true).assertIsDisplayed()
+            onNodeWithText("build · Thinker · High", useUnmergedTree = true).assertIsDisplayed()
             onNodeWithContentDescription("Model").performClick()
             onNodeWithText("Thinking").assertIsDisplayed()
             // The levels sit on one line (it scrolls sideways instead of wrapping), the chosen one marked.
