@@ -93,41 +93,38 @@ public class FrameRecorder(private val limits: FlickerLimits = FlickerLimits()) 
 
         /**
          * The picture of the window as the semantics trees show it: every placed node with words, a description or
-         * a test tag, in tree order, with its box in dp (at the node's own density) and the scroll containers around
-         * it. Call it on the UI thread.
+         * a test tag, in tree order, with its box in dp (at the node's own density), the scroll containers around
+         * it and the recorded nodes it lies in. Call it on the UI thread.
          */
         public fun read(roots: List<SemanticsNode>): Picture {
             val nodes = ArrayList<FrameNode>()
             val scrolls = HashMap<Int, Float>()
-            roots.forEach { walk(it, emptyList(), null, nodes, scrolls) }
+            roots.forEach { walk(it, Around(), nodes, scrolls) }
             return Picture(nodes, scrolls)
         }
 
         private fun walk(
             node: SemanticsNode,
-            scrollers: List<Int>,
-            control: Int?,
+            around: Around,
             nodes: MutableList<FrameNode>,
             scrolls: MutableMap<Int, Float>,
         ) {
             if (!node.layoutInfo.isPlaced) return
             val config = node.config
-            val inControl = if (SemanticsActions.OnClick in config) node.id else control
+            val inControl = if (SemanticsActions.OnClick in config) node.id else around.control
             val range =
                 config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
                     ?: config.getOrNull(SemanticsProperties.HorizontalScrollAxisRange)
-            nodeOf(node, config, scrollers, inControl)?.let { nodes += it }
-            val inside = if (range != null) listOf(node.id) + scrollers else scrollers
+            val here = around.copy(control = inControl)
+            val recorded = nodeOf(node, config, here)?.also { nodes += it }
+            val scrollers = if (range != null) listOf(node.id) + around.scrollers else around.scrollers
+            val containers = if (recorded != null) listOf(node.id) + around.containers else around.containers
             if (range != null) scrolls[node.id] = range.value()
-            node.children.forEach { walk(it, inside, inControl, nodes, scrolls) }
+            val inside = here.copy(scrollers = scrollers, containers = containers)
+            node.children.forEach { walk(it, inside, nodes, scrolls) }
         }
 
-        private fun nodeOf(
-            node: SemanticsNode,
-            config: SemanticsConfiguration,
-            scrollers: List<Int>,
-            control: Int?,
-        ): FrameNode? {
+        private fun nodeOf(node: SemanticsNode, config: SemanticsConfiguration, around: Around): FrameNode? {
             val text =
                 (config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text } ?: NO_TEXT)
                     .ifBlank { config.getOrNull(SemanticsProperties.EditableText)?.text ?: NO_TEXT }
@@ -140,8 +137,19 @@ public class FrameRecorder(private val limits: FlickerLimits = FlickerLimits()) 
                 null
             } else {
                 val box = DpBox(r.left / d, r.top / d, r.right / d, r.bottom / d)
-                FrameNode(node.id, label, tag, text.isNotBlank(), box, scrollers, control)
+                val (scrollers, containers, control) = around
+                FrameNode(node.id, label, tag, text.isNotBlank(), box, scrollers, control, containers)
             }
         }
     }
 }
+
+/**
+ * What lies around a node on the way down the tree: its scroll containers and the recorded nodes it lies in (each
+ * innermost first), and the nearest node at or above it that answers a click.
+ */
+private data class Around(
+    val scrollers: List<Int> = emptyList(),
+    val containers: List<Int> = emptyList(),
+    val control: Int? = null,
+)
