@@ -130,22 +130,22 @@ class OpenRouterPickerTest {
     private val refusedList = listOf(base, floor, direct)
     private val routeList = refusedList + nitro
 
+    /** How a scene is drawn: density, text scale, light or dark, and language. */
+    private data class Look(
+        val density: Float = 1f,
+        val scale: Float = 1f,
+        val mode: AppearanceMode = AppearanceMode.Dark,
+        val localeTag: String = "en",
+    )
+
     @Composable
-    private fun Sheet(
-        models: ComposerModels,
-        actions: Actions,
-        density: Float = 1f,
-        scale: Float = 1f,
-        mode: AppearanceMode = AppearanceMode.Dark,
-        localeTag: String = "en",
-        onDismiss: () -> Unit = {},
-    ) {
-        CompositionLocalProvider(LocalDensity provides Density(density, scale)) {
+    private fun Sheet(models: ComposerModels, actions: Actions, look: Look = Look(), onDismiss: () -> Unit = {}) {
+        CompositionLocalProvider(LocalDensity provides Density(look.density, look.scale)) {
             KitTheme(
                 platform = DesktopKitPlatform(),
-                appearance = KitAppearance(mode = mode, motion = MotionLevel.Off),
+                appearance = KitAppearance(mode = look.mode, motion = MotionLevel.Off),
                 stillFrame = true,
-                localeTag = localeTag,
+                localeTag = look.localeTag,
             ) {
                 Box(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
                     KitSheetHost { ModelSheet(true, "p/s", models, actions, onDismiss = onDismiss) }
@@ -284,7 +284,7 @@ class OpenRouterPickerTest {
     @Test
     fun `B-ROUTE-01-05 routing chips read their names and stay whole at 360 dp with large text, also in Arabic`() {
         kitUiTest(360, 800) {
-            setContent { Sheet(ComposerModels(choices = listed, selected = base), Actions(), scale = 1.3f) }
+            setContent { Sheet(ComposerModels(choices = listed, selected = base), Actions(), Look(scale = 1.3f)) }
             waitForIdle()
             for (route in listOf(DEFAULT, LOWEST, FASTEST)) assertWhole("$ROUTING: $route")
             onNodeWithTag("chat-model-search").assertIsDisplayed()
@@ -295,7 +295,8 @@ class OpenRouterPickerTest {
         try {
             kitUiTest(360, 800) {
                 setContent {
-                    Sheet(ComposerModels(choices = listed, selected = base), Actions(), scale = 1.3f, localeTag = "ar")
+                    val arabic = Look(scale = 1.3f, localeTag = "ar")
+                    Sheet(ComposerModels(choices = listed, selected = base), Actions(), arabic)
                 }
                 waitForIdle()
                 onNodeWithText(AR_ROUTING, useUnmergedTree = true).assertIsDisplayed()
@@ -385,7 +386,7 @@ class OpenRouterPickerTest {
                         "refused" -> ComposerModels(if (wide) listOf(base, floor) else refusedList, selected = base)
                         else -> ComposerModels(listOf(direct) + fillers, selected = direct)
                     }
-                setContent { Sheet(models, Actions(), shot.density, shot.scale, shot.mode, shot.locale) }
+                setContent { Sheet(models, Actions(), Look(shot.density, shot.scale, shot.mode, shot.locale)) }
                 waitForIdle()
                 val routing = if (shot.locale == "ar") AR_ROUTING else ROUTING
                 val fastest = if (shot.locale == "ar") AR_ROUTES[2] else FASTEST
