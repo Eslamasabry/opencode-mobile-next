@@ -199,6 +199,13 @@ public interface ChatsHomeExtras {
     /** This phone's storage access, when the home reaches this phone's own server; null: no such row. */
     public suspend fun phoneStorage(): PhoneStorageAccess? = null
 
+    /**
+     * Issue 187: the saved This phone server whose folders the granted Phone storage row opens, read again now. Null
+     * when there is no such server, it is not live, or its storage access is not On any more. Never the active server
+     * in its place.
+     */
+    public suspend fun phoneStorageOwner(): ProfileId? = null
+
     /** Opens Android's page for All files access; a request to the person, never a grant. */
     public suspend fun requestPhoneStorage(): Outcome<Unit> =
         Outcome.Failed(Failure.Unavailable(FeatureId("phoneStorage")))

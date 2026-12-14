@@ -365,9 +365,9 @@ public data class OpenCodeAsset(val url: String, val sha256: String, val member:
 
 public data class OpenCodeAssets(val arm64: OpenCodeAsset, val x64: OpenCodeAsset)
 
-/** The pinned OpenCode 2 program (`@opencode/cli` 2.4.3 per-platform packages; SHA-256 of those tarballs). */
+/** The pinned OpenCode 2 program (`@opencode/cli` 2.5.1 per-platform packages; SHA-256 of those tarballs). */
 public object OpenCodePins {
-    public const val VERSION: String = "2.4.3"
+    public const val VERSION: String = "2.5.1"
     public const val RUNTIME: String = "opencode2"
     public const val COMMAND: String = "opencode2"
     public const val DIR: String = "/opt/opencode2"
@@ -376,16 +376,16 @@ public object OpenCodePins {
         OpenCodeAssets(
             arm64 =
                 OpenCodeAsset(
-                    url = "https://registry.npmjs.org/@opencode/cli-linux-arm64/-/cli-linux-arm64-2.4.3.tgz",
-                    sha256 = "b6310e052c3403902f637f4a56890afe4e7d570fe131f153b198006d711741a3",
+                    url = "https://registry.npmjs.org/@opencode/cli-linux-arm64/-/cli-linux-arm64-2.5.1.tgz",
+                    sha256 = "c9d41425539eb25d55270ef97ab8ea24275f533d34d2eb08ce7101fb41207b14",
                     member = "package/bin/opencode",
                 ),
             x64 =
                 OpenCodeAsset(
                     url =
                         "https://registry.npmjs.org/@opencode/cli-linux-x64-baseline/" +
-                            "-/cli-linux-x64-baseline-2.4.3.tgz",
-                    sha256 = "802cd5f4e1a974380b3cb2fa6c2f087374fd1f0ec971891ab694d45389ba7ae0",
+                            "-/cli-linux-x64-baseline-2.5.1.tgz",
+                    sha256 = "a8899a01c7a10c1d57d03796091e43d1d72d748b6b817c9b4806e83378e0ab53",
                     member = "package/bin/opencode",
                 ),
         )
