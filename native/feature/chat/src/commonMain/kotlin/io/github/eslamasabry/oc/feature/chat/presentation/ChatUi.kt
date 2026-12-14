@@ -664,6 +664,16 @@ public interface ChatActions {
     /** The person said yes to "Shorten this conversation?". */
     public fun confirmCompact() {}
 
+    /**
+     * SHORTEN-03: [confirmCompact] that says whether the shortening was accepted and started. Only a true answer lets
+     * the box clear a typed `/compact`; a refusal (read-only, a reply running, one already on its way, a server
+     * without the ability, no question open) leaves the words where they are.
+     */
+    public fun confirmCompactStarted(): Boolean {
+        confirmCompact()
+        return false
+    }
+
     /** Flutter "Try now" on the connection line: try the link at once, and read again if needed. */
     public fun tryLinkNow() {}
 
