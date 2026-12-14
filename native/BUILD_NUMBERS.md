@@ -172,3 +172,8 @@ wiped (see Floor); they never come back and do not raise the floor.
 | 10184 | build | 2026-12-06 | owner proof build of branch native/rf-fix-false-agent-not-answering (the false not-answering banner fix, before its merge) |
 | 10185 | build | 2026-12-06 | owner test build (line ee0e2271df: false not-answering banner fix, banner names the agent, long chats) |
 | 10186 | build | 2026-12-08 | 3.0.7 release candidate |
+| 10190 | release | 2026-12-04 | native release 3.0.6+10190 (public lineage) |
+| 10200 | release | 2026-12-08 | native release 3.0.7+10200 (public lineage) |
+| 10201 | build | 2026-12-09 | 3.0.8 hotfix candidate (#184) |
+| 10210 | release | 2026-12-09 | native release 3.0.8+10210 (public lineage) |
+| 10211 | build | 2026-12-14 | 3.0.9 isolated upgrade proof |

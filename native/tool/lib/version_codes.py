@@ -167,6 +167,11 @@ def main(argv):
         seen_above = [r["code"] for r in rows if r["kind"] == "seen" and r["code"] >= current]
         if seen_above:
             problems.append(f"version.properties versionCode {current} is not above {max(seen_above)}, which a device holds")
+        releases_above = [r["code"] for r in rows if r["kind"] == "release" and r["code"] > current]
+        if releases_above:
+            problems.append(
+                f"version.properties versionCode {current} is below release {max(releases_above)}"
+            )
         for line in problems:
             print(f"ledger: {line}")
         print(f"ledger: {'FAIL' if problems else 'ok'} ({len(rows)} rows, version.properties {current}"
