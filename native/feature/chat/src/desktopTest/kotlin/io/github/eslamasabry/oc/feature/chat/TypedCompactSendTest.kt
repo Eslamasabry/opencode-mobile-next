@@ -74,6 +74,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -119,6 +120,8 @@ class TypedCompactSendTest {
         val slashDispatches = mutableListOf<TypedKind.Command>()
         val promptDispatches = mutableListOf<Pair<String, List<PromptAttachment>>>()
         var compacts = 0
+        /** SHORTEN-03: while set, a shortening stays on its way until the test completes it. */
+        var compactGate: CompletableDeferred<Unit>? = null
 
         init {
             transcript.value = stateOf(*turn(1, ask = ASK, answer = ANSWER).toTypedArray())
@@ -143,6 +146,7 @@ class TypedCompactSendTest {
 
         override suspend fun compact(): Outcome<Unit> {
             compacts++
+            compactGate?.await()
             return Outcome.Ok(Unit)
         }
     }
@@ -476,7 +480,123 @@ class TypedCompactSendTest {
             assertEquals(0, h.world.compacts)
         }
 
+    private fun KitUiTest.assertDraftKept(h: Harness, why: String) {
+        field().assert(hasText(TYPED))
+        assertEquals(TYPED, h.world.draft.value.text, "the stored draft must keep $TYPED: $why")
+        assertTrue(h.world.sent.isEmpty(), "nothing may be sent: $why")
+    }
+
+    /** The box goes away (read-only) and comes back, so the composer mounts afresh from the stored draft. */
+    private fun KitUiTest.remountComposer(h: Harness) {
+        h.world.readOnly.value = ReadOnlyChat()
+        settleStep()
+        h.world.readOnly.value = null
+        settleStep()
+    }
+
+    @Test
+    fun `B-SHORTEN-03-01 read-only before confirm then writable keeps the editor and stored draft`() =
+        kitUiTest(WIDTH, HEIGHT, allow = slashStripJump) {
+            val h = Harness(compactSupported = true)
+            mount(h)
+
+            typeInField(TYPED)
+            tapSend()
+            assertConfirmVisible()
+            h.world.readOnly.value = ReadOnlyChat()
+            settleStep()
+            tapConfirmButton(CONFIRM_ACTION)
+            assertConfirmHidden()
+            assertEquals(0, h.world.compacts, "a read-only chat must not shorten")
+            assertTrue(h.world.sent.isEmpty())
+
+            h.world.readOnly.value = null
+            settleStep()
+            shoot("shorten-03-draft-after-read-only-360dp-1.0")
+            assertDraftKept(h, "Confirm was refused while the chat was read-only")
+            assertEquals(0, h.world.compacts)
+        }
+
+    @Test
+    fun `B-SHORTEN-03-01 in-flight and unavailable refusals never clear the typed draft`() =
+        kitUiTest(WIDTH, HEIGHT, allow = slashStripJump) {
+            val h = Harness(compactSupported = true)
+            mount(h)
+
+            // In flight: a shortening is already on its way when Confirm is tapped.
+            typeInField(TYPED)
+            tapSend()
+            assertConfirmVisible()
+            val gate = CompletableDeferred<Unit>()
+            h.world.compactGate = gate
+            h.presenter.compactAgain()
+            settleStep()
+            tapConfirmButton(CONFIRM_ACTION)
+            assertEquals(1, h.world.compacts, "a confirm while one runs must not shorten again")
+            assertDraftKept(h, "Confirm was refused while a shortening was in flight")
+            gate.complete(Unit)
+            h.world.compactGate = null
+            settleStep()
+            remountComposer(h)
+            assertDraftKept(h, "no clear may wait for the composer to come back")
+
+            // Unavailable: the server lost the ability while the question was open.
+            tapSend()
+            assertConfirmVisible()
+            h.world.capabilities.value =
+                ServerCapabilities(sessionCompact = false, slashCommands = true, promptSteering = true)
+            settleStep()
+            tapConfirmButton(CONFIRM_ACTION)
+            assertDraftKept(h, "Confirm was refused on a server without the ability")
+            remountComposer(h)
+            assertDraftKept(h, "no clear may wait for the composer to come back")
+            assertEquals(1, h.world.compacts)
+        }
+
+    @Test
+    fun `B-SHORTEN-03-01 busy refusal never queues a clear for the composer`() =
+        kitUiTest(WIDTH, HEIGHT, allow = slashStripJump) {
+            val h = Harness(compactSupported = true)
+            mount(h)
+
+            typeInField(TYPED)
+            tapSend()
+            assertConfirmVisible()
+            h.world.transcript.value =
+                stateOf(*turn(1, ask = ASK, answer = ANSWER).toTypedArray(), run = RunFacts(busy = true))
+            settleStep()
+            tapConfirmButton(CONFIRM_ACTION)
+            assertEquals(0, h.world.compacts, "a busy chat must not shorten")
+            assertDraftKept(h, "Confirm was refused while a reply ran")
+            remountComposer(h)
+            assertDraftKept(h, "no clear may wait for the composer to come back")
+        }
+
+    @Test
+    fun `B-SHORTEN-03-02 accepted typed compact clears once and later words survive a remount`() =
+        kitUiTest(WIDTH, HEIGHT, allow = slashStripJump) {
+            val h = Harness(compactSupported = true)
+            mount(h)
+
+            typeInField(TYPED)
+            tapSend()
+            assertConfirmVisible()
+            tapConfirmButton(CONFIRM_ACTION)
+            assertEquals(1, h.world.compacts, "Confirm must shorten exactly once")
+            field().assert(hasText(""))
+            assertEquals("", h.world.draft.value.text)
+            h.presenter.confirmCompact()
+            assertEquals(1, h.world.compacts, "a repeated confirm must not shorten again")
+
+            // Words typed after the accepted shortening are the person's own: nothing clears them later.
+            typeInField(TYPED)
+            remountComposer(h)
+            assertDraftKept(h, "the accepted shortening was already cleared once")
+            assertEquals(1, h.world.compacts)
+        }
+
     private companion object {
+        const val TYPED = "/compact"
         const val WIDTH = 360
         const val HEIGHT = 800
         // 75 frames at 16 ms/frame (> FlickerLimits.RETURN_FRAMES = 60) between deliberate user steps.
