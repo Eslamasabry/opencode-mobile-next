@@ -177,6 +177,36 @@ class ProviderAuthRestartTest {
         assertEquals(AuthState.SignedIn, next.noAnswer(phone, AgentId.CLAUDE)?.state, "no stand-in")
     }
 
+    // The landing review: a sign-in page's completion asked before the change, landing during or after it, kept its
+    // older count as this run's answer and wiped the answer of the check asked after the change.
+    @Test
+    fun `B-AUTH-02-02 a late sign-in completion never replaces a check asked after the change`() = runTest {
+        val disk = seeded()
+        val run = Run(disk)
+        val key = phone to AgentId.CLAUDE
+        run.auth.stored(key, run.auth.ask(key))
+        val signInAsked = run.auth.ask(key)
+        assertIs<Outcome.Ok<*>>(run.record.settingsChanging(phone, AgentId.CLAUDE))
+        run.auth.written(phone, AgentId.CLAUDE, OwnProviderScript.OK)
+        // The check asked after the change answers "signed out", and that reaches the registry.
+        val fresh = run.auth.ask(key)
+        run.auth.stored(key, fresh)
+        val signedOut = mapOf("claude" to fact(signedIn = false, at = 4_000L))
+        run.record.keepAnswers(phone, signedOut, mapOf(AgentId.CLAUDE to fresh))
+
+        // The sign-in page asked before the change completes now, as noteSignedIn keeps it: registry, then memory.
+        run.record.signedInAgain(phone, AgentId.CLAUDE, 5_000L, signInAsked)
+        run.auth.stored(key, signInAsked)
+        assertEquals(fresh, run.auth.currentAt(key), "a late sign-in completion replaced the newer check's answer")
+        assertEquals(false, disk.facts(phone)["claude"]?.signedIn, "a late sign-in completion reached the registry")
+
+        // The same completion lands while the next write runs, and that write leaves the file as it was.
+        assertIs<Outcome.Ok<*>>(run.record.settingsChanging(phone, AgentId.CLAUDE))
+        run.auth.stored(key, signInAsked)
+        run.auth.written(phone, AgentId.CLAUDE, OwnProviderScript.BAD_INPUT)
+        assertEquals(fresh, run.auth.currentAt(key), "a completion landing during a write replaced the newer answer")
+    }
+
     @Test
     fun `B-AUTH-02-03 other agents, owners and facts stay, and a sign-in confirmed after it is kept`() = runTest {
         val disk = seeded()
