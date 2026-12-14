@@ -326,7 +326,9 @@ public fun BasicComposer(
         }
         return
     }
-    val field = remember(state.targetKey) { TextFieldState() }
+    // SHORTEN-03: a box that mounts on a draft already read starts with its words, so the empty hint never shows for
+    // the one frame before the restore below runs (a remount after read-only, a return to the chat).
+    val field = remember(state.targetKey) { TextFieldState(if (state.draft.ready) state.draft.text else "") }
     val focus = remember(state.targetKey) { FocusRequester() }
     var editorReady by remember(state.targetKey) { mutableStateOf(false) }
     val editor = remember(state.targetKey) { DraftEditorState() }
