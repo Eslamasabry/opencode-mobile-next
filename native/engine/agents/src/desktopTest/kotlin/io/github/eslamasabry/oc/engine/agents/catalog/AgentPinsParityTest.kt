@@ -1,14 +1,150 @@
 package io.github.eslamasabry.oc.engine.agents.catalog
 
 import io.github.eslamasabry.oc.engine.agents.AgentId
+import io.github.eslamasabry.oc.engine.agents.certification.AGENT_CERTIFICATION_JSON
+import io.github.eslamasabry.oc.engine.agents.gate.CheckRequiredReason
+import io.github.eslamasabry.oc.engine.agents.gate.PhoneGate
+import io.github.eslamasabry.oc.engine.agents.json.AgentJson
+import io.github.eslamasabry.oc.engine.agents.scripts.AgentPhoneScripts
 import io.github.eslamasabry.oc.engine.agents.scripts.ClaudeScripts
 import io.github.eslamasabry.oc.engine.agents.scripts.PaseoPhoneScripts
 import io.github.eslamasabry.oc.engine.agents.scripts.freezeTipSource
 import java.io.File
+import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+
+/** One download of a verified pin move: the values the project lead checked against the real files. */
+internal class VerifiedArtifact(val url: String, val sha256: String, val downloadBytes: Long, val installedBytes: Long)
+
+/** One agent's verified move: [previous] is the pin it moves from; format and member do not change. */
+internal class VerifiedMove(
+    val id: String,
+    val previous: String,
+    val version: String,
+    val format: AgentArtifactFormat,
+    val member: String?,
+    val arm64: VerifiedArtifact,
+    val x64: VerifiedArtifact,
+) {
+    val artifacts: Map<AgentArchitecture, VerifiedArtifact>
+        get() = mapOf(AgentArchitecture.Arm64 to arm64, AgentArchitecture.X64 to x64)
+}
+
+private const val NPM = "https://registry.npmjs.org"
+private const val GITHUB = "https://github.com"
+private const val AGY = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.30-6546581994995712"
+
+/**
+ * The AGENTS-02 move (the lead's moves.json, SHA-256 43cefd8cfa83c0af…88001, verified on the VPS): every value is the
+ * downloaded file's own. installedBytes follows the installer: a plain executable is copied as it is; a tar.gz is
+ * extracted whole (EXTRACT_PY keeps every entry, so Codex's package counts its whole tree); an npm package is the
+ * registry's unpackedSize. Claude Code is not here: its pin waits on the tested-list question.
+ */
+internal val VERIFIED_MOVES: List<VerifiedMove> = listOf(
+    VerifiedMove(
+        "opencode2", "2.4.3", "2.5.1", AgentArtifactFormat.TarGz, "package/bin/opencode",
+        VerifiedArtifact(
+            "$NPM/@opencode/cli-linux-arm64/-/cli-linux-arm64-2.5.1.tgz",
+            "c9d41425539eb25d55270ef97ab8ea24275f533d34d2eb08ce7101fb41207b14", 131421417, 267832312,
+        ),
+        VerifiedArtifact(
+            "$NPM/@opencode/cli-linux-x64-baseline/-/cli-linux-x64-baseline-2.5.1.tgz",
+            "a8899a01c7a10c1d57d03796091e43d1d72d748b6b817c9b4806e83378e0ab53", 133651885, 274344112,
+        ),
+    ),
+    VerifiedMove(
+        "codex", "0.172.0", "0.177.4", AgentArtifactFormat.TarGz, "bin/codex",
+        VerifiedArtifact(
+            "$GITHUB/openai/codex/releases/download/rust-v0.177.4/codex-package-aarch64-unknown-linux-musl.tar.gz",
+            "708fa553af00bb0ced3695b4d461517a27274aa95bb0d4431061e71f962c0f94", 193796687, 496710084,
+        ),
+        VerifiedArtifact(
+            "$GITHUB/openai/codex/releases/download/rust-v0.177.4/codex-package-x86_64-unknown-linux-musl.tar.gz",
+            "5723c51c71532ed4b14f842a1378b1662ec893164613f639aa61a6bdb13248e9", 191915980, 497711630,
+        ),
+    ),
+    VerifiedMove(
+        "antigravity", "1.5.20", "1.5.30", AgentArtifactFormat.TarGz, "antigravity",
+        VerifiedArtifact(
+            "$AGY/linux-arm/cli_linux_arm64.tar.gz",
+            "7e03cd5ba796e4ee2c961e3085a1fe6561e7bb554e5f27f4c7535171c33ed192", 110842222, 324162536,
+        ),
+        VerifiedArtifact(
+            "$AGY/linux-x64/cli_linux_x64.tar.gz",
+            "716f4af3c71492cb6b42a71bce39cce7f861c301f6919ba5348c295adb036060", 121189949, 344859624,
+        ),
+    ),
+    VerifiedMove(
+        "gemini", "0.71.1", "0.73.0", AgentArtifactFormat.NpmTarGz, "package/bundle/gemini.js",
+        VerifiedArtifact(
+            "$NPM/@google/gemini-cli/-/gemini-cli-0.73.0.tgz",
+            "e0353318f007d18db3f66033f24d918e0b106ee1b19b904388117cfab06194d0", 20921719, 98895589,
+        ),
+        VerifiedArtifact(
+            "$NPM/@google/gemini-cli/-/gemini-cli-0.73.0.tgz",
+            "e0353318f007d18db3f66033f24d918e0b106ee1b19b904388117cfab06194d0", 20921719, 98895589,
+        ),
+    ),
+    VerifiedMove(
+        "qwen", "0.29.1", "0.30.0", AgentArtifactFormat.NpmTarGz, "package/cli-entry.js",
+        VerifiedArtifact(
+            "$NPM/@qwen-code/qwen-code/-/qwen-code-0.30.0.tgz",
+            "577e4c4e7685c390c3e148b9074f0f535c94b54dbef568b211e4b13902e3fef4", 34244042, 139686306,
+        ),
+        VerifiedArtifact(
+            "$NPM/@qwen-code/qwen-code/-/qwen-code-0.30.0.tgz",
+            "577e4c4e7685c390c3e148b9074f0f535c94b54dbef568b211e4b13902e3fef4", 34244042, 139686306,
+        ),
+    ),
+    VerifiedMove(
+        "goose", "1.61.1", "1.63.0", AgentArtifactFormat.TarGz, "./goose",
+        VerifiedArtifact(
+            "$GITHUB/aaif-goose/goose/releases/download/v1.63.0/goose-aarch64-unknown-linux-gnu.tar.gz",
+            "7b86555205552bd91c17d5e27c57adff5b4202b88194a177500ab57c5d363958", 64782053, 201024008,
+        ),
+        VerifiedArtifact(
+            "$GITHUB/aaif-goose/goose/releases/download/v1.63.0/goose-x86_64-unknown-linux-gnu.tar.gz",
+            "8d193e48ebb5deb9fe8f1f151b49127d04c7cfa8d174beb9084ab0c7e7f0842e", 63763231, 214247544,
+        ),
+    ),
+    VerifiedMove(
+        "omp-acp", "19.4.0", "19.6.0", AgentArtifactFormat.Executable, null,
+        VerifiedArtifact(
+            "$GITHUB/can1357/oh-my-pi/releases/download/v19.6.0/omp-linux-arm64",
+            "dbb26b44da4a7ac87ce24fd83df46da4b735a43a9c873782c2fda9b29fb33172", 322948088, 322948088,
+        ),
+        VerifiedArtifact(
+            "$GITHUB/can1357/oh-my-pi/releases/download/v19.6.0/omp-linux-x64",
+            "7e2a5ce837f9924b7f7f3fbd5f74577fdccf08f97e42876d4481472e27c26d7c", 325777584, 325777584,
+        ),
+    ),
+    VerifiedMove(
+        "fx", "0.0.18", "0.0.20", AgentArtifactFormat.TarGz, "fx",
+        VerifiedArtifact(
+            "$GITHUB/vercel-labs/fx/releases/download/v0.0.20/fx-linux-aarch64.tar.gz",
+            "cbe0e41a57e031d841f333a83ca18acc3dd0a33943ecbe91a428420a6adb72c8", 5620034, 8019432,
+        ),
+        VerifiedArtifact(
+            "$GITHUB/vercel-labs/fx/releases/download/v0.0.20/fx-linux-x86_64.tar.gz",
+            "20bd61ac3d0558344d540f114d05088fc9f9f4cfeacfed394e785c9ac5af684a", 6112627, 10765200,
+        ),
+    ),
+)
+
+/** The installer's cap on an archive's whole extracted size (EXTRACT_PY). */
+private const val EXTRACT_LIMIT = 2_147_483_648L
+
+/**
+ * SHA-256 of agent-pins.json with each moved value of [VERIFIED_MOVES] replaced by "#": every other byte (Claude Code,
+ * Kilo, Cline, Paseo, Node, both tested lists, every format, member, launch and sign-in) as the base had it. The base
+ * file masked with its own old values gives the same digest.
+ */
+private const val UNMOVED_SHA256 = "ba83c6a85616373c79f48c1992f4e7e3ee9a382d20e9fc43083c9529fd5bfa8b"
 
 /**
  * Plan 17 §1.3: the pins are copied VERBATIM from the Flutter freeze tip. These read the Dart sources in the same
@@ -40,6 +176,91 @@ class AgentPinsParityTest {
     @Test
     fun `B-AGENT-008 the generated Kotlin pins equal the pins file byte for byte`() {
         assertEquals(pinsFile.readText(), AGENT_PINS_JSON)
+    }
+
+    @Test
+    fun `B-AGENT-008 the moved records and their Kotlin mirror equal the verified moves, and nothing else moved`() {
+        assertEquals(pinsFile.readText(), AGENT_PINS_JSON, "the Kotlin mirror")
+        val catalog = AgentPins.builtIn.catalog()
+        var records = 0
+        for (move in VERIFIED_MOVES) {
+            val recipe = catalog.byId(AgentId(move.id))!!.recipe!!
+            assertEquals(move.version, recipe.version, move.id)
+            for ((arch, want) in move.artifacts) {
+                val got = recipe.artifacts.getValue(arch)
+                val label = "${move.id} ${arch.wire}"
+                assertEquals(want.url, got.url, label)
+                assertTrue(move.version in got.url, label)
+                assertEquals(want.sha256, got.sha256, label)
+                assertEquals(want.downloadBytes, got.downloadBytes, label)
+                assertEquals(want.installedBytes, got.installedBytes, label)
+                assertEquals(move.format, got.format, label)
+                assertEquals(move.member, got.archiveMember, label)
+                // The installer's own rule: a plain executable is copied as it is; an archive is extracted whole,
+                // bigger than its download and within the extractor's cap.
+                if (got.format == AgentArtifactFormat.Executable) {
+                    assertEquals(want.downloadBytes, want.installedBytes, label)
+                } else {
+                    assertTrue(want.downloadBytes < want.installedBytes, label)
+                    assertTrue(want.installedBytes <= EXTRACT_LIMIT, label)
+                }
+                records++
+            }
+        }
+        assertEquals(16, records)
+        assertTrue("sum(row[2] for row in rows) > $EXTRACT_LIMIT" in AgentPhoneScripts.EXTRACT_PY)
+        // Everything that did not move is the base file byte for byte.
+        val needles = VERIFIED_MOVES.flatMap { move ->
+            listOf("\"version\": \"${move.version}\"") + move.artifacts.values.flatMap { a ->
+                listOf(
+                    "\"url\": \"${a.url}\"",
+                    "\"sha256\": \"${a.sha256}\"",
+                    "\"downloadBytes\": ${a.downloadBytes},",
+                    "\"installedBytes\": ${a.installedBytes}\n",
+                )
+            }
+        }.distinct()
+        val masked = needles.fold(AGENT_PINS_JSON) { text, needle ->
+            assertTrue(needle in text, "the pins file lacks $needle")
+            text.replace(needle, "#")
+        }
+        val digest = MessageDigest.getInstance("SHA-256").digest(masked.toByteArray())
+        assertEquals(UNMOVED_SHA256, digest.joinToString("") { "%02x".format(it) })
+    }
+
+    @Test
+    fun `B-AGENT-009 the move changes no device qualification, and a copy proven at its old pin keeps working`() {
+        val pins = AgentPins.builtIn
+        // The device-tested lists stay as they were: the move claims no new proof.
+        assertEquals(
+            listOf("2.1.283", "2.1.294", "2.1.316", "2.1.319", "2.1.321", "2.1.325", "2.1.327", "2.1.330", "2.1.333"),
+            pins.claudeCodeTestedVersions,
+        )
+        assertEquals(
+            listOf("0.9.2", "0.11.2", "0.12.0", "0.13.2", "0.14.0", "0.15.3", "0.15.4", "0.16.1", "0.17.3", "0.18.2"),
+            pins.paseoTestedVersions,
+        )
+        val catalog = pins.catalog()
+        for (move in VERIFIED_MOVES) {
+            val agent = catalog.byId(AgentId(move.id))!!
+            assertEquals(move.version, agent.recipe!!.version, move.id)
+            // The bundled certification names no moved version: nothing was proven on a phone yet.
+            assertFalse("\"agentVersion\": \"${move.version}\"" in AGENT_CERTIFICATION_JSON, move.id)
+            for (arch in AgentArchitecture.entries) {
+                val label = "${move.id} ${arch.wire}"
+                // A phone check passed at the old pin (its artifact's hash is any other one).
+                val old = listOf(move.id, move.previous, "a".repeat(64), pins.paseo.version)
+                val fingerprint = AgentJson.encodeStrings(old + listOf(pins.paseo.packageLockSha256, pins.node.version))
+                val proof = PhoneGate.entry(fingerprint, arch, move.previous)
+                // That proof never stands in for the new pin, which asks for its own phone check.
+                assertEquals(CheckRequiredReason.AgentVersion, PhoneGate.changeReason(proof, agent, pins), label)
+                assertFalse(PhoneGate.qualifies(proof, agent, arch, pins, move.version), label)
+                // The copy it proved keeps working behind the pin, on its own CPU only.
+                assertEquals(move.previous, PhoneGate.olderQualifiedVersion(proof, agent, arch, pins), label)
+                val other = AgentArchitecture.entries.first { it != arch }
+                assertNull(PhoneGate.olderQualifiedVersion(proof, agent, other, pins), label)
+            }
+        }
     }
 
     @Test
