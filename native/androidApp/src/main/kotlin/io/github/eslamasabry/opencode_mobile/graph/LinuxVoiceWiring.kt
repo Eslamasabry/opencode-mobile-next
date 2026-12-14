@@ -1136,7 +1136,7 @@ internal constructor(
                 idleHelper(owner, generation, password, phoneHelperConfig(stores, owner) {})
             }
         IdleHelperHandshake(now = { android.os.SystemClock.elapsedRealtime() }, pause = { delay(it) })
-            .resume(helper, stillCurrent = { current() }) {
+            .resume(helper, stillCurrent = { current() && idleGenerationHeld(generation) }) {
                 val live = (runtimeStatus() as? Outcome.Ok)?.value
                 if (
                     live == null ||
@@ -1167,6 +1167,12 @@ internal constructor(
                             }
                     }
             }
+    }
+
+    /** The idle receipt still names [generation]: a newer idle stop or resume ends an older wait at once. */
+    private suspend fun idleGenerationHeld(generation: Long): Boolean {
+        val status = (runtimeStatus() as? Outcome.Ok)?.value
+        return status != null && status.serverIdleReceiptValid && status.serverIdleGeneration == generation
     }
 
     /** The idle-stopped helper: started once, then asked for a hello on a fresh loopback socket per attempt. */

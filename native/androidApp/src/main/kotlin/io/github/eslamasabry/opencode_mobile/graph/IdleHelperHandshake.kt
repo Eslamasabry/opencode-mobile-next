@@ -4,11 +4,20 @@ import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.RuntimeProblem
 import io.github.eslamasabry.oc.core.common.attempt
+import io.github.eslamasabry.oc.protocol.paseo.PaseoException
 import io.github.eslamasabry.oc.protocol.paseo.transport.PaseoTransport
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * AGENTS-08: the tail of an idle resume once the phone helper was stopped by the idle policy. The helper is started
  * once, asked for a real hello on the loopback socket, and only then is the idle receipt completed.
+ *
+ * While it is still starting it refuses the connection (nothing bound to its port yet) or answers the upgrade with a
+ * 503; both are asked again on [HelperAnswerWait]'s pacing until [budgetMs] has passed on the monotonic [now], and a
+ * slow attempt counts against that budget. A refused password, a protocol mismatch, cancellation or a lost owner or
+ * generation ([stillCurrent]) stops at once. The helper is never started a second time.
  */
 internal class IdleHelperHandshake(
     private val now: () -> Long,
@@ -35,7 +44,7 @@ internal class IdleHelperHandshake(
         stillCurrent: suspend () -> Boolean,
         complete: suspend () -> Outcome<T>,
     ): Outcome<T> {
-        val ready = if (helper == null) Outcome.Ok(Unit) else started(helper)
+        val ready = if (helper == null) Outcome.Ok(Unit) else started(helper, stillCurrent)
         return when {
             ready is Outcome.Failed -> ready
             !stillCurrent() -> stale()
@@ -43,18 +52,39 @@ internal class IdleHelperHandshake(
         }
     }
 
-    private suspend fun started(helper: Helper): Outcome<Unit> =
+    private suspend fun started(helper: Helper, stillCurrent: suspend () -> Boolean): Outcome<Unit> =
         when (val started = helper.start()) {
             is Outcome.Failed -> started
-            is Outcome.Ok -> once(helper.open)
+            is Outcome.Ok -> answered(helper.open, stillCurrent)
         }
 
+    /** Asks for a hello until one comes, a refusal that will not pass, a stale owner, or the end of the budget. */
+    private suspend fun answered(open: () -> Socket, stillCurrent: suspend () -> Boolean): Outcome<Unit> {
+        val start = now()
+        var result: Outcome<Unit> = Outcome.Failed(Failure.TimedOut())
+        do {
+            val left = budgetMs - (now() - start)
+            result =
+                when {
+                    !stillCurrent() -> stale()
+                    left <= 0 -> result
+                    else -> withTimeoutOrNull(left) { once(open) } ?: result
+                }
+            val rest = budgetMs - (now() - start)
+            val again = result is Outcome.Failed && HelperAnswerWait.stillStarting(result.failure) && rest > 0
+            if (again) pause(minOf(stepMs, rest))
+        } while (again)
+        return result
+    }
+
+    /** One socket, one hello; the socket is closed even when the caller was cancelled or the budget ran out. */
     private suspend fun once(open: () -> Socket): Outcome<Unit> {
         val socket = open()
         return try {
-            attempt(::classifyRuntime) { socket.hello() }
+            // The daemon's own kind first: a generic runtime mapping would hide a refused password or protocol.
+            attempt({ (it as? PaseoException)?.toFailure() ?: classifyRuntime(it) }) { socket.hello() }
         } finally {
-            socket.close()
+            withContext(NonCancellable) { socket.close() }
         }
     }
 
