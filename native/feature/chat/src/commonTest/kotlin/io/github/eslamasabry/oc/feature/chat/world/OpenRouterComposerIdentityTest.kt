@@ -17,12 +17,14 @@ import io.github.eslamasabry.oc.core.domain.ProbeTarget
 import io.github.eslamasabry.oc.core.domain.ServerGateway
 import io.github.eslamasabry.oc.core.domain.SessionSelectionGateway
 import io.github.eslamasabry.oc.core.domain.events.GatewayEvent
+import io.github.eslamasabry.oc.core.domain.events.HintKind
 import io.github.eslamasabry.oc.core.model.BackendKind
 import io.github.eslamasabry.oc.core.model.CatalogModel
 import io.github.eslamasabry.oc.core.model.CatalogProvider
 import io.github.eslamasabry.oc.core.model.CatalogSnapshot
 import io.github.eslamasabry.oc.core.model.CatalogVariant
 import io.github.eslamasabry.oc.core.model.ChatDefaults
+import io.github.eslamasabry.oc.core.model.ModelCost
 import io.github.eslamasabry.oc.core.model.ModelRef
 import io.github.eslamasabry.oc.core.model.NewSession
 import io.github.eslamasabry.oc.core.model.ProfileTrust
@@ -85,6 +87,7 @@ class OpenRouterComposerIdentityTest {
         val name: String = id,
         val enabled: Boolean = true,
         val variants: List<CatalogVariant> = emptyList(),
+        val cost: ModelCost? = null,
         val upstreamModelId: String? = null,
     )
 
@@ -102,7 +105,7 @@ class OpenRouterComposerIdentityTest {
             attachments = true,
             tools = true,
             variants = spec.variants.toImmutableList(),
-            cost = null,
+            cost = spec.cost,
             releasedAtMs = null,
             upstreamModelId = spec.upstreamModelId,
         )
@@ -130,6 +133,7 @@ class OpenRouterComposerIdentityTest {
                                     variant("medium"),
                                     variant("legacy", disabled = true),
                                 ),
+                            cost = ModelCost(0.6, 2.5, 0.15, 0.3),
                             upstreamModelId = "moonshotai/kimi-k2:floor",
                         )
                     ),
@@ -380,6 +384,8 @@ class OpenRouterComposerIdentityTest {
             val selected = assertNotNull(state.selected)
             assertEquals("low", selected.modelId)
             assertEquals("moonshotai/kimi-k2:floor", selected.upstreamModelId)
+            assertEquals(0.6, selected.inputCost)
+            assertEquals(2.5, selected.outputCost)
             assertEquals(listOf("high", "medium"), selected.variants)
             assertEquals("high", state.variant)
             assertEquals("moonshotai/kimi-k2:nitro", state.serverDefault?.upstreamModelId)
@@ -464,5 +470,39 @@ class OpenRouterComposerIdentityTest {
             assertEquals("low", f.world.models.value.selected?.modelId)
             assertEquals("moonshotai/kimi-k2:floor", f.world.models.value.selected?.upstreamModelId)
             assertEquals("medium", f.world.models.value.variant)
+        }
+
+    @Test
+    fun `B-ROUTE-03-04 empty catalog then catalog refresh hint populates upstream identity and configured costs`() =
+        runTest {
+            val f =
+                Fixture(
+                    this,
+                    applied = ModelRef("openrouter", "low"),
+                    appliedVariant = "high",
+                    defaultModel = ModelRef("openrouter", "fast"),
+                )
+            f.operations.snapshot = CatalogSnapshot(persistentListOf(), persistentListOf(), persistentListOf())
+            f.open()
+            assertIs<Outcome.Ok<Unit>>(f.world.loadModels())
+            assertTrue(f.world.models.value.choices.isEmpty())
+            assertNull(f.world.models.value.selected)
+            assertEquals(SavedSessionModel("openrouter", "low", "high"), f.backing.savedSession)
+
+            f.operations.snapshot = sampleSnapshot()
+            f.base.events.emit(GatewayEvent.RefreshHint(HintKind("catalog")))
+            runCurrent()
+
+            val state = f.world.models.value
+            val selected = assertNotNull(state.selected)
+            assertEquals("openrouter", selected.providerId)
+            assertEquals("low", selected.modelId)
+            assertEquals("moonshotai/kimi-k2:floor", selected.upstreamModelId)
+            assertTrue(selected.enabled)
+            assertEquals(0.6, selected.inputCost)
+            assertEquals(2.5, selected.outputCost)
+            assertEquals(listOf("high", "medium"), selected.variants)
+            assertEquals("high", state.variant)
+            assertEquals("moonshotai/kimi-k2:nitro", state.serverDefault?.upstreamModelId)
         }
 }

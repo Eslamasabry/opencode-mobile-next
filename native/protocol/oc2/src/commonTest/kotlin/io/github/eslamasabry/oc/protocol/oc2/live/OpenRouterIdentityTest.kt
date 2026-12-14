@@ -5,6 +5,7 @@ import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.core.domain.ConnectionCredentials
 import io.github.eslamasabry.oc.core.model.CatalogSnapshot
 import io.github.eslamasabry.oc.core.model.ChatDefaults
+import io.github.eslamasabry.oc.core.model.ModelCost
 import io.github.eslamasabry.oc.core.model.ModelRef
 import io.github.eslamasabry.oc.core.model.ServerOrigin
 import io.github.eslamasabry.oc.core.model.Session
@@ -48,6 +49,7 @@ class OpenRouterIdentityTest {
         val name: String? = null,
         val enabled: Boolean = true,
         val variants: List<String> = emptyList(),
+        val costJson: String? = null,
     )
 
     private fun row(spec: RowSpec): String {
@@ -62,6 +64,7 @@ class OpenRouterIdentityTest {
             add(""""limit":{"context":128000,"output":4096}""")
             val v = spec.variants.joinToString(",") { """{"id":"$it"}""" }
             add(""""variants":[$v]""")
+            if (spec.costJson != null) add(""""cost":${spec.costJson}""")
         }
         return "{${parts.joinToString(",")}}"
     }
@@ -117,6 +120,7 @@ class OpenRouterIdentityTest {
                     modelId = "moonshotai/kimi-k2:floor",
                     name = "Kimi Low",
                     variants = listOf("high", "medium"),
+                    costJson = """{"input":0.6,"output":2.5,"cache":{"read":0.15,"write":0.3}}""",
                 )
             ),
             row(
@@ -125,6 +129,7 @@ class OpenRouterIdentityTest {
                     modelId = "moonshotai/kimi-k2:nitro",
                     name = "Kimi Fast",
                     variants = listOf("high"),
+                    costJson = """{"input":1.2,"output":4.0}""",
                 )
             ),
             row(RowSpec("openrouter/moonshotai/kimi-k2", modelId = "moonshotai/kimi-k2", name = "Kimi K2")),
@@ -155,10 +160,16 @@ class OpenRouterIdentityTest {
                     setOf("low", "fast", "moonshotai/kimi-k2", "moonshotai/kimi-k2-thinking", "auto-alias"),
                     byId.keys,
                 )
-                assertEquals("moonshotai/kimi-k2:floor", byId.getValue("low").upstreamModelId)
-                assertEquals(listOf("high", "medium"), byId.getValue("low").variants.map { it.id })
-                assertEquals("moonshotai/kimi-k2:nitro", byId.getValue("fast").upstreamModelId)
+                val low = byId.getValue("low")
+                assertEquals("moonshotai/kimi-k2:floor", low.upstreamModelId)
+                assertTrue(low.enabled)
+                assertEquals(listOf("high", "medium"), low.variants.map { it.id })
+                assertEquals(ModelCost(0.6, 2.5, 0.15, 0.3), low.cost)
+                val fast = byId.getValue("fast")
+                assertEquals("moonshotai/kimi-k2:nitro", fast.upstreamModelId)
+                assertEquals(ModelCost(1.2, 4.0, 0.0, 0.0), fast.cost)
                 assertEquals("moonshotai/kimi-k2", byId.getValue("moonshotai/kimi-k2").upstreamModelId)
+                assertNull(byId.getValue("moonshotai/kimi-k2").cost)
                 assertEquals(
                     "moonshotai/kimi-k2-thinking",
                     byId.getValue("moonshotai/kimi-k2-thinking").upstreamModelId,
@@ -277,4 +288,25 @@ class OpenRouterIdentityTest {
                 g.close()
             }
         }
+
+    @Test
+    fun `B-ROUTE-03-01 catalogModel preserves alias low upstream cost enabled and literal variants`() {
+        val rawJson =
+            """{"id":"low","modelID":"moonshotai/kimi-k2:floor","providerID":"openrouter",""" +
+                """"name":"Kimi Low","enabled":true,"status":"active",""" +
+                """"capabilities":{"tools":true,"input":["text"],"output":["text"]},""" +
+                """"limit":{"context":128000,"output":4096},""" +
+                """"cost":{"input":0.6,"output":2.5,"cache":{"read":0.15,"write":0.3}},""" +
+                """"variants":[{"id":"high","settings":{"reasoningEffort":"high"}},{"id":"default"}]}"""
+        val info = Oc2ModelInfo.fromJson(Json.parseToJsonElement(rawJson) as JsonObject)!!
+        val mapped = Oc2SessionSelection.catalogModel(info)
+        assertEquals("low", mapped.id)
+        assertEquals("openrouter", mapped.providerId)
+        assertEquals("moonshotai/kimi-k2:floor", mapped.upstreamModelId)
+        assertTrue(mapped.enabled)
+        assertEquals(ModelCost(0.6, 2.5, 0.15, 0.3), mapped.cost)
+        assertEquals(listOf("high", "default"), mapped.variants.map { it.id })
+        assertEquals("low", info.ref("high").id)
+        assertEquals("high", info.ref("high").variant)
+    }
 }
