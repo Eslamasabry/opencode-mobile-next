@@ -127,7 +127,7 @@ class KitSheetHeaderSwapTest {
         }
     }
 
-    /** One host, two Half sheets that are never shown together: First (Close, Next) and Second (Back). */
+    /** One host, two Half sheets that are never shown together: First (Close, Next) and Second (Back, Open). */
     @Composable
     private fun SwapScene(step: Int, composedWhenShown: Boolean, onStep: (Int) -> Unit) {
         KitSheetHost(Modifier.fillMaxSize()) {
@@ -160,6 +160,8 @@ class KitSheetHeaderSwapTest {
             closeLabel = CLOSE,
             height = KitSheetHeight.Half,
             leading = KitAction(BACK, onBack),
+            // A pinned action like the first sheet's, so a centred panel keeps one height for both.
+            primary = KitAction(OPEN, {}),
         ) {
             SECOND_BODY.forEach { KitText(it) }
         }
@@ -240,8 +242,9 @@ class KitSheetHeaderSwapTest {
             frame = frame,
             titles = nodes.filter { it.isText && (it.label == FIRST || it.label == SECOND) },
             sheets = nodes.filter { it.tag == SHEET_TAG }.map { it.box },
-            back = nodes.firstOrNull { it.label == BACK },
-            close = nodes.firstOrNull { it.label == CLOSE },
+            // The buttons by their spoken names (a press's tooltip repeats the words as text: not the button).
+            back = nodes.firstOrNull { it.label == BACK && !it.isText },
+            close = nodes.firstOrNull { it.label == CLOSE && !it.isText },
             panes = panes,
         )
     }
@@ -413,6 +416,7 @@ class KitSheetHeaderSwapTest {
         const val NEXT = "Next"
         const val BACK = "Back"
         const val CLOSE = "Close"
+        const val OPEN = "Open"
         const val SHEET_TAG = "kit-sheet"
         const val REST = -1
         const val WATCH_FRAMES = 6
