@@ -2,11 +2,18 @@ package io.github.eslamasabry.opencode_mobile.graph
 
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.RuntimeProblem
+import io.github.eslamasabry.oc.core.common.SignInWhy
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
@@ -77,5 +84,93 @@ class HelperWantingTest {
         runCurrent()
         assertEquals(emptyList(), listed.started)
         assertEquals(emptyList(), missing.started)
+    }
+
+    @Test
+    fun `AGENTS-09 sign-in refusal stops follow-front and wanting until explicit reconnect`() = runTest {
+        val world = World(shown = true)
+        val joins = HelperJoins(backgroundScope, now = { testScheduler.currentTime })
+        val front = MutableStateFlow(false)
+        val refused = Failure.SignIn(SignInWhy.PasswordRejected)
+        var attempts = 0
+        var credentialsValid = false
+        val attempt: suspend () -> Failure? = {
+            attempts++
+            if (credentialsValid) {
+                world.listed = true
+                world.failure = null
+                null
+            } else {
+                world.failure = refused
+                refused
+            }
+        }
+        val startLoop: (ProfileId) -> Unit = { id ->
+            world.started += id
+            joins.ensure(id, HelperStartRules::keepTrying, { world.failure = it }, attempt)
+        }
+        val wanting =
+            HelperWanting(
+                joins = joins,
+                isHelper = { it == helper },
+                isActive = { false },
+                listed = { world.listed },
+                shown = { world.shown },
+                failure = { world.failure },
+                startLoop = startLoop,
+            )
+        backgroundScope.launch { joins.followFront(front, { listOf(helper) }, wanting::want) }
+
+        wanting.keepListed(helper)
+        runCurrent()
+        assertEquals(1, attempts)
+        assertEquals(refused, world.failure)
+        assertFalse(joins.running(helper))
+
+        advanceTimeBy(HelperJoins.LIMIT_MS + HelperJoins.pauseAfter(1) + 1)
+        front.value = true
+        runCurrent()
+        wanting.keepListed(helper)
+        wanting.want(helper, evenHidden = true)
+        runCurrent()
+        assertEquals(1, attempts, "no automatic restart from backoff, foreground wake or wanting")
+
+        credentialsValid = true
+        startLoop(helper)
+        runCurrent()
+        assertEquals(2, attempts, "explicit reconnect succeeds after credentials are fixed")
+        assertTrue(world.listed)
+        assertNull(world.failure)
+        assertFalse(joins.running(helper))
+    }
+
+    @Test
+    fun `AGENTS-09 sign-in refusal on one profile does not block wanting an unrelated profile`() = runTest {
+        val other = ProfileId("other-phone-agents")
+        val failures =
+            mutableMapOf<ProfileId, Failure>(
+                helper to Failure.SignIn(SignInWhy.TokenRejected),
+                other to Failure.Runtime(RuntimeProblem.ServerStartUnavailable),
+            )
+        val started = mutableListOf<ProfileId>()
+        val joins = HelperJoins(backgroundScope, now = { testScheduler.currentTime })
+        val wanting =
+            HelperWanting(
+                joins = joins,
+                isHelper = { it == helper || it == other },
+                isActive = { false },
+                listed = { false },
+                shown = { true },
+                failure = { failures[it] },
+                startLoop = { id ->
+                    started += id
+                    joins.ensure(id, HelperStartRules::keepTrying, {}) { null }
+                },
+            )
+
+        wanting.want(helper)
+        wanting.want(other)
+        runCurrent()
+        assertEquals(listOf(other), started)
     }
 }
