@@ -229,7 +229,8 @@ class AgentArtifactTest(unittest.TestCase):
         path = self.tar_gz([reg('codex', b'#!/bin/sh\necho no\n', 0o755)])
         self.assertIsNone(self.measured(path, '--member', 'codex')['elfMachine'])
 
-    def test_B_AGENT_007_npm_tarball_without_member_is_unchanged(self):
+    def test_B_AGENT_007_package_tarball_without_member_is_unchanged(self):
+        """An npm package tarball read without --member: the result is the plain-download one, as before."""
         path = self.tar_gz([directory('package'), reg('package/package.json', b'{}'), reg('package/cli.js', b'x')])
         out = self.measured(path)
         self.assertEqual({'url', 'sha256', 'downloadBytes', 'sha512Sri', 'elfMachine'}, set(out))
