@@ -94,6 +94,15 @@ public class ProviderLogoStore(
         }
     }
 
+    /**
+     * What this store already holds for [providerId], at once and from memory only (no file, no network): true = a
+     * mark, false = none (also for an id that can never have one), null = not asked yet in this run.
+     */
+    public fun known(providerId: String): Boolean? {
+        val slug = providerLogoSlug(providerId) ?: return false
+        return if (slug in resolved) resolved[slug] != null else null
+    }
+
     private suspend fun bundledOrFetched(slug: String): String? {
         val mark = (attempt({ Failure.Device() }) { loadBundled(slug) } as? Outcome.Ok)?.value
         if (

@@ -67,7 +67,7 @@ import io.github.eslamasabry.oc.ui.kit.frame.kitScrollEdges
 import io.github.eslamasabry.oc.ui.kit.icon.KitIcons
 import io.github.eslamasabry.oc.ui.kit.input.KitSearchField
 import io.github.eslamasabry.oc.ui.kit.input.KitSearchNoMatch
-import io.github.eslamasabry.oc.ui.kit.logo.KitProviderLogo
+import io.github.eslamasabry.oc.ui.kit.logo.KitProviderTabMark
 import io.github.eslamasabry.oc.ui.kit.motion.KitMotion
 import io.github.eslamasabry.oc.ui.kit.motion.KitPace
 import io.github.eslamasabry.oc.ui.kit.motion.KitSwap
@@ -625,7 +625,8 @@ private fun modelTab(page: KitModelPage, label: String): KitTab {
     // The picks carry the rows' own star, so every tab reads mark, then word.
     val id = page.providerId ?: return remember(label) { KitTab(label, icon = KitIcons.starFilled) }
     return remember(id, label) {
-        KitTab(label, mark = { tint -> KitProviderLogo(id, label, markSize = TAB_MARK.dp, tint = tint, slot = TAB_MARK.dp) })
+        // Laid out from what is known on the first frame, so a late answer never moves the words (PICK-02).
+        KitTab(label, mark = { tint -> KitProviderTabMark(id, label, TAB_MARK.dp, tint) })
     }
 }
 
