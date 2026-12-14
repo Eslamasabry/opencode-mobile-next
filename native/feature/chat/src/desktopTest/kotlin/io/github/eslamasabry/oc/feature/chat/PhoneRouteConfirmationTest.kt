@@ -413,6 +413,8 @@ class PhoneRouteConfirmationTest {
             tap(FASTEST)
             press(ADD)
             shows(PENDING)
+            // A note stands for as long as the person reads it before the list changes (not two frames).
+            mainClock.advanceTimeBy(HOLD_MS)
             models = phone().copy(choices = catalog + nitro)
             waitForIdle()
             onAllNodesWithText(PENDING, useUnmergedTree = true).assertCountEquals(0)
@@ -433,6 +435,7 @@ class PhoneRouteConfirmationTest {
                 tap(FASTEST)
                 press(ADD)
                 shows(BUSY)
+                mainClock.advanceTimeBy(HOLD_MS)
                 models = changed
                 waitForIdle()
                 onAllNodesWithText(BUSY, useUnmergedTree = true).assertCountEquals(0)
@@ -494,6 +497,9 @@ class PhoneRouteConfirmationTest {
 
     private companion object {
         const val REVISION = 7L
+
+        /** How long a status note stands before the test changes the list: past the gate's one-second return window. */
+        const val HOLD_MS = 1_200L
         val REF = ConversationRef(ProfileId("p"), SessionId("s"))
         const val CONFIRM_TITLE = "kit-confirm-title"
         const val ROUTING = "Routing"
