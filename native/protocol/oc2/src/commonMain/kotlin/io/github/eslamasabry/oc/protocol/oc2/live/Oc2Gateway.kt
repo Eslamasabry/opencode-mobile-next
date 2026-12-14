@@ -474,13 +474,18 @@ internal class Oc2Gateway(
         while (runRevisions.size > 512) runRevisions.remove(runRevisions.keys.first())
     }
 
-    private var locationRevision = 0L
+    @kotlin.concurrent.Volatile private var locationRevision = 0L
+    private val catalogEvidence = CatalogModelEvidenceStore()
     override val scopeRevision: Long
         get() = (locationRevision shl 32) + connects.value
 
     override fun setLocation(location: ServerLocation) {
-        if (this.location.value != location) locationRevision++
+        val changed = this.location.value != location
         this.location.value = location
+        if (changed) {
+            locationRevision++
+            catalogEvidence.invalidate()
+        }
     }
 
     internal fun start(
@@ -551,6 +556,7 @@ internal class Oc2Gateway(
         lastConnectedAtMs = clock.now().toEpochMilliseconds()
         val reconnected = connects.value > 0
         connects.value += 1
+        catalogEvidence.invalidate()
         if (!reconnected || !automationsDisabled) return
         automationsDisabled = false
         if (
@@ -1089,7 +1095,11 @@ internal class Oc2Gateway(
         unit(
             "/session/${sid(session)}/model",
             HttpMethod.Post,
-            Oc2SessionSelection.modelBody(model, variant),
+            Oc2SessionSelection.modelBody(
+                model,
+                variant,
+                catalogEvidence.current(scopeRevision, location.value, closed),
+            ),
         )
 
     override suspend fun setSessionAgent(session: SessionId, agent: String): Outcome<Unit> =
@@ -2239,7 +2249,10 @@ internal class Oc2Gateway(
      * config is kept.
      */
     override suspend fun catalog(): Outcome<CatalogSnapshot> {
-        val scope = locationQuery()
+        val atScope = scopeRevision
+        val atLocation = location.value
+        val loadSeq = catalogEvidence.beginLoad(atScope, atLocation)
+        val scope = locationQuery(atLocation)
         val providerReply = json("/provider", query = scope)
         if (providerReply is Outcome.Failed) return providerReply
         val modelReply = json("/model", query = scope)
@@ -2277,6 +2290,7 @@ internal class Oc2Gateway(
                     ?: return Failure.UnreadableReply().failed()
             agents += Oc2SessionSelection.catalogAgent(agent)
         }
+        catalogEvidence.publish(loadSeq, models, scopeRevision, location.value, closed)
         return CatalogSnapshot(
                 providers.values.toImmutableList(),
                 models.toImmutableList(),
@@ -2569,6 +2583,7 @@ internal class Oc2Gateway(
 
     override suspend fun close() {
         closed = true
+        catalogEvidence.invalidate()
         val channels = terminalLane.withLock {
             terminalScope = null
             terminalDispatchers = null
