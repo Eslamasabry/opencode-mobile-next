@@ -388,14 +388,14 @@ internal fun TabStrip(
     LaunchedEffect(scroll, browse) {
         if (browse) {
             scroll.interactionSource.interactions.collect { seen ->
-                if (seen is DragInteraction.Start) browsed.from = selectedNow
+                if (seen is DragInteraction.Start) browsed.mark(selectedNow)
             }
         }
     }
     LaunchedEffect(scroll, browse) {
         if (browse) {
             snapshotFlow { scroll.isScrollInProgress }.collect { moving ->
-                if (moving && browsed.own == 0) browsed.from = selectedNow
+                if (moving && browsed.own == 0) browsed.mark(selectedNow)
             }
         }
     }
@@ -743,17 +743,20 @@ internal object TabBrowse {
     /**
      * Where a strip swiped by hand ([LocalTabBrowse]) rests: near where the finger left it, on the nearest place that
      * starts or ends between tabs, or on a place whole at both edges when one lies within a quarter of the window of
-     * it. A long strip has few of those, and the nearest can be the line's start: going there would undo the swipe.
+     * it and keeps every tab that was whole there (a short end tab is never pushed out). A long strip has few such
+     * places, and the nearest can be the line's start: going there would undo the swipe.
      */
     fun rest(value: Int, max: Int, view: Float, slots: TabSlots, rtl: Boolean): Int {
         if (max <= 0 || slots.lefts.isEmpty()) return value
         val here = if (rtl) (max - value).toFloat() else value.toFloat()
         val all = restCandidates(max, view, slots.lefts, slots.widths)
         val edge = all.minBy { abs(it - here) }
+        val kept = slots.lefts.indices.filter { shows(edge, view, slots, it) }
         val near =
-            all.filter { cutsNone(it, view, slots.lefts, slots.widths) }
-                .minByOrNull { abs(it - edge) }
-                ?.takeIf { abs(it - edge) <= view / BROWSE_REACH }
+            all.filter { x ->
+                abs(x - edge) <= view / BROWSE_REACH && cutsNone(x, view, slots.lefts, slots.widths) &&
+                    kept.all { shows(x, view, slots, it) }
+            }.minByOrNull { abs(it - edge) }
         val x = near ?: edge
         return (if (rtl) max - x else x).roundToInt().coerceIn(0, max)
     }
@@ -768,6 +771,10 @@ internal object TabBrowse {
         }
         return out
     }
+
+    /** Whether tab [i] lies whole inside a window starting at [x]. */
+    private fun shows(x: Float, view: Float, slots: TabSlots, i: Int): Boolean =
+        slots.lefts[i] >= x - TAB_EDGE_TOL && slots.lefts[i] + slots.widths[i] <= x + view + TAB_EDGE_TOL
 
     /** Whether a window starting at [x] cuts no tab at either edge. */
     private fun cutsNone(x: Float, view: Float, lefts: FloatArray, widths: FloatArray): Boolean =
@@ -799,8 +806,15 @@ private class StripBrowse {
         }
     }
 
+    /** A hand scroll away from [selected]: the strip rests where it is left, and any glide is over. */
+    fun mark(selected: Int) {
+        from = selected
+        glide = null
+    }
+
     /** Where the strip goes as the pill moves from [last] to [p]; null: the strip follows the pill as usual. */
     fun follow(last: Float, p: Float, scroll: Float, selected: Int, target: (Float) -> Float): Float? {
+        if (glide?.to != selected) glide = null
         if (from >= 0 && selected.toFloat() != last) glide = StripGlide(last, scroll, selected)
         from = -1
         val g = glide ?: return null
@@ -809,9 +823,14 @@ private class StripBrowse {
         return at
     }
 
-    /** The resting place: [goal] keeps the chosen tab whole; a swiped strip takes [free] when [goal] exists at all. */
-    fun rest(goal: Int?, selected: Int, free: () -> Int?): Int? =
-        if (goal != null && from == selected) free() ?: goal else goal
+    /**
+     * The resting place: [goal] keeps the chosen tab whole; a swiped strip takes [free] when [goal] exists at all. A
+     * strip at rest has no glide left.
+     */
+    fun rest(goal: Int?, selected: Int, free: () -> Int?): Int? {
+        glide = null
+        return if (goal != null && from == selected) free() ?: goal else goal
+    }
 }
 
 /** The strip's way from [start] (left by hand) to under tab [to], in step with the pill going from [from] to [to]. */
