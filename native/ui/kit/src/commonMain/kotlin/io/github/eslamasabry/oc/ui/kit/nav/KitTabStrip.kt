@@ -190,7 +190,9 @@ public object TabRules {
      * nearest [value] whose window starts and ends between tabs (or at the line's own ends). Null when no window of this width starts and ends between tabs (the tabs overrun it by less than a tab): the strip
      * then packs its tabs closer. [lefts] and [widths] are the tabs in the line's own (left-to-right) coordinates, [max]
      * the scroll range and [view] the window's width; in a right-to-left line the scroll counts from the right.
-     * [keepChosen] false drops the chosen tab's claim: a strip swiped by hand rests on whole tabs where it was left.
+     * [keepChosen] false is a strip swiped by hand: it rests near where the finger left it, on the nearest place that
+     * starts or ends between tabs, or on a place whole at both edges when one lies within a quarter of the window of
+     * it (a long strip has few of those, and the nearest can be the line's start: going there would undo the swipe).
      */
     internal fun restSnap(
         value: Int, max: Int, view: Float, lefts: FloatArray, widths: FloatArray, selected: Int, pad: Float, rtl: Boolean,
@@ -226,7 +228,13 @@ public object TabRules {
             candidates += (lefts[i] - EDGE_IN_GAP).coerceIn(0f, max.toFloat())
             candidates += (lefts[i] + widths[i] + EDGE_IN_GAP - view).coerceIn(0f, max.toFloat())
         }
-        val best = candidates.filter { whole(it) }.minByOrNull { abs(it - here) } ?: return null
+        val wholes = candidates.filter { whole(it) }
+        if (!keepChosen) {
+            val edge = candidates.minBy { abs(it - here) }
+            val near = wholes.minByOrNull { abs(it - edge) }?.takeIf { abs(it - edge) <= view / BROWSE_REACH }
+            return back(near ?: edge)
+        }
+        val best = wholes.minByOrNull { abs(it - here) } ?: return null
         return back(best)
     }
 
@@ -353,8 +361,9 @@ internal fun TabStrip(
     /** The most tabs this strip takes. A kit part whose tabs are data (one per provider) lifts the strip's usual limit. */
     maxTabs: Int = TabRules.MAX_TABS,
     /**
-     * A strip a person browses (the model sheet's providers): swiped by hand, it rests on whole tabs where the finger
-     * left it instead of going back to the chosen tab, until a tab is chosen or the pages move.
+     * A strip a person browses (the model sheet's providers): swiped by hand, it rests near where the finger left it
+     * ([TabRules.restSnap] `keepChosen` false) instead of going back to the chosen tab, until a tab is chosen or the
+     * pages move.
      */
     browse: Boolean = false,
 ) {
@@ -390,10 +399,18 @@ internal fun TabStrip(
     var extraGap by remember(tabs, appDensity.fontScale) { mutableIntStateOf(0) }
     val browsed = remember { StripBrowse() }
     val selectedNow by rememberUpdatedState(selected)
+    // A browsed strip marks a hand scroll: a finger's drag, or any scroll (a fling, a wheel) the strip did not make.
     LaunchedEffect(scroll, browse) {
         if (browse) {
             scroll.interactionSource.interactions.collect { seen ->
                 if (seen is DragInteraction.Start) browsed.from = selectedNow
+            }
+        }
+    }
+    LaunchedEffect(scroll, browse) {
+        if (browse) {
+            snapshotFlow { scroll.isScrollInProgress }.collect { moving ->
+                if (moving && browsed.own == 0) browsed.from = selectedNow
             }
         }
     }
@@ -415,7 +432,7 @@ internal fun TabStrip(
                     TabPill.left(s.lefts, s.widths, at, elastic), TabPill.right(s.lefts, s.widths, at, elastic), view, s.content, rtl,
                 )
             if (last.isNaN()) {
-                scroll.scrollTo(rest(target(p).roundToInt()))
+                browsed.mine { scroll.scrollTo(rest(target(p).roundToInt())) }
             } else if (p != last) {
                 val goal =
                     browsed.follow(last, p, scroll.value.toFloat(), selectedNow) { target(it) } ?: run {
@@ -453,13 +470,13 @@ internal fun TabStrip(
                 goal == null -> {
                     val fallback = TabRestFallback.centerWithinViewport(s, scroll.value, scroll.maxValue, view, rtl)
                     if (fallback != null) {
-                        if (fallback != scroll.value) scroll.animateScrollTo(fallback)
+                        if (fallback != scroll.value) browsed.mine { scroll.animateScrollTo(fallback) }
                     } else if (extraGap < (view / MAX_SPREAD_DIVISOR).toInt()) {
                         val step = TabRestFallback.spreadToClearCut(s, view, selected, rtl)
                         if (step > 0) extraGap += step
                     }
                 }
-                resting != null && resting != scroll.value -> scroll.animateScrollTo(resting)
+                resting != null && resting != scroll.value -> browsed.mine { scroll.animateScrollTo(resting) }
             }
         }
     }
@@ -664,6 +681,9 @@ private val LocalTabFit = androidx.compose.runtime.compositionLocalOf { 1f }
 /** How fast a strip scrolled away by hand comes back under the pill: all of the way in half a page of travel. */
 private const val STRIP_RETURN: Float = 2f
 
+/** A swiped strip takes a place whole at both edges only within this share of its window (a quarter). */
+private const val BROWSE_REACH: Float = 4f
+
 /** How far outside a tab a window's edge is put: inside the gap between two tabs (they are at least 4 dp apart). */
 private const val EDGE_IN_GAP: Float = 2f
 
@@ -736,7 +756,19 @@ private object TabRestFallback {
  */
 private class StripBrowse {
     var from: Int = -1
+
+    /** Above zero while the strip scrolls itself ([mine]): such a scroll is not the person's. */
+    var own: Int = 0
     private var glide: StripGlide? = null
+
+    suspend fun mine(move: suspend () -> Unit) {
+        own++
+        try {
+            move()
+        } finally {
+            own--
+        }
+    }
 
     /** Where the strip goes as the pill moves from [last] to [p]; null: the strip follows the pill as usual. */
     fun follow(last: Float, p: Float, scroll: Float, selected: Int, target: (Float) -> Float): Float? {
