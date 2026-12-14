@@ -54,8 +54,9 @@ internal val LocalPhoneRouteRef: ProvidableCompositionLocal<ConversationRef?> = 
 
 /**
  * ROUTE-08: the sheet's registration, kept with the sheet (not its head), so a closed sheet never cancels one that
- * runs; closing the sheet drops an open question and the sheet's last answer, and the conversation's own status is
- * noted with the selection it was first seen for.
+ * runs. Only the person's own close (open, then closed) drops an open question, the sheet's last answer and the
+ * conversation's status: the composer mounts the sheet closed after a recreation or a chat return, and that first
+ * closed frame puts nothing away. The conversation's own status is noted with the selection it was first seen for.
  */
 @Composable
 internal fun rememberPhoneRouteFlow(
@@ -66,10 +67,15 @@ internal fun rememberPhoneRouteFlow(
 ): PhoneRouteFlow {
     val flow = remember(targetKey) { PhoneRouteFlow(scope) }
     val latest by rememberUpdatedState(models)
+    var opened by remember(flow) { mutableStateOf(false) }
     LaunchedEffect(flow, visible) {
-        if (!visible) {
-            flow.cancel()
-            flow.forget(latest)
+        when {
+            visible -> opened = true
+            opened -> {
+                opened = false
+                flow.cancel()
+                flow.forget(latest)
+            }
         }
     }
     LaunchedEffect(flow, models.routeStatus) { flow.saw(latest) }
