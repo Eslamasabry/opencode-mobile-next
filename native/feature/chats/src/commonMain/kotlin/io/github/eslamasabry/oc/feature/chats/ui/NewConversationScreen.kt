@@ -55,6 +55,7 @@ import io.github.eslamasabry.oc.feature.chats.presentation.filterNewConversation
 import io.github.eslamasabry.oc.feature.chats.presentation.importFailureDetails
 import io.github.eslamasabry.oc.feature.chats.presentation.isStartableAgent
 import io.github.eslamasabry.oc.feature.chats.presentation.newConversationStarters
+import io.github.eslamasabry.oc.ui.design.generated.FlutterKitTokens
 import io.github.eslamasabry.oc.ui.design.tokens.Space
 import io.github.eslamasabry.oc.ui.design.type.TypeRole
 import io.github.eslamasabry.oc.ui.kit.KitAction
@@ -1332,6 +1333,7 @@ private fun StorageFoldersSheet(state: NewConversationUi, actions: NewConversati
                     enabled = held,
                 ),
             height = KitSheetHeight.Half,
+            bodyFills = true,
             primary =
                 if (atRoot || state.storageLoading || state.storageFailure != null) null
                 else
@@ -1341,62 +1343,70 @@ private fun StorageFoldersSheet(state: NewConversationUi, actions: NewConversati
                         icon = KitIcons.folderOpen,
                     ),
         ) {
-            if (atRoot)
-                KitText(stringResource(Res.string.andrStorageRootHere), role = TypeRole.Secondary)
-            when {
-                state.storageLoading -> KitSkeletonRows(count = 4)
-                state.storageFailure != null ->
+            val rail = FlutterKitTokens.RAIL.dp
+            Column(
+                Modifier.fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = rail, end = rail, bottom = Space.S2.dp),
+                verticalArrangement = Arrangement.spacedBy(LocalKitTokens.current.labelGap.dp),
+            ) {
+                if (atRoot)
+                    KitText(stringResource(Res.string.andrStorageRootHere), role = TypeRole.Secondary)
+                when {
+                    state.storageLoading -> KitSkeletonRows(count = 4)
+                    state.storageFailure != null ->
+                        KitErrorNotice(
+                            message = stringResource(Res.string.folderBrowserErrorTitle),
+                            failure = state.storageFailure,
+                            detailsLabel = stringResource(Res.string.kitDetails),
+                            copyLabel = stringResource(Res.string.kitCopyDetails),
+                            retry =
+                                KitLineAction(
+                                    stringResource(Res.string.folderBrowserRetry),
+                                    { actions.enterStorageFolder(path) },
+                                ),
+                        )
+                    else ->
+                        KitRowGroup(leadingTiles = true) {
+                            // Issue 147: in phone storage the row makes an empty folder here (no Git), and says so;
+                            // the app's own projects keep "New project" (a folder in the projects, with Git).
+                            val here = if (atRoot) stringResource(Res.string.folderBrowserInternalStorage) else name
+                            val wait = stringResource(Res.string.serversWorking)
+                            KitRow(
+                                title = stringResource(Res.string.chatsNewStorageFolderNew),
+                                modifier = Modifier.testTag("new-storage-folder-row"),
+                                supporting =
+                                    if (state.creatingProject) wait
+                                    else stringResource(Res.string.chatsNewStorageFolderNewDetail, here),
+                                supportingMaxLines = Int.MAX_VALUE,
+                                leading = KitRowLeading.Glyph(KitIcons.folderAdd, tile = true),
+                                trailing = KitRowTrailing.Chevron,
+                                titleAccent = true,
+                                enabled = !state.creatingProject,
+                                disabledReason = wait,
+                                onClick = actions::askNewStorageFolder,
+                            )
+                            state.storageFolders.forEach { folder ->
+                                KitRow(
+                                    title = folder.name,
+                                    leading = KitRowLeading.Glyph(KitIcons.folderOpen),
+                                    trailing = KitRowTrailing.Chevron,
+                                    modifier = Modifier.testTag("storage-folder-${folder.path}"),
+                                    onClick = { actions.enterStorageFolder(folder.path) },
+                                )
+                            }
+                        }
+                }
+                if (state.storageFolders.isEmpty() && !state.storageLoading && state.storageFailure == null)
+                    KitText(stringResource(Res.string.andrStorageFoldersEmpty), role = TypeRole.Secondary)
+                state.projectFailure?.let { problem ->
                     KitErrorNotice(
-                        message = stringResource(Res.string.folderBrowserErrorTitle),
-                        failure = state.storageFailure,
+                        message = stringResource(Res.string.projectFolderCreateFailedTitle),
+                        failure = problem,
                         detailsLabel = stringResource(Res.string.kitDetails),
                         copyLabel = stringResource(Res.string.kitCopyDetails),
-                        retry =
-                            KitLineAction(
-                                stringResource(Res.string.folderBrowserRetry),
-                                { actions.enterStorageFolder(path) },
-                            ),
                     )
-                else ->
-                    KitRowGroup(leadingTiles = true) {
-                        // Issue 147: in the phone's storage the row makes an empty folder here (no Git), and says so;
-                        // the app's own projects keep "New project" (a folder in the projects, with Git).
-                        val here = if (atRoot) stringResource(Res.string.folderBrowserInternalStorage) else name
-                        val wait = stringResource(Res.string.serversWorking)
-                        KitRow(
-                            title = stringResource(Res.string.chatsNewStorageFolderNew),
-                            modifier = Modifier.testTag("new-storage-folder-row"),
-                            supporting =
-                                if (state.creatingProject) wait
-                                else stringResource(Res.string.chatsNewStorageFolderNewDetail, here),
-                            supportingMaxLines = Int.MAX_VALUE,
-                            leading = KitRowLeading.Glyph(KitIcons.folderAdd, tile = true),
-                            trailing = KitRowTrailing.Chevron,
-                            titleAccent = true,
-                            enabled = !state.creatingProject,
-                            disabledReason = wait,
-                            onClick = actions::askNewStorageFolder,
-                        )
-                        state.storageFolders.forEach { folder ->
-                            KitRow(
-                                title = folder.name,
-                                leading = KitRowLeading.Glyph(KitIcons.folderOpen),
-                                trailing = KitRowTrailing.Chevron,
-                                modifier = Modifier.testTag("storage-folder-${folder.path}"),
-                                onClick = { actions.enterStorageFolder(folder.path) },
-                            )
-                        }
-                    }
-            }
-            if (state.storageFolders.isEmpty() && !state.storageLoading && state.storageFailure == null)
-                KitText(stringResource(Res.string.andrStorageFoldersEmpty), role = TypeRole.Secondary)
-            state.projectFailure?.let { problem ->
-                KitErrorNotice(
-                    message = stringResource(Res.string.projectFolderCreateFailedTitle),
-                    failure = problem,
-                    detailsLabel = stringResource(Res.string.kitDetails),
-                    copyLabel = stringResource(Res.string.kitCopyDetails),
-                )
+                }
             }
         }
     }
