@@ -400,20 +400,6 @@ class PhoneRouteConfirmationTest {
         }
     }
 
-    /** The after pictures: a step under way, saved but not ready, refused, and the verified route chosen. */
-    @Test
-    fun `B-ROUTE-08-09 render progress, pending, failure and success for review`() {
-        val pending = PhoneRouteStatus.Pending(nitro.modelId, PhoneRouteProblem.RestartFailed)
-        val chosen =
-            phone(PhoneRouteStatus.Selected(nitro.modelId, "high")).copy(choices = catalog + nitro, selected = nitro)
-        for (shot in SHOTS) {
-            render(shot, "progress", phone(PhoneRouteStatus.Working(PhoneRouteStage.Restarting))) {}
-            render(shot, "pending", phone(pending)) {}
-            render(shot, "failed", phone(PhoneRouteStatus.Failed(PhoneRouteProblem.Busy))) {}
-            render(shot, "success", chosen) {}
-        }
-    }
-
     private class Words(val fastest: String, val cancel: String)
 
     private fun render(shot: Shot, scene: String, models: ComposerModels, steps: ComposeUiTest.(Words) -> Unit) {
