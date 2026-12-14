@@ -228,43 +228,6 @@ public object TabRules {
         return back(best)
     }
 
-    /**
-     * Where a strip swiped by hand ([LocalTabBrowse]) rests: near where the finger left it, on the nearest place that
-     * starts or ends between tabs, or on a place whole at both edges when one lies within a quarter of the window of
-     * it. A long strip has few of those, and the nearest can be the line's start: going there would undo the swipe.
-     */
-    internal fun browseRest(value: Int, max: Int, view: Float, slots: TabSlots, rtl: Boolean): Int {
-        if (max <= 0 || slots.lefts.isEmpty()) return value
-        val here = if (rtl) (max - value).toFloat() else value.toFloat()
-        val all = restCandidates(max, view, slots.lefts, slots.widths)
-        val edge = all.minBy { abs(it - here) }
-        val near =
-            all.filter { cutsNone(it, view, slots.lefts, slots.widths) }
-                .minByOrNull { abs(it - edge) }
-                ?.takeIf { abs(it - edge) <= view / BROWSE_REACH }
-        val x = near ?: edge
-        return (if (rtl) max - x else x).roundToInt().coerceIn(0, max)
-    }
-
-    /** The line's two ends and, for each tab, the windows whose start or end lies in the gap beside it. */
-    private fun restCandidates(max: Int, view: Float, lefts: FloatArray, widths: FloatArray): List<Float> {
-        val top = max.toFloat()
-        val out = arrayListOf(0f, top)
-        for (i in lefts.indices) {
-            out += (lefts[i] - EDGE_IN_GAP).coerceIn(0f, top)
-            out += (lefts[i] + widths[i] + EDGE_IN_GAP - view).coerceIn(0f, top)
-        }
-        return out
-    }
-
-    /** Whether a window starting at [x] cuts no tab at either edge. */
-    private fun cutsNone(x: Float, view: Float, lefts: FloatArray, widths: FloatArray): Boolean =
-        lefts.indices.none { i ->
-            val a = lefts[i] + TAB_EDGE_TOL
-            val b = lefts[i] + widths[i] - TAB_EDGE_TOL
-            (x > a && x < b) || (x + view > a && x + view < b)
-        }
-
     /** A switcher without a strip (`KitTabSwitcher(index, bodies)`): its bodies fade, they do not page. */
     public fun bodyMotion(level: MotionLevel): TabBodyMotion =
         when (level) {
@@ -480,7 +443,7 @@ internal fun TabStrip(
             val view = scroll.viewportSize.toFloat()
             val goal = TabRules.restSnap(scroll.value, scroll.maxValue, view, s.lefts, s.widths, selected, padPx, rtl)
             val resting =
-                browsed.rest(goal, selected) { TabRules.browseRest(scroll.value, scroll.maxValue, view, s, rtl) }
+                browsed.rest(goal, selected) { TabBrowse.rest(scroll.value, scroll.maxValue, view, s, rtl) }
             when {
                 goal == null && pack == 0 -> pack = 1
                 goal == null && appDensity.fontScale > 1f && fit > TabRules.MIN_FIT ->
@@ -696,7 +659,7 @@ private fun tabHorizontalPadding(pack: Int): Dp =
 
 /**
  * A strip a person browses (the model sheet's providers), off by default: swiped by hand, it rests near where the
- * finger left it ([TabRules.browseRest]) instead of going back to the chosen tab, until a tab is chosen or the pages
+ * finger left it ([TabBrowse.rest]) instead of going back to the chosen tab, until a tab is chosen or the pages
  * move. Provided around a [TabStrip] by the kit part that owns it.
  */
 internal val LocalTabBrowse = androidx.compose.runtime.staticCompositionLocalOf { false }
@@ -773,6 +736,46 @@ private object TabRestFallback {
             if (pushRight) edge - lefts[cut] + EDGE_IN_GAP else lefts[cut] + widths[cut] - edge + EDGE_IN_GAP
         return ceil(needed / abs(cut - sel)).toInt().coerceAtLeast(1)
     }
+}
+
+/** Where a browsed strip ([LocalTabBrowse]) comes to rest once a finger has swiped it. */
+internal object TabBrowse {
+    /**
+     * Where a strip swiped by hand ([LocalTabBrowse]) rests: near where the finger left it, on the nearest place that
+     * starts or ends between tabs, or on a place whole at both edges when one lies within a quarter of the window of
+     * it. A long strip has few of those, and the nearest can be the line's start: going there would undo the swipe.
+     */
+    fun rest(value: Int, max: Int, view: Float, slots: TabSlots, rtl: Boolean): Int {
+        if (max <= 0 || slots.lefts.isEmpty()) return value
+        val here = if (rtl) (max - value).toFloat() else value.toFloat()
+        val all = restCandidates(max, view, slots.lefts, slots.widths)
+        val edge = all.minBy { abs(it - here) }
+        val near =
+            all.filter { cutsNone(it, view, slots.lefts, slots.widths) }
+                .minByOrNull { abs(it - edge) }
+                ?.takeIf { abs(it - edge) <= view / BROWSE_REACH }
+        val x = near ?: edge
+        return (if (rtl) max - x else x).roundToInt().coerceIn(0, max)
+    }
+
+    /** The line's two ends and, for each tab, the windows whose start or end lies in the gap beside it. */
+    private fun restCandidates(max: Int, view: Float, lefts: FloatArray, widths: FloatArray): List<Float> {
+        val top = max.toFloat()
+        val out = arrayListOf(0f, top)
+        for (i in lefts.indices) {
+            out += (lefts[i] - EDGE_IN_GAP).coerceIn(0f, top)
+            out += (lefts[i] + widths[i] + EDGE_IN_GAP - view).coerceIn(0f, top)
+        }
+        return out
+    }
+
+    /** Whether a window starting at [x] cuts no tab at either edge. */
+    private fun cutsNone(x: Float, view: Float, lefts: FloatArray, widths: FloatArray): Boolean =
+        lefts.indices.none { i ->
+            val a = lefts[i] + TAB_EDGE_TOL
+            val b = lefts[i] + widths[i] - TAB_EDGE_TOL
+            (x > a && x < b) || (x + view > a && x + view < b)
+        }
 }
 
 /**
