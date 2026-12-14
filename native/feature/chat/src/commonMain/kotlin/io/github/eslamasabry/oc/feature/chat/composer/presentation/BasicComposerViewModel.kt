@@ -102,6 +102,13 @@ public interface BasicComposerActions {
     /** True = accepted: the bubble shows at once and the field clears. False = nothing was sent. */
     public suspend fun send(text: String): Boolean
 
+    /**
+     * Submits [text] from the composer's Send path, distinguishing normal dispatch from a supported
+     * plain `/compact` that must open the chat's existing confirmation first.
+     */
+    public suspend fun submit(text: String): ComposerSendOutcome =
+        if (send(text)) ComposerSendOutcome.Sent else ComposerSendOutcome.Refused
+
     public fun retrySave() {}
 
     public fun openParent() {}
@@ -214,6 +221,27 @@ private fun mentionAgents(
     val byId = subagents.associateBy { it.id }
     return AgentSuggestions.rank(query, subagents.map { MentionAgent(it.id, it.description) })
         .mapNotNull { byId[it.id] }
+}
+
+/**
+ * SHORTEN-01: plain `/compact` (outer whitespace allowed) with no files attached asks the chat's
+ * existing "Shorten conversation" confirmation instead of sending a generic slash command.
+ */
+public object TypedCompact {
+    /** True only for bare `/compact` (outer whitespace allowed; arguments and other commands are false). */
+    public fun matches(text: String): Boolean = text.trim().equals("/compact", ignoreCase = true)
+}
+
+/** Result of submitting typed words from the composer's Send path. */
+public enum class ComposerSendOutcome {
+    /** Admitted as a normal send or app command (field clears and follows delivery). */
+    Sent,
+
+    /** Blocked by a gate or refused by the world (nothing dispatched; field keeps its words). */
+    Refused,
+
+    /** Supported plain `/compact` on an idle online chat: open the existing confirmation. */
+    ConfirmCompact,
 }
 
 /** Pure send gate, so the never-twice rule is table-tested without a ViewModel. */
@@ -645,19 +673,25 @@ public class BasicComposerViewModel(
         )
     }
 
-    override suspend fun send(text: String): Boolean {
-        if (world?.readOnly?.value != null) return false
-        val w = world ?: return false
-        if (busy()) return false
-        if (!SendGate.accepts(state.value.copy(sending = sending.value), text)) return false
-        // Codex composer #5: the app's own commands run here and leave the box; nothing goes to the
-        // server.
-        AppCommands.of(text)?.let { command ->
-            val runner = appCommands.firstOrNull() ?: return@let
-            w.draftChanged("")
-            runner.run(command, profileId)
-            return true
+    private fun typedCompactOutcome(w: ChatWorld, text: String): ComposerSendOutcome? =
+        when {
+            !TypedCompact.matches(text) -> null
+            w.draft.value.attachments.isNotEmpty() -> null
+            !w.capabilities.value.sessionCompact -> null
+            w.load.value !is io.github.eslamasabry.oc.feature.chat.world.ChatLoad.Live ->
+                ComposerSendOutcome.Refused
+            w.transcript.value.run.busy -> ComposerSendOutcome.Refused
+            w.link.value != io.github.eslamasabry.oc.feature.chat.world.ChatLink.Live ->
+                ComposerSendOutcome.Refused
+            else -> ComposerSendOutcome.ConfirmCompact
         }
+
+    private fun canSubmitNow(w: ChatWorld, text: String): Boolean {
+        val open = w.readOnly.value == null && !busy()
+        return open && SendGate.accepts(state.value.copy(sending = sending.value), text)
+    }
+
+    private suspend fun dispatchPrompt(w: ChatWorld, text: String): ComposerSendOutcome {
         w.draftChanged(
             text
         ) // capture exact editor whitespace before the dispatch text is normalized
@@ -665,16 +699,38 @@ public class BasicComposerViewModel(
         // Admission belongs to the entry's ViewModel, not the composable that received the tap.
         // Moving the composer between the empty/chat frames must not cancel its send halfway
         // through preflight and leave an optimistic bubble with no dispatch or terminal outcome.
-        return viewModelScope
-            .async {
-                try {
-                    w.send(text.trim()) is Outcome.Ok
-                } finally {
-                    sending.value = false
+        val accepted =
+            viewModelScope
+                .async {
+                    try {
+                        w.send(text.trim()) is Outcome.Ok
+                    } finally {
+                        sending.value = false
+                    }
                 }
-            }
-            .await()
+                .await()
+        return if (accepted) ComposerSendOutcome.Sent else ComposerSendOutcome.Refused
     }
+
+    override suspend fun submit(text: String): ComposerSendOutcome {
+        val w = world?.takeIf { canSubmitNow(it, text) } ?: return ComposerSendOutcome.Refused
+        val intercepted = typedCompactOutcome(w, text)
+        val appCommand = if (intercepted == null) AppCommands.of(text) else null
+        val runner = if (appCommand != null) appCommands.firstOrNull() else null
+        return when {
+            intercepted != null -> intercepted
+            appCommand != null && runner != null -> {
+                // Codex composer #5: the app's own commands run here and leave the box; nothing
+                // goes to the server.
+                w.draftChanged("")
+                runner.run(appCommand, profileId)
+                ComposerSendOutcome.Sent
+            }
+            else -> dispatchPrompt(w, text)
+        }
+    }
+
+    override suspend fun send(text: String): Boolean = submit(text) == ComposerSendOutcome.Sent
 
     override suspend fun sendAgain(text: String, expectedRevision: Long): Boolean {
         val w = world ?: return false
