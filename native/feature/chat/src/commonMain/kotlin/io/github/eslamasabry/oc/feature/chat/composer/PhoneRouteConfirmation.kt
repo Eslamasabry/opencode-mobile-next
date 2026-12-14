@@ -68,6 +68,8 @@ internal fun rememberPhoneRouteFlow(
     val flow = remember(targetKey) { PhoneRouteFlow(scope) }
     val latest by rememberUpdatedState(models)
     var opened by remember(flow) { mutableStateOf(false) }
+    // Read by the routes in this same pass: a closing sheet keeps its words until it has gone.
+    flow.open = visible
     LaunchedEffect(flow, visible) {
         when {
             visible -> opened = true
@@ -137,6 +139,16 @@ internal class PhoneRouteFlow(private val scope: CoroutineScope) {
         private set
 
     private var sending by mutableStateOf(false)
+
+    /**
+     * Whether the sheet is open, set by [rememberPhoneRouteFlow] on each pass before the routes read [shown]. While
+     * the sheet closes (still on screen as it leaves) the routes keep what they showed, so putting the status away
+     * on the close never makes the notice vanish and the list jump under the leaving sheet.
+     */
+    var open: Boolean = true
+
+    /** What the routes last showed while the sheet was open. */
+    private var held: PhoneRouteStatus = PhoneRouteStatus.Idle
 
     /** This sheet's last answer, with the selection it was asked for. */
     private var answer by mutableStateOf<Pair<PhoneRouteStatus, RouteShownFor>?>(null)
@@ -208,6 +220,12 @@ internal class PhoneRouteFlow(private val scope: CoroutineScope) {
      * selected one (the chosen chip says it), show no words.
      */
     fun shown(models: ComposerModels): PhoneRouteStatus {
+        if (!open) return held
+        held = standing(models)
+        return held
+    }
+
+    private fun standing(models: ComposerModels): PhoneRouteStatus {
         val status = models.routeStatus
         val now = RouteShownFor.of(models)
         val last = answer?.takeIf { it.second == now }?.first?.takeIf { it !is PhoneRouteStatus.Selected }
