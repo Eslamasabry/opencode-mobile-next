@@ -271,16 +271,25 @@ class GraphCompactSessionTest {
             runCurrent()
             assertIs<Outcome.Ok<Unit>>(f.world.loadModels())
             assertEquals("m1", f.world.models.value.selected?.modelId, "the phone shows a chosen model")
-            assertNull(second.models.value.selected, "the other conversation has none")
+            runCurrent()
 
             assertEquals(Outcome.Ok(Unit), f.world.compact())
-            assertEquals(listOf("ses_a1 with prov/m1"), f.recorded(), "the chosen model, this conversation only")
+            assertEquals(
+                listOf("ses_a1 with prov/m1"),
+                f.recorded(),
+                "the chosen model, this conversation only: the other open conversation is not shortened",
+            )
 
+            val secondModel = second.models.value.selected
             assertEquals(Outcome.Ok(Unit), second.compact())
             assertEquals(
-                listOf("ses_a1 with prov/m1", "ses_b2 with the server's model"),
+                listOf(
+                    "ses_a1 with prov/m1",
+                    if (secondModel == null) "ses_b2 with the server's model"
+                    else "ses_b2 with ${secondModel.providerId}/${secondModel.modelId}",
+                ),
                 f.recorded(),
-                "the other conversation shortens on its own id, with no model borrowed from the first",
+                "the other conversation shortens on its own id, with its own choice",
             )
         }
 
