@@ -1487,9 +1487,9 @@ public fun ChatScreen(
                             ChatConfirm.LeaveUnsaved -> actions.confirmLeave()
                             is ChatConfirm.UndoFrom -> actions.confirmUndo()
                             ChatConfirm.Compact -> {
-                                val canConfirm = latest.live == null && latest.capabilities.compact
-                                actions.confirmCompact()
-                                if (canConfirm) {
+                                // SHORTEN-03: only the presenter's answer for this Confirm lets the box clear a typed
+                                // /compact; a refusal queues nothing for a box that is away (read-only) or comes back.
+                                if (actions.confirmCompactStarted()) {
                                     compactConfirmedSeq += 1L
                                     compactConfirmed = compactConfirmedSeq
                                 }

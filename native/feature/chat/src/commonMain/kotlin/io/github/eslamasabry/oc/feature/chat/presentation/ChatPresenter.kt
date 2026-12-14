@@ -1793,9 +1793,13 @@ public class ChatPresenter(
     }
 
     override fun confirmCompact() {
-        if (local.value.confirm != ChatConfirm.Compact) return
+        confirmCompactStarted()
+    }
+
+    override fun confirmCompactStarted(): Boolean {
+        if (local.value.confirm != ChatConfirm.Compact) return false
         local.update { it.copy(confirm = null) }
-        if (!canCompactNow()) return
+        if (!canCompactNow()) return false
         if (
             io.github.eslamasabry.oc.feature.chat.composer.presentation.TypedCompact.matches(
                 world.draft.value.text
@@ -1804,6 +1808,7 @@ public class ChatPresenter(
             world.draftChanged("")
         }
         compactAgain()
+        return true
     }
 
     override fun openTimeline() {

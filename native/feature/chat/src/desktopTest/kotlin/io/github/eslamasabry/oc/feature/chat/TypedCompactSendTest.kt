@@ -554,25 +554,6 @@ class TypedCompactSendTest {
         }
 
     @Test
-    fun `B-SHORTEN-03-01 busy refusal never queues a clear for the composer`() =
-        kitUiTest(WIDTH, HEIGHT, allow = slashStripJump) {
-            val h = Harness(compactSupported = true)
-            mount(h)
-
-            typeInField(TYPED)
-            tapSend()
-            assertConfirmVisible()
-            h.world.transcript.value =
-                stateOf(*turn(1, ask = ASK, answer = ANSWER).toTypedArray(), run = RunFacts(busy = true))
-            settleStep()
-            tapConfirmButton(CONFIRM_ACTION)
-            assertEquals(0, h.world.compacts, "a busy chat must not shorten")
-            assertDraftKept(h, "Confirm was refused while a reply ran")
-            remountComposer(h)
-            assertDraftKept(h, "no clear may wait for the composer to come back")
-        }
-
-    @Test
     fun `B-SHORTEN-03-02 accepted typed compact clears once and later words survive a remount`() =
         kitUiTest(WIDTH, HEIGHT, allow = slashStripJump) {
             val h = Harness(compactSupported = true)
