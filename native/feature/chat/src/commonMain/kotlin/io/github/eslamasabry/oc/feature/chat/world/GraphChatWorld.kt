@@ -3642,7 +3642,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         if (!capabilities.value.sessionCompact || mutableTranscript.value.run.busy)
             return Outcome.Failed(Failure.Busy(BusyKind.Starting))
         val operations = (a.graph as ChatGraphAccessors).chatOperations
-        // No model chosen here: a server that picks its own (OpenCode 2) shortens; one that needs it answers unavailable.
+        // No model chosen here: a server that picks its own (OpenCode 2) shortens; others answer unavailable.
         val choice = models.value.selected ?: return operations.compactSessionWithServerModel(sid)
         return operations.compactSession(sid, ModelRef(choice.providerId, choice.modelId))
     }
