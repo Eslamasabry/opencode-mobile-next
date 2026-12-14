@@ -114,7 +114,13 @@ class PhoneRouteRegistrationTest {
         var restarts = 0
         var catalogReads = 0
         var onRead: (Int) -> Unit = {}
+        var liveWaits = 0
         var selectResult: Outcome<Unit> = Outcome.Ok(Unit)
+
+        /** What the conversation holds after a selection the server acknowledged. */
+        var holds: (ComposerModel, String) -> ComposerModels = { choice, variant ->
+            models.copy(selected = choice, variant = variant)
+        }
         val selections = mutableListOf<Pair<String, String>>()
         var models = ComposerModels()
         val published = mutableListOf<PhoneRouteStatus>()
@@ -123,7 +129,7 @@ class PhoneRouteRegistrationTest {
 
         override fun context(): PhoneRouteContext? = if (live) PhoneRouteContext(attachment, revision) else null
 
-        override fun idle(): Boolean = idle
+        override suspend fun idle(): Boolean = idle
 
         override suspend fun freshCatalog(): Outcome<CatalogSnapshot>? {
             catalogReads++
@@ -141,7 +147,10 @@ class PhoneRouteRegistrationTest {
             return restartResult
         }
 
-        override suspend fun awaitLive(pauseFirst: Boolean): Boolean = live
+        override suspend fun awaitLive(pauseFirst: Boolean): Boolean {
+            liveWaits++
+            return live
+        }
 
         override suspend fun reloadModels(): Outcome<Unit> {
             val snapshot = (current as? Outcome.Ok)?.value ?: return Outcome.Failed(Failure.Network(NetworkWhy.Offline))
@@ -167,7 +176,7 @@ class PhoneRouteRegistrationTest {
 
         override suspend fun select(choice: ComposerModel, variant: String): Outcome<Unit> {
             selections += choice.modelId to variant
-            if (selectResult is Outcome.Ok) models = models.copy(selected = choice, variant = variant)
+            if (selectResult is Outcome.Ok) models = holds(choice, variant)
             return selectResult
         }
 
@@ -302,12 +311,13 @@ class PhoneRouteRegistrationTest {
             assertEquals(1, never.restarts)
             assertEquals(emptyList(), never.selections)
 
-            // The connection never comes back: bounded too, and no read is taken from a dead link.
+            // The connection never comes back: one bounded wait ends it, and no read is taken from a dead link.
             val dark = FakePort().apply { liveAfterRestart = false }
             assertEquals(
-                PhoneRouteStatus.Pending(alias, PhoneRouteProblem.NotListed),
+                PhoneRouteStatus.Pending(alias, PhoneRouteProblem.Offline),
                 PhoneRouteCoordinator(dark, reads = 3).register(dark.consent()),
             )
+            assertEquals(1, dark.liveWaits, "one reconnect wait, not one per read")
             assertEquals(1, dark.catalogReads, "only the read before the write")
             assertEquals(emptyList(), dark.selections)
 
@@ -376,6 +386,48 @@ class PhoneRouteRegistrationTest {
         assertFalse(cancelledCoordinator.running)
         assertEquals(emptyList(), cancelled.selections)
     }
+
+    @Test
+    fun `B-ROUTE-07-12 verification stops when the owner or choice changes and a blocked readback never counts`() =
+        runTest {
+            // The owner changes while the restarted list is still empty: no more reads, nothing selected.
+            val moved = FakePort().apply { afterRestart = listOf(Outcome.Ok(cold), Outcome.Ok(withRoute())) }
+            moved.onRead = { if (it == 2) moved.owner = false }
+            assertEquals(
+                PhoneRouteStatus.Pending(alias, PhoneRouteProblem.Stale),
+                PhoneRouteCoordinator(moved).register(moved.consent()),
+            )
+            assertEquals(2, moved.catalogReads, "no read after the owner changed")
+            assertEquals(emptyList(), moved.selections)
+
+            // Another choice is made while the list is still empty: the same.
+            val overtaken = FakePort().apply { afterRestart = listOf(Outcome.Ok(cold), Outcome.Ok(withRoute())) }
+            overtaken.onRead = { if (it == 2) overtaken.revision++ }
+            assertEquals(
+                PhoneRouteStatus.Pending(alias, PhoneRouteProblem.Stale),
+                PhoneRouteCoordinator(overtaken).register(overtaken.consent()),
+            )
+            assertEquals(2, overtaken.catalogReads)
+            assertEquals(emptyList(), overtaken.selections)
+
+            // The server acknowledged, but the conversation holds the route blocked, switched off or routed elsewhere.
+            val held =
+                listOf<Pair<String, (ComposerModel, String) -> ComposerModels>>(
+                    "display only" to { c, v -> ComposerModels(selected = c, variant = v, displayOnly = true) },
+                    "switched off" to { c, v -> ComposerModels(selected = c.copy(enabled = false), variant = v) },
+                    "routes elsewhere" to { c, v ->
+                        ComposerModels(selected = c.copy(upstreamModelId = "openai/gpt-5:floor"), variant = v)
+                    },
+                )
+            for ((why, holds) in held) {
+                val port = FakePort().apply { this.holds = holds }
+                assertEquals(
+                    PhoneRouteStatus.Pending(alias, PhoneRouteProblem.Stale),
+                    PhoneRouteCoordinator(port).register(port.consent()),
+                    why,
+                )
+            }
+        }
 
     @Test
     fun `B-ROUTE-07-04 the exact listed route is selected at the kept level once and a listed pair needs no write`() =

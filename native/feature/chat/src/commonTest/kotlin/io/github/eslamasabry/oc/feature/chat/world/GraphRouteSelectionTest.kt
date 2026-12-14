@@ -36,6 +36,7 @@ import io.github.eslamasabry.oc.core.model.ServerOrigin
 import io.github.eslamasabry.oc.core.model.ServerProfile
 import io.github.eslamasabry.oc.core.model.Session
 import io.github.eslamasabry.oc.core.model.SessionSelection
+import io.github.eslamasabry.oc.core.model.SessionStatus
 import io.github.eslamasabry.oc.core.model.SessionTime
 import io.github.eslamasabry.oc.core.testing.FakeOperationsGateway
 import io.github.eslamasabry.oc.core.testing.FakeServerGateway
@@ -66,6 +67,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -90,11 +92,11 @@ class GraphRouteSelectionTest {
     private val nitro = "$baseId:nitro"
 
     /** Every profile here has a loopback address: only the profile's own flag says the app runs it on this phone. */
-    private fun profile(managedOnPhone: Boolean) =
+    private fun profile(managedOnPhone: Boolean, backend: BackendKind) =
         ServerProfile(
             ref.profileId,
             "Fixture",
-            BackendKind.OpenCode2,
+            backend,
             ServerOrigin("http", "127.0.0.1", 4096),
             ProfileTrust(null, null),
             managedOnPhone,
@@ -152,9 +154,11 @@ class GraphRouteSelectionTest {
 
     private class Host(var exit: Int = OpenRouterRouteWrite.Added.code) : OpenRouterRouteHost {
         val inputs = mutableListOf<String>()
+        var onRegister: () -> Unit = {}
 
         override suspend fun register(input: String): Outcome<Int> {
             inputs += input
+            onRegister()
             return Outcome.Ok(exit)
         }
     }
@@ -216,8 +220,9 @@ class GraphRouteSelectionTest {
         private val test: TestScope,
         managedOnPhone: Boolean = true,
         withPhone: Boolean = true,
+        backend: BackendKind = BackendKind.OpenCode2,
     ) {
-        private val profile = profile(managedOnPhone)
+        private val profile = profile(managedOnPhone, backend)
         val base = FakeServerGateway(listOf(Session(ref.sessionId, time = SessionTime(idleMs = 20))))
         val gateway = SelectionGateway(base, ModelRef("openrouter", baseId), "high")
         val operations = Operations(catalog())
@@ -449,5 +454,64 @@ class GraphRouteSelectionTest {
             assertEquals(1, f.phone.routeRestarts, "no second restart")
             assertEquals(emptyList(), f.gateway.calls, "the route was never selected")
             assertEquals(baseId, f.world.models.value.selected?.modelId, "the newer choice stays")
+        }
+
+    @Test
+    fun `B-ROUTE-07-11 work anywhere on the phone's server, unread statuses or another backend stop the route`() =
+        runTest {
+            val other = SessionId("other")
+            // Another conversation of the same server runs a reply: restarting would cut it off.
+            val elsewhere = Fixture(this)
+            elsewhere.open()
+            elsewhere.base.statuses = persistentMapOf(other to SessionStatus.Busy)
+            assertEquals(
+                PhoneRouteStatus.Failed(PhoneRouteProblem.Busy),
+                elsewhere.world.registerOpenRouterRoute(elsewhere.consent()),
+            )
+            elsewhere.nothingChanged("another conversation runs")
+
+            // A sub-agent started (seen from the live events, before any status read says so).
+            val child = Fixture(this)
+            child.open()
+            child.base.events.emit(GatewayEvent.RunStarted(other))
+            runCurrent()
+            assertEquals(
+                PhoneRouteStatus.Failed(PhoneRouteProblem.Busy),
+                child.world.registerOpenRouterRoute(child.consent()),
+            )
+            child.nothingChanged("a sub-agent runs")
+
+            // The server's status list cannot be read: unknown is never taken for idle.
+            val unread = Fixture(this)
+            unread.open()
+            unread.base.failNext = Failure.Network(NetworkWhy.Refused)
+            assertEquals(
+                PhoneRouteStatus.Failed(PhoneRouteProblem.Busy),
+                unread.world.registerOpenRouterRoute(unread.consent()),
+            )
+            unread.nothingChanged("statuses unread")
+
+            // Work starts while the route is written: written, but the server is not restarted under it.
+            val late = Fixture(this)
+            late.open()
+            late.phone.loads = listOf(catalog(model(floor)))
+            late.phone.host.onRegister = { late.base.statuses = persistentMapOf(other to SessionStatus.Retry) }
+            assertEquals(
+                PhoneRouteStatus.Pending(floor, PhoneRouteProblem.Busy),
+                late.world.registerOpenRouterRoute(late.consent()),
+            )
+            assertEquals(1, late.phone.host.inputs.size)
+            assertEquals(0, late.phone.routeRestarts, "no restart while work runs")
+            assertEquals(emptyList(), late.gateway.calls)
+
+            // Another backend saved as this phone's server is not this phone's OpenCode 2.
+            val paseo = Fixture(this, backend = BackendKind.Paseo)
+            paseo.open()
+            assertFalse(paseo.world.models.value.canRegisterOpenRouterRoute)
+            assertEquals(
+                PhoneRouteStatus.Failed(PhoneRouteProblem.Unavailable),
+                paseo.world.registerOpenRouterRoute(paseo.consent()),
+            )
+            paseo.nothingChanged("another backend")
         }
 }
