@@ -14,12 +14,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,6 +54,7 @@ import io.github.eslamasabry.oc.feature.chats.presentation.filterNewConversation
 import io.github.eslamasabry.oc.feature.chats.presentation.importFailureDetails
 import io.github.eslamasabry.oc.feature.chats.presentation.isStartableAgent
 import io.github.eslamasabry.oc.feature.chats.presentation.newConversationStarters
+import io.github.eslamasabry.oc.ui.design.generated.FlutterKitTokens
 import io.github.eslamasabry.oc.ui.design.tokens.Space
 import io.github.eslamasabry.oc.ui.design.type.TypeRole
 import io.github.eslamasabry.oc.ui.kit.KitAction
@@ -236,7 +237,8 @@ public fun NewConversationScreen(state: NewConversationUi, actions: NewConversat
     val resting = LocalRestingBeside.current
     // What this page opens while it rests beside the list opens beside the list (it is not the navigator's top).
     LaunchedEffect(resting) { actions.restingBeside(resting) }
-    KitBackGuard(enabled = !resting && state.sheet == null && state.profile != null, onBack = actions::back)
+    val hasSheet = state.sheet != null || state.storagePath != null
+    KitBackGuard(enabled = !resting && !hasSheet && state.profile != null, onBack = actions::back)
     KitSheetHost(Modifier.fillMaxSize()) {
         KitScreen(
             topBar = {
@@ -367,7 +369,7 @@ public fun NewConversationScreen(state: NewConversationUi, actions: NewConversat
                             minLines = 2,
                             // B-098: not while a sheet is open; coming back from agent setup re-ran this and the keyboard covered the sheet.
                             // Resting beside the list it waits for a tap: no keyboard over the tablet by itself.
-                            autofocus = !resting && (!state.busy || preparing) && state.sheet == null,
+                            autofocus = !resting && (!state.busy || preparing) && !hasSheet,
                             onTextChanged = {
                                 reported = it
                                 actions.draftChanged(it)
@@ -382,7 +384,7 @@ public fun NewConversationScreen(state: NewConversationUi, actions: NewConversat
                                     markId = agentMarkId(state),
                                     spoken = stringResource(Res.string.chatsNewAgentChipSpoken, agentChipLabel(state), modelLabel(state)),
                                     onClick = { whereFocus.clearFocus(); actions.sheet(NewConversationSheet.Agents) },
-                                    expanded = state.sheet == NewConversationSheet.Agents,
+                                    expanded = state.storagePath == null && state.sheet == NewConversationSheet.Agents,
                                 )
                             },
                         )
@@ -591,7 +593,7 @@ public fun NewConversationScreen(state: NewConversationUi, actions: NewConversat
 
 @Composable
 private fun NewConversationSheet(state: NewConversationUi, actions: NewConversationActions) {
-    val current = state.sheet
+    val current = state.sheet.takeIf { state.storagePath == null }
     KitPageOverlay(
         current == NewConversationSheet.Import,
         stringResource(Res.string.claudeImportTitle),
@@ -623,6 +625,7 @@ private fun NewConversationSheet(state: NewConversationUi, actions: NewConversat
         onDismissRequest = { actions.sheet(null) },
         title = stringResource(Res.string.chatsNewProjectRow),
         closeLabel = stringResource(Res.string.kitSheetClose),
+        height = KitSheetHeight.Half,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.S2.dp)) {
             // The picker starts from the selected project on each visit, after setup has loaded.
@@ -725,7 +728,7 @@ private fun NewConversationSheet(state: NewConversationUi, actions: NewConversat
     }
     StorageFoldersSheet(state, actions)
     NewProjectDialog(state, actions)
-    AgentModelSheet(state, actions)
+    AgentModelSheet(state, actions, current)
 }
 
 /**
@@ -733,9 +736,13 @@ private fun NewConversationSheet(state: NewConversationUi, actions: NewConversat
  * the model row. The model row (and the Model chip) opens the kit's one model sheet, the chat's own.
  */
 @Composable
-private fun AgentModelSheet(state: NewConversationUi, actions: NewConversationActions) {
+private fun AgentModelSheet(
+    state: NewConversationUi,
+    actions: NewConversationActions,
+    current: NewConversationSheet?,
+) {
     KitSheet(
-        visible = state.sheet == NewConversationSheet.Agents,
+        visible = current == NewConversationSheet.Agents,
         onDismissRequest = { actions.sheet(null) },
         title = stringResource(Res.string.upgNewChatChoicesTitle),
         closeLabel = stringResource(Res.string.kitSheetClose),
@@ -746,7 +753,7 @@ private fun AgentModelSheet(state: NewConversationUi, actions: NewConversationAc
             NewConversationAgentStep(state, actions)
         }
     }
-    NewConversationModelSheet(state, actions)
+    NewConversationModelSheet(state, actions, current)
 }
 
 @Composable
@@ -883,7 +890,11 @@ internal fun fieldMayTakeState(fieldText: String, reportedText: String): Boolean
 
 /** N-51: the chat's model sheet, with this server's favourites; choosing a model closes it. */
 @Composable
-private fun NewConversationModelSheet(state: NewConversationUi, actions: NewConversationActions) {
+private fun NewConversationModelSheet(
+    state: NewConversationUi,
+    actions: NewConversationActions,
+    current: NewConversationSheet?,
+) {
     val models = state.shownModels
     val options = remember(models) { newConversationModelOptions(models) }
     val favorites =
@@ -891,7 +902,7 @@ private fun NewConversationModelSheet(state: NewConversationUi, actions: NewConv
             state.favorites.mapNotNull { ref -> options.firstOrNull { it.matches(ref) } }
         }
     KitModelSheet(
-        visible = state.sheet == NewConversationSheet.Models,
+        visible = current == NewConversationSheet.Models,
         onDismissRequest = { actions.sheet(null) },
         options = options,
         current = state.shownModel?.let { ref -> options.firstOrNull { it.matches(ref) }?.key },
@@ -1305,77 +1316,107 @@ private fun StorageFoldersSheet(state: NewConversationUi, actions: NewConversati
     val held =
         if (state.storageLoading) KitEnabled.Disabled(stringResource(Res.string.andrStorageWorking))
         else KitEnabled.Enabled
-    KitSheet(
-        visible = true,
-        onDismissRequest = actions::closeStorageFolders,
-        title = if (atRoot) stringResource(Res.string.folderBrowserInternalStorage) else name,
-        subtitle = stringResource(Res.string.folderBrowserPlacePhone),
-        leading =
-            KitAction(
-                stringResource(if (atRoot) Res.string.kitTopBarBack else Res.string.folderBrowserUp),
-                {
-                    if (atRoot) actions.closeStorageFolders()
-                    else actions.enterStorageFolder(path.substringBeforeLast('/'))
-                },
-                enabled = held,
-            ),
-        height = KitSheetHeight.Content,
-        primary =
-            if (atRoot || state.storageLoading || state.storageFailure != null) null
-            else KitAction(stringResource(Res.string.folderBrowserOpen, name), actions::useStorageFolder, icon = KitIcons.folderOpen),
-    ) {
-        if (atRoot)
-            KitText(stringResource(Res.string.andrStorageRootHere), role = TypeRole.Secondary)
-        when {
-            state.storageLoading -> KitSkeletonRows(count = 4)
-            state.storageFailure != null ->
-                KitErrorNotice(
-                    message = stringResource(Res.string.folderBrowserErrorTitle),
-                    failure = state.storageFailure,
-                    detailsLabel = stringResource(Res.string.kitDetails),
-                    copyLabel = stringResource(Res.string.kitCopyDetails),
-                    retry = KitLineAction(stringResource(Res.string.folderBrowserRetry), { actions.enterStorageFolder(path) }),
-                )
-            else ->
-                KitRowGroup(leadingTiles = true) {
-                    // Issue 147: in the phone's storage the row makes an empty folder here (no Git), and says so; the
-                    // app's own projects keep "New project" (a folder in the projects, with Git).
-                    val here = if (atRoot) stringResource(Res.string.folderBrowserInternalStorage) else name
-                    val wait = stringResource(Res.string.serversWorking)
-                    KitRow(
-                        title = stringResource(Res.string.chatsNewStorageFolderNew),
-                        modifier = Modifier.testTag("new-storage-folder-row"),
-                        supporting =
-                            if (state.creatingProject) wait
-                            else stringResource(Res.string.chatsNewStorageFolderNewDetail, here),
-                        supportingMaxLines = Int.MAX_VALUE,
-                        leading = KitRowLeading.Glyph(KitIcons.folderAdd, tile = true),
-                        trailing = KitRowTrailing.Chevron,
-                        titleAccent = true,
-                        enabled = !state.creatingProject,
-                        disabledReason = wait,
-                        onClick = actions::askNewStorageFolder,
-                    )
-                    state.storageFolders.forEach { folder ->
-                        KitRow(
-                            title = folder.name,
-                            leading = KitRowLeading.Glyph(KitIcons.folderOpen),
-                            trailing = KitRowTrailing.Chevron,
-                            modifier = Modifier.testTag("storage-folder-${folder.path}"),
-                            onClick = { actions.enterStorageFolder(folder.path) },
-                        )
+    key(path) {
+        KitSheet(
+            visible = true,
+            onDismissRequest = actions::closeStorageFolders,
+            title = if (atRoot) stringResource(Res.string.folderBrowserInternalStorage) else name,
+            subtitle = stringResource(Res.string.folderBrowserPlacePhone),
+            leading =
+                KitAction(
+                    stringResource(if (atRoot) Res.string.kitTopBarBack else Res.string.folderBrowserUp),
+                    {
+                        if (atRoot) actions.backFromStorageFolders()
+                        else actions.enterStorageFolder(path.substringBeforeLast('/'))
+                    },
+                    enabled = held,
+                ),
+            height = KitSheetHeight.Half,
+            bodyFills = true,
+            primary =
+                if (atRoot || state.storageLoading || state.storageFailure != null) null
+                else
+                    KitAction(
+                        stringResource(Res.string.folderBrowserOpen, name),
+                        actions::useStorageFolder,
+                        icon = KitIcons.folderOpen,
+                    ),
+        ) {
+            val rail = FlutterKitTokens.RAIL.dp
+            key(path) {
+                Column(Modifier.fillMaxSize()) {
+                    Column(
+                        Modifier.weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(kitPageScrollState())
+                            .padding(start = rail, end = rail, bottom = Space.S2.dp),
+                        verticalArrangement = Arrangement.spacedBy(LocalKitTokens.current.labelGap.dp),
+                    ) {
+                        when {
+                            state.storageLoading -> KitSkeletonRows(count = 4)
+                            state.storageFailure != null ->
+                                KitErrorNotice(
+                                    message = stringResource(Res.string.folderBrowserErrorTitle),
+                                    failure = state.storageFailure,
+                                    detailsLabel = stringResource(Res.string.kitDetails),
+                                    copyLabel = stringResource(Res.string.kitCopyDetails),
+                                    retry =
+                                        KitLineAction(
+                                            stringResource(Res.string.folderBrowserRetry),
+                                            { actions.enterStorageFolder(path) },
+                                        ),
+                                )
+                            else ->
+                                KitRowGroup(leadingTiles = true) {
+                                    // Issue 147: in phone storage the row makes an empty folder (no Git);
+                                    // the app's own projects keep "New project" (with Git).
+                                    val here =
+                                        if (atRoot) stringResource(Res.string.folderBrowserInternalStorage) else name
+                                    val wait = stringResource(Res.string.serversWorking)
+                                    KitRow(
+                                        title = stringResource(Res.string.chatsNewStorageFolderNew),
+                                        modifier = Modifier.testTag("new-storage-folder-row"),
+                                        supporting =
+                                            if (state.creatingProject) wait
+                                            else stringResource(Res.string.chatsNewStorageFolderNewDetail, here),
+                                        supportingMaxLines = Int.MAX_VALUE,
+                                        leading = KitRowLeading.Glyph(KitIcons.folderAdd, tile = true),
+                                        trailing = KitRowTrailing.Chevron,
+                                        titleAccent = true,
+                                        enabled = !state.creatingProject,
+                                        disabledReason = wait,
+                                        onClick = actions::askNewStorageFolder,
+                                    )
+                                    state.storageFolders.forEach { folder ->
+                                        KitRow(
+                                            title = folder.name,
+                                            leading = KitRowLeading.Glyph(KitIcons.folderOpen),
+                                            trailing = KitRowTrailing.Chevron,
+                                            modifier = Modifier.testTag("storage-folder-${folder.path}"),
+                                            onClick = { actions.enterStorageFolder(folder.path) },
+                                        )
+                                    }
+                                }
+                        }
+                        if (state.storageFolders.isEmpty() && !state.storageLoading && state.storageFailure == null)
+                            KitText(stringResource(Res.string.andrStorageFoldersEmpty), role = TypeRole.Secondary)
+                        state.projectFailure?.let { problem ->
+                            KitErrorNotice(
+                                message = stringResource(Res.string.projectFolderCreateFailedTitle),
+                                failure = problem,
+                                detailsLabel = stringResource(Res.string.kitDetails),
+                                copyLabel = stringResource(Res.string.kitCopyDetails),
+                            )
+                        }
                     }
+                    if (atRoot)
+                        KitText(
+                            stringResource(Res.string.andrStorageRootHere),
+                            Modifier.padding(start = rail, end = rail, top = Space.S2.dp, bottom = Space.S4.dp),
+                            role = TypeRole.Secondary,
+                        )
                 }
-        }
-        if (state.storageFolders.isEmpty() && !state.storageLoading && state.storageFailure == null)
-            KitText(stringResource(Res.string.andrStorageFoldersEmpty), role = TypeRole.Secondary)
-        state.projectFailure?.let { problem ->
-            KitErrorNotice(
-                message = stringResource(Res.string.projectFolderCreateFailedTitle),
-                failure = problem,
-                detailsLabel = stringResource(Res.string.kitDetails),
-                copyLabel = stringResource(Res.string.kitCopyDetails),
-            )
+            }
         }
     }
 }
