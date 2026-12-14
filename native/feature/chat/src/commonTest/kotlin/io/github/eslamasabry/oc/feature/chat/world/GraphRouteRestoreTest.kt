@@ -379,7 +379,8 @@ class GraphRouteRestoreTest {
         assertEquals("off", f.world.models.value.selected?.modelId)
         assertIs<Outcome.Ok<Unit>>(f.send("hello"))
         assertEquals(listOf(ModelSelection(ModelRef("openrouter", "off"), "high")), f.sentModels())
-        assertEquals(emptyList(), f.gateway.calls)
+        // The only model request is the send applying its own choice, never a sibling route.
+        assertEquals(listOf(ModelRef("openrouter", "off") to "high"), f.gateway.calls)
     }
 
     @Test
@@ -406,7 +407,7 @@ class GraphRouteRestoreTest {
         assertNull(f.world.models.value.failure)
         assertIs<Outcome.Ok<Unit>>(f.send("hello"))
         assertEquals(listOf(ModelSelection(ModelRef("openrouter", "low"), "high")), f.sentModels())
-        assertEquals(emptyList(), f.gateway.calls)
+        assertEquals(listOf(ModelRef("openrouter", "low") to "high"), f.gateway.calls, "only the send's own choice")
     }
 
     @Test
