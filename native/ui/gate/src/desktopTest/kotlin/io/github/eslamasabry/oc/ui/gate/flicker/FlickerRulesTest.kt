@@ -101,6 +101,31 @@ class FlickerRulesTest {
         assertEquals(listOf(FlickerRule.ABA), away(short, emptyList()))
     }
 
+    @Test
+    fun `B-STORAGE-04-03 a one-frame header shift between still frames and a step on the last frame stay jumps`() {
+        val header = node(1, "Archive", 40f)
+        val shifted = header.copy(box = DpBox(0f, 80f, 100f, 100f))
+        val shift = rulesOf(listOf(header), listOf(header), listOf(shifted), listOf(shifted), listOf(shifted))
+        assertEquals(listOf(FlickerRule.JUMP), shift, "a one-frame header shift between still frames was missed")
+        val none = emptyMap<Int, Float>()
+        val last = frames(listOf(header) to none, listOf(header) to none, listOf(shifted) to none)
+        assertEquals(listOf(FlickerRule.JUMP), rules.run(last).map { it.rule }, "the step on the last frame")
+        val goesOn = rules.run(last, final = false)
+        assertEquals(emptyList<Finding>(), goesOn, "a step on the last frame of a run that goes on")
+        val list = 7
+        val row = node(2, "Row 4", 710f, listOf(list))
+        val scrolledAway =
+            frames(
+                listOf(row) to mapOf(list to 0f),
+                listOf(row) to mapOf(list to 0f),
+                listOf(row.copy(box = DpBox(0f, 845f, 100f, 865f))) to mapOf(list to 135f),
+                emptyList<FrameNode>() to mapOf(list to 245f),
+            )
+        assertEquals(emptyList<Finding>(), rules.run(scrolledAway), "a row its list scrolled away read as a jump")
+        val glide = (0..5).map { listOf(node(3, "Glide", minOf(it, 4) * 30f)) }
+        assertEquals(emptyList<FlickerRule>(), rulesOf(*glide.toTypedArray()), "a steady glide read as a fault")
+    }
+
     private companion object {
         const val BUTTON = 10
     }
