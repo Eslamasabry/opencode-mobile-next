@@ -45,7 +45,8 @@ import java.util.concurrent.ConcurrentHashMap
 @ContributesIntoSet(AppScope::class, binding = binding<ChatPhoneServer>())
 @SingleIn(AppScope::class)
 @Inject
-class AndroidChatPhoneServer(
+// One injected part per thing it reaches; ROUTE-06 added the route deps to this existing 10-param graph constructor.
+class AndroidChatPhoneServer @Suppress("LongParameterList") constructor(
     private val stores: PreviewStores,
     private val server: PhoneServerSource,
     private val agentHost: Lazy<AppLocalAgentHostStarter>,
