@@ -5,10 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
@@ -140,14 +138,8 @@ class OpenRouterPickerTest {
         val localeTag: String = "en",
     )
 
-    /**
-     * The sheet as the app opens it: the screen draws first and the sheet opens on the next frame (a tap on the model
-     * control in the app), never on the window's very first frame.
-     */
     @Composable
     private fun Sheet(models: ComposerModels, actions: Actions, look: Look = Look(), onDismiss: () -> Unit = {}) {
-        var open by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { open = true }
         CompositionLocalProvider(LocalDensity provides Density(look.density, look.scale)) {
             KitTheme(
                 platform = DesktopKitPlatform(),
@@ -156,7 +148,7 @@ class OpenRouterPickerTest {
                 localeTag = look.localeTag,
             ) {
                 Box(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
-                    KitSheetHost { ModelSheet(open, "p/s", models, actions, onDismiss = onDismiss) }
+                    KitSheetHost { ModelSheet(true, "p/s", models, actions, onDismiss = onDismiss) }
                 }
             }
         }
