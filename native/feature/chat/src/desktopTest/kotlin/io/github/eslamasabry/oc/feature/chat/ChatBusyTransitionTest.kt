@@ -193,13 +193,13 @@ class ChatBusyTransitionTest {
         h: TypedCompactSendTest.Harness,
         rows: List<TranscriptRow>,
         busy: Boolean,
-        revision: Long,
         trace: Trace,
         probes: List<Probe> = chatProbes,
         shots: String? = null,
     ) {
         mainClock.autoAdvance = false
         trace.frames += read(probes)
+        val revision = h.world.transcript.value.revision + 1
         h.world.transcript.value = stateOf(*rows.toTypedArray(), run = RunFacts(busy = busy), revision = revision)
         repeat(FRAMES) { i ->
             mainClock.advanceTimeByFrame()
@@ -239,12 +239,12 @@ class ChatBusyTransitionTest {
         if (confirm) askShorten()
         shoot("$name-${width}dp-idle")
         val start = Trace("$name ${width}dp, the reply starts")
-        frames(h, oneTurn, busy = true, revision = 2, trace = start, shots = "$name-${width}dp-start")
+        frames(h, oneTurn, busy = true, trace = start, shots = "$name-${width}dp-start")
         shoot("$name-${width}dp-running")
         // A reply runs longer than the recorder's return window: the box's running words are no flash.
         if (confirm) tapConfirmButton(CONFIRM_ACTION) else settleStep()
         val end = Trace("$name ${width}dp, the reply ends")
-        frames(h, oneTurn, busy = false, revision = 3, trace = end, shots = "$name-${width}dp-end")
+        frames(h, oneTurn, busy = false, trace = end, shots = "$name-${width}dp-end")
         shoot("$name-${width}dp-ended")
         return listOf(start, end)
     }
@@ -276,7 +276,7 @@ class ChatBusyTransitionTest {
             val h = TypedCompactSendTest.Harness(compactSupported = true)
             mount(h)
             askShorten()
-            frames(h, oneTurn, busy = true, revision = 2, trace = Trace("busy"))
+            frames(h, oneTurn, busy = true, trace = Trace("busy"))
             tapConfirmButton(CONFIRM_ACTION)
             assertEquals(0, h.world.compacts, "a reply runs: Confirm must not shorten")
             assertTrue(h.world.sent.isEmpty(), "a reply runs: nothing may be sent: ${h.world.sent}")
@@ -285,7 +285,7 @@ class ChatBusyTransitionTest {
             assertEquals(TYPED, h.world.draft.value.text, "the stored draft keeps $TYPED")
 
             // RunEnded (success): the question works as before, Cancel first, then Confirm.
-            frames(h, oneTurn, busy = false, revision = 3, trace = Trace("ended"))
+            frames(h, oneTurn, busy = false, trace = Trace("ended"))
             tapSend()
             onNodeWithText(CONFIRM_TITLE, useUnmergedTree = true).assertIsDisplayed()
             tapConfirmButton(CANCEL_ACTION)
@@ -307,12 +307,12 @@ class ChatBusyTransitionTest {
             mount(h, MotionLevel.Full)
             askShorten()
             val start = Trace("full, the reply starts")
-            frames(h, oneTurn, busy = true, revision = 2, trace = start, shots = "shorten-04-full-${WIDTH}dp-start")
+            frames(h, oneTurn, busy = true, trace = start, shots = "shorten-04-full-${WIDTH}dp-start")
             assertNewestOnBox("running, the live line", LIVE, start)
             tapConfirmButton(CONFIRM_ACTION)
             assertEquals(0, h.world.compacts)
             val end = Trace("full, the reply ends")
-            frames(h, oneTurn, busy = false, revision = 3, trace = end)
+            frames(h, oneTurn, busy = false, trace = end)
             assertNewestOnBox("ended, the footer", "footer", end)
         }
 
@@ -336,9 +336,9 @@ class ChatBusyTransitionTest {
         onNodeWithTag("transcript-list").performTouchInput { swipeDown() }
         settleStep()
         val read = Trace("scrolled up ($motion)")
-        frames(h, longChat, busy = true, revision = 2, trace = read, probes = longProbes)
+        frames(h, longChat, busy = true, trace = read, probes = longProbes)
         settleStep()
-        frames(h, longChat, busy = false, revision = 3, trace = read, probes = longProbes)
+        frames(h, longChat, busy = false, trace = read, probes = longProbes)
         val shown = read.frames.first().keys
         assertTrue(shown.isNotEmpty() && "answer$LONG_TURNS" !in shown, "the reader is scrolled up: ${read.text()}")
         for (row in shown) {
