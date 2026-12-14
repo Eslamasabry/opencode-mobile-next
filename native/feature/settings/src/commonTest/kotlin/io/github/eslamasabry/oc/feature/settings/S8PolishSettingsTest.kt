@@ -231,10 +231,10 @@ class S8PolishSettingsTest {
             onNodeWithText("GPT 9 · turbo-x", useUnmergedTree = true).assertExists()
             assertEquals(
                 0,
-                onAllNodesWithText("Gemini 3.8 Flash (High) · ", substring = true, useUnmergedTree = true)
+                onAllNodesWithText("Gemini 3.8 Flash (High) · High", ignoreCase = true, useUnmergedTree = true)
                     .fetchSemanticsNodes()
                     .size,
-                "a name that carries its level does not say it again",
+                "a name that carries its level does not say it again (its base row says Default, B-SET-EFFORT-3)",
             )
             onNodeWithText("GPT 9 · Persistent").performClick()
             waitForIdle()
