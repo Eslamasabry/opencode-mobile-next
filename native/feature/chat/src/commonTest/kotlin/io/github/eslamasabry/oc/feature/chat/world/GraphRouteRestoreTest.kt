@@ -8,6 +8,12 @@ import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.core.common.ok
+import io.github.eslamasabry.oc.core.data.kv.FlutterPrefsCodec
+import io.github.eslamasabry.oc.core.data.kv.InMemoryPrefsBackend
+import io.github.eslamasabry.oc.core.data.kv.JavaListDecoder
+import io.github.eslamasabry.oc.core.data.kv.PrefsKeyValueStore
+import io.github.eslamasabry.oc.core.data.lane.DefaultWriterLanes
+import io.github.eslamasabry.oc.core.data.migration.StateMigrationGate
 import io.github.eslamasabry.oc.core.domain.GatewayFactory
 import io.github.eslamasabry.oc.core.domain.GatewayPair
 import io.github.eslamasabry.oc.core.domain.GatewaySpec
@@ -46,6 +52,8 @@ import io.github.eslamasabry.oc.engine.connection.ConnectionGraph
 import io.github.eslamasabry.oc.engine.connection.ConnectionRegistry
 import io.github.eslamasabry.oc.engine.connection.ConnectionSession
 import io.github.eslamasabry.oc.engine.delivery.ConnectionDelivery
+import io.github.eslamasabry.oc.engine.delivery.DeliveryStorage
+import io.github.eslamasabry.oc.engine.delivery.receipts.ProfileDirectory
 import io.github.eslamasabry.oc.engine.requests.ConnectionRequests
 import io.github.eslamasabry.oc.engine.transcript.TranscriptAccessors
 import io.github.eslamasabry.oc.engine.transcript.TranscriptEngine
@@ -212,6 +220,14 @@ class GraphRouteRestoreTest {
         private val dispatchers = TestDispatchers(dispatcher)
         private val clock = TestClock()
         private val app = AppCoroutineScope(test.backgroundScope.coroutineContext)
+        private val kv =
+            PrefsKeyValueStore(
+                InMemoryPrefsBackend(),
+                FlutterPrefsCodec(JavaListDecoder.Unsupported),
+                StateMigrationGate.alwaysOpen(),
+                dispatcher,
+            )
+        private val storage = DeliveryStorage(kv, DefaultWriterLanes(), ProfileDirectory { true })
         private val drafts =
             ConversationDrafts(
                 Drafts(MemoryComposerPrefs(), AttachmentVault(MemoryPayloadStore()), profiles, TestClock()),
@@ -237,7 +253,7 @@ class GraphRouteRestoreTest {
                         override val scope = scope
                         override val session = ConnectionSession(p, pair.live, scope)
                         override val chatDelivery =
-                            ConnectionDelivery(pair.live, p, scope, clock, emptySet(), dispatchers)
+                            ConnectionDelivery(pair.live, p, scope, clock, setOf(storage), dispatchers)
                         override val chatRequests = ConnectionRequests(pair.live, scope, dispatchers, clock)
                         override val chatGateway = pair.live
                         override val chatOperations = pair.operations
