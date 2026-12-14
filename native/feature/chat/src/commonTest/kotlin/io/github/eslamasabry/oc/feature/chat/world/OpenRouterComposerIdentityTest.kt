@@ -113,6 +113,77 @@ class OpenRouterComposerIdentityTest {
     private fun variant(id: String, disabled: Boolean = false): CatalogVariant =
         CatalogVariant(id = id, disabled = disabled, options = JsonObject(emptyMap()))
 
+    private fun openRouterSampleModels(): List<CatalogModel> =
+        listOf(
+            catalogModel(
+                ModelSpec(
+                    id = "low",
+                    name = "Kimi Low",
+                    variants =
+                        listOf(variant("high"), variant("medium"), variant("legacy", disabled = true)),
+                    cost = ModelCost(0.6, 2.5, 0.15, 0.3),
+                    upstreamModelId = "moonshotai/kimi-k2:floor",
+                )
+            ),
+            catalogModel(
+                ModelSpec(
+                    id = "low-alt",
+                    name = "Kimi Low Backup",
+                    variants = listOf(variant("high")),
+                    upstreamModelId = "moonshotai/kimi-k2:floor",
+                )
+            ),
+            catalogModel(
+                ModelSpec(
+                    id = "fast",
+                    name = "Kimi Fast",
+                    variants = listOf(variant("high")),
+                    upstreamModelId = "moonshotai/kimi-k2:nitro",
+                )
+            ),
+            catalogModel(
+                ModelSpec(id = "moonshotai/kimi-k2", name = "Kimi K2", upstreamModelId = "moonshotai/kimi-k2")
+            ),
+            catalogModel(ModelSpec(id = "no-up", name = "No Upstream")),
+            catalogModel(
+                ModelSpec(
+                    id = "disabled-low",
+                    name = "Disabled Low",
+                    enabled = false,
+                    upstreamModelId = "moonshotai/kimi-k2:floor",
+                )
+            ),
+        )
+
+    private fun controlSampleModels(): List<CatalogModel> =
+        listOf(
+            catalogModel(
+                ModelSpec(
+                    id = "claude-fable-5-2-fast",
+                    provider = "anthropic",
+                    name = "Claude Fable 5.2 Fast",
+                    variants = listOf(variant("high")),
+                    upstreamModelId = "claude-fable-5-2",
+                )
+            ),
+            CatalogModel(
+                id = "gpt-5",
+                providerId = "openai",
+                name = "GPT-5",
+                family = null,
+                enabled = true,
+                status = "active",
+                contextLimit = 128_000,
+                outputLimit = 4_096,
+                reasoning = false,
+                attachments = true,
+                tools = true,
+                variants = persistentListOf(),
+                cost = null,
+                releasedAtMs = null,
+            ),
+        )
+
     private fun sampleSnapshot(): CatalogSnapshot =
         CatalogSnapshot(
             providers =
@@ -121,80 +192,7 @@ class OpenRouterComposerIdentityTest {
                     CatalogProvider("anthropic", "Anthropic", true, null),
                     CatalogProvider("openai", "OpenAI", true, null),
                 ),
-            models =
-                persistentListOf(
-                    catalogModel(
-                        ModelSpec(
-                            id = "low",
-                            name = "Kimi Low",
-                            variants =
-                                listOf(
-                                    variant("high"),
-                                    variant("medium"),
-                                    variant("legacy", disabled = true),
-                                ),
-                            cost = ModelCost(0.6, 2.5, 0.15, 0.3),
-                            upstreamModelId = "moonshotai/kimi-k2:floor",
-                        )
-                    ),
-                    catalogModel(
-                        ModelSpec(
-                            id = "low-alt",
-                            name = "Kimi Low Backup",
-                            variants = listOf(variant("high")),
-                            upstreamModelId = "moonshotai/kimi-k2:floor",
-                        )
-                    ),
-                    catalogModel(
-                        ModelSpec(
-                            id = "fast",
-                            name = "Kimi Fast",
-                            variants = listOf(variant("high")),
-                            upstreamModelId = "moonshotai/kimi-k2:nitro",
-                        )
-                    ),
-                    catalogModel(
-                        ModelSpec(
-                            id = "moonshotai/kimi-k2",
-                            name = "Kimi K2",
-                            upstreamModelId = "moonshotai/kimi-k2",
-                        )
-                    ),
-                    catalogModel(ModelSpec(id = "no-up", name = "No Upstream")),
-                    catalogModel(
-                        ModelSpec(
-                            id = "disabled-low",
-                            name = "Disabled Low",
-                            enabled = false,
-                            upstreamModelId = "moonshotai/kimi-k2:floor",
-                        )
-                    ),
-                    catalogModel(
-                        ModelSpec(
-                            id = "claude-fable-5-2-fast",
-                            provider = "anthropic",
-                            name = "Claude Fable 5.2 Fast",
-                            variants = listOf(variant("high")),
-                            upstreamModelId = "claude-fable-5-2",
-                        )
-                    ),
-                    CatalogModel(
-                        id = "gpt-5",
-                        providerId = "openai",
-                        name = "GPT-5",
-                        family = null,
-                        enabled = true,
-                        status = "active",
-                        contextLimit = 128_000,
-                        outputLimit = 4_096,
-                        reasoning = false,
-                        attachments = true,
-                        tools = true,
-                        variants = persistentListOf(),
-                        cost = null,
-                        releasedAtMs = null,
-                    ),
-                ),
+            models = (openRouterSampleModels() + controlSampleModels()).toImmutableList(),
             agents = persistentListOf(),
         )
 
