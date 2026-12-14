@@ -34,6 +34,9 @@ import io.github.eslamasabry.oc.feature.chat.world.ComposerModel
 import io.github.eslamasabry.oc.feature.chat.world.ComposerModels
 import io.github.eslamasabry.oc.feature.chat.world.DraftFacts
 import io.github.eslamasabry.oc.feature.chat.world.PendingState
+import io.github.eslamasabry.oc.feature.chat.world.PhoneRouteConsent
+import io.github.eslamasabry.oc.feature.chat.world.PhoneRouteProblem
+import io.github.eslamasabry.oc.feature.chat.world.PhoneRouteStatus
 import io.github.eslamasabry.oc.feature.chat.world.TurnFeed
 import io.github.eslamasabry.oc.feature.chat.world.TurnFeedSource
 import kotlinx.coroutines.async
@@ -140,6 +143,15 @@ public interface BasicComposerActions {
 
     /** True = the world verified the conversation now runs as [agent]. */
     public suspend fun selectAgent(agent: String): Boolean = false
+
+    /**
+     * ROUTE-07: the picker's action after the person said yes to one OpenRouter route ([consent], built from
+     * [ComposerModels.selectionRevision] and a model with [ComposerModels.canRegisterOpenRouterRoute]). Refused while
+     * anything else of the composer runs; Send waits while it runs. The answer is also published as
+     * [ComposerModels.routeStatus].
+     */
+    public suspend fun registerOpenRouterRoute(consent: PhoneRouteConsent): PhoneRouteStatus =
+        PhoneRouteStatus.Failed(PhoneRouteProblem.Unavailable)
 
     /** Opens the platform picker; a cancelled pick changes nothing. */
     public fun attachFile() {}
@@ -297,6 +309,7 @@ public class BasicComposerViewModel(
     private val pickingFile = MutableStateFlow(false)
     private val committingFiles = MutableStateFlow(false)
     private val selectingModel = MutableStateFlow(false)
+    private val registeringRoute = MutableStateFlow(false)
     private val attachmentFailure = MutableStateFlow<Failure?>(null)
     private val compactSuggestionsDismissed = MutableStateFlow(false)
     private val targetKey = "${target.profileId}/${target.sessionId}"
@@ -470,7 +483,8 @@ public class BasicComposerViewModel(
                             },
                             world.models,
                             filesBusy,
-                            selectingModel,
+                            // ROUTE-07: Send waits while a route is registered, as it does for a model change.
+                            combine(selectingModel, registeringRoute) { model, route -> model || route },
                             attachmentFailure,
                         ) { ui, models, busy, selecting, failure ->
                             val (picking, committing) = busy
@@ -677,7 +691,7 @@ public class BasicComposerViewModel(
 
     /** Read directly, never through [state]: StateFlow publishes later than a tap can arrive. */
     private fun busy(): Boolean =
-        sending.value || pickingFile.value || committingFiles.value || selectingModel.value
+        sending.value || pickingFile.value || committingFiles.value || selectingModel.value || registeringRoute.value
 
     override fun openParent() {
         world?.readOnly?.value?.parent?.let { navigator?.openChat(it) }
@@ -794,6 +808,17 @@ public class BasicComposerViewModel(
             w.selectModel(choice, variant) is Outcome.Ok
         } finally {
             selectingModel.value = false
+        }
+    }
+
+    override suspend fun registerOpenRouterRoute(consent: PhoneRouteConsent): PhoneRouteStatus {
+        val w = world ?: return PhoneRouteStatus.Failed(PhoneRouteProblem.Unavailable)
+        if (busy()) return PhoneRouteStatus.Failed(PhoneRouteProblem.Busy)
+        registeringRoute.value = true
+        return try {
+            w.registerOpenRouterRoute(consent)
+        } finally {
+            registeringRoute.value = false
         }
     }
 

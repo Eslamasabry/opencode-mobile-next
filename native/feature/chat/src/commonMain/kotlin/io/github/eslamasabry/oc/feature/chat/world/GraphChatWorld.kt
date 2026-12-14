@@ -42,6 +42,7 @@ import io.github.eslamasabry.oc.core.model.StreamStatus
 import io.github.eslamasabry.oc.engine.analytics.health.AppTelemetry
 import kotlin.time.TimeSource
 import io.github.eslamasabry.oc.engine.analytics.product.ProductFeature
+import io.github.eslamasabry.oc.engine.integrations.catalog.OpenRouterRouteHost
 import io.github.eslamasabry.oc.engine.composer.drafts.ConversationDrafts
 import io.github.eslamasabry.oc.engine.composer.drafts.DraftSession
 import io.github.eslamasabry.oc.engine.composer.drafts.DraftSubmission
@@ -290,8 +291,18 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
     private var stopDraftDisplay: (() -> Unit)? = null
     private val mutableModels = MutableStateFlow(ComposerModels())
     private var catalogDefaults: ChatDefaults? = null
-    /** Bumped by every verified selection: a load that began earlier never publishes its choice. */
+    /**
+     * Bumped by every verified selection: a load that began earlier never publishes its choice. ROUTE-07: published as
+     * [ComposerModels.selectionRevision], which a route consent names.
+     */
     private var selectionEpoch = 0L
+        set(value) {
+            field = value
+            mutableModels.update { it.copy(selectionRevision = value) }
+        }
+
+    /** ROUTE-07: one consented OpenRouter route registration at a time; sends wait while it runs. */
+    private val routes = PhoneRouteCoordinator(RoutePort())
     /** ROUTE-04: the session's explicit OpenRouter choice the list cannot serve; no send goes out while it stands. */
     private var routeBlock: BlockedRoute? = null
     /**
@@ -2139,6 +2150,9 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                 favorites = favoritesOf(choices),
                 displayOnly = if (newer) previous.displayOnly else failure != null || route != null,
                 replaced = if (newer) previous.replaced else replaced,
+                canRegisterOpenRouterRoute = routeHost() != null,
+                selectionRevision = selectionEpoch,
+                routeStatus = previous.routeStatus,
             )
         val refusal = failure ?: route?.failure
         return if (refusal != null) Outcome.Failed(refusal) else Outcome.Ok(Unit)
@@ -2295,6 +2309,8 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                 agent = if (agentChanged) event.agent else now.agent,
                 displayOnly = if (modelChanged) false else now.displayOnly,
                 replaced = if (modelChanged) null else now.replaced,
+                // ROUTE-07: [now] was read before the bump; the revision a consent names is the new one.
+                selectionRevision = selectionEpoch,
             )
         if (modelChanged && remoteModel != null)
             registry.appScope.launch {
@@ -2335,6 +2351,67 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         if (result is Outcome.Failed && result.failure != STALE)
             mutableModels.value = mutableModels.value.copy(failure = result.failure)
         return result
+    }
+
+    override suspend fun registerOpenRouterRoute(consent: PhoneRouteConsent): PhoneRouteStatus =
+        if (readOnlyNow()) PhoneRouteStatus.Failed(PhoneRouteProblem.Unavailable) else routes.register(consent)
+
+    /**
+     * ROUTE-07: the route writer, only while this conversation's server is this phone's own app-managed OpenCode 2
+     * (the profile's own flag, never its address), owned by this profile, not the agents' helper, and able to switch
+     * the conversation's model. Null for every other server and without the Android binding.
+     */
+    private fun routeHost(): OpenRouterRouteHost? {
+        val server = phoneServer?.takeIf { it.runsHere(ref.profileId) && !it.isAgentHelper(ref.profileId) }
+        val a = currentAttached()
+        val managed =
+            a != null && a.graph.profile.managedOnPhone && a.gateway.capabilities.value.sessionModelProviderSwitching
+        return if (managed) server?.openRouterRouteHost(ref.profileId) else null
+    }
+
+    /** ROUTE-07: the route registration's view of this conversation: each read is about now. */
+    private inner class RoutePort : PhoneRoutePort {
+        override val ref: ConversationRef
+            get() = this@GraphChatWorld.ref
+
+        override fun host(): OpenRouterRouteHost? = routeHost()
+
+        override fun context(): PhoneRouteContext? =
+            currentAttached()
+                ?.takeIf { it.gateway.events.status.value == StreamStatus.Connected }
+                ?.takeIf { mutableLink.value == ChatLink.Live }
+                ?.let { PhoneRouteContext(it, selectionEpoch) }
+
+        /** No reply runs and no message is on its way (a failed or unconfirmed bubble is not running work). */
+        override fun idle(): Boolean =
+            !mutableTranscript.value.run.busy &&
+                mutablePending.value.none { it.state == PendingState.Sending } &&
+                !readOnlyNow()
+
+        override suspend fun freshCatalog(): Outcome<io.github.eslamasabry.oc.core.model.CatalogSnapshot>? =
+            (currentAttached()?.graph as? ChatGraphAccessors)?.chatOperations?.let { operations ->
+                withTimeoutOrNull(ROUTE_READ_MS) { operations.catalog() }
+            }
+
+        override suspend fun restartForRoute(): Outcome<Unit> =
+            phoneServer?.restartForRoute(ref.profileId)
+                ?: Outcome.Failed(Failure.Unavailable(FeatureId("restartForRoute")))
+
+        override suspend fun awaitLive(pauseFirst: Boolean): Boolean {
+            if (pauseFirst) delay(ROUTE_PAUSE_MS)
+            return withTimeoutOrNull(ROUTE_LINK_MS) { mutableLink.first { it == ChatLink.Live } } != null
+        }
+
+        override suspend fun reloadModels(): Outcome<Unit> = loadModels()
+
+        override fun models(): ComposerModels = mutableModels.value
+
+        override suspend fun select(choice: ComposerModel, variant: String): Outcome<Unit> =
+            selectModel(choice, variant)
+
+        override fun publish(status: PhoneRouteStatus) {
+            mutableModels.update { it.copy(routeStatus = status) }
+        }
     }
 
     override suspend fun cycleModel(reverse: Boolean): Outcome<Unit> {
@@ -2741,10 +2818,15 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
     private fun sendRefusal(): Outcome.Failed? =
         if (readOnlyNow()) readOnlyFailure()
         else
-            routeBlock?.let { blocked ->
-                mutableModels.value = mutableModels.value.copy(failure = blocked.failure)
-                Outcome.Failed(blocked.failure)
-            }
+            routeRefusal()
+                ?: routeBlock?.let { blocked ->
+                    mutableModels.value = mutableModels.value.copy(failure = blocked.failure)
+                    Outcome.Failed(blocked.failure)
+                }
+
+    /** ROUTE-07: while a route is registered (and its server may restart) no message leaves; the words stay. */
+    private fun routeRefusal(): Outcome.Failed? =
+        if (routes.running) Outcome.Failed(Failure.Busy(BusyKind.SessionBusy)) else null
 
     /**
      * B-500: the app's one offline queue, when a send here may wait in it: no connection to this server at all (the
@@ -2838,6 +2920,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
 
     override suspend fun sendRepeated(text: String, expectedRevision: Long): Outcome<Unit> {
         if (readOnlyNow()) return readOnlyFailure()
+        routeRefusal()?.let { return it }
         phoneServer.phoneFolderRefusal(ref, directory)?.let { (failure, reach) ->
             mutablePhoneFolder.value = reach
             return Outcome.Failed(failure)
@@ -2877,6 +2960,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
 
     override suspend fun retrySend(localId: Long): Outcome<Unit> {
         if (readOnlyNow()) return readOnlyFailure()
+        routeRefusal()?.let { return it }
         // Paseo fault 2: an unconfirmed send with nothing on the waiting-sends page (no dispatch
         // marker) has its Send again here, at the person's tap only; one with a record is resent
         // from that page, never twice from here.
@@ -3978,6 +4062,15 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
 
         /** The refresh hint of the server's models and providers. */
         const val CATALOG_HINT = "catalog"
+
+        /** ROUTE-07: one catalog read while a route is checked or verified. */
+        const val ROUTE_READ_MS = 15_000L
+
+        /** ROUTE-07: the wait for the connection after this phone's server restarted for a route. */
+        const val ROUTE_LINK_MS = 60_000L
+
+        /** ROUTE-07: the pause between two catalog reads while a restarted server fills its list. */
+        const val ROUTE_PAUSE_MS = 2_000L
         val STALE = Failure.Refused(RefusalReason.StaleScope)
         val OFFLINE = Failure.Network(NetworkWhy.Offline)
 
