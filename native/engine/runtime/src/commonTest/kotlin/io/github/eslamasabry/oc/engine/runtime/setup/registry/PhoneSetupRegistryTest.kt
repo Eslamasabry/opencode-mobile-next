@@ -67,7 +67,17 @@ class PhoneSetupRegistryTest {
         assertTrue(opencode.installScript.contains("x86_64|amd64)"))
         assertFalse(opencode.installScript.contains("npm install -g") || opencode.installScript.contains("OC_PROOT_SETUP"), "never npm in the app's own Ubuntu")
         assertTrue(opencode.checkScript.contains("= '/opt/opencode2/bin/opencode2' ]"))
-        assertTrue(opencode.checkScript.contains("[ \"\$installed\" = '2.4.3' ]"))
+        assertTrue(opencode.checkScript.contains("[ \"\$installed\" = '2.5.1' ]"))
+        assertTrue(
+            opencode.installScript.contains(
+                "c9d41425539eb25d55270ef97ab8ea24275f533d34d2eb08ce7101fb41207b14",
+            ),
+        )
+        assertTrue(
+            opencode.installScript.contains(
+                "a8899a01c7a10c1d57d03796091e43d1d72d748b6b817c9b4806e83378e0ab53",
+            ),
+        )
         // An unpinned or malformed version is refused by the install, never a crash of the registry.
         val other = registry.components(mapOf("opencode" to mapOf("version" to "9.9.9"))).single { it.id == "opencode" }
         assertTrue(other.installScript.contains("This app can only install its own pinned OpenCode"))
