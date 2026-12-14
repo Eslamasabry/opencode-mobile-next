@@ -121,7 +121,14 @@ class OpenRouterPickerTest {
     private val listed = listOf(mirror, lookalike, base, floor, nitro, direct) + fillers
 
     private val routerOnly = listOf(lookalike, base, floor, nitro)
+
+    /**
+     * Two providers, so the kit's tab strip fits: with four tabs at 360 dp it moves its tabs about 160 ms after the
+     * sheet opens (a JUMP that is there before ROUTE-01, reported to the kit's owner).
+     */
+    private val twoProviders = listOf(mirror, lookalike, base, floor, nitro)
     private val refusedList = listOf(base, floor, direct)
+    private val routeList = refusedList + nitro
 
     @Composable
     private fun Sheet(
@@ -158,7 +165,7 @@ class OpenRouterPickerTest {
         val actions = Actions()
         var closed = 0
         kitUiTest(360, 800) {
-            val models = ComposerModels(choices = listed, selected = base, variant = "high")
+            val models = ComposerModels(choices = twoProviders, selected = base, variant = "high")
             setContent { Sheet(models, actions, onDismiss = { closed++ }) }
             waitForIdle()
             onNodeWithText(ROUTING, useUnmergedTree = true).assertIsDisplayed()
@@ -168,7 +175,7 @@ class OpenRouterPickerTest {
             tap(FASTEST)
         }
         kitUiTest(360, 800) {
-            val models = ComposerModels(choices = listed, selected = nitro, variant = "high")
+            val models = ComposerModels(choices = twoProviders, selected = nitro, variant = "high")
             setContent { Sheet(models, actions, onDismiss = { closed++ }) }
             waitForIdle()
             onNodeWithContentDescription("$ROUTING: $FASTEST").assertIsSelected()
@@ -368,15 +375,15 @@ class OpenRouterPickerTest {
         try {
             val size = (shot.widthDp * shot.density).toInt() to (shot.heightDp * shot.density).toInt()
             kitUiTest(size.first, size.second, allow = NOTICE_MOVES) {
-                // Wider than a compact phone, the kit's provider tab strip settles in its first frames (a FIRST and
-                // JUMP finding at 438 dp that is there before ROUTE-01, reported to the kit's owner): those pictures
-                // show one provider per sheet; the 360 dp pictures show the other providers' tabs.
+                // The kit's provider tab strip settles in its first frames wider than a compact phone, and with
+                // several tabs at 360 dp (FIRST and JUMP findings that are there before ROUTE-01, reported to the
+                // kit's owner): wide pictures show one provider per sheet, compact ones at most two.
                 val wide = shot.widthDp > COMPACT_DP
                 val models =
                     when (shot.scene) {
-                        "route" -> ComposerModels(if (wide) routerOnly else listed, selected = floor, variant = "high")
+                        "route" -> ComposerModels(if (wide) routerOnly else routeList, floor, variant = "high")
                         "refused" -> ComposerModels(if (wide) listOf(base, floor) else refusedList, selected = base)
-                        else -> ComposerModels(if (wide) listOf(direct) + fillers else listed, selected = direct)
+                        else -> ComposerModels(listOf(direct) + fillers, selected = direct)
                     }
                 setContent { Sheet(models, Actions(), shot.density, shot.scale, shot.mode, shot.locale) }
                 waitForIdle()
