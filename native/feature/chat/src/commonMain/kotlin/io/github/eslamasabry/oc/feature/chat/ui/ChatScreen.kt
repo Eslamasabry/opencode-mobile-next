@@ -781,7 +781,11 @@ public fun ChatScreen(
                     onRun = entry.onRun,
                 )
             }
-    androidx.compose.runtime.SideEffect { slashCommands.value = slashRows }
+    // SHORTEN-04: handed over while composing (as rememberUpdatedState does), never in a SideEffect: the box is
+    // composed later in this same pass, so its "/" menu changes on the frame the transcript does. Set after the frame,
+    // a reply starting with "/compact" typed drew the live line first and folded the menu (no shortening while busy) a
+    // frame later: the previous turn and the live line stepped 64 dp.
+    slashCommands.value = slashRows
 
     // The frame, its sibling menu and its confirmation share one modal layer. KitScreen
     // reuses this ancestor rather than creating a host scoped only to its own content.
