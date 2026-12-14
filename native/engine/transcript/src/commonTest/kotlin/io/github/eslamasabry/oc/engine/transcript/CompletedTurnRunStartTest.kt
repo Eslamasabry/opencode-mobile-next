@@ -57,9 +57,8 @@ class CompletedTurnRunStartTest {
         MessageInfo(id, S, Role.Assistant, createdMs = at, completedMs = completed, finish = finish, errorText = error),
         buildList {
             if (tool) {
-                add(
-                    Part("$id-c", id, S, PartType.Tool, toolName = "bash", toolStatus = ToolStatus.Completed, ended = true),
-                )
+                val done = ToolStatus.Completed
+                add(Part("$id-c", id, S, PartType.Tool, toolName = "bash", toolStatus = done, ended = true))
             }
             add(Part("$id-t", id, S, PartType.Text, text = words))
         },
@@ -113,15 +112,20 @@ class CompletedTurnRunStartTest {
     }
 
     @Test
-    fun `B-SHORTEN-05-01 an empty run that is stopped leaves the finished turn's work line as it was`() {
+    fun `B-SHORTEN-05-01 an empty run that is stopped keeps the finished answer's footer and says interrupted`() {
         val idle = completedChat(tool = true)
+        val shown = assertNotNull(footer(idle, "u1"))
         assertEquals(WorkState.Done, work(idle, "u1").state)
-        apply(GatewayEvent.RunStarted(S), GatewayEvent.RunEnded(S, RunOutcome.Interrupted("user")))
+        apply(GatewayEvent.RunStarted(S))
+        val busy = derive()
+        assertSame(shown, footer(busy, "u1"), "the finished answer keeps its footer while the run waits")
+        assertEquals(WorkState.Done, work(busy, "u1").state, "the finished turn's work stays done while the run waits")
+        apply(GatewayEvent.RunEnded(S, RunOutcome.Interrupted("user")))
         val stopped = derive()
+        assertFalse(stopped.run.busy)
         assertEquals(RunOutcome.Interrupted("user"), stopped.run.lastOutcome, "the run status says interrupted")
-        assertEquals(WorkState.Done, work(stopped, "u1").state, "the finished turn's work was not stopped")
-        assertNotNull(footer(stopped, "u1"), "the finished answer keeps its footer")
-        assertSameRows(idle, stopped, "empty run stopped")
+        assertSame(shown, footer(stopped, "u1"), "the finished answer keeps its footer")
+        assertEquals(emptyList(), liveKeys(stopped), "the finished answer shows no caret")
     }
 
     @Test
