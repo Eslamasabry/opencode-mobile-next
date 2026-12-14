@@ -85,8 +85,11 @@ class KitTabStripFitTest {
             mainClock.advanceTimeBy(1_000)
             waitForIdle()
             val strip = onNodeWithTag("kit-tab-strip").fetchSemanticsNode().boundsInRoot
-            val first = onAllNodes(hasContentDescription(long[0])).fetchSemanticsNodes().first().boundsInRoot
-            val whole = first.left >= strip.left - 0.5f && first.right <= strip.right + 0.5f
-            assertTrue(whole, "the chosen first tab $first is back inside the strip $strip")
+            // The tab's own box: its bounds in the tree are clipped by the strip, so a hidden tab would read as empty.
+            val first = onAllNodes(hasContentDescription(long[0])).fetchSemanticsNodes().first()
+            val left = first.positionInRoot.x
+            val right = left + first.size.width
+            val whole = first.size.width > 0 && left >= strip.left - 0.5f && right <= strip.right + 0.5f
+            assertTrue(whole, "the chosen first tab at $left..$right is back inside the strip $strip")
         }
 }

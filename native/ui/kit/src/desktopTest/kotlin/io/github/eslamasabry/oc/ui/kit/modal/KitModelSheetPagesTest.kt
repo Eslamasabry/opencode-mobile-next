@@ -467,11 +467,14 @@ class KitModelSheetPagesTest {
         settle()
     }
 
+    /** The tab's own box (its bounds in the tree are clipped by the strip, so a hidden tab would read as empty). */
     private fun ComposeUiTest.wholeInStrip(tab: String) {
         val box = onNode(strip).fetchSemanticsNode().boundsInRoot
-        val t = onNode(hasContentDescription(tab)).fetchSemanticsNode().boundsInRoot
-        val whole = t.left >= box.left - 0.5f && t.right <= box.right + 0.5f
-        assertTrue(whole, "the $tab tab at $t lies whole inside the strip $box")
+        val node = onNode(hasContentDescription(tab)).fetchSemanticsNode()
+        val left = node.positionInRoot.x
+        val right = left + node.size.width
+        val whole = node.size.width > 0 && left >= box.left - 0.5f && right <= box.right + 0.5f
+        assertTrue(whole, "the $tab tab at $left..$right lies whole inside the strip $box")
     }
 
     private fun ComposeUiTest.picture(name: String) {
