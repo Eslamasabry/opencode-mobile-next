@@ -137,7 +137,7 @@ impl Config {
                 return Err("credentialsInvalid");
             }
         }
-        if self.server_base_url != "http://127.0.0.1:4097" {
+        if !phone_server_url(&self.server_base_url) {
             return Err("serverNotLoopback");
         }
         // Only native-parent-pinned signed receipts confer protected authority.
@@ -184,6 +184,18 @@ fn normalize_below(raw_base: &Path, base: &Path, path: &Path) -> Result<PathBuf,
         }
     }
     Ok(normalized)
+}
+// The phone server the app selected at setup (#192): the literal loopback origin and a canonical
+// four-digit decimal port: the installed app's 4098, a spare 4100..4199 (preview 4100, dev 4102)
+// or the legacy 4097. Signs, leading zeros, other hosts, userinfo, paths, queries and fragments
+// never match.
+fn phone_server_url(url: &str) -> bool {
+    let Some(port) = url.strip_prefix("http://127.0.0.1:") else {
+        return false;
+    };
+    port.len() == 4
+        && port.bytes().all(|b| b.is_ascii_digit())
+        && matches!(port.parse::<u16>(), Ok(4097 | 4098 | 4100..=4199))
 }
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty()
