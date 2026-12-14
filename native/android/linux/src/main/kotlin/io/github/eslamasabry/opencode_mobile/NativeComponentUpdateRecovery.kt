@@ -33,24 +33,16 @@ internal class NativeComponentUpdateRecovery(
         fun syncDirectory(directory: File)
     }
     private data class Target(val guest: String, val kind: Kind, val link: Boolean = false)
-    private val code = listOf(
-        Target("/opt/opencode", Kind.DIRECTORY),
-        Target("/opt/opencode2", Kind.DIRECTORY),
-        Target("/opt/oc-claude/claude", Kind.REGULAR),
-        Target("/home/oc/.local/share/oc-paseo/0.9.2-82d16f9c432d", Kind.DIRECTORY),
-        Target("/home/oc/.local/share/oc-agents/claude/2.1.283", Kind.DIRECTORY),
-    )
-    private val links = listOf("/usr/local/bin/opencode", "/usr/local/bin/opencode2",
-        "/usr/local/bin/claude", "/home/oc/.local/bin/paseo", "/home/oc/.local/bin/claude")
-        .map { Target(it, Kind.REGULAR, link = true) }
+    private val code = CODE.map { (guest, kind) -> Target(guest, kind) }
+    private val links = LINKS.map { Target(it, Kind.REGULAR, link = true) }
     private val paths = Paths(filesDir, home, rootfs, fs)
-    private val legacyLock = "/home/oc/.local/share/oc-agents/.lock-claude"
+    private val legacyLock = LEGACY_LOCK
 
     /** Refuses unsafe ancestry/code roots even when there is no reachable journal. */
     fun hasPending(): Boolean = safe {
         validateCode()
         val pending = (code + links).any { target ->
-            paths.resolve(target.guest)?.let { fs.lstat(paths.sibling(it, ".oc-pending")) != null } == true
+            paths.resolve(target.guest)?.let { fs.lstat(paths.sibling(it, PENDING)) != null } == true
         }
         val lock = paths.resolve(legacyLock)?.let { fs.lstat(it) }
         check(lock == null || lock.kind == Kind.DIRECTORY)
@@ -105,7 +97,7 @@ internal class NativeComponentUpdateRecovery(
 
     private fun recover(target: Target, quiescent: () -> Boolean) {
         val active = paths.resolve(target.guest) ?: return
-        val pending = paths.sibling(active, ".oc-pending")
+        val pending = paths.sibling(active, PENDING)
         val pendingStat = fs.lstat(pending) ?: return
         fs.lstat(active)?.let { check(matches(it, target)) }
         val intent = receipt(pending)
@@ -171,6 +163,36 @@ internal class NativeComponentUpdateRecovery(
         private const val MAX_REMOVE_ENTRIES = 100_000
         private const val MAX_REMOVE_DEPTH = 64
         const val FAILURE = "A component update could not be restored. Run setup again."
+        private const val PENDING = ".oc-pending"
+
+        /**
+         * The exact guest code roots app installers journal: legacy and shipped generations, plus the approved
+         * incoming Claude 2.1.346. Never derived from a scan, a directory name or a journal's content.
+         */
+        private val CODE = listOf(
+            "/opt/opencode" to Kind.DIRECTORY,
+            "/opt/opencode2" to Kind.DIRECTORY,
+            "/opt/oc-claude/claude" to Kind.REGULAR,
+            "/home/oc/.local/share/oc-paseo/0.9.2-82d16f9c432d" to Kind.DIRECTORY,
+            "/home/oc/.local/share/oc-paseo/0.18.2-fd95c1de6d26" to Kind.DIRECTORY,
+            "/home/oc/.local/share/oc-agents/claude/2.1.283" to Kind.DIRECTORY,
+            "/home/oc/.local/share/oc-agents/claude/2.1.333" to Kind.DIRECTORY,
+            "/home/oc/.local/share/oc-agents/claude/2.1.346" to Kind.DIRECTORY,
+        )
+        private val LINKS = listOf("/usr/local/bin/opencode", "/usr/local/bin/opencode2",
+            "/usr/local/bin/claude", "/home/oc/.local/bin/paseo", "/home/oc/.local/bin/claude")
+        private const val LEGACY_LOCK = "/home/oc/.local/share/oc-agents/.lock-claude"
+
+        /** Rootfs-relative journals (and the legacy lock): the one list the startup gate and [hasPending] share. */
+        internal val JOURNALS: List<String> =
+            (CODE.map { it.first } + LINKS).map { it.removePrefix("/") + PENDING } + LEGACY_LOCK.removePrefix("/")
+
+        /**
+         * The startup gate: [present] answers whether one rootfs path exists without following it; a path that
+         * cannot be checked must count as present, so an unreadable journal still holds the start back.
+         */
+        internal fun journalPresent(rootfs: File, present: (File) -> Boolean): Boolean =
+            JOURNALS.any { present(File(rootfs, it)) }
     }
 
     private class Paths(

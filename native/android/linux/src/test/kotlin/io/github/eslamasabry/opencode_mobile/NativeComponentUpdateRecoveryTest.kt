@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.json.JSONObject
 import org.junit.Test
 import java.io.File
 import java.io.IOException
@@ -263,6 +264,185 @@ class NativeComponentUpdateRecoveryTest {
         for (type in listOf(symlink, regular)) {
             val fs = fixture().apply { put(guest(lock), type, "/outside") }
             fail { helper(fs).hasPending() }; assertTrue(fs.writes.isEmpty())
+        }
+    }
+
+    private val claudeShipped = "/home/oc/.local/share/oc-agents/claude/2.1.333"
+    private val paseoShipped = "/home/oc/.local/share/oc-paseo/0.18.2-fd95c1de6d26"
+    private val claudeLegacy = "/home/oc/.local/share/oc-agents/claude/2.1.283"
+    private val paseoLegacy = "/home/oc/.local/share/oc-paseo/0.9.2-82d16f9c432d"
+    private val exactJournals = listOf(
+        "opt/opencode.oc-pending", "opt/opencode2.oc-pending", "opt/oc-claude/claude.oc-pending",
+        "home/oc/.local/share/oc-paseo/0.9.2-82d16f9c432d.oc-pending",
+        "home/oc/.local/share/oc-paseo/0.18.2-fd95c1de6d26.oc-pending",
+        "home/oc/.local/share/oc-agents/claude/2.1.283.oc-pending",
+        "home/oc/.local/share/oc-agents/claude/2.1.333.oc-pending",
+        "home/oc/.local/share/oc-agents/claude/2.1.346.oc-pending",
+        "usr/local/bin/opencode.oc-pending", "usr/local/bin/opencode2.oc-pending", "usr/local/bin/claude.oc-pending",
+        "home/oc/.local/bin/paseo.oc-pending", "home/oc/.local/bin/claude.oc-pending",
+        "home/oc/.local/share/oc-agents/.lock-claude",
+    )
+    private val syntheticAuth = listOf("/home/oc/.claude/.credentials.json", "/home/oc/.claude.json")
+
+    private fun nativeRoot(): File =
+        generateSequence(File(requireNotNull(System.getProperty("user.dir")))) { it.parentFile }
+            .first { File(it, "settings.gradle.kts").isFile }
+
+    /** The startup gate's own body in BuiltinLinux (it needs an Android Context, so its source is read). */
+    private fun startupGate(): String {
+        val source = File(nativeRoot(), "android/linux/src/main/kotlin/io/github/eslamasabry/opencode_mobile/" +
+            "BuiltinLinux.kt").readText()
+        val start = source.indexOf("fun componentRecoveryPending(")
+        assertTrue("BuiltinLinux must keep its startup journal gate", start >= 0)
+        return source.substring(start, source.indexOf("\n\n", start))
+    }
+
+    private fun journalFixture(journal: String) = fixture().apply {
+        if (journal.endsWith(".lock-claude")) mkdir(File(root, journal)) else put(File(root, journal), regular, "new")
+    }
+
+    @Test fun `B-LINUX-622 both detection paths agree on exact journals including legacy`() {
+        for (journal in exactJournals) assertTrue(journal, helper(journalFixture(journal)).hasPending())
+        for (unlisted in listOf("home/oc/.local/share/oc-agents/claude/2.1.999.oc-pending",
+            "home/oc/.local/share/oc-paseo/0.19.0-000000000000.oc-pending", "opt/opencode.old.7.oc-pending",
+            "home/oc/.local/share/oc-agents/codex/0.172.0.oc-pending")) {
+            assertFalse(unlisted, helper(journalFixture(unlisted)).hasPending())
+        }
+        val startup = startupGate()
+        assertFalse("the startup gate must not keep a second journal list",
+            startup.contains(".oc-pending") || startup.contains(".lock-claude"))
+        assertTrue("the startup gate must read the recovery's exact journals",
+            startup.contains("NativeComponentUpdateRecovery."))
+    }
+
+    @Test fun `B-LINUX-622 the startup gate and recovery answer alike for every journal and look-alike`() {
+        assertEquals(exactJournals, NativeComponentUpdateRecovery.JOURNALS)
+        for (journal in exactJournals + "home/oc/.local/share/oc-agents/claude/2.1.999.oc-pending") {
+            val fs = journalFixture(journal)
+            val startup = NativeComponentUpdateRecovery.journalPresent(root) { fs.lstat(it) != null }
+            assertEquals(journal, helper(fs).hasPending(), startup)
+        }
+        assertTrue(NativeComponentUpdateRecovery.journalPresent(root) { true })
+        assertFalse(NativeComponentUpdateRecovery.journalPresent(root) { false })
+    }
+
+    @Test fun `B-LINUX-623 recovery is idempotent and requires quiescence before writes`() {
+        for (target in listOf(claudeShipped, paseoShipped)) {
+            fun interrupted() = fixture().apply {
+                mkdir(guest(target)); put(guest("$target/bad"), regular, "bad")
+                mkdir(guest("$target.oc-good")); put(guest("$target.oc-good/good"), regular, "good")
+                put(guest("$target.oc-pending"), regular, "existing\n")
+            }
+            val refused = interrupted()
+            fail { helper(refused).recoverAfterQuiescence { false } }
+            assertTrue(target, refused.writes.isEmpty()); assertTrue(refused.exists(guest("$target.oc-pending")))
+            val revoked = interrupted()
+            fail { helper(revoked).recoverAfterQuiescence { revoked.writes.isEmpty() } }
+            assertEquals(1, revoked.writes.size); assertTrue(revoked.exists(guest("$target.oc-pending")))
+            helper(revoked).recoverAfterQuiescence { true }
+            assertEquals("good", revoked.text(guest("$target/good"))); assertFalse(revoked.exists(guest("$target/bad")))
+            assertFalse(revoked.exists(guest("$target.oc-pending")))
+            val settled = revoked.writes.toList()
+            helper(revoked).recoverAfterQuiescence { error("a settled install needs no admission") }
+            assertEquals(target, settled, revoked.writes)
+        }
+    }
+
+    @Test fun `B-LINUX-624 unsafe ancestry or receipts cannot change data or authorize execution`() {
+        for (target in listOf(claudeShipped, paseoShipped)) {
+            for (value in listOf("", "existing; sh /tmp/x", "new\n#!/bin/sh", "x".repeat(17))) {
+                val fs = fixture().apply { mkdir(guest(target)); put(guest("$target.oc-pending"), regular, value) }
+                fail { helper(fs).recoverAfterQuiescence { true } }
+                assertTrue(target, fs.writes.isEmpty()); assertTrue(fs.exists(guest(target)))
+            }
+            val linked = fixture().apply { mkdir(guest(target)); put(guest("$target.oc-pending"), symlink, "new") }
+            fail { helper(linked).recoverAfterQuiescence { true } }
+            assertEquals(0, linked.opens); assertTrue(linked.writes.isEmpty())
+            val foreignGood = fixture().apply {
+                mkdir(guest(target)); put(guest("$target.oc-good"), symlink, "/outside/payload")
+                put(guest("$target.oc-pending"), regular, "existing")
+            }
+            fail { helper(foreignGood).recoverAfterQuiescence { true } }
+            assertTrue(foreignGood.writes.isEmpty()); assertTrue(foreignGood.exists(guest(target)))
+            val parent = target.substringBeforeLast('/')
+            val redirected = fixture().apply {
+                put(guest(parent), symlink, "/outside")
+                put(File("/outside/${target.substringAfterLast('/')}.oc-pending"), regular, "new")
+            }
+            fail { helper(redirected).hasPending() }; assertTrue(redirected.writes.isEmpty())
+        }
+        val lookalike = "/home/oc/.local/share/oc-agents/claude/2.1.999"
+        val named = fixture().apply {
+            mkdir(guest(lookalike)); mkdir(guest("$lookalike.oc-good"))
+            put(guest("$lookalike.oc-pending"), regular, "existing")
+        }
+        assertFalse(helper(named).hasPending())
+        helper(named).recoverAfterQuiescence { true }
+        assertTrue(named.writes.isEmpty()); assertTrue(named.exists(guest("$lookalike.oc-good")))
+    }
+
+    @Test fun `B-LINUX-625 recovery covers the pinned installs without changing pins or unrelated Linux paths`() {
+        val pins = JSONObject(File(nativeRoot(), "engine/agents/pins/agent-pins.json").readText())
+        val agents = pins.getJSONArray("agents")
+        val claude = (0 until agents.length()).map { agents.getJSONObject(it) }
+            .single { it.getString("id") == "claude" }.getJSONObject("recipe").getString("version")
+        val paseo = pins.getJSONObject("paseo").let {
+            it.getString("version") + "-" + it.getString("packageLockSha256").take(12)
+        }
+        assertEquals("/home/oc/.local/share/oc-agents/claude/$claude", claudeShipped)
+        assertEquals("/home/oc/.local/share/oc-paseo/$paseo", paseoShipped)
+        val unrelated = listOf("/home/oc/.local/share/oc-agents/codex/0.172.0", "/usr/local/bin/node",
+            "/home/oc/.local/share/oc-paseo/0.17.3-000000000000")
+        val fs = fixture().apply {
+            for (target in listOf(claudeShipped, paseoShipped)) {
+                mkdir(guest(target)); put(guest("$target/partial"), regular, "partial")
+                put(guest("$target.oc-pending"), regular, "new")
+            }
+            for (path in unrelated) {
+                put(guest(path), regular, "keep"); put(guest("$path.oc-pending"), regular, "new")
+            }
+            for (path in syntheticAuth) put(guest(path), regular, "synthetic-not-a-secret")
+        }
+        assertTrue(helper(fs).hasPending())
+        helper(fs).recoverAfterQuiescence { true }
+        for (target in listOf(claudeShipped, paseoShipped)) {
+            assertFalse(target, fs.exists(guest(target))); assertFalse(fs.exists(guest("$target.oc-pending")))
+        }
+        for (path in unrelated) {
+            assertEquals("keep", fs.text(guest(path))); assertTrue(fs.exists(guest("$path.oc-pending")))
+        }
+        for (path in syntheticAuth) assertEquals("synthetic-not-a-secret", fs.text(guest(path)))
+        assertTrue(fs.writes.none { write -> unrelated.any { write.contains(guest(it).path) } })
+    }
+
+    @Test fun `B-LINUX-626 interrupted shipped activation restores prior code before its link across cold reopens`() {
+        for ((shipped, prior, link) in listOf(
+            Triple(claudeShipped, claudeLegacy, "/home/oc/.local/bin/claude"),
+            Triple(paseoShipped, paseoLegacy, "/home/oc/.local/bin/paseo"),
+        )) {
+            val fs = fixture().apply {
+                mkdir(guest(prior)); put(guest("$prior/launch"), regular, "prior")
+                mkdir(guest(shipped)); put(guest("$shipped/launch"), regular, "half-written")
+                put(guest("$shipped.oc-pending"), regular, "new\n")
+                put(guest(link), symlink, "$shipped/launch")
+                put(guest("$link.oc-good"), symlink, "$prior/launch")
+                put(guest("$link.oc-pending"), regular, "existing\n")
+                for (path in syntheticAuth) put(guest(path), regular, "synthetic-not-a-secret")
+            }
+            fail { helper(fs).recoverAfterQuiescence { fs.writes.size < 2 } }
+            assertTrue(shipped, fs.exists(guest("$shipped.oc-pending")))
+            assertTrue(fs.exists(guest("$link.oc-pending")))
+            helper(fs).recoverAfterQuiescence { true }
+            val codeCleared = fs.writes.indexOf("unlink:${guest("$shipped.oc-pending")}")
+            val linkRestored = fs.writes.indexOf("rename:${guest("$link.oc-good")}:${guest(link)}")
+            assertTrue(shipped, codeCleared >= 0 && linkRestored > codeCleared)
+            assertFalse(fs.exists(guest(shipped))); assertEquals("prior", fs.text(guest("$prior/launch")))
+            assertEquals("$prior/launch", fs.text(guest(link))); assertFalse(fs.exists(guest("$link.oc-pending")))
+            val settled = fs.writes.toList()
+            assertFalse(helper(fs).hasPending())
+            helper(fs).recoverAfterQuiescence { error("a cold reopen of a settled install needs no admission") }
+            assertEquals(settled, fs.writes)
+            for (path in syntheticAuth) assertEquals("synthetic-not-a-secret", fs.text(guest(path)))
         }
     }
 
