@@ -12,6 +12,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -72,4 +74,19 @@ class KitTabStripFitTest {
         val last = onAllNodes(hasContentDescription("Text & motion")).fetchSemanticsNodes().first().boundsInRoot
         assertTrue(last.left >= strip.left - 0.5f && last.right <= strip.right + 0.5f, "last tab $last inside the strip $strip")
     }
+
+    @Test
+    fun `B-KIT-2054 outside the model picker a strip swiped away by hand comes back to its chosen tab`() =
+        runComposeUiTest {
+            setContent { Strip(1f, 360, 0) }
+            waitForIdle()
+            onNodeWithTag("kit-tab-strip").performTouchInput { repeat(3) { swipeLeft() } }
+            waitForIdle()
+            mainClock.advanceTimeBy(1_000)
+            waitForIdle()
+            val strip = onNodeWithTag("kit-tab-strip").fetchSemanticsNode().boundsInRoot
+            val first = onAllNodes(hasContentDescription(long[0])).fetchSemanticsNodes().first().boundsInRoot
+            val whole = first.left >= strip.left - 0.5f && first.right <= strip.right + 0.5f
+            assertTrue(whole, "the chosen first tab $first is back inside the strip $strip")
+        }
 }
