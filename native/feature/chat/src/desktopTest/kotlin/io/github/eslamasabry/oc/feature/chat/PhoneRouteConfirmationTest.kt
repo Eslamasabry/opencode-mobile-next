@@ -142,15 +142,16 @@ class PhoneRouteConfirmationTest {
         val localeTag: String = "en",
     )
 
+    /** Where the sheet is mounted: the conversation it is for, open or closed, and its conversation key. */
+    private data class Host(val ref: ConversationRef? = REF, val visible: Boolean = true, val key: String = "p/s")
+
     @Composable
     private fun Sheet(
         models: ComposerModels,
         actions: Actions,
         look: Look = Look(),
-        ref: ConversationRef? = REF,
+        host: Host = Host(),
         onDismiss: () -> Unit = {},
-        visible: Boolean = true,
-        key: String = "p/s",
     ) {
         CompositionLocalProvider(LocalDensity provides Density(look.density, look.scale)) {
             KitTheme(
@@ -160,8 +161,8 @@ class PhoneRouteConfirmationTest {
                 localeTag = look.localeTag,
             ) {
                 Box(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
-                    CompositionLocalProvider(LocalPhoneRouteRef provides ref) {
-                        KitSheetHost { ModelSheet(visible, key, models, actions, onDismiss = onDismiss) }
+                    CompositionLocalProvider(LocalPhoneRouteRef provides host.ref) {
+                        KitSheetHost { ModelSheet(host.visible, host.key, models, actions, onDismiss = onDismiss) }
                     }
                 }
             }
@@ -207,7 +208,7 @@ class PhoneRouteConfirmationTest {
         for ((models, ref) in listOf(remote to REF, phone() to null)) {
             val actions = Actions()
             kitUiTest(360, 800, allow = NOTICE_MOVES) {
-                setContent { Sheet(models, actions, ref = ref) }
+                setContent { Sheet(models, actions, host = Host(ref = ref)) }
                 waitForIdle()
                 tap(FASTEST)
                 asks(false)
@@ -462,7 +463,7 @@ class PhoneRouteConfirmationTest {
             val recreated = Actions()
             kitUiTest(360, 800) {
                 var open by mutableStateOf(false)
-                setContent { Sheet(phone(status), recreated, visible = open) }
+                setContent { Sheet(phone(status), recreated, host = Host(visible = open)) }
                 waitForIdle()
                 open = true
                 waitForIdle()
@@ -482,7 +483,7 @@ class PhoneRouteConfirmationTest {
                 var open by mutableStateOf(false)
                 var key by mutableStateOf("p/other")
                 var models by mutableStateOf(phone())
-                setContent { Sheet(models, returned, visible = open, key = key) }
+                setContent { Sheet(models, returned, host = Host(visible = open, key = key)) }
                 waitForIdle()
                 // Another conversation shows nothing of this one's route.
                 open = true
@@ -525,7 +526,7 @@ class PhoneRouteConfirmationTest {
         val size = (shot.widthDp * shot.density).toInt() to (shot.heightDp * shot.density).toInt()
         kitUiTest(size.first, size.second) {
             var open by mutableStateOf(false)
-            setContent { Sheet(models, Actions(), Look(shot.density, shot.scale, shot.mode), visible = open) }
+            setContent { Sheet(models, Actions(), Look(shot.density, shot.scale, shot.mode), Host(visible = open)) }
             waitForIdle()
             open = true
             waitForIdle()
