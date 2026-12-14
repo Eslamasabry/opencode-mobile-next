@@ -128,6 +128,24 @@ class OpenRouterRoutesTest {
     }
 
     @Test
+    fun `B-ROUTE-01-06 an empty, loading or preview list is unconfirmed, never a refusal`() {
+        val notYet =
+            listOf(
+                ComposerModels(selected = kimi),
+                ComposerModels(selected = kimi, loading = true),
+                ComposerModels(choices = listOf(kimi, kimiNitro), selected = kimi, loading = true),
+                ComposerModels(choices = listOf(kimi, kimiNitro), selected = kimi, displayOnly = true),
+            )
+        for (models in notYet) {
+            assertFalse(OpenRouterRoutes.offered(models), "$models")
+            assertNull(OpenRouterRoutes.current(models), "$models")
+            assertSame(OpenRouterRouteResult.Unconfirmed, OpenRouterRoutes.resolve(models, OpenRouterRoute.Fastest))
+        }
+        val live = ComposerModels(choices = listOf(kimi, kimiNitro), selected = kimi)
+        assertSame(kimiNitro, ready(OpenRouterRoutes.resolve(live, OpenRouterRoute.Fastest)).model)
+    }
+
+    @Test
     fun `B-ROUTE-01-04 routing is offered only for a chosen model of the provider openrouter`() {
         val other = ComposerModel("openrouter-mirror", "moonshotai/kimi-k2", "Kimi", supportsAttachments = true)
         assertFalse(OpenRouterRoutes.offered(ComposerModels(choices = listOf(other, kimi), selected = other)))

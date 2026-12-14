@@ -34,6 +34,12 @@ public sealed interface OpenRouterRouteResult {
 
     public data object AlreadyChosen : OpenRouterRouteResult
 
+    /**
+     * The list is not the server's word yet (empty, being read, a restart preview): nothing is chosen and nothing is
+     * called unsupported; the sheet's own loading or Try again row stands.
+     */
+    public data object Unconfirmed : OpenRouterRouteResult
+
     public data class Refused(val why: OpenRouterRouteRefusal) : OpenRouterRouteResult
 }
 
@@ -57,8 +63,18 @@ public object OpenRouterRoutes {
     /** Production today: the server's listed model id is the upstream id. */
     public val listedIds: UpstreamModelIds = UpstreamModelIds { it.modelId }
 
-    public fun offered(models: ComposerModels): Boolean =
-        !models.usesDefault && models.selected?.providerId == PROVIDER && models.choices.isNotEmpty()
+    /** Routing is drawn only over a confirmed list, for a model the person chose from OpenRouter. */
+    public fun offered(models: ComposerModels): Boolean = chosenOpenRouter(models) != null && confirmed(models)
+
+    /**
+     * The list is the server's live word: not empty (a cold OpenCode 2 first answers with an empty catalog, then its
+     * rows), not being read again and not a restart preview. Only such a list can make a route choosable.
+     */
+    public fun confirmed(models: ComposerModels): Boolean =
+        models.choices.isNotEmpty() && !models.loading && !models.displayOnly
+
+    private fun chosenOpenRouter(models: ComposerModels): ComposerModel? =
+        models.selected?.takeIf { !models.usesDefault && it.providerId == PROVIDER }
 
     /** The chosen model's route, or null when Routing is not offered or its upstream id is unknown. */
     public fun current(models: ComposerModels, ids: UpstreamModelIds = listedIds): OpenRouterRoute? =
@@ -73,7 +89,21 @@ public object OpenRouterRoutes {
         route: OpenRouterRoute,
         ids: UpstreamModelIds = listedIds,
     ): OpenRouterRouteResult {
-        val upstream = chosenUpstream(models, ids) ?: return refused(OpenRouterRouteRefusal.Unavailable)
+        val upstream = chosenUpstream(models, ids)
+        return when {
+            chosenOpenRouter(models) == null -> refused(OpenRouterRouteRefusal.Unavailable)
+            !confirmed(models) -> OpenRouterRouteResult.Unconfirmed
+            upstream == null -> refused(OpenRouterRouteRefusal.Unavailable)
+            else -> resolveFrom(models, upstream, route, ids)
+        }
+    }
+
+    private fun resolveFrom(
+        models: ComposerModels,
+        upstream: String,
+        route: OpenRouterRoute,
+        ids: UpstreamModelIds,
+    ): OpenRouterRouteResult {
         val now = routeOf(upstream)
         val base = upstream.removeSuffix(now.suffix)
         return when {

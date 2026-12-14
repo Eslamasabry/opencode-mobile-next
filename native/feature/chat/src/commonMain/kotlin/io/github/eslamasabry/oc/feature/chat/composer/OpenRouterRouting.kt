@@ -61,7 +61,8 @@ internal fun OpenRouterRouting(models: ComposerModels, onChoose: (ComposerModel,
                             refused = null
                             onChoose(result.model, result.variant)
                         }
-                        OpenRouterRouteResult.AlreadyChosen -> refused = null
+                        OpenRouterRouteResult.AlreadyChosen,
+                        OpenRouterRouteResult.Unconfirmed -> refused = null
                         is OpenRouterRouteResult.Refused -> refused = route to result.why
                     }
                 },
