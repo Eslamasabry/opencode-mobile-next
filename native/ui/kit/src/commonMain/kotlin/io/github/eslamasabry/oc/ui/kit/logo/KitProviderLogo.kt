@@ -14,6 +14,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
@@ -22,6 +24,9 @@ import coil3.request.ImageRequest
 import coil3.svg.SvgDecoder
 import io.github.eslamasabry.oc.ui.kit.platform.isStaticKitSvg
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.startCoroutine
+import kotlinx.coroutines.Job
 
 /**
  * The app supplies public logo bytes; the kit never fetches provider URLs or sees account
@@ -32,6 +37,15 @@ public fun interface KitLogoLoader {
 
     /** The agent's full-colour mark, or null when its brand has none (the monochrome [svg] then stands in). */
     public suspend fun colorSvg(id: String): String? = null
+
+    /**
+     * What is known about [id]'s mark at once, from memory only: true = it has one, false = it has none, null = not
+     * known until [svg] answers. It never waits, reads a file or reaches the network; a tab lays itself out from it on
+     * its first frame (PICK-02). The default takes [svg]'s answer only when it comes without waiting (a loader that
+     * holds its marks in memory) and stops it at its first wait; a loader that reads storage or the network before it
+     * waits must answer this from its own memory instead.
+     */
+    public fun known(id: String, agent: Boolean): Boolean? = KitProviderLogoRules.answerAtOnce(this, id, agent)
 }
 
 public val LocalKitLogoLoader: ProvidableCompositionLocal<KitLogoLoader?> =
@@ -55,6 +69,43 @@ public object KitProviderLogoRules {
                 null // F: lib/ui/kit/kit_vector_logo.dart:54-56
             }
         return svg?.takeIf(::isStaticKitSvg)
+    }
+
+    /** What [source] knows about [id]'s mark at once (see [KitLogoLoader.known]); with no loader there is none. */
+    public fun known(source: KitLogoLoader?, id: String, agent: Boolean): Boolean? =
+        if (source == null) false else source.known(id, agent)
+
+    /**
+     * [load]'s answer when it comes without waiting: true = a mark, false = none; null when it would wait. The load
+     * runs on the caller's thread up to its first wait and is stopped there, so nothing it waits for is kept.
+     */
+    internal fun answerAtOnce(source: KitLogoLoader, id: String, agent: Boolean): Boolean? {
+        val job = Job()
+        var answer: Result<String?>? = null
+        val ask: suspend () -> String? = { load(source, id, agent) }
+        ask.startCoroutine(Continuation<String?>(job) { answer = it })
+        val now = answer
+        if (now == null) job.cancel()
+        return now?.fold(onSuccess = { it != null }, onFailure = { null })
+    }
+}
+
+/**
+ * A provider's mark before a tab's words (PICK-02): the tab is laid out once, from what is known on its first frame,
+ * so its words never move. A mark known to be there keeps its room from the first frame (drawn once its picture is
+ * read); a provider known to have none, or one whose answer is not in yet (the loader is reading its disk or the
+ * network), gets no room and no blank indent (C14). A late answer is not let in while the tab is shown, as it would
+ * push the words aside; it is still asked for, so the loader can keep it and the next showing has the mark from its
+ * first frame.
+ */
+@Composable
+internal fun KitProviderTabMark(id: String, name: String, size: Dp, tint: Color) {
+    val source = LocalKitLogoLoader.current
+    val known = remember(id, source) { KitProviderLogoRules.known(source, id, agent = false) }
+    when (known) {
+        true -> KitProviderLogo(id, name, markSize = size, tint = tint, slot = size)
+        null -> LaunchedEffect(id, source) { KitProviderLogoRules.load(source, id, agent = false) }
+        false -> Unit
     }
 }
 
