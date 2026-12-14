@@ -133,10 +133,12 @@ class OpenRouterPickerTest {
             providerName = "Anthropic",
         )
 
+    /** B-ROUTE-01-01's own catalog: OpenRouter beside the `openrouter-mirror` spoof, both without a known logo. */
+    private val withMirror = listOf(mirror, lookalike, base, floor, nitro)
+
     /**
-     * OpenRouter and Anthropic only: a provider without a known logo holds a logo slot on its tab for one frame, so
-     * two such tabs shrink the kit's tab strip by 40 dp on the next (a JUMP that is there before ROUTE-01, reported
-     * to the kit's owner). The `openrouter-mirror` spoof is proven in OpenRouterRoutesTest.
+     * OpenRouter and Anthropic (a known logo): the same route proof as B-ROUTE-01-01 on a catalog whose tab strip does
+     * not settle, so the route proof stands on its own while B-ROUTE-01-01 keeps the original scene for diagnosis.
      */
     private val twoProviders = listOf(elsewhere, lookalike, base, floor, nitro, direct)
     private val refusedList = listOf(base, floor, direct)
@@ -173,11 +175,17 @@ class OpenRouterPickerTest {
     }
 
     @Test
-    fun `B-ROUTE-01-01 Default, Lowest price and Fastest pick the exact OpenRouter models this server lists`() {
+    fun `B-ROUTE-01-01 Default, Lowest price and Fastest pick the exact OpenRouter models this server lists`() =
+        picksRoutes(withMirror)
+
+    @Test
+    fun `B-ROUTE-01-07 the same route proof beside a provider with a known logo`() = picksRoutes(twoProviders)
+
+    private fun picksRoutes(catalog: List<ComposerModel>) {
         val actions = Actions()
         var closed = 0
         kitUiTest(360, 800) {
-            val models = ComposerModels(choices = twoProviders, selected = base, variant = "high")
+            val models = ComposerModels(choices = catalog, selected = base, variant = "high")
             setContent { Sheet(models, actions, onDismiss = { closed++ }) }
             waitForIdle()
             onNodeWithText(ROUTING, useUnmergedTree = true).assertIsDisplayed()
@@ -187,7 +195,7 @@ class OpenRouterPickerTest {
             tap(FASTEST)
         }
         kitUiTest(360, 800) {
-            val models = ComposerModels(choices = twoProviders, selected = nitro, variant = "high")
+            val models = ComposerModels(choices = catalog, selected = nitro, variant = "high")
             setContent { Sheet(models, actions, onDismiss = { closed++ }) }
             waitForIdle()
             onNodeWithContentDescription("$ROUTING: $FASTEST").assertIsSelected()
@@ -377,23 +385,77 @@ class OpenRouterPickerTest {
      * 1.0 and 1.3, desktop 1280 dp, Arabic (right to left), light and dark; a chosen route, a refused route and another
      * provider's model, unchanged. A picture is named `before` when the sheet has no Routing yet.
      */
+    /**
+     * Diagnosis: B-ROUTE-01-01's exact scene (360 dp, OpenRouter beside `openrouter-mirror`, Thinking on) with Routing
+     * absent, because the chosen model is the mirror's. If it fails like B-ROUTE-01-01, Routing is not the cause.
+     */
+    @Test
+    fun `B-ROUTE-01-08 the original OpenRouter and mirror scene with Routing absent`() =
+        kitUiTest(360, 800) {
+            val mirrorChosen = ComposerModels(choices = withMirror, selected = mirror, variant = "high")
+            setContent { Sheet(mirrorChosen, Actions()) }
+            waitForIdle()
+            onAllNodesWithText(ROUTING, useUnmergedTree = true).assertCountEquals(0)
+            onNodeWithTag("chat-model-tabs").assertIsDisplayed()
+        }
+
+    /**
+     * Diagnosis, the smallest shared scene: two providers without a known logo, one model each, no Thinking, no
+     * Routing, opened at 360 dp. Nothing of ROUTE-01 is drawn.
+     */
+    @Test
+    fun `B-ROUTE-01-09 two providers without a known logo, nothing of ROUTE-01 drawn`() =
+        kitUiTest(360, 800) {
+            val one = ComposerModel("openrouter", "vendor/one", "One", supportsAttachments = true)
+            val two = ComposerModel("openrouter-mirror", "vendor/two", "Two", supportsAttachments = true)
+            setContent { Sheet(ComposerModels(choices = listOf(one, two), selected = two), Actions()) }
+            waitForIdle()
+            onAllNodesWithText(ROUTING, useUnmergedTree = true).assertCountEquals(0)
+            onNodeWithTag("chat-model-tabs").assertIsDisplayed()
+        }
+
+    /**
+     * Diagnosis: the compact 360 dp pictures with their original catalogs (every provider, the mirror included).
+     * Each scene runs on its own and the failures are listed together, so one does not hide the next.
+     */
+    @Test
+    fun `B-ROUTE-01-10 the original compact 360 dp scenes`() {
+        val failures =
+            SHOTS.filter { it.widthDp <= COMPACT_DP }.mapNotNull { shot ->
+                try {
+                    render(shot, original = true)
+                    null
+                } catch (failure: Throwable) {
+                    "${shot.name}: ${failure.message?.lineSequence()?.take(3)?.joinToString(" ")}"
+                }
+            }
+        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+    }
+
+    private fun originalScene(scene: String): ComposerModels =
+        when (scene) {
+            "route" -> ComposerModels(listed, selected = floor, variant = "high")
+            "refused" -> ComposerModels(refusedList, selected = base)
+            else -> ComposerModels(listed, selected = direct)
+        }
+
     @Test
     fun `B-ROUTE-01-05 render the picker for review`() {
         for (shot in SHOTS) render(shot)
     }
 
-    private fun render(shot: Shot) {
+    private fun render(shot: Shot, original: Boolean = false) {
         val before = Locale.getDefault()
         if (shot.locale == "ar") Locale.setDefault(Locale.forLanguageTag("ar"))
         try {
             val size = (shot.widthDp * shot.density).toInt() to (shot.heightDp * shot.density).toInt()
             kitUiTest(size.first, size.second, allow = NOTICE_MOVES) {
-                // The kit's provider tab strip settles in its first frames wider than a compact phone, and with
-                // several tabs at 360 dp (FIRST and JUMP findings that are there before ROUTE-01, reported to the
-                // kit's owner): wide pictures show one provider per sheet, compact ones at most two.
+                // The review pictures: wide ones show one provider per sheet, compact ones at most two (the kit's
+                // tab strip settles otherwise; the original scenes stay in B-ROUTE-01-10 for diagnosis).
                 val wide = shot.widthDp > COMPACT_DP
                 val models =
-                    when (shot.scene) {
+                    if (original) originalScene(shot.scene)
+                    else when (shot.scene) {
                         "route" -> ComposerModels(if (wide) routerOnly else routeList, floor, variant = "high")
                         "refused" -> ComposerModels(if (wide) listOf(base, floor) else refusedList, selected = base)
                         else -> ComposerModels(listOf(direct) + fillers, selected = direct)
@@ -406,7 +468,7 @@ class OpenRouterPickerTest {
                 if (shot.scene == "refused" && has) tapSpoken("$routing: $fastest")
                 val image = onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage()
                 val phase = if (has) "after" else "before"
-                val file = File("build/renders/route-01-$phase-${shot.name}.png")
+                val file = File("build/renders/route-01-${if (original) "orig-" else ""}$phase-${shot.name}.png")
                 file.parentFile.mkdirs()
                 ImageIO.write(image, "png", file)
             }
