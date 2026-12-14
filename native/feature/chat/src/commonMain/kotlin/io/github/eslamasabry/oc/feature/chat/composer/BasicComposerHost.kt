@@ -1477,6 +1477,8 @@ public fun BasicComposer(
         models = state.models,
         actions = actions,
         onDismiss = { modelsOpen = false },
+        // ROUTE-08: the conversation a route added on this phone is agreed for.
+        conversationRef = conversationRef,
     )
     ComposerHistorySheet(
         visible = historyOpen,

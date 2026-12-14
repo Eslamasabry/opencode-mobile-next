@@ -394,4 +394,17 @@
     <string name="modelPickerRouteListedTwice">このサーバーはこのモデルの「%1$s」を複数表示しています。モデルは変わりません。</string>
     <string name="modelPickerRouteThinking">「%1$s」は選んだ思考レベルに対応していません。先に思考を「既定」にしてください。モデルは変わりません。</string>
     <string name="modelPickerRouteUnavailable">今このモデルではルーティングを使えません。モデルは変わりません。</string>
+    <string name="modelPickerRouteAddTitle">このスマートフォンで%2$sに「%1$s」を追加しますか？</string>
+    <string name="modelPickerRouteAddBody">このスマートフォンのOpenCode設定に項目を1つ追加し、このスマートフォンのサーバーを再起動します。このスマートフォンのほかの会話が中断されることがあります。</string>
+    <string name="modelPickerRouteAddAction">追加して再起動</string>
+    <string name="modelPickerRouteChecking">このスマートフォンのサーバーを確認しています…</string>
+    <string name="modelPickerRouteAdding">このスマートフォンの設定にルートを追加しています…</string>
+    <string name="modelPickerRouteRestarting">このスマートフォンのサーバーを再起動しています…</string>
+    <string name="modelPickerRouteVerifying">このスマートフォンのサーバーにルートが表示されるのを待っています…</string>
+    <string name="modelPickerRouteSelecting">ルートに切り替えています…</string>
+    <string name="modelPickerRoutePending">ルートはこのスマートフォンに保存されましたが、まだ使えません。モデルは変わりません。あとでもう一度ルートを選んでください。</string>
+    <string name="modelPickerRouteAddBusy">このスマートフォンのサーバーで処理が実行中のため、何も変更していません。終わってから再試行してください。</string>
+    <string name="modelPickerRouteAddChanged">ルートを追加する前に会話が変わったため、何も変更していません。</string>
+    <string name="modelPickerRouteAddNotReady">このスマートフォンのサーバーの準備ができていないため、何も変更していません。少し待ってから再試行してください。</string>
+    <string name="modelPickerRouteAddFailed">このスマートフォンにルートを追加できませんでした。何も変更していません。モデルは変わりません。</string>
 </resources>

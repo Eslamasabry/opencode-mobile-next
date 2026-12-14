@@ -395,4 +395,17 @@
     <string name="modelPickerRouteListedTwice">Máy chủ này liệt kê %1$s cho mô hình này nhiều hơn một lần. Mô hình của bạn giữ nguyên.</string>
     <string name="modelPickerRouteThinking">%1$s không hỗ trợ mức suy nghĩ bạn đã chọn. Hãy đặt Suy nghĩ về Mặc định trước; mô hình của bạn giữ nguyên.</string>
     <string name="modelPickerRouteUnavailable">Hiện không dùng được định tuyến cho mô hình này. Mô hình của bạn giữ nguyên.</string>
+    <string name="modelPickerRouteAddTitle">Thêm %1$s cho %2$s trên điện thoại này?</string>
+    <string name="modelPickerRouteAddBody">Thao tác này thêm một mục vào cài đặt OpenCode của điện thoại này và khởi động lại máy chủ của điện thoại này. Các cuộc trò chuyện khác trên điện thoại này có thể bị gián đoạn.</string>
+    <string name="modelPickerRouteAddAction">Thêm và khởi động lại</string>
+    <string name="modelPickerRouteChecking">Đang kiểm tra máy chủ của điện thoại này…</string>
+    <string name="modelPickerRouteAdding">Đang thêm tuyến vào cài đặt của điện thoại này…</string>
+    <string name="modelPickerRouteRestarting">Đang khởi động lại máy chủ của điện thoại này…</string>
+    <string name="modelPickerRouteVerifying">Đang chờ máy chủ của điện thoại này hiển thị tuyến…</string>
+    <string name="modelPickerRouteSelecting">Đang chuyển sang tuyến…</string>
+    <string name="modelPickerRoutePending">Tuyến đã được lưu trên điện thoại này nhưng chưa sẵn sàng. Mô hình của bạn giữ nguyên; hãy chọn lại tuyến sau.</string>
+    <string name="modelPickerRouteAddBusy">Máy chủ của điện thoại này đang chạy một tác vụ nên chưa có gì thay đổi. Thử lại khi tác vụ xong.</string>
+    <string name="modelPickerRouteAddChanged">Cuộc trò chuyện đã thay đổi trước khi tuyến được thêm nên chưa có gì thay đổi.</string>
+    <string name="modelPickerRouteAddNotReady">Máy chủ của điện thoại này chưa sẵn sàng nên chưa có gì thay đổi. Thử lại sau giây lát.</string>
+    <string name="modelPickerRouteAddFailed">Không thể thêm tuyến trên điện thoại này. Chưa có gì thay đổi; mô hình của bạn giữ nguyên.</string>
 </resources>

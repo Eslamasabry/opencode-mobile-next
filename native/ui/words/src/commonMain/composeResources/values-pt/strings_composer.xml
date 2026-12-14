@@ -418,4 +418,17 @@
     <string name="modelPickerRouteListedTwice">Este servidor lista %1$s para este modelo mais de uma vez. Seu modelo continua o mesmo.</string>
     <string name="modelPickerRouteThinking">%1$s não oferece o nível de raciocínio que você escolheu. Primeiro defina Raciocínio como Padrão; seu modelo continua o mesmo.</string>
     <string name="modelPickerRouteUnavailable">O roteamento não está disponível para este modelo no momento. Seu modelo continua o mesmo.</string>
+    <string name="modelPickerRouteAddTitle">Adicionar %1$s para %2$s neste celular?</string>
+    <string name="modelPickerRouteAddBody">Isso adiciona uma entrada às configurações do OpenCode deste celular e reinicia o servidor deste celular. Outras conversas neste celular podem ser interrompidas.</string>
+    <string name="modelPickerRouteAddAction">Adicionar e reiniciar</string>
+    <string name="modelPickerRouteChecking">Verificando o servidor deste celular…</string>
+    <string name="modelPickerRouteAdding">Adicionando a rota às configurações deste celular…</string>
+    <string name="modelPickerRouteRestarting">Reiniciando o servidor deste celular…</string>
+    <string name="modelPickerRouteVerifying">Aguardando o servidor deste celular mostrar a rota…</string>
+    <string name="modelPickerRouteSelecting">Mudando para a rota…</string>
+    <string name="modelPickerRoutePending">A rota foi salva neste celular, mas ainda não está pronta. Seu modelo continua o mesmo; escolha a rota de novo mais tarde.</string>
+    <string name="modelPickerRouteAddBusy">Algo está em execução no servidor deste celular, então nada foi alterado. Tente novamente quando terminar.</string>
+    <string name="modelPickerRouteAddChanged">A conversa mudou antes de a rota ser adicionada, então nada foi alterado.</string>
+    <string name="modelPickerRouteAddNotReady">O servidor deste celular não está pronto, então nada foi alterado. Tente novamente daqui a pouco.</string>
+    <string name="modelPickerRouteAddFailed">Não foi possível adicionar a rota neste celular. Nada foi alterado; seu modelo continua o mesmo.</string>
 </resources>

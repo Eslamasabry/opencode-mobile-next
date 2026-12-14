@@ -429,4 +429,17 @@
     <string name="modelPickerRouteListedTwice">Этот сервер показывает «%1$s» для этой модели несколько раз. Модель останется прежней.</string>
     <string name="modelPickerRouteThinking">«%1$s» не поддерживает выбранный уровень размышления. Сначала выберите для размышления «По умолчанию»; модель останется прежней.</string>
     <string name="modelPickerRouteUnavailable">Маршрутизация сейчас недоступна для этой модели. Модель останется прежней.</string>
+    <string name="modelPickerRouteAddTitle">Добавить «%1$s» для %2$s на этом телефоне?</string>
+    <string name="modelPickerRouteAddBody">В настройки OpenCode на этом телефоне будет добавлена одна запись, а сервер этого телефона перезапустится. Другие чаты на этом телефоне могут прерваться.</string>
+    <string name="modelPickerRouteAddAction">Добавить и перезапустить</string>
+    <string name="modelPickerRouteChecking">Проверка сервера этого телефона…</string>
+    <string name="modelPickerRouteAdding">Добавление маршрута в настройки этого телефона…</string>
+    <string name="modelPickerRouteRestarting">Перезапуск сервера этого телефона…</string>
+    <string name="modelPickerRouteVerifying">Ожидание, пока сервер этого телефона покажет маршрут…</string>
+    <string name="modelPickerRouteSelecting">Переключение на маршрут…</string>
+    <string name="modelPickerRoutePending">Маршрут сохранён на этом телефоне, но ещё не готов. Модель останется прежней; выберите маршрут ещё раз позже.</string>
+    <string name="modelPickerRouteAddBusy">На сервере этого телефона что-то выполняется, поэтому ничего не изменено. Повторите, когда это закончится.</string>
+    <string name="modelPickerRouteAddChanged">Чат изменился до добавления маршрута, поэтому ничего не изменено.</string>
+    <string name="modelPickerRouteAddNotReady">Сервер этого телефона не готов, поэтому ничего не изменено. Повторите чуть позже.</string>
+    <string name="modelPickerRouteAddFailed">Не удалось добавить маршрут на этом телефоне. Ничего не изменено; модель останется прежней.</string>
 </resources>

@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.OpenRouterRoute
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.OpenRouterRouteRefusal
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.OpenRouterRouteResult
@@ -39,11 +40,16 @@ import org.jetbrains.compose.resources.stringResource
  * Default, Lowest price and Fastest each hand the exact model this server lists to [onChoose] (the existing model
  * choice) with the thinking level in use. A route that cannot be resolved cleanly shows why under the chips and
  * changes nothing. The route is the conversation's chosen model itself: no other state is kept.
+ *
+ * ROUTE-08: on this phone's own server ([phone], with the conversation [ref]), a missing Lowest price or Fastest that
+ * this phone may add asks first ([PhoneRouteQuestion]) instead of being refused; where it stands shows under the chips.
  */
 @Composable
 internal fun OpenRouterRouting(
     models: ComposerModels,
     hasThinking: Boolean,
+    phone: PhoneRouteFlow? = null,
+    ref: ConversationRef? = null,
     onChoose: (ComposerModel, String) -> Unit,
 ) {
     if (!OpenRouterRoutes.offered(models)) return
@@ -65,6 +71,7 @@ internal fun OpenRouterRouting(
                 selected = route == current,
                 spoken = stringResource(Res.string.modelPickerRouteSpoken, label),
                 onClick = {
+                    phone?.forget()
                     when (val result = OpenRouterRoutes.resolve(models, route)) {
                         is OpenRouterRouteResult.Ready -> {
                             refused = null
@@ -72,7 +79,11 @@ internal fun OpenRouterRouting(
                         }
                         OpenRouterRouteResult.AlreadyChosen,
                         OpenRouterRouteResult.Unconfirmed -> refused = null
-                        is OpenRouterRouteResult.Refused -> refused = route to result.why
+                        is OpenRouterRouteResult.Refused -> {
+                            val ask = phone?.let { PhoneRouteIntents.of(models, route, ref) }
+                            refused = if (ask == null) route to result.why else null
+                            if (ask != null) phone?.ask(ask, models)
+                        }
                     }
                 },
             )
@@ -81,10 +92,11 @@ internal fun OpenRouterRouting(
     refused?.let { (route, why) ->
         KitNotice(message = refusalWords(why, routeWords(route)), tone = StatusTone.Attention)
     }
+    phone?.let { PhoneRouteProgress(it.shown(models)) }
 }
 
 @Composable
-private fun routeWords(route: OpenRouterRoute): String =
+internal fun routeWords(route: OpenRouterRoute): String =
     when (route) {
         OpenRouterRoute.Default -> stringResource(Res.string.modelPickerRouteDefault)
         OpenRouterRoute.LowestPrice -> stringResource(Res.string.modelPickerRouteLowestPrice)
