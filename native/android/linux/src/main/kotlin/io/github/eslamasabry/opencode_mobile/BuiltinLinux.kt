@@ -4126,34 +4126,16 @@ class BuiltinLinux(private val context: Context) {
         return next
     }
 
-    private fun componentRecoveryPending(): Boolean {
-        val targets =
-            listOf(
-                "opt/opencode",
-                "opt/opencode2",
-                "opt/oc-claude/claude",
-                "home/oc/.local/share/oc-paseo/0.9.2-82d16f9c432d",
-                "home/oc/.local/share/oc-agents/claude/2.1.283",
-            )
-        val paths =
-            targets.map { "$it.oc-pending" } +
-                listOf(
-                    "usr/local/bin/opencode.oc-pending",
-                    "usr/local/bin/opencode2.oc-pending",
-                    "usr/local/bin/claude.oc-pending",
-                    "home/oc/.local/bin/paseo.oc-pending",
-                    "home/oc/.local/bin/claude.oc-pending",
-                    "home/oc/.local/share/oc-agents/.lock-claude",
-                )
-        return paths.any { path ->
+    // The exact journals NativeComponentUpdateRecovery restores; an lstat that cannot answer holds the start back.
+    private fun componentRecoveryPending(): Boolean =
+        NativeComponentUpdateRecovery.journalPresent(rootfs) { file ->
             try {
-                Os.lstat(File(rootfs, path).absolutePath)
+                Os.lstat(file.absolutePath)
                 true
             } catch (e: ErrnoException) {
                 e.errno != OsConstants.ENOENT
             }
         }
-    }
 
     private data class ServiceLaunch(
         val expectedGeneration: Long? = null,
