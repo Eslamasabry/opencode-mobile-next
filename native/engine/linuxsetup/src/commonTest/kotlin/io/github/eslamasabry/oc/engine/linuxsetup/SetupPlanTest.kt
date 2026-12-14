@@ -83,12 +83,36 @@ class SetupPlanTest {
         assertTrue(install.trimEnd().endsWith("oc_version \"\$oc_got\""))
         assertFalse(install.contains("npm install -g"))
         val other = assertNotNull(SetupScripts.openCodeNativeInstall("2.2.7"))
-        assertTrue(other.startsWith("echo '${OpenCodeInstallFailure.UNPINNED} (2.4.3, not 2.2.7)'"))
+        assertTrue(other.startsWith("echo '${OpenCodeInstallFailure.UNPINNED} (2.5.1, not 2.2.7)'"))
         assertNull(SetupScripts.openCodeNativeInstall("1.2.3; echo injected"))
         val check = assertNotNull(SetupScripts.openCodeNativeCheck())
         assertTrue(check.contains("[ \"\$(readlink -f \"\$oc_bin\")\" = '/opt/opencode2/bin/opencode2' ]"))
+        assertTrue(check.contains("[ \"\$installed\" = '2.5.1' ]"))
         assertTrue(check.contains("oc_update_recover()"))
         assertTrue(SetupScripts.NODE_INSTALL.contains("node_version=v24.23.0"))
         assertTrue(SetupScripts.NODE_CHECK.contains("= 'v24.23.0' ]"))
+    }
+
+    @Test
+    fun `B-LINUX-200 Linux setup pins match verified OpenCode 2_5_1 arm64 and x64 artifacts`() {
+        assertEquals("2.5.1", OpenCodePins.VERSION)
+        assertEquals(
+            "https://registry.npmjs.org/@opencode/cli-linux-arm64/-/cli-linux-arm64-2.5.1.tgz",
+            OpenCodePins.assets.arm64.url,
+        )
+        assertEquals(
+            "c9d41425539eb25d55270ef97ab8ea24275f533d34d2eb08ce7101fb41207b14",
+            OpenCodePins.assets.arm64.sha256,
+        )
+        assertEquals("package/bin/opencode", OpenCodePins.assets.arm64.member)
+        assertEquals(
+            "https://registry.npmjs.org/@opencode/cli-linux-x64-baseline/-/cli-linux-x64-baseline-2.5.1.tgz",
+            OpenCodePins.assets.x64.url,
+        )
+        assertEquals(
+            "a8899a01c7a10c1d57d03796091e43d1d72d748b6b817c9b4806e83378e0ab53",
+            OpenCodePins.assets.x64.sha256,
+        )
+        assertEquals("package/bin/opencode", OpenCodePins.assets.x64.member)
     }
 }

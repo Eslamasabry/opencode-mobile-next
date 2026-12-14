@@ -17,13 +17,15 @@ class UbuntuHostScriptTest {
         assertEquals(UbuntuHostScript.ARM64_ASSET, UbuntuHostScript.assetFor("arm64"))
         assertNull(UbuntuHostScript.assetFor("armv7l"))
         assertEquals(
-            "https://registry.npmjs.org/@opencode/cli-linux-x64-baseline/-/cli-linux-x64-baseline-2.4.3.tgz",
+            "https://registry.npmjs.org/@opencode/cli-linux-x64-baseline/-/cli-linux-x64-baseline-2.5.1.tgz",
             UbuntuHostScript.downloadUrl(UbuntuHostScript.X64_ASSET),
         )
         assertEquals(
-            "https://registry.npmjs.org/@opencode/cli-linux-arm64/-/cli-linux-arm64-2.4.3.tgz",
+            "https://registry.npmjs.org/@opencode/cli-linux-arm64/-/cli-linux-arm64-2.5.1.tgz",
             UbuntuHostScript.downloadUrl(UbuntuHostScript.ARM64_ASSET),
         )
+        assertEquals("a8899a01c7a10c1d57d03796091e43d1d72d748b6b817c9b4806e83378e0ab53", UbuntuHostScript.X64_SHA256)
+        assertEquals("c9d41425539eb25d55270ef97ab8ea24275f533d34d2eb08ce7101fb41207b14", UbuntuHostScript.ARM64_SHA256)
         // Exactly two recorded checksums, each the one this module pins, and the pin matches the managed runtime's.
         val sha = Regex("^(readonly OPENCODE_(X64|ARM64)_SHA256=)\"([0-9a-f]{64})\"$", RegexOption.MULTILINE)
         val recorded = sha.findAll(UbuntuHostScript.TEXT).associate { it.groupValues[2] to it.groupValues[3] }
@@ -50,6 +52,7 @@ class UbuntuHostScriptTest {
         assertEquals(InstallDecision.InstallPinned, UbuntuHostScript.installDecision(null))
         assertEquals(InstallDecision.KeepExisting, UbuntuHostScript.installDecision("2.0.0"))
         assertEquals(InstallDecision.KeepExisting, UbuntuHostScript.installDecision("2.4.3"))
+        assertEquals(InstallDecision.KeepExisting, UbuntuHostScript.installDecision("2.5.1"))
         assertEquals(InstallDecision.RefuseUnsupported, UbuntuHostScript.installDecision("1.19.0"))
         assertEquals(InstallDecision.RefuseUnsupported, UbuntuHostScript.installDecision(""))
         assertTrue("This server runs OpenCode 1, which this app no longer supports." in UbuntuHostScript.TEXT)
@@ -59,9 +62,11 @@ class UbuntuHostScriptTest {
     fun `B-LINUX-077 update moves only an older OpenCode 2 and never downgrades`() {
         assertEquals(UpdateDecision.MoveToPinned, UbuntuHostScript.updateDecision("2.0.28"))
         assertEquals(UpdateDecision.MoveToPinned, UbuntuHostScript.updateDecision("2.2.4"))
+        assertEquals(UpdateDecision.MoveToPinned, UbuntuHostScript.updateDecision("2.4.3"))
         assertEquals(UpdateDecision.RefuseLegacy, UbuntuHostScript.updateDecision("1.19.0"))
         assertEquals(UpdateDecision.AlreadyCurrent, UbuntuHostScript.updateDecision("99.0.0"))
-        assertEquals(UpdateDecision.AlreadyCurrent, UbuntuHostScript.updateDecision("2.4.3"))
+        assertEquals(UpdateDecision.AlreadyCurrent, UbuntuHostScript.updateDecision("2.5.1"))
+        assertEquals(UpdateDecision.AlreadyCurrent, UbuntuHostScript.updateDecision("2.5.2"))
         assertEquals(UpdateDecision.AlreadyCurrent, UbuntuHostScript.updateDecision("2.10.0"), "compared as versions, not text")
         assertEquals(UpdateDecision.Unidentified, UbuntuHostScript.updateDecision(""))
         assertEquals(UpdateDecision.NotInstalled, UbuntuHostScript.updateDecision(null, found = false))

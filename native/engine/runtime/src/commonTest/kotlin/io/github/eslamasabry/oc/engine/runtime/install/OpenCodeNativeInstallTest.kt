@@ -23,10 +23,19 @@ class OpenCodeNativeInstallTest {
         assertNull(Regex("^[^#\\n]*\\bnpm\\s", RegexOption.MULTILINE).find(script), "no npm command at all")
         assertNull(Regex("curl[^\\n]*\\|\\s*(ba)?sh").find(script))
         // The pins scripts/host/ubuntu-opencode.sh carries, and baseline x64.
-        assertEquals("b6310e052c3403902f637f4a56890afe4e7d570fe131f153b198006d711741a3", OpenCodePins.v2Arm64.sha256)
-        assertEquals("802cd5f4e1a974380b3cb2fa6c2f087374fd1f0ec971891ab694d45389ba7ae0", OpenCodePins.v2X64.sha256)
-        assertTrue("cli-linux-x64-baseline-2.4.3.tgz" in OpenCodePins.v2X64.url)
-        assertTrue("cli-linux-arm64-2.4.3.tgz" in OpenCodePins.v2Arm64.url)
+        assertEquals("2.5.1", ManagedRuntime.OpenCode2.pinnedVersion)
+        assertEquals("c9d41425539eb25d55270ef97ab8ea24275f533d34d2eb08ce7101fb41207b14", OpenCodePins.v2Arm64.sha256)
+        assertEquals("a8899a01c7a10c1d57d03796091e43d1d72d748b6b817c9b4806e83378e0ab53", OpenCodePins.v2X64.sha256)
+        assertEquals(
+            "https://registry.npmjs.org/@opencode/cli-linux-x64-baseline/-/cli-linux-x64-baseline-2.5.1.tgz",
+            OpenCodePins.v2X64.url,
+        )
+        assertEquals(
+            "https://registry.npmjs.org/@opencode/cli-linux-arm64/-/cli-linux-arm64-2.5.1.tgz",
+            OpenCodePins.v2Arm64.url,
+        )
+        assertEquals("package/bin/opencode", OpenCodePins.v2Arm64.member)
+        assertEquals("package/bin/opencode", OpenCodePins.v2X64.member)
         // Another version is not installed from an unpinned file.
         val other = OpenCodeInstallScripts.nativeInstall(version = "1.18.30")
         assertTrue(OpenCodeInstallFailure.Unpinned.line in other && "exit 64" in other)
