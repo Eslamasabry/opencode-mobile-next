@@ -498,14 +498,29 @@ class KitModelSheetPagesTest {
         assertTrue(whole, "the $tab tab at $left..$right lies whole inside the strip $box; $trail")
     }
 
+    /** The window as it stands once everything has settled (a chosen end tab packs the strip in a few steps). */
     private fun ComposeUiTest.picture(name: String) {
+        settle()
         val out = File("build/renders/kit-model-provider-scroll").also(File::mkdirs)
         ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(out, "$name.png"))
     }
 
+    /** Runs [body] in each room and reports every room that fails, so one room's failure hides no other's picture. */
+    private fun eachRoom(rooms: List<Room>, body: ComposeUiTest.(Room) -> Unit) {
+        val failed = ArrayList<String>()
+        for (room in rooms) {
+            try {
+                runDesktopComposeUiTest(room.width, room.height) { body(room) }
+            } catch (e: AssertionError) {
+                failed += "${room.name}: ${e.message}"
+            }
+        }
+        assertTrue(failed.isEmpty(), failed.joinToString("\n"))
+    }
+
     @Test
     fun `B-KIT-2052 a provider swiped into view stays whole and tappable, browsing changes neither model nor page`() {
-        for (room in listOf(PHONE, WIDE)) runDesktopComposeUiTest(room.width, room.height) {
+        eachRoom(listOf(PHONE, WIDE)) { room ->
             val scene = Scene(favorites = listOf(many[0]))
             setContent { ManySheet(scene, room) }
             settle()
@@ -524,7 +539,7 @@ class KitModelSheetPagesTest {
 
     @Test
     fun `B-KIT-2053 a tap on a swiped-to provider opens it once and page changes keep the chosen tab in view`() {
-        for (room in listOf(PHONE, PHONE_RTL_LARGE, WIDE)) runDesktopComposeUiTest(room.width, room.height) {
+        eachRoom(listOf(PHONE, PHONE_RTL_LARGE, WIDE)) { room ->
             val scene = Scene(favorites = listOf(many[0]))
             setContent { ManySheet(scene, room) }
             settle()
@@ -535,6 +550,7 @@ class KitModelSheetPagesTest {
             val oneTap = scene.platform.haptics.size - before
             selected(FIRST)
             browseToFarEnd(room.rtl)
+            picture("${room.name}-2-browsed")
             wholeInStrip(LAST)
             before = scene.platform.haptics.size
             onNode(hasContentDescription(LAST)).performClick()
