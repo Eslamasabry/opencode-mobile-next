@@ -489,6 +489,7 @@ public fun BasicComposer(
             scope.launch {
                 when (actions.submit(text)) {
                     ComposerSendOutcome.ConfirmCompact -> {
+                        if (editor.userEditSerial == serial) actions.dismissCompactSuggestions()
                         focusManager.clearFocus()
                         bridge.request()
                     }
@@ -986,11 +987,14 @@ public fun BasicComposer(
         }
         val queryNow by remember(field) { derivedStateOf { ComposerQuery.of(field.text.toString()) } }
         val query = queryNow
+        val compactDismissed = state.compactSuggestionsDismissed && TypedCompact.matches(query)
         // S30 story 2 (Flutter `composer.dart` `_suggestions`): a `/word` lists the app's own actions and the
         // server's commands together, best match first, five at most, then "Show all" opens the grouped,
         // searchable Commands sheet. A server command fills the box with `/name `; an app action leaves it and runs.
         val slashShown =
-            if (query is ComposerQuery.Command) SlashMenu.rank(chrome.slashCommands(), query.query) else emptyList()
+            if (query is ComposerQuery.Command && !compactDismissed)
+                SlashMenu.rank(chrome.slashCommands(), query.query)
+            else emptyList()
         if (slashShown.isNotEmpty()) {
             KitRowGroup(Modifier.fillMaxWidth().testTag("chat-slash-menu")) {
                 slashShown.take(SlashMenu.VISIBLE).forEach { command ->
@@ -1018,7 +1022,7 @@ public fun BasicComposer(
                     role = KitButtonRole.Tertiary,
                     modifier = Modifier.testTag("chat-slash-show-all"),
                 )
-        } else if (state.commandMatches.isNotEmpty() && query is ComposerQuery.Command) {
+        } else if (state.commandMatches.isNotEmpty() && query is ComposerQuery.Command && !compactDismissed) {
             KitChipWrap(Modifier.fillMaxWidth().testTag("chat-command-suggestions")) {
                 state.commandMatches.forEach { command ->
                     KitChip(

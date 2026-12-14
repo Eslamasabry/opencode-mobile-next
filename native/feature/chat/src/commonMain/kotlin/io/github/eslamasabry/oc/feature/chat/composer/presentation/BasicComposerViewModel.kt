@@ -85,9 +85,14 @@ public data class BasicComposerUi(
     val imagesOnly: Boolean = false,
     /**
      * C6: a reply runs on an agent that stops and starts again from a new message (Flutter `MidTurnPrompt.restartsTurn`):
-     * Send reads "Stop and send". Last, so positional constructor calls keep their order.
+     * Send reads "Stop and send".
      */
     val restarts: Boolean = false,
+    /**
+     * SHORTEN-06: deliberate Send on supported typed `/compact` entering confirmation dismisses
+     * slash suggestions until the user edits. Last, so positional constructor calls keep order.
+     */
+    val compactSuggestionsDismissed: Boolean = false,
 ) {
     override fun toString(): String =
         "BasicComposerUi(available=$available, sending=$sending, steers=$steers, draft=$draft, " +
@@ -146,6 +151,9 @@ public interface BasicComposerActions {
     public suspend fun restoreAttachments(files: List<PromptAttachment>, stillCurrent: () -> Boolean = { true }): Boolean = false
 
     public fun dismissAttachmentFailure() {}
+
+    /** SHORTEN-06: dismisses inline `/compact` suggestions on deliberate Send entering confirmation. */
+    public fun dismissCompactSuggestions() {}
 
     /** Stages the project file picked from the `@` list (the field inserts its `@path`). */
     public fun mentionFile(path: String) {}
@@ -211,6 +219,7 @@ private data class Suggestions(
     val commands: List<ComposerCommand> = emptyList(),
     val agents: List<io.github.eslamasabry.oc.feature.chat.world.ComposerAgent> = emptyList(),
     val files: List<String> = emptyList(),
+    val compactDismissed: Boolean = false,
 )
 
 /** E04-S01: the sub-agents an `@word` matches, ranked as Flutter ranks them. */
@@ -230,6 +239,10 @@ private fun mentionAgents(
 public object TypedCompact {
     /** True only for bare `/compact` (outer whitespace allowed; arguments and other commands are false). */
     public fun matches(text: String): Boolean = text.trim().equals("/compact", ignoreCase = true)
+
+    /** Equivalent check on an already-parsed [ComposerQuery], avoiding extra field reads in composition. */
+    internal fun matches(query: ComposerQuery?): Boolean =
+        query is ComposerQuery.Command && query.query.equals("compact", ignoreCase = true)
 }
 
 /** Result of submitting typed words from the composer's Send path. */
@@ -285,6 +298,7 @@ public class BasicComposerViewModel(
     private val committingFiles = MutableStateFlow(false)
     private val selectingModel = MutableStateFlow(false)
     private val attachmentFailure = MutableStateFlow<Failure?>(null)
+    private val compactSuggestionsDismissed = MutableStateFlow(false)
     private val targetKey = "${target.profileId}/${target.sessionId}"
     private val conversation: ConversationRef? =
         target.sessionId?.let { ConversationRef(ProfileId(target.profileId), SessionId(it)) }
@@ -396,28 +410,42 @@ public class BasicComposerViewModel(
                                 picking to committing
                             }
                         val suggestions =
-                            combine(query, world.commands, fileMatches, world.models) {
-                                q,
-                                commands,
-                                files,
-                                models ->
+                            combine(
+                                query,
+                                world.commands,
+                                fileMatches,
+                                world.models,
+                                compactSuggestionsDismissed,
+                            ) { q, commands, files, models, compactDismissed ->
                                 when (q) {
                                     is ComposerQuery.Command ->
-                                        commands
-                                            .filter {
-                                                it.name.startsWith(q.query, ignoreCase = true)
-                                            }
-                                            .plus(
-                                                commands.filter {
-                                                    !it.name.startsWith(
-                                                        q.query,
-                                                        ignoreCase = true,
-                                                    ) &&
-                                                        it.name.contains(q.query, ignoreCase = true)
+                                        if (compactDismissed && TypedCompact.matches(q)) {
+                                            Suggestions(compactDismissed = true)
+                                        } else {
+                                            commands
+                                                .filter {
+                                                    it.name.startsWith(q.query, ignoreCase = true)
                                                 }
-                                            )
-                                            .take(MAX_COMMANDS)
-                                            .let { Suggestions(commands = it) }
+                                                .plus(
+                                                    commands.filter {
+                                                        !it.name.startsWith(
+                                                            q.query,
+                                                            ignoreCase = true,
+                                                        ) &&
+                                                            it.name.contains(
+                                                                q.query,
+                                                                ignoreCase = true,
+                                                            )
+                                                    }
+                                                )
+                                                .take(MAX_COMMANDS)
+                                                .let {
+                                                    Suggestions(
+                                                        commands = it,
+                                                        compactDismissed = compactDismissed,
+                                                    )
+                                                }
+                                        }
                                     is ComposerQuery.File -> {
                                         val agents = mentionAgents(q.query, models.subagents)
                                         Suggestions(
@@ -425,9 +453,10 @@ public class BasicComposerViewModel(
                                             files =
                                                 if (q.query.isEmpty()) emptyList()
                                                 else files.take(AgentSuggestions.fileRoom(agents.size)),
+                                            compactDismissed = compactDismissed,
                                         )
                                     }
-                                    null -> Suggestions()
+                                    null -> Suggestions(compactDismissed = compactDismissed)
                                 }
                             }
                         combine(
@@ -436,6 +465,7 @@ public class BasicComposerViewModel(
                                     commandMatches = s.commands,
                                     fileMatches = s.files,
                                     agentMatches = s.agents,
+                                    compactSuggestionsDismissed = s.compactDismissed,
                                 )
                             },
                             world.models,
@@ -526,6 +556,7 @@ public class BasicComposerViewModel(
     }
 
     override fun draftChanged(text: String) {
+        if (compactSuggestionsDismissed.value) compactSuggestionsDismissed.value = false
         world?.draftChanged(text)
         suggest(text)
     }
@@ -864,6 +895,10 @@ public class BasicComposerViewModel(
 
     override fun dismissAttachmentFailure() {
         attachmentFailure.value = null
+    }
+
+    override fun dismissCompactSuggestions() {
+        compactSuggestionsDismissed.value = true
     }
 
     private suspend fun commit(w: ChatWorld, files: List<PromptAttachment>) {
