@@ -987,11 +987,13 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
         )
             return AgentSignInPhase.Failed
         val key = owner to agent.id
-        return synchronized(admission) {
-            if (owner in denied) return AgentSignInPhase.Failed
-            liveAnswer(key)
-        }
-            ?.let(::phaseOf) ?: PhoneAgentFacts.signIn(kept)?.takeIf { providerAuth.registryCurrent(key) }?.let(::phaseOf)
+        val live =
+            synchronized(admission) {
+                if (owner in denied) return AgentSignInPhase.Failed
+                liveAnswer(key)
+            }
+        val answer = live ?: PhoneAgentFacts.signIn(kept)?.takeIf { providerAuth.registryCurrent(key) }
+        return answer?.let(::phaseOf)
     }
 
     /**
