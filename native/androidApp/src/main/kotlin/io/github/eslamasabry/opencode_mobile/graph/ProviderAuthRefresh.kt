@@ -6,37 +6,60 @@ import dev.zacsweers.metro.SingleIn
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.engine.agents.AgentId
 import io.github.eslamasabry.oc.engine.agents.host.AuthProjection
+import io.github.eslamasabry.oc.engine.agents.providers.OwnProviderScript
 
 /**
  * AUTH-01: Claude Code's sign-in check reads its own `settings.json`, where an own provider lives
  * ([AppPhoneOwnProviders]). The settings writes report here ([written]) and the sign-in reads of [AppPhoneAgents] ask
  * here whether a kept answer still speaks for those settings ([current], [mayReuse]) and whether a check's answer may
- * be kept ([holds], [stored]). Nothing here answers for the agent.
+ * be kept ([holds], [stored]). After a change to one owner's agent, every answer asked before it is old news for that
+ * owner's agent only: a recent "signed in" is not reused, stands in for nothing, and a check asked before the change
+ * never overwrites one asked after. Nothing here answers for the agent: its next check does, and an official sign-in
+ * it still has reads signed in again. In memory only: a change count per owner and agent, and the count each kept
+ * answer was asked at.
  */
 @SingleIn(AppScope::class)
 @Inject
 class ProviderAuthRefresh {
-    /** The settings write for [owner]'s [agent] ended with [exit] (null: it did not run to an exit code). */
-    @Suppress("UnusedParameter") // the change comes with AUTH-01's fix
-    internal fun written(owner: ProfileId, agent: AgentId, exit: Int?) = Unit
+    private val lock = Any()
+
+    /** How many settings changes each owner's agent has had in this run. */
+    private val changes = HashMap<Pair<ProfileId, AgentId>, Long>()
+
+    /** The change count each owner's agent's kept answer was asked at. */
+    private val answered = HashMap<Pair<ProfileId, AgentId>, Long>()
+
+    /**
+     * The settings write for [owner]'s [agent] ended with [exit] (null: it did not run to an exit code, so it may have
+     * replaced the file). Only an exit the script gives before it touches the file leaves the answers standing.
+     */
+    internal fun written(owner: ProfileId, agent: AgentId, exit: Int?) {
+        if (exit in UNTOUCHED) return
+        val key = owner to agent
+        synchronized(lock) { changes[key] = (changes[key] ?: 0L) + 1 }
+    }
 
     /** What a sign-in check of [key] asked now is asked at: pass it to [holds] and [stored] with its answer. */
-    @Suppress("UnusedParameter")
-    internal fun ask(key: Pair<ProfileId, AgentId>): Long = 0L
+    internal fun ask(key: Pair<ProfileId, AgentId>): Long = synchronized(lock) { changes[key] ?: 0L }
 
-    /** Whether the answer of a check of [key] asked at [asked] may be kept. */
-    @Suppress("UnusedParameter")
-    internal fun holds(key: Pair<ProfileId, AgentId>, asked: Long): Boolean = true
+    /** Whether the answer of a check of [key] asked at [asked] may be kept: no settings change came since. */
+    internal fun holds(key: Pair<ProfileId, AgentId>, asked: Long): Boolean = ask(key) == asked
 
     /** The answer of a check of [key] asked at [asked] is now its kept one. */
-    @Suppress("UnusedParameter")
-    internal fun stored(key: Pair<ProfileId, AgentId>, asked: Long) = Unit
+    internal fun stored(key: Pair<ProfileId, AgentId>, asked: Long) {
+        synchronized(lock) { answered[key] = asked }
+    }
 
-    /** Whether [key]'s kept answer (this run's, or the registry's) still speaks for its settings. */
-    @Suppress("UnusedParameter")
-    internal fun current(key: Pair<ProfileId, AgentId>): Boolean = true
+    /** Whether [key]'s kept answer (this run's, or the registry's) was asked after its settings last changed. */
+    internal fun current(key: Pair<ProfileId, AgentId>): Boolean =
+        synchronized(lock) { (answered[key] ?: 0L) == (changes[key] ?: 0L) }
 
     /** [PhoneAgentRules.reuseSignIn], for a kept answer that is [current] only. */
     internal fun mayReuse(key: Pair<ProfileId, AgentId>, answer: AuthProjection?, ageMillis: Long?): Boolean =
         current(key) && PhoneAgentRules.reuseSignIn(answer, ageMillis)
+
+    private companion object {
+        /** The script answers these before it writes anything: the settings are as they were. */
+        val UNTOUCHED = setOf(OwnProviderScript.BAD_INPUT, OwnProviderScript.UNREADABLE_SETTINGS)
+    }
 }
