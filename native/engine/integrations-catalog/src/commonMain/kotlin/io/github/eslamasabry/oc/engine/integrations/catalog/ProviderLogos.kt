@@ -34,6 +34,14 @@ public class ProviderLogos(private val host: ProviderLogoHost, clock: Clock) {
 
     public suspend fun svgFor(providerId: String): String? = store.svgFor(providerId)
 
+    /**
+     * What is known about [providerId]'s mark at once, from memory only: a bundled mark is there, else what the store
+     * has answered in this run; null = not asked yet (its answer may need a file or the network).
+     */
+    public fun known(providerId: String): Boolean? =
+        if (ProviderMarks.providerSlug(providerId)?.let { it in ProviderMarks.slugs } == true) true
+        else store.known(providerId)
+
     public suspend fun agentSvg(iconKey: String): String? {
         val slug = ProviderMarks.agentSlug(iconKey) ?: return null
         return (attempt({ Failure.Device() }) { host.bundled(slug) } as? Outcome.Ok)?.value

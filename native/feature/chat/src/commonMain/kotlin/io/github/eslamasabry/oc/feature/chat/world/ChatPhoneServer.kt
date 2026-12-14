@@ -8,6 +8,7 @@ import io.github.eslamasabry.oc.core.common.FeatureId
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
+import io.github.eslamasabry.oc.engine.integrations.catalog.OpenRouterRouteHost
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -17,7 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
  * binds it over the phone server's one start path; without a binding (desktop, tests) no
  * conversation's server is on this phone and Restart is never offered.
  */
-public interface ChatPhoneServer : ChatPhoneStart {
+public interface ChatPhoneServer : ChatPhoneStart, ChatPhoneRoutes {
     /** True when [profile] is the server this phone runs (the built-in Linux one). */
     public fun runsHere(profile: ProfileId): Boolean
 
@@ -69,6 +70,26 @@ public interface ChatPhoneServer : ChatPhoneStart {
     /** The way forward for [reach]: Android's All files access page, or a new start of the side that can't see it. */
     public suspend fun fixPhoneFolder(ref: ConversationRef, reach: ChatPhoneFolder): Outcome<Unit> =
         Outcome.Failed(Failure.Unavailable(FeatureId("phoneFolder")))
+}
+
+/**
+ * ROUTE-06: the OpenRouter route operations of this phone's own server, for a separate caller that asks the person
+ * first. Nothing here runs by itself; without the Android binding there is no host and no restart.
+ */
+public interface ChatPhoneRoutes {
+    /**
+     * The OpenRouter route writer (`registerOpenRouterRoute`'s host) for [profile], present only while it is this
+     * phone's own app-managed OpenCode 2; null for every other server and without the Android binding. Handing it out
+     * runs nothing. Each write checks the owner again.
+     */
+    public fun openRouterRouteHost(profile: ProfileId): OpenRouterRouteHost? = null
+
+    /**
+     * Restarts [profile]'s server so it loads a written route, only while [profile] still owns this phone's server
+     * (never another one, never the ordinary restart as a fallback). Unavailable without the Android binding.
+     */
+    public suspend fun restartForRoute(profile: ProfileId): Outcome<Unit> =
+        Outcome.Failed(Failure.Unavailable(FeatureId("restartForRoute")))
 }
 
 /** Starting this phone's OpenCode or restarting its agents' helper: no question first. */
