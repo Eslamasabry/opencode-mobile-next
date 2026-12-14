@@ -315,6 +315,17 @@ class NativeComponentUpdateRecoveryTest {
             startup.contains("NativeComponentUpdateRecovery."))
     }
 
+    @Test fun `B-LINUX-622 the startup gate and recovery answer alike for every journal and look-alike`() {
+        assertEquals(exactJournals, NativeComponentUpdateRecovery.JOURNALS)
+        for (journal in exactJournals + "home/oc/.local/share/oc-agents/claude/2.1.999.oc-pending") {
+            val fs = journalFixture(journal)
+            val startup = NativeComponentUpdateRecovery.journalPresent(root) { fs.lstat(it) != null }
+            assertEquals(journal, helper(fs).hasPending(), startup)
+        }
+        assertTrue(NativeComponentUpdateRecovery.journalPresent(root) { true })
+        assertFalse(NativeComponentUpdateRecovery.journalPresent(root) { false })
+    }
+
     @Test fun `B-LINUX-623 recovery is idempotent and requires quiescence before writes`() {
         for (target in listOf(claudeShipped, paseoShipped)) {
             fun interrupted() = fixture().apply {
