@@ -1966,7 +1966,8 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                     )
             }
         }
-        mutableModels.value = mutableModels.value.copy(loading = true, failure = null)
+        // A blocked route's refusal stays on screen while the list is read again (ROUTE-04).
+        mutableModels.value = mutableModels.value.copy(loading = true, failure = routeBlock?.failure)
         val operations = (a.graph as ChatGraphAccessors).chatOperations
         val catalog = early ?: operations.catalog()
         if (currentAttached() !== a) return staleModels()
@@ -2270,12 +2271,13 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                     event.variant != now.variant)
         val agentChanged = event.agent != null && event.agent != now.agent
         val unusable =
-            RestoredModelChoice.judge(remoteModel, event.variant, now.choices) is RestoredModelChoice.Verdict.Blocked
-        if (event.model != null && (model == null || unusable)) {
+            RestoredModelChoice.judge(remoteModel, event.variant, now.choices) as? RestoredModelChoice.Verdict.Blocked
+        if (event.model != null && (model == null || unusable != null)) {
             // A newer catalog choice cannot be guessed. Re-read the catalog and session once;
             // a model event never invents the still-unread agent half. An OpenRouter route the
-            // list cannot serve is judged by that read, never adopted as sendable (ROUTE-04).
+            // list cannot serve blocks sends at once, before that read answers or if it fails (ROUTE-04).
             selectionEpoch++
+            unusable?.let { blockRemoteRoute(it.route, model) }
             registry.appScope.launch(registry.mainContext) { loadModels() }
             return
         }
@@ -2303,6 +2305,23 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                     SavedSessionModel(remoteModel.providerId, remoteModel.modelId, event.variant),
                 )
             }
+    }
+
+    /**
+     * ROUTE-04: the server now holds an OpenRouter route the list cannot serve. The chip names it, the refusal shows
+     * and no send leaves until a verified read or a valid pick clears it; the old choice is never sent meanwhile.
+     */
+    private fun blockRemoteRoute(route: BlockedRoute, listed: ComposerModel?) {
+        routeBlock = route
+        mutableModels.value =
+            mutableModels.value.copy(
+                selected = listed ?: shownChoice(route),
+                variant = route.variant,
+                failure = route.failure,
+                usesDefault = false,
+                displayOnly = true,
+                replaced = null,
+            )
     }
 
     override suspend fun selectModel(choice: ComposerModel?, variant: String): Outcome<Unit> {
