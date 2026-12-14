@@ -441,4 +441,25 @@ class NewConversationPhoneFolderTest {
         assertNull(vm.state.value.storagePath)
         assertNull(vm.state.value.sheet, "blocked selection leaves no stale Projects sheet")
     }
+
+    @Test
+    fun `STORAGE-02 backFromStorageFolders restores Projects when opened there and closes standalone cleanly`() {
+        val docs = "$PHONE_STORAGE_ROOT/Documents"
+        val host = Host().apply {
+            storageAccess = PhoneStorageAccess.On
+            storageTree = mapOf(PHONE_STORAGE_ROOT to listOf(StorageFolder("Documents", docs)))
+        }
+        val fromProjects = vm(host)
+        fromProjects.sheet(NewConversationSheet.Projects)
+        fromProjects.browsePhoneStorage()
+        fromProjects.backFromStorageFolders()
+        assertNull(fromProjects.state.value.storagePath)
+        assertEquals(NewConversationSheet.Projects, fromProjects.state.value.sheet)
+
+        val standalone = vm(host)
+        standalone.enterStorageFolder(PHONE_STORAGE_ROOT)
+        standalone.backFromStorageFolders()
+        assertNull(standalone.state.value.storagePath)
+        assertNull(standalone.state.value.sheet)
+    }
 }

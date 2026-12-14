@@ -236,7 +236,8 @@ public fun NewConversationScreen(state: NewConversationUi, actions: NewConversat
     val resting = LocalRestingBeside.current
     // What this page opens while it rests beside the list opens beside the list (it is not the navigator's top).
     LaunchedEffect(resting) { actions.restingBeside(resting) }
-    KitBackGuard(enabled = !resting && state.sheet == null && state.profile != null, onBack = actions::back)
+    val hasSheet = state.sheet != null || state.storagePath != null
+    KitBackGuard(enabled = !resting && !hasSheet && state.profile != null, onBack = actions::back)
     KitSheetHost(Modifier.fillMaxSize()) {
         KitScreen(
             topBar = {
@@ -367,7 +368,7 @@ public fun NewConversationScreen(state: NewConversationUi, actions: NewConversat
                             minLines = 2,
                             // B-098: not while a sheet is open; coming back from agent setup re-ran this and the keyboard covered the sheet.
                             // Resting beside the list it waits for a tap: no keyboard over the tablet by itself.
-                            autofocus = !resting && (!state.busy || preparing) && state.sheet == null,
+                            autofocus = !resting && (!state.busy || preparing) && !hasSheet,
                             onTextChanged = {
                                 reported = it
                                 actions.draftChanged(it)
@@ -382,7 +383,7 @@ public fun NewConversationScreen(state: NewConversationUi, actions: NewConversat
                                     markId = agentMarkId(state),
                                     spoken = stringResource(Res.string.chatsNewAgentChipSpoken, agentChipLabel(state), modelLabel(state)),
                                     onClick = { whereFocus.clearFocus(); actions.sheet(NewConversationSheet.Agents) },
-                                    expanded = state.sheet == NewConversationSheet.Agents,
+                                    expanded = state.storagePath == null && state.sheet == NewConversationSheet.Agents,
                                 )
                             },
                         )
@@ -591,7 +592,7 @@ public fun NewConversationScreen(state: NewConversationUi, actions: NewConversat
 
 @Composable
 private fun NewConversationSheet(state: NewConversationUi, actions: NewConversationActions) {
-    val current = state.sheet
+    val current = state.sheet.takeIf { state.storagePath == null }
     KitPageOverlay(
         current == NewConversationSheet.Import,
         stringResource(Res.string.claudeImportTitle),
@@ -725,7 +726,7 @@ private fun NewConversationSheet(state: NewConversationUi, actions: NewConversat
     }
     StorageFoldersSheet(state, actions)
     NewProjectDialog(state, actions)
-    AgentModelSheet(state, actions)
+    AgentModelSheet(state, actions, current)
 }
 
 /**
@@ -733,9 +734,13 @@ private fun NewConversationSheet(state: NewConversationUi, actions: NewConversat
  * the model row. The model row (and the Model chip) opens the kit's one model sheet, the chat's own.
  */
 @Composable
-private fun AgentModelSheet(state: NewConversationUi, actions: NewConversationActions) {
+private fun AgentModelSheet(
+    state: NewConversationUi,
+    actions: NewConversationActions,
+    current: NewConversationSheet?,
+) {
     KitSheet(
-        visible = state.sheet == NewConversationSheet.Agents,
+        visible = current == NewConversationSheet.Agents,
         onDismissRequest = { actions.sheet(null) },
         title = stringResource(Res.string.upgNewChatChoicesTitle),
         closeLabel = stringResource(Res.string.kitSheetClose),
@@ -746,7 +751,7 @@ private fun AgentModelSheet(state: NewConversationUi, actions: NewConversationAc
             NewConversationAgentStep(state, actions)
         }
     }
-    NewConversationModelSheet(state, actions)
+    NewConversationModelSheet(state, actions, current)
 }
 
 @Composable
@@ -883,7 +888,11 @@ internal fun fieldMayTakeState(fieldText: String, reportedText: String): Boolean
 
 /** N-51: the chat's model sheet, with this server's favourites; choosing a model closes it. */
 @Composable
-private fun NewConversationModelSheet(state: NewConversationUi, actions: NewConversationActions) {
+private fun NewConversationModelSheet(
+    state: NewConversationUi,
+    actions: NewConversationActions,
+    current: NewConversationSheet?,
+) {
     val models = state.shownModels
     val options = remember(models) { newConversationModelOptions(models) }
     val favorites =
@@ -891,7 +900,7 @@ private fun NewConversationModelSheet(state: NewConversationUi, actions: NewConv
             state.favorites.mapNotNull { ref -> options.firstOrNull { it.matches(ref) } }
         }
     KitModelSheet(
-        visible = state.sheet == NewConversationSheet.Models,
+        visible = current == NewConversationSheet.Models,
         onDismissRequest = { actions.sheet(null) },
         options = options,
         current = state.shownModel?.let { ref -> options.firstOrNull { it.matches(ref) }?.key },
@@ -1314,7 +1323,7 @@ private fun StorageFoldersSheet(state: NewConversationUi, actions: NewConversati
             KitAction(
                 stringResource(if (atRoot) Res.string.kitTopBarBack else Res.string.folderBrowserUp),
                 {
-                    if (atRoot) actions.closeStorageFolders()
+                    if (atRoot) actions.backFromStorageFolders()
                     else actions.enterStorageFolder(path.substringBeforeLast('/'))
                 },
                 enabled = held,
