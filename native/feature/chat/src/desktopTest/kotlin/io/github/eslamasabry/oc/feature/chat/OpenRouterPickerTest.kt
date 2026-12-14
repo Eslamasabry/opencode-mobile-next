@@ -283,6 +283,48 @@ class OpenRouterPickerTest {
         }
     }
 
+    /**
+     * A cold server first answers with an empty catalog, then with its rows. Empty, still loading and a restart preview
+     * are not yet the server's word: no Routing, no refusal, the existing Try again or loading row instead. Only the
+     * live list makes a route choosable.
+     */
+    @Test
+    fun `B-ROUTE-01-06 an empty, loading or preview catalog offers no routing until the live rows arrive`() =
+        kitUiTest(360, 800) {
+            val actions = Actions()
+            var models by mutableStateOf(ComposerModels(selected = base))
+            setContent { Sheet(models, actions) }
+            waitForIdle()
+            assertUnconfirmed()
+            onNodeWithText(RETRY, useUnmergedTree = true).assertIsDisplayed()
+            mainClock.advanceTimeBy(WAIT_MS)
+            val notYet =
+                listOf(
+                    ComposerModels(selected = base, loading = true),
+                    ComposerModels(choices = listed, selected = base, loading = true),
+                    ComposerModels(choices = listed, selected = base, displayOnly = true),
+                )
+            for (unconfirmed in notYet) {
+                models = unconfirmed
+                waitForIdle()
+                assertUnconfirmed()
+                mainClock.advanceTimeBy(WAIT_MS)
+            }
+            models = ComposerModels(choices = listed, selected = base)
+            waitForIdle()
+            onNodeWithText(ROUTING, useUnmergedTree = true).assertIsDisplayed()
+            tap(FASTEST)
+            assertEquals(1, actions.selections.size, "only the live list chose a route: ${actions.selections}")
+            assertSame(nitro, actions.selections.single().first)
+        }
+
+    private fun ComposeUiTest.assertUnconfirmed() {
+        onAllNodesWithText(ROUTING, useUnmergedTree = true).assertCountEquals(0)
+        onAllNodesWithContentDescription("$ROUTING: $FASTEST").assertCountEquals(0)
+        onAllNodesWithText(STAYS, substring = true, useUnmergedTree = true).assertCountEquals(0)
+        onAllNodesWithText(STAYS_LOWER, substring = true, useUnmergedTree = true).assertCountEquals(0)
+    }
+
     private fun ComposeUiTest.assertWhole(spoken: String) {
         val b = onNodeWithContentDescription(spoken).fetchSemanticsNode().boundsInRoot
         assertTrue(b.left >= 0f && b.right <= 360f, "'$spoken' is whole inside 360 dp: $b")
@@ -350,6 +392,8 @@ class OpenRouterPickerTest {
         const val THINKING = "Thinking"
         const val STAYS = "Your model stays the same."
         const val STAYS_LOWER = "your model stays the same."
+        const val RETRY = "Try again"
+        const val WAIT_MS = 200L
         const val AR_ROUTING = "التوجيه"
         val AR_ROUTES = listOf("الافتراضي", "أقل سعر", "الأسرع")
 
