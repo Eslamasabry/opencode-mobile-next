@@ -1,14 +1,19 @@
 package io.github.eslamasabry.opencode_mobile.graph
 
 import io.github.eslamasabry.oc.core.common.Failure
+import io.github.eslamasabry.oc.core.common.NetworkWhy
 import io.github.eslamasabry.oc.core.common.RuntimeProblem
+import io.github.eslamasabry.oc.core.common.SignInWhy
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -230,4 +235,115 @@ class HelperJoinsTest {
             assertTrue(started, "the helper started as the app came to the front, no page visit")
             assertFalse(joins.running(helper))
         }
+
+    @Test
+    fun `AGENTS-09 no automatic loop after sign-in refusal across backoff and wake`() = runTest {
+        val joins = joins()
+        val refused = Failure.SignIn(SignInWhy.PasswordRejected)
+        var tries = 0
+        var credentialsValid = false
+        val failures = mutableListOf<Failure>()
+        val attempt: suspend () -> Failure? = {
+            tries++
+            if (credentialsValid) null else refused
+        }
+
+        assertTrue(joins.ensure(helper, HelperStartRules::keepTrying, { failures += it }, attempt))
+        runCurrent()
+        assertEquals(1, tries)
+        assertEquals(listOf<Failure>(refused), failures, "one refusal reported at once")
+        assertEquals(emptySet(), joins.starting.value)
+        assertFalse(joins.running(helper))
+
+        advanceTimeBy(HelperJoins.QUICK_RETRY_MS + HelperJoins.LIMIT_MS + HelperJoins.pauseAfter(1) + 1)
+        runCurrent()
+        joins.wake(helper)
+        advanceTimeBy(HelperJoins.QUICK_RETRY_MS + 1)
+        runCurrent()
+        assertEquals(1, tries, "no automatic retry across backoff or foreground wake")
+        assertEquals(1, failures.size)
+
+        credentialsValid = true
+        assertTrue(joins.ensure(helper, HelperStartRules::keepTrying, { failures += it }, attempt))
+        runCurrent()
+        assertEquals(2, tries, "explicit retry after credential correction reconnects")
+        assertFalse(joins.running(helper))
+        assertEquals(emptySet(), joins.starting.value)
+        assertEquals(1, failures.size)
+    }
+
+    @Test
+    fun `AGENTS-09 transient startup failures remain retryable through the helper loop`() = runTest {
+        val joins = joins()
+        val outcomes = ArrayDeque<Failure?>(listOf(Failure.Network(NetworkWhy.Refused), Failure.TimedOut(), null))
+        var tries = 0
+        val failures = mutableListOf<Failure>()
+        joins.ensure(helper, HelperStartRules::keepTrying, { failures += it }) {
+            tries++
+            outcomes.removeFirst()
+        }
+        runCurrent()
+        assertEquals(1, tries)
+        assertEquals(setOf(helper), joins.starting.value)
+        assertEquals(emptyList(), failures)
+
+        advanceTimeBy(HelperJoins.QUICK_RETRY_MS + 1)
+        runCurrent()
+        assertEquals(2, tries)
+        assertEquals(setOf(helper), joins.starting.value)
+
+        advanceTimeBy(HelperJoins.QUICK_RETRY_MS + 1)
+        runCurrent()
+        assertEquals(3, tries)
+        assertFalse(joins.running(helper))
+        assertEquals(emptySet(), joins.starting.value)
+        assertEquals(emptyList(), failures)
+    }
+
+    @Test
+    fun `AGENTS-09 sign-in refusal leaves explicit retry, cancellation and unrelated profiles unaffected`() = runTest {
+        val joins = joins()
+        val other = ProfileId("other-helper")
+        val cancelledProfile = ProfileId("cancelled-helper")
+        val cancelledScope = CoroutineScope(backgroundScope.coroutineContext + Job())
+        val cancelledJoins = HelperJoins(cancelledScope, now = { testScheduler.currentTime })
+        var helperTries = 0
+        var otherTries = 0
+        var cancelledTries = 0
+        var helperFixed = false
+
+        val helperAttempt: suspend () -> Failure? = {
+            helperTries++
+            if (helperFixed) null else Failure.SignIn(SignInWhy.PasswordRejected)
+        }
+
+        joins.ensure(helper, HelperStartRules::keepTrying, {}, helperAttempt)
+        joins.ensure(other, HelperStartRules::keepTrying, {}) {
+            otherTries++
+            if (otherTries == 1) noAnswer else null
+        }
+        cancelledJoins.ensure(cancelledProfile, HelperStartRules::keepTrying, {}) {
+            cancelledTries++
+            noAnswer
+        }
+        runCurrent()
+        assertFalse(joins.running(helper))
+        assertTrue(joins.running(other))
+        assertTrue(cancelledJoins.running(cancelledProfile))
+
+        cancelledScope.cancel()
+        advanceTimeBy(HelperJoins.QUICK_RETRY_MS + 1)
+        runCurrent()
+        assertEquals(1, helperTries)
+        assertEquals(2, otherTries, "unrelated profile keeps retrying and connects")
+        assertFalse(joins.running(other))
+        assertEquals(1, cancelledTries, "cancelled loop stops retrying")
+        assertFalse(cancelledJoins.running(cancelledProfile))
+        assertEquals(emptySet(), cancelledJoins.starting.value)
+
+        helperFixed = true
+        assertTrue(joins.ensure(helper, HelperStartRules::keepTrying, {}, helperAttempt))
+        runCurrent()
+        assertEquals(2, helperTries, "explicit retry succeeds after correction")
+    }
 }
