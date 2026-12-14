@@ -43,18 +43,19 @@ private const val AGY = "https://storage.googleapis.com/antigravity-public/antig
  * The AGENTS-02 move (the lead's moves.json, SHA-256 43cefd8cfa83c0af…88001, verified on the VPS): every value is the
  * downloaded file's own. installedBytes follows the installer: a plain executable is copied as it is; a tar.gz is
  * extracted whole (EXTRACT_PY keeps every entry, so Codex's package counts its whole tree); an npm package is the
- * registry's unpackedSize. Claude Code is not here: its pin waits on the tested-list question.
+ * registry's unpackedSize. Lead addendum #4039 replaced the OpenCode 2 and fx installed sizes with the sum of every
+ * regular file of the exact archives. Claude Code is not here: its pin waits on the tested-list question.
  */
 internal val VERIFIED_MOVES: List<VerifiedMove> = listOf(
     VerifiedMove(
         "opencode2", "2.4.3", "2.5.1", AgentArtifactFormat.TarGz, "package/bin/opencode",
         VerifiedArtifact(
             "$NPM/@opencode/cli-linux-arm64/-/cli-linux-arm64-2.5.1.tgz",
-            "c9d41425539eb25d55270ef97ab8ea24275f533d34d2eb08ce7101fb41207b14", 131421417, 267832312,
+            "c9d41425539eb25d55270ef97ab8ea24275f533d34d2eb08ce7101fb41207b14", 131421417, 267832551,
         ),
         VerifiedArtifact(
             "$NPM/@opencode/cli-linux-x64-baseline/-/cli-linux-x64-baseline-2.5.1.tgz",
-            "a8899a01c7a10c1d57d03796091e43d1d72d748b6b817c9b4806e83378e0ab53", 133651885, 274344112,
+            "a8899a01c7a10c1d57d03796091e43d1d72d748b6b817c9b4806e83378e0ab53", 133651885, 274344356,
         ),
     ),
     VerifiedMove(
@@ -127,24 +128,33 @@ internal val VERIFIED_MOVES: List<VerifiedMove> = listOf(
         "fx", "0.0.18", "0.0.20", AgentArtifactFormat.TarGz, "fx",
         VerifiedArtifact(
             "$GITHUB/vercel-labs/fx/releases/download/v0.0.20/fx-linux-aarch64.tar.gz",
-            "cbe0e41a57e031d841f333a83ca18acc3dd0a33943ecbe91a428420a6adb72c8", 5620034, 8019432,
+            "cbe0e41a57e031d841f333a83ca18acc3dd0a33943ecbe91a428420a6adb72c8", 5620034, 8034057,
         ),
         VerifiedArtifact(
             "$GITHUB/vercel-labs/fx/releases/download/v0.0.20/fx-linux-x86_64.tar.gz",
-            "20bd61ac3d0558344d540f114d05088fc9f9f4cfeacfed394e785c9ac5af684a", 6112627, 10765200,
+            "20bd61ac3d0558344d540f114d05088fc9f9f4cfeacfed394e785c9ac5af684a", 6112627, 10779825,
         ),
     ),
+)
+
+/**
+ * Lead addendum #4039: Kilo and Cline keep every pin but installedBytes, which becomes the sum of all regular files
+ * of the exact archive (verified on the VPS, as are the OpenCode 2 and fx sizes above). arm64 first, then x64.
+ */
+internal val INSTALLED_ONLY: Map<String, Pair<Long, Long>> = mapOf(
+    "kilo" to (332194710L to 333305074L),
+    "cline" to (167129192L to 166694166L),
 )
 
 /** The installer's cap on an archive's whole extracted size (EXTRACT_PY). */
 private const val EXTRACT_LIMIT = 2_147_483_648L
 
 /**
- * SHA-256 of agent-pins.json with each moved value of [VERIFIED_MOVES] replaced by "#": every other byte (Claude Code,
- * Kilo, Cline, Paseo, Node, both tested lists, every format, member, launch and sign-in) as the base had it. The base
- * file masked with its own old values gives the same digest.
+ * SHA-256 of agent-pins.json with each moved value of [VERIFIED_MOVES] and [INSTALLED_ONLY] replaced by "#": every
+ * other byte (Claude Code, the rest of Kilo and Cline, Paseo, Node, both tested lists, every format, member, launch and
+ * sign-in) as the base had it. The base file masked with its own old values gives the same digest.
  */
-private const val UNMOVED_SHA256 = "ba83c6a85616373c79f48c1992f4e7e3ee9a382d20e9fc43083c9529fd5bfa8b"
+private const val UNMOVED_SHA256 = "66b14ebdf715e0267dd802aff8921cb0dcc51a01ce16e72550bd402921b79b20"
 
 /**
  * Plan 17 §1.3: the pins are copied VERBATIM from the Flutter freeze tip. These read the Dart sources in the same
@@ -209,8 +219,18 @@ class AgentPinsParityTest {
         }
         assertEquals(16, records)
         assertTrue("sum(row[2] for row in rows) > $EXTRACT_LIMIT" in AgentPhoneScripts.EXTRACT_PY)
+        // Addendum #4039: Kilo and Cline move their installed size only, to the whole extracted tree.
+        val sized = INSTALLED_ONLY.flatMap { (id, sizes) ->
+            val artifacts = catalog.byId(AgentId(id))!!.recipe!!.artifacts
+            listOf(AgentArchitecture.Arm64 to sizes.first, AgentArchitecture.X64 to sizes.second).map { (arch, size) ->
+                val got = artifacts.getValue(arch)
+                assertEquals(size, got.installedBytes, "$id ${arch.wire}")
+                assertTrue(got.downloadBytes!! < size && size <= EXTRACT_LIMIT, "$id ${arch.wire}")
+                "\"installedBytes\": $size\n"
+            }
+        }
         // Everything that did not move is the base file byte for byte.
-        val needles = VERIFIED_MOVES.flatMap { move ->
+        val needles = sized + VERIFIED_MOVES.flatMap { move ->
             listOf("\"version\": \"${move.version}\"") + move.artifacts.values.flatMap { a ->
                 listOf(
                     "\"url\": \"${a.url}\"",
@@ -219,8 +239,8 @@ class AgentPinsParityTest {
                     "\"installedBytes\": ${a.installedBytes}\n",
                 )
             }
-        }.distinct()
-        val masked = needles.fold(AGENT_PINS_JSON) { text, needle ->
+        }
+        val masked = needles.distinct().fold(AGENT_PINS_JSON) { text, needle ->
             assertTrue(needle in text, "the pins file lacks $needle")
             text.replace(needle, "#")
         }
