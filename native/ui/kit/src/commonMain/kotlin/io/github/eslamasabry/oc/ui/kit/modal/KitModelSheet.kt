@@ -514,6 +514,7 @@ private fun ColumnScope.ModelSheetBody(
                         semanticsLabel = null,
                         gutter = rail,
                         maxTabs = Int.MAX_VALUE,
+                        browse = true,
                     )
                     KitTabPages(tabs, Modifier.weight(1f).fillMaxWidth(), pageTitle = { labels.getOrNull(it).orEmpty() }) { i ->
                         val page = pages.getOrNull(i)
