@@ -284,9 +284,21 @@ class ProviderTabStabilityTest {
     // --- evidence --------------------------------------------------------------------------------------------------
 
     private fun KitUiTest.shoot(room: Room, scene: String, frame: String) {
+        if (!pictured(room, scene)) return
         val dir = File(OUT).also(File::mkdirs)
         ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(dir, "${room.name}-$scene-$frame.png"))
     }
+
+    /**
+     * The scenes kept as pictures: every room once (the late answers), the others at 360 dp, 22 in all, under the
+     * render pull's 24 so none is dropped. The numbers of every run are in its .txt log.
+     */
+    private fun pictured(room: Room, scene: String): Boolean =
+        when (scene) {
+            "01-atonce" -> room == PHONE
+            "02-at-once", "04-first-showing" -> false
+            else -> true
+        }
 
     private fun log(run: Run) {
         val dir = File(OUT).also(File::mkdirs)

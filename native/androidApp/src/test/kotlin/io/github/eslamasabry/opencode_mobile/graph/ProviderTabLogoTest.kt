@@ -18,7 +18,7 @@ import kotlinx.coroutines.test.runTest
  */
 class ProviderTabLogoTest {
     /** Records every way out to storage or the network; the tab's question must take none of them. */
-    private class Host(private val fetched: Map<String, String>) : ProviderLogoHost {
+    private class Host(val fetched: MutableMap<String, String>) : ProviderLogoHost {
         val calls = ArrayList<String>()
 
         override suspend fun fetch(url: String): ProviderLogoResponse? {
@@ -46,11 +46,12 @@ class ProviderTabLogoTest {
         }
     }
 
-    private val clock = object : Clock { override fun now(): Instant = Instant.fromEpochMilliseconds(NOW_MS) }
+    private var nowMs = NOW_MS
+    private val clock = object : Clock { override fun now(): Instant = Instant.fromEpochMilliseconds(nowMs) }
 
     @Test
     fun `B-PICK-02-05 the app answers a tab's mark from memory alone, never from storage or the network`() = runTest {
-        val host = Host(fetched = mapOf(FETCHED to MARK))
+        val host = Host(fetched = mutableMapOf(FETCHED to MARK))
         val loader = AppKitLogoLoader(ProviderLogos(host, clock))
 
         assertEquals(true, loader.known("anthropic", agent = false), "a bundled mark is known at once")
@@ -69,7 +70,30 @@ class ProviderTabLogoTest {
         assertEquals(afterLoads, host.calls.size, "the question after the loads touched storage or the network")
     }
 
+    @Test
+    fun `B-PICK-02-06 a failed lookup is asked again once its backoff ends, so the mark can come back`() = runTest {
+        val host = Host(fetched = mutableMapOf())
+        val loader = AppKitLogoLoader(ProviderLogos(host, clock))
+
+        // Offline: the download fails, and for the store's backoff the provider reads as having no mark.
+        assertNull(loader.svg(UNKNOWN, agent = false))
+        assertEquals(false, loader.known(UNKNOWN, agent = false), "during the backoff the answer is no mark")
+        nowMs += BACKOFF_MS - 1
+        assertEquals(false, loader.known(UNKNOWN, agent = false), "still inside the backoff")
+        val before = host.calls.size
+
+        // The backoff is over: the old answer no longer counts, so the tab takes no room and asks again.
+        nowMs += 2
+        assertNull(loader.known(UNKNOWN, agent = false), "an expired 'no mark' is not known any more")
+        assertEquals(before, host.calls.size, "the question itself touched storage or the network")
+        host.fetched[UNKNOWN] = MARK
+        assertEquals(MARK, loader.svg(UNKNOWN, agent = false), "the asked-again load finds the mark")
+        assertEquals(true, loader.known(UNKNOWN, agent = false), "and the next showing has it")
+    }
+
     private companion object {
+        /** The store's backoff after a failed download (ProviderLogoStore FAILURE_BACKOFF_MS). */
+        const val BACKOFF_MS = 10L * 60 * 1000
         const val NOW_MS = 1_800_000_000_000L
         const val UNKNOWN = "alpha"
         const val FETCHED = "zz-fetched"
