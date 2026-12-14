@@ -40,6 +40,7 @@ import io.github.eslamasabry.oc.feature.chat.composer.ComposerChrome
 import io.github.eslamasabry.oc.feature.chat.composer.ComposerHost
 import io.github.eslamasabry.oc.feature.chat.composer.ComposerTarget
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerViewModel
+import io.github.eslamasabry.oc.feature.chat.composer.presentation.ComposerSendOutcome
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatConfirm
 import io.github.eslamasabry.oc.feature.chat.presentation.ChatPresenter
 import io.github.eslamasabry.oc.feature.chat.ui.ChatScreen
@@ -55,6 +56,7 @@ import io.github.eslamasabry.oc.ui.design.effects.AppearanceMode
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.design.style.Style
+import io.github.eslamasabry.oc.ui.gate.flicker.Allow
 import io.github.eslamasabry.oc.ui.gate.flicker.KitUiTest
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
 import io.github.eslamasabry.oc.ui.kit.KitTheme
@@ -69,6 +71,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
@@ -87,6 +90,26 @@ import kotlinx.coroutines.test.setMain
  */
 @OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
 class TypedCompactSendTest {
+    private val slashStripJump =
+        setOf(
+            Allow.jump(
+                "#kit-screen-bottom",
+                "typing /compact opens or closes the slash-suggestions strip in one frame under MotionLevel.Off",
+            ),
+            Allow.jump(
+                "#chat-turn-footer",
+                "KitScreen updates transcript bottom padding one frame after kit-screen-bottom resizes",
+            ),
+        )
+
+    private val attachmentRowJump =
+        setOf(
+            Allow.jump(
+                "#chat-attachments",
+                "adding or clearing a draft attachment row resizes the composer stack in one frame",
+            ),
+        )
+
     private class HarnessWorld(compactSupported: Boolean = true) : FakeChatWorld() {
         override val readOnly = MutableStateFlow<ReadOnlyChat?>(null)
         override val models = MutableStateFlow(ComposerModels(usesDefault = true))
@@ -198,29 +221,30 @@ class TypedCompactSendTest {
     private fun KitUiTest.field() =
         onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("chat-composer-field")), useUnmergedTree = true)
 
-    private fun KitUiTest.typeInField(text: String) {
-        field().performTextInput(text)
+    private fun KitUiTest.settleStep() {
         mainClock.advanceTimeBy(STEP_MS)
         waitForIdle()
+    }
+
+    private fun KitUiTest.typeInField(text: String) {
+        field().performTextInput(text)
+        settleStep()
     }
 
     private fun KitUiTest.replaceField(text: String) {
         field().performTextReplacement(text)
-        mainClock.advanceTimeBy(STEP_MS)
-        waitForIdle()
+        settleStep()
     }
 
     private fun KitUiTest.tapSend() {
         onNodeWithTag("chat-send-button").performClick()
-        mainClock.advanceTimeBy(STEP_MS)
-        waitForIdle()
+        settleStep()
     }
 
     private fun KitUiTest.tapConfirmButton(label: String) {
         onNode(hasAnyAncestor(hasTestTag("kit-confirm-content")) and hasText(label))
             .performClick()
-        mainClock.advanceTimeBy(STEP_MS)
-        waitForIdle()
+        settleStep()
     }
 
     private fun KitUiTest.shoot(name: String) {
@@ -242,7 +266,7 @@ class TypedCompactSendTest {
 
     @Test
     fun `B-CHAT-179 plain compact on supported idle chat opens confirmation without sending slashCommand`() =
-        kitUiTest(WIDTH, HEIGHT) {
+        kitUiTest(WIDTH, HEIGHT, allow = slashStripJump) {
             val h = Harness(compactSupported = true)
             mount(h, scale = 1.0f)
 
@@ -261,7 +285,7 @@ class TypedCompactSendTest {
 
     @Test
     fun `B-CHAT-179 typed compact confirmation renders cleanly at 360dp text 1_3`() =
-        kitUiTest(WIDTH, HEIGHT) {
+        kitUiTest(WIDTH, HEIGHT, allow = slashStripJump) {
             val h = Harness(compactSupported = true)
             mount(h, scale = 1.3f)
 
@@ -277,7 +301,7 @@ class TypedCompactSendTest {
 
     @Test
     fun `B-CHAT-179 cancel cannot dispatch, lose files or overwrite newer drafts and confirm compacts once`() =
-        kitUiTest(WIDTH, HEIGHT) {
+        kitUiTest(WIDTH, HEIGHT, allow = slashStripJump + attachmentRowJump) {
             val h = Harness(compactSupported = true)
             mount(h)
 
@@ -302,8 +326,7 @@ class TypedCompactSendTest {
                     restoreRevision = it.restoreRevision + 1,
                 )
             }
-            mainClock.advanceTimeBy(STEP_MS)
-            waitForIdle()
+            settleStep()
             tapConfirmButton(CANCEL_ACTION)
             assertConfirmHidden()
             assertEquals(0, h.world.compacts)
@@ -316,15 +339,13 @@ class TypedCompactSendTest {
             h.world.draft.update {
                 it.copy(text = "", attachments = emptyList(), restoreRevision = it.restoreRevision + 1)
             }
-            mainClock.advanceTimeBy(STEP_MS)
-            waitForIdle()
+            settleStep()
             typeInField("/compact")
             tapSend()
             assertConfirmVisible()
             tapConfirmButton(CONFIRM_ACTION)
             h.presenter.confirmCompact()
-            mainClock.advanceTimeBy(STEP_MS)
-            waitForIdle()
+            settleStep()
 
             assertConfirmHidden()
             assertEquals(1, h.world.compacts, "confirming must compact exactly once")
@@ -333,34 +354,40 @@ class TypedCompactSendTest {
         }
 
     @Test
-    fun `B-CHAT-179 menu, slash suggestions, other commands and unsupported servers retain behavior`() =
-        kitUiTest(WIDTH, HEIGHT) {
+    fun `B-CHAT-179 menu and slash suggestions retain existing confirmation behavior`() =
+        kitUiTest(WIDTH, HEIGHT, allow = slashStripJump) {
             val h = Harness(compactSupported = true)
             mount(h)
 
             // Menu entry opens the existing confirmation and compacts once.
             h.presenter.compactRequested()
-            mainClock.advanceTimeBy(STEP_MS)
-            waitForIdle()
+            settleStep()
             assertConfirmVisible()
             tapConfirmButton(CONFIRM_ACTION)
+            assertConfirmHidden()
             assertEquals(1, h.world.compacts)
 
             // Slash suggestion row clears the typed prefix and opens the same confirmation.
             typeInField("/comp")
             onNodeWithTag("chat-slash-compact").assertIsDisplayed().performClick()
-            mainClock.advanceTimeBy(STEP_MS)
-            waitForIdle()
+            settleStep()
             assertConfirmVisible()
             assertTrue(h.world.sent.isEmpty())
             tapConfirmButton(CANCEL_ACTION)
             assertConfirmHidden()
             assertEquals(1, h.world.compacts)
+        }
 
-            // Arguments and other commands dispatch normally without opening compact confirmation.
+    @Test
+    fun `B-CHAT-179 arguments, other commands and unsupported servers keep generic dispatch`() =
+        kitUiTest(WIDTH, HEIGHT, allow = slashStripJump) {
+            val h = Harness(compactSupported = true)
+            mount(h)
+
             replaceField("/compact keep error logs")
             tapSend()
             assertConfirmHidden()
+
             replaceField("/init")
             tapSend()
             assertConfirmHidden()
@@ -372,30 +399,30 @@ class TypedCompactSendTest {
                 h.world.slashDispatches,
             )
 
-            // Unsupported server retains generic slash command dispatch for plain /compact.
             h.world.capabilities.value =
                 ServerCapabilities(sessionCompact = false, slashCommands = true, promptSteering = true)
-            mainClock.advanceTimeBy(STEP_MS)
-            waitForIdle()
+            settleStep()
             replaceField("/compact")
             tapSend()
             assertConfirmHidden()
             assertEquals(TypedKind.Command("compact", ""), h.world.slashDispatches.last())
-            assertEquals(1, h.world.compacts)
+            assertEquals(0, h.world.compacts)
         }
 
     @Test
-    fun `B-CHAT-179 double tap send, busy chat, offline chat and attachments guard typed compact`() =
-        kitUiTest(WIDTH, HEIGHT) {
+    fun `B-CHAT-179 repeat send, busy chat, offline chat and attachments guard typed compact`() =
+        kitUiTest(WIDTH, HEIGHT, allow = slashStripJump + attachmentRowJump) {
             val h = Harness(compactSupported = true)
             mount(h)
 
-            // Double-tap Send opens a single confirmation without dispatching or auto-compacting.
+            // Repeat send while confirmation is open keeps a single confirmation and sends nothing.
             typeInField("/compact")
-            onNodeWithTag("chat-send-button").performClick()
-            onNodeWithTag("chat-send-button").performClick()
-            mainClock.advanceTimeBy(STEP_MS)
-            waitForIdle()
+            tapSend()
+            assertConfirmVisible()
+            assertEquals(ComposerSendOutcome.ConfirmCompact, h.vm.submit("/compact"))
+            assertFalse(h.vm.send("/compact"))
+            h.presenter.compactRequested()
+            settleStep()
             assertConfirmVisible()
             assertTrue(h.world.sent.isEmpty())
             assertEquals(0, h.world.compacts)
@@ -405,8 +432,7 @@ class TypedCompactSendTest {
             // Busy chat refuses typed /compact without confirm or generic dispatch.
             h.world.transcript.value =
                 stateOf(*turn(1, ask = ASK, answer = ANSWER).toTypedArray(), run = RunFacts(busy = true))
-            mainClock.advanceTimeBy(STEP_MS)
-            waitForIdle()
+            settleStep()
             tapSend()
             assertConfirmHidden()
             assertTrue(h.world.sent.isEmpty())
@@ -415,8 +441,7 @@ class TypedCompactSendTest {
             // Offline chat refuses typed /compact without confirm or generic dispatch.
             h.world.transcript.value = stateOf(*turn(1, ask = ASK, answer = ANSWER).toTypedArray())
             h.world.link.value = ChatLink.Offline
-            mainClock.advanceTimeBy(STEP_MS)
-            waitForIdle()
+            settleStep()
             tapSend()
             assertConfirmHidden()
             assertTrue(h.world.sent.isEmpty())
@@ -426,8 +451,7 @@ class TypedCompactSendTest {
             h.world.link.value = ChatLink.Live
             val attached = PromptAttachment("text/plain", "spec.md", "data:text/plain;base64,eA==")
             h.world.draft.update { it.copy(attachments = listOf(attached)) }
-            mainClock.advanceTimeBy(STEP_MS)
-            waitForIdle()
+            settleStep()
             tapSend()
             assertConfirmHidden()
             assertEquals(listOf("/compact" to listOf(attached)), h.world.promptDispatches)
@@ -438,7 +462,8 @@ class TypedCompactSendTest {
     private companion object {
         const val WIDTH = 360
         const val HEIGHT = 800
-        const val STEP_MS = 400L
+        // 75 frames at 16 ms/frame (> FlickerLimits.RETURN_FRAMES = 60) between deliberate user steps.
+        const val STEP_MS = 1_200L
         const val ASK = "Fix the failing build"
         const val ANSWER = "The build passes again."
         const val CONFIRM_TITLE = "Shorten this conversation?"
