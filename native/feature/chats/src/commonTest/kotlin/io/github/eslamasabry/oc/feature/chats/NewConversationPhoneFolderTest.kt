@@ -17,9 +17,13 @@ import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationPhoneA
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationPhoneModels
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationServer
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationSetup
+import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationSheet
 import io.github.eslamasabry.oc.feature.chats.presentation.NewConversationViewModel
+import io.github.eslamasabry.oc.feature.chats.presentation.PHONE_STORAGE_ROOT
 import io.github.eslamasabry.oc.feature.chats.presentation.PhoneFolderReach
 import io.github.eslamasabry.oc.feature.chats.presentation.PhoneFolderSide
+import io.github.eslamasabry.oc.feature.chats.presentation.PhoneStorageAccess
+import io.github.eslamasabry.oc.feature.chats.presentation.StorageFolder
 import io.github.eslamasabry.oc.ui.routes.AppNavigator
 import io.github.eslamasabry.oc.ui.routes.AppRoute
 import io.github.eslamasabry.oc.ui.routes.ChatsRoute
@@ -28,6 +32,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
@@ -141,6 +146,15 @@ class NewConversationPhoneFolderTest {
 
         override val servers = MutableStateFlow(listOf(NewConversationServer(server, "This phone", connected = true)))
 
+        var canChangeProject = true
+        var storageAccess: PhoneStorageAccess? = null
+        var storageTree: Map<String, List<StorageFolder>> = emptyMap()
+
+        override suspend fun phoneStorage(profile: ProfileId): PhoneStorageAccess? = storageAccess
+
+        override suspend fun storageFolders(path: String): Outcome<List<StorageFolder>> =
+            Outcome.Ok(storageTree[path].orEmpty())
+
         override suspend fun setup(profile: ProfileId): Outcome<NewConversationSetup> =
             Outcome.Ok(
                 NewConversationSetup(
@@ -149,6 +163,7 @@ class NewConversationPhoneFolderTest {
                     models = listOf(NewConversationModel(model, "Model")),
                     agents = emptyList(),
                     model = model,
+                    canChangeProject = canChangeProject,
                     phone =
                         NewConversationPhone(
                             helper,
@@ -391,5 +406,39 @@ class NewConversationPhoneFolderTest {
         host.liveWaiting.value = emptySet()
         assertFalse(vm.state.value.restartWaitsForReply, "the reply ended: back to the restarting words")
         host.fixGate!!.complete(Unit)
+    }
+
+    @Test
+    fun `STORAGE-02 closing phone storage browser clears stale Projects sheet state`() {
+        val docs = "$PHONE_STORAGE_ROOT/Documents"
+        val host = Host().apply {
+            storageAccess = PhoneStorageAccess.On
+            storageTree = mapOf(PHONE_STORAGE_ROOT to listOf(StorageFolder("Documents", docs)))
+        }
+        val vm = vm(host)
+        vm.sheet(NewConversationSheet.Projects)
+        vm.browsePhoneStorage()
+        assertEquals(PHONE_STORAGE_ROOT, vm.state.value.storagePath)
+        vm.closeStorageFolders()
+        assertNull(vm.state.value.storagePath)
+        assertNull(vm.state.value.sheet, "dismissing storage browser leaves no stale Projects sheet")
+    }
+
+    @Test
+    fun `STORAGE-02 blocked useStorageFolder keeps folder intact and clears stale Projects sheet`() {
+        val docs = "$PHONE_STORAGE_ROOT/Documents"
+        val host = Host().apply {
+            canChangeProject = false
+            storageAccess = PhoneStorageAccess.On
+            storageTree = mapOf(PHONE_STORAGE_ROOT to listOf(StorageFolder("Documents", docs)), docs to emptyList())
+        }
+        val vm = vm(host)
+        vm.sheet(NewConversationSheet.Projects)
+        vm.browsePhoneStorage()
+        vm.enterStorageFolder(docs)
+        vm.useStorageFolder()
+        assertEquals(folder, vm.state.value.directory, "blocked selection never replaces the folder")
+        assertNull(vm.state.value.storagePath)
+        assertNull(vm.state.value.sheet, "blocked selection leaves no stale Projects sheet")
     }
 }
