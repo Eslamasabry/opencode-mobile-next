@@ -239,6 +239,14 @@ public interface ChatWorld {
     public suspend fun selectModel(choice: ComposerModel?, variant: String = ""): Outcome<Unit> =
         Outcome.Failed(Failure.Unavailable(FeatureId("sessionModelProviderSwitching")))
 
+    /**
+     * ROUTE-07: after the person's explicit yes ([consent]), registers the missing OpenRouter route on this phone's own
+     * OpenCode 2, restarts it only when the write needs loading and nothing runs, waits a bounded time for a fresh
+     * list to show the exact route, and only then selects it at the consented level. One at a time; sends wait.
+     */
+    public suspend fun registerOpenRouterRoute(consent: PhoneRouteConsent): PhoneRouteStatus =
+        PhoneRouteStatus.Failed(PhoneRouteProblem.Unavailable)
+
     /** Changes only the personal shortcut; never the conversation's model. */
     public suspend fun toggleModelFavorite(choice: ComposerModel): Outcome<Unit> =
         Outcome.Failed(Failure.Unavailable(FeatureId("modelFavorites")))
