@@ -371,22 +371,20 @@ class PhoneRouteConfirmationTest {
         assertEquals(1, closed, "a verified selection closes the sheet, as a chosen route does")
         assertEquals(listOf(fastestConsent), selected.consents)
         assertEquals(emptyList(), selected.selections, "the world selected it; the screen wrote nothing")
-        // Every step says what it waits for and none of them reads as chosen.
-        val steps = Actions()
-        var stepClosed = 0
-        kitUiTest(360, 800, allow = NOTICE_MOVES) {
-            var models by mutableStateOf(phone())
-            setContent { Sheet(models, steps, onDismiss = { stepClosed++ }) }
-            waitForIdle()
-            for ((stage, words) in STAGES) {
-                models = phone(PhoneRouteStatus.Working(stage))
+        // Every step says what it waits for and none of them reads as chosen. Each step is its own scene: a real
+        // step lasts seconds (a restart, catalog reads), never the few frames a stepped test would give it.
+        for ((stage, words) in STAGES) {
+            val steps = Actions()
+            var stepClosed = 0
+            kitUiTest(360, 800) {
+                setContent { Sheet(phone(PhoneRouteStatus.Working(stage)), steps, onDismiss = { stepClosed++ }) }
                 waitForIdle()
                 shows(words)
                 keepsDefault()
             }
+            assertEquals(0, stepClosed, "no step closes the sheet: $stage")
+            assertEquals(emptyList(), steps.consents, "a step sends nothing: $stage")
         }
-        assertEquals(0, stepClosed, "no step closes the sheet")
-        assertEquals(emptyList(), steps.consents)
     }
 
     /** The after pictures: the question, then Cancel; the same scene and catalog as the before pictures. */
