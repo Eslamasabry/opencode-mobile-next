@@ -137,17 +137,20 @@ sync() {
         "$launcherParent\tnone",
     )
 
-    private fun runInstall(
-        failNpm: Boolean = false,
-        tamperCli: Boolean = false,
-        tamperPayload: Boolean = false,
-        wrongLink: Boolean = false,
-        failLaunch: Boolean = false,
-        wrongVersion: Boolean = false,
-        activeFails: Boolean = false,
-        newer: Boolean = false,
-        killAt: String? = null,
-    ): ShResult {
+    /** What a fixture install does differently; [newer] runs the later pin's recipe, [killAt] dies at that sync. */
+    private data class Install(
+        val failNpm: Boolean = false,
+        val tamperCli: Boolean = false,
+        val tamperPayload: Boolean = false,
+        val wrongLink: Boolean = false,
+        val failLaunch: Boolean = false,
+        val wrongVersion: Boolean = false,
+        val activeFails: Boolean = false,
+        val newer: Boolean = false,
+        val killAt: String? = null,
+    )
+
+    private fun runInstall(install: Install = Install()): ShResult = with(install) {
         val bin = File("${temp.path}/oc/.local/node/bin").also { it.mkdirs() }
         val node = File("${bin.path}/node")
         node.writeText("#!/bin/sh\nif [ \"\$1\" = --version ]; then echo ${PaseoPhoneScripts.NODE_VERSION}; fi\n")
@@ -183,7 +186,7 @@ sync() {
         )
         run(listOf("chmod", "755", node.path, npm.path))
         val recipe = PaseoPhoneScripts.install(lock, JvmPaseoLockCodec).let { if (newer) newerRecipe(it) else it }
-        return run(
+        run(
             listOf(
                 "/bin/sh",
                 "-c",
@@ -277,9 +280,11 @@ sync() {
     private fun changedFails(failure: String) {
         val old = File("$directory/previous").also { it.parentFile.mkdirs(); it.writeText("previous") }
         val result = runInstall(
-            tamperCli = failure == "entrypoint",
-            tamperPayload = failure == "payload",
-            wrongLink = failure == "launcher",
+            Install(
+                tamperCli = failure == "entrypoint",
+                tamperPayload = failure == "payload",
+                wrongLink = failure == "launcher",
+            ),
         )
         assertNotEquals(0, result.exitCode)
         assertTrue("::oc stage Checking Paseo checksum" in result.stdout)
@@ -299,7 +304,7 @@ sync() {
 
     @Test
     fun `B-LINUX-114 launch command failure names its step and hides private output`() {
-        val result = runInstall(failLaunch = true)
+        val result = runInstall(Install(failLaunch = true))
         assertNotEquals(0, result.exitCode)
         assertTrue("::oc stage Checking Paseo launch command" in result.stdout)
         assertTrue("launch command check. Run setup again." in result.stderr)
@@ -309,7 +314,7 @@ sync() {
 
     @Test
     fun `B-LINUX-114 version failure names its step before replacing the tree`() {
-        val result = runInstall(wrongVersion = true)
+        val result = runInstall(Install(wrongVersion = true))
         assertNotEquals(0, result.exitCode)
         assertTrue("::oc stage Checking Paseo version" in result.stdout)
         assertTrue("version check. Run setup again." in result.stderr)
@@ -338,7 +343,7 @@ sync() {
     @Test
     fun `B-LINUX-114 failed npm retains previous install and hides npm output`() {
         val old = File("$directory/previous").also { it.parentFile.mkdirs(); it.writeText("previous") }
-        val result = runInstall(failNpm = true)
+        val result = runInstall(Install(failNpm = true))
         assertNotEquals(0, result.exitCode)
         assertTrue("Check the connection and retry" in result.stderr)
         assertFalse("private-npm-output" in result.stdout + result.stderr)
@@ -352,7 +357,7 @@ sync() {
         val previousCode = cli.readText()
         val previousLink = linkTarget(launcher)
         assertTrue(File("${temp.path}/sync-calls").delete())
-        val result = runInstall(activeFails = activeFails)
+        val result = runInstall(Install(activeFails = activeFails))
         if (activeFails) {
             assertNotEquals(0, result.exitCode)
             assertTrue("Paseo could not finish updating. Run setup again." in result.stderr, result.stderr)
@@ -550,7 +555,7 @@ sync() {
     @Test
     fun `B-LINUX-114 shipped Paseo copy survives a newer pin's update and the cleanups after it`() {
         val shipped = installShipped()
-        val updated = runInstall(newer = true)
+        val updated = runInstall(Install(newer = true))
         assertEquals(0, updated.exitCode, updated.stderr)
         assertTrue(updated.stdout.endsWith("$newerVersion\n"), updated.stdout)
         assertEquals("$newerDirectory/node_modules/.bin/paseo", linkTarget(launcher))
@@ -566,7 +571,7 @@ sync() {
     fun `B-LINUX-114 an interrupted Paseo switch relaunches the working copy with its sign-in unchanged`() {
         val shipped = installShipped()
         // The phone dies after the newer helper took the launcher, before the switch was committed.
-        val interrupted = runInstall(newer = true, killAt = newerDirectory)
+        val interrupted = runInstall(Install(newer = true, killAt = newerDirectory))
         assertEquals(137, interrupted.exitCode, interrupted.stderr)
         assertTrue(exists("$launcher.oc-pending"))
         // The newer app's next check finds the journal and puts the working copy back; setup then runs again.
@@ -577,12 +582,12 @@ sync() {
         assertEquals("$directory/node_modules/.bin/paseo", linkTarget(launcher))
         assertRelaunches(PaseoPhoneScripts.VERSION, directory)
         // A retry whose replacement fails its probe through the launcher keeps it too.
-        val failed = runInstall(newer = true, activeFails = true)
+        val failed = runInstall(Install(newer = true, activeFails = true))
         assertNotEquals(0, failed.exitCode)
         assertTrue("Paseo could not finish updating. Run setup again." in failed.stderr, failed.stderr)
         assertRelaunches(PaseoPhoneScripts.VERSION, directory)
         // The retry that completes, and the cleanups after it, keep the copy the recovery relaunched.
-        val retried = runInstall(newer = true)
+        val retried = runInstall(Install(newer = true))
         assertEquals(0, retried.exitCode, retried.stderr)
         assertRelaunches(newerVersion, newerDirectory)
         for (round in 1..2) assertEquals(0, runCheck(newer = true).exitCode, "cleanup $round")
@@ -592,7 +597,7 @@ sync() {
     @Test
     fun `B-LINUX-114 the kept shipped copy earns no trust and is never switched back to`() {
         val shipped = installShipped()
-        assertEquals(0, runInstall(newer = true).exitCode)
+        assertEquals(0, runInstall(Install(newer = true)).exitCode)
         assertShippedKept(shipped, "the update")
         // Later checks start only the newer helper and leave the launcher on it: no automatic downgrade.
         File(executions).delete()
@@ -600,7 +605,7 @@ sync() {
         assertEquals("$newerDirectory/node_modules/.bin/paseo", linkTarget(launcher))
         assertEquals(setOf(cliOf(newerDirectory)), File(executions).readLines().toSet())
         // A newer install that cannot finish keeps the newer helper, not the older copy.
-        assertNotEquals(0, runInstall(newer = true, failNpm = true).exitCode)
+        assertNotEquals(0, runInstall(Install(newer = true, failNpm = true)).exitCode)
         assertEquals("$newerDirectory/node_modules/.bin/paseo", linkTarget(launcher))
         // A launcher pointed at the kept copy is refused by the newer check before anything of it runs.
         File(executions).delete()
