@@ -20,6 +20,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -201,8 +202,13 @@ class TypedCompactSendTest {
         }
     }
 
-    private fun KitUiTest.mount(harness: Harness, scale: Float = 1.0f) {
+    private fun KitUiTest.mount(
+        harness: Harness,
+        scale: Float = 1.0f,
+        otherVm: BasicComposerViewModel? = null,
+    ) {
         setContent {
+            otherVm?.state?.collectAsState()
             val scope = rememberCoroutineScope()
             val state by
                 remember(harness.presenter, scope) {
@@ -577,6 +583,85 @@ class TypedCompactSendTest {
             assertEquals(1, h.world.compacts)
         }
 
+    @Test
+    fun `B-SHORTEN-06-01 typed compact Send dismisses menu once and busy-idle or refusal never reopens it`() =
+        kitUiTest(WIDTH, HEIGHT, allow = slashStripJump) {
+            val h = Harness(compactSupported = true)
+            mount(h)
+            typeInField(TYPED)
+            assertCompactMenuAboveEditor()
+            shoot("shorten-06-before-send-360dp-1.0")
+            tapSend()
+            assertConfirmVisible()
+            assertCompactMenuHidden("after Send")
+            assertDraftKept(h, "Send opens confirmation without clearing")
+            shoot("shorten-06-after-send-360dp-1.0")
+
+            // RunStarted and RunEnded alone cannot fold or reopen the dismissed menu.
+            setRunBusy(h, true)
+            assertCompactMenuHidden("RunStarted while confirmation open")
+            setRunBusy(h, false)
+            assertCompactMenuHidden("RunEnded alone must not reopen menu")
+            assertConfirmVisible()
+
+            // Refused confirmation while busy followed by RunEnded keeps menu dismissed and draft intact.
+            setRunBusy(h, true)
+            tapConfirmButton(CONFIRM_ACTION)
+            assertConfirmHidden()
+            setRunBusy(h, false)
+            assertCompactMenuHidden("after busy refusal and RunEnded")
+            assertDraftKept(h, "busy refusal keeps draft")
+            assertEquals(0, h.world.compacts)
+            shoot("shorten-06-after-busy-idle-360dp-1.0")
+        }
+
+    @Test
+    fun `B-SHORTEN-06-02 cancel, refusal and remount keep menu dismissed until edit, with retry and isolation`() =
+        kitUiTest(WIDTH, HEIGHT, allow = slashStripJump + attachmentRowJump) {
+            val h = Harness(compactSupported = true)
+            val otherVm = otherSessionComposerVm()
+            mount(h, otherVm = otherVm)
+            otherVm.draftChanged(TYPED)
+
+            typeInField(TYPED)
+            assertCompactMenuAboveEditor()
+            tapSend()
+            assertConfirmVisible()
+            assertCompactMenuHidden("on Send")
+            assertEquals(listOf("compact"), otherVm.state.value.commandMatches.map { it.name })
+
+            // Cancel, remount, immediate retry and read-only refusal keep draft and dismissed state.
+            tapConfirmButton(CANCEL_ACTION)
+            assertCompactMenuHidden("after Cancel")
+            assertDraftKept(h, "after Cancel")
+            remountComposer(h)
+            assertCompactMenuHidden("after remount")
+            tapSend()
+            assertConfirmVisible()
+            assertCompactMenuHidden("on direct retry")
+            h.world.readOnly.value = ReadOnlyChat()
+            settleStep()
+            tapConfirmButton(CONFIRM_ACTION)
+            h.world.readOnly.value = null
+            settleStep()
+            assertCompactMenuHidden("after read-only refusal")
+            assertDraftKept(h, "after read-only refusal")
+
+            // Editing re-enables suggestions normally; attachments stay intact when sending.
+            replaceField("/comp")
+            assertCompactMenuAboveEditor()
+            shoot("shorten-06-after-edit-360dp-1.0")
+            replaceField(TYPED)
+            assertCompactMenuAboveEditor()
+            val attached = PromptAttachment("text/plain", "plan.txt", "data:text/plain;base64,eA==")
+            h.world.draft.update { it.copy(attachments = listOf(attached)) }
+            settleStep()
+            tapSend()
+            assertConfirmHidden()
+            assertEquals(listOf(TYPED to listOf(attached)), h.world.promptDispatches)
+            assertEquals(0, h.world.compacts)
+        }
+
     private companion object {
         const val TYPED = "/compact"
         const val WIDTH = 360
@@ -592,4 +677,65 @@ class TypedCompactSendTest {
         const val CONFIRM_ACTION = "Shorten conversation"
         const val CANCEL_ACTION = "Cancel"
     }
+}
+
+private fun otherSessionComposerVm(): BasicComposerViewModel {
+    val otherWorld =
+        TypedCompactSendTest.HarnessWorld(compactSupported = true).apply {
+            commands.value = listOf(ComposerCommand("compact", "Shorten"))
+        }
+    return BasicComposerViewModel(
+        ComposerTarget(Ref.profileId.raw, "other-session"),
+        object : ChatWorlds {
+            override fun open(ref: ConversationRef): ChatWorld = otherWorld
+
+            override fun release(world: ChatWorld) = Unit
+        },
+    )
+}
+
+private fun KitUiTest.composerEditor() =
+    onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("chat-composer-field")), useUnmergedTree = true)
+
+private fun KitUiTest.assertCompactMenuAboveEditor() {
+    val menu =
+        onNodeWithTag("chat-slash-menu", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+            .boundsInRoot
+    onNodeWithTag("chat-slash-compact", useUnmergedTree = true).assertIsDisplayed()
+    val box = composerEditor().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+    assertTrue(menu.bottom > menu.top, "slash menu must have visible height: $menu")
+    assertTrue(box.bottom > box.top, "editor must have visible height: $box")
+    assertTrue(menu.bottom <= box.top, "slash menu ($menu) must sit above editor ($box)")
+}
+
+private fun KitUiTest.assertCompactMenuHidden(why: String) {
+    assertTrue(
+        onAllNodesWithTag("chat-slash-menu", useUnmergedTree = true).fetchSemanticsNodes().isEmpty(),
+        "slash menu must be dismissed ($why)",
+    )
+    assertTrue(
+        onAllNodesWithTag("chat-slash-compact", useUnmergedTree = true).fetchSemanticsNodes().isEmpty(),
+        "/compact suggestion row must be dismissed ($why)",
+    )
+    assertTrue(
+        onAllNodesWithTag("chat-command-suggestions", useUnmergedTree = true).fetchSemanticsNodes().isEmpty(),
+        "command suggestion chips must be dismissed ($why)",
+    )
+    val box = composerEditor().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+    assertTrue(box.bottom > box.top, "editor must remain visible ($why): $box")
+}
+
+private fun KitUiTest.setRunBusy(h: TypedCompactSendTest.Harness, busy: Boolean) {
+    val ask = "Fix the failing build"
+    val answer = "The build passes again."
+    h.world.transcript.value =
+        stateOf(
+            *turn(1, ask = ask, answer = answer).toTypedArray(),
+            run = RunFacts(busy = busy),
+            revision = h.world.transcript.value.revision + 1,
+        )
+    mainClock.advanceTimeBy(1_200L)
+    waitForIdle()
 }

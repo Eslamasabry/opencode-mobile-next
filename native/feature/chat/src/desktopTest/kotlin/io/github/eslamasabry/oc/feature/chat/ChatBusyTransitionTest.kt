@@ -21,16 +21,19 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.Density
 import io.github.eslamasabry.oc.core.security.Redactor
+import io.github.eslamasabry.oc.engine.delivery.TypedKind
 import io.github.eslamasabry.oc.engine.transcript.state.RunFacts
 import io.github.eslamasabry.oc.engine.transcript.state.TranscriptRow
 import io.github.eslamasabry.oc.feature.chat.ui.ChatScreen
@@ -229,6 +232,7 @@ class ChatBusyTransitionTest {
             Probe("footer", hasTestTag("chat-turn-footer")),
             Probe("bottom", hasTestTag("kit-screen-bottom")),
             Probe("pane", hasTestTag("chat-composer-pane")),
+            Probe(SLASH, hasTestTag("chat-slash-menu")),
         )
 
     private val oneTurn = turn(1, ask = ASK, answer = ANSWER)
@@ -355,6 +359,63 @@ class ChatBusyTransitionTest {
     fun `B-SHORTEN-04-03 a reader scrolled up sees nothing move when a reply starts and ends, motion Full`() =
         kitUiTest(WIDTH, HEIGHT, options = strict) { scrolledUpReader(MotionLevel.Full) }
 
+    private fun KitUiTest.compactSendStrictJourney(width: Int, motion: MotionLevel) {
+        val h = TypedCompactSendTest.Harness(compactSupported = true)
+        mount(h, motion)
+        field().performTextInput(TYPED)
+        settleStep()
+        onNodeWithTag("chat-slash-menu", useUnmergedTree = true).assertIsDisplayed()
+        if (motion == MotionLevel.Off) shoot("shorten-06-before-send-${width}dp-1.0")
+        tapSend()
+        onNodeWithText(CONFIRM_TITLE, useUnmergedTree = true).assertIsDisplayed()
+        assertTrue(
+            onAllNodesWithTag("chat-slash-menu", useUnmergedTree = true).fetchSemanticsNodes().isEmpty(),
+            "slash menu must be dismissed on Send at ${width}dp ($motion)",
+        )
+        if (motion == MotionLevel.Off) shoot("shorten-06-after-send-${width}dp-1.0")
+
+        val start = trace("shorten-06 ${width}dp ($motion) reply starts")
+        frames(h, oneTurn, busy = true, trace = start)
+        start.assertSteady()
+        assertTrue(start.frames.all { SLASH !in it }, "menu must stay absent during RunStarted: ${start.text()}")
+        if (motion == MotionLevel.Full) assertNewestOnBox("running, the live line", LIVE, start)
+
+        tapConfirmButton(CONFIRM_ACTION)
+        assertEquals(0, h.world.compacts)
+        field().assert(hasText(TYPED))
+
+        val end = trace("shorten-06 ${width}dp ($motion) reply ends")
+        frames(h, oneTurn, busy = false, trace = end)
+        end.assertSteady()
+        assertTrue(end.frames.all { SLASH !in it }, "menu must stay absent during RunEnded: ${end.text()}")
+        if (motion == MotionLevel.Full) assertNewestOnBox("ended, the footer", "footer", end)
+
+        // Editing to an unrelated slash command shows suggestions and dispatches normally.
+        field().performTextReplacement("/init")
+        settleStep()
+        onNodeWithTag("chat-slash-menu", useUnmergedTree = true).assertIsDisplayed()
+        tapSend()
+        assertEquals(listOf(TypedKind.Command("init", "")), h.world.slashDispatches)
+    }
+
+    @Test
+    fun `B-SHORTEN-06-03 strict busy transitions keep rows steady and menu dismissed at 360`() =
+        kitUiTest(WIDTH, HEIGHT, allow = typingStrip, options = strict) {
+            compactSendStrictJourney(WIDTH, MotionLevel.Off)
+        }
+
+    @Test
+    fun `B-SHORTEN-06-03 strict busy transitions keep rows steady and menu dismissed at 438`() =
+        kitUiTest(WIDE, HEIGHT, allow = typingStrip, options = strict) {
+            compactSendStrictJourney(WIDE, MotionLevel.Off)
+        }
+
+    @Test
+    fun `B-SHORTEN-06-03 motion Full keeps menu dismissed and newest row anchored on the box`() =
+        kitUiTest(WIDTH, HEIGHT, allow = typingStrip, options = strict) {
+            compactSendStrictJourney(WIDTH, MotionLevel.Full)
+        }
+
     private companion object {
         const val TYPED = "/compact"
         const val WIDTH = 360
@@ -367,6 +428,7 @@ class ChatBusyTransitionTest {
         const val NEWEST_GAP_DP = 24f
         const val LONG_TURNS = 9
         const val LIVE = "live"
+        const val SLASH = "slash"
         val PRIOR = listOf("ask", "answer", "footer")
         const val ASK = "Fix the failing build"
         const val ANSWER = "The build passes again."
