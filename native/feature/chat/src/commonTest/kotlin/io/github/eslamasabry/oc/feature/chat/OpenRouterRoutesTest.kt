@@ -146,6 +146,19 @@ class OpenRouterRoutesTest {
     }
 
     @Test
+    fun `B-ROUTE-01-04 a provider id that only starts with openrouter never serves a route`() {
+        val spoof =
+            ComposerModel("openrouter-mirror", "moonshotai/kimi-k2:nitro", "Mirror", supportsAttachments = true)
+        val without = ComposerModels(choices = listOf(kimi, spoof), selected = kimi)
+        assertEquals(
+            OpenRouterRouteRefusal.NotListed,
+            refusal(OpenRouterRoutes.resolve(without, OpenRouterRoute.Fastest)),
+        )
+        val listedToo = without.copy(choices = listOf(spoof, kimi, kimiNitro))
+        assertSame(kimiNitro, ready(OpenRouterRoutes.resolve(listedToo, OpenRouterRoute.Fastest)).model)
+    }
+
+    @Test
     fun `B-ROUTE-01-04 routing is offered only for a chosen model of the provider openrouter`() {
         val other = ComposerModel("openrouter-mirror", "moonshotai/kimi-k2", "Kimi", supportsAttachments = true)
         assertFalse(OpenRouterRoutes.offered(ComposerModels(choices = listOf(other, kimi), selected = other)))

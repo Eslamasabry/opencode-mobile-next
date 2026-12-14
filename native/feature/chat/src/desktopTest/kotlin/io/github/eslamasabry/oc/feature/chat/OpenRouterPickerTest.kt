@@ -122,11 +122,23 @@ class OpenRouterPickerTest {
 
     private val routerOnly = listOf(lookalike, base, floor, nitro)
 
+    /** The same id as the fast route under another provider: only the provider id `openrouter` counts. */
+    private val elsewhere =
+        ComposerModel(
+            "anthropic",
+            "anthropic/claude-sonnet-4.5:nitro",
+            "Elsewhere nitro",
+            supportsAttachments = true,
+            variants = levels,
+            providerName = "Anthropic",
+        )
+
     /**
-     * Two providers, so the kit's tab strip fits: with four tabs at 360 dp it moves its tabs about 160 ms after the
-     * sheet opens (a JUMP that is there before ROUTE-01, reported to the kit's owner).
+     * OpenRouter and Anthropic only: a provider without a known logo holds a logo slot on its tab for one frame, so
+     * two such tabs shrink the kit's tab strip by 40 dp on the next (a JUMP that is there before ROUTE-01, reported
+     * to the kit's owner). The `openrouter-mirror` spoof is proven in OpenRouterRoutesTest.
      */
-    private val twoProviders = listOf(mirror, lookalike, base, floor, nitro)
+    private val twoProviders = listOf(elsewhere, lookalike, base, floor, nitro, direct)
     private val refusedList = listOf(base, floor, direct)
     private val routeList = refusedList + nitro
 
