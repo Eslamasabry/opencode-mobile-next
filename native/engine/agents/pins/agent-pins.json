@@ -46,7 +46,7 @@
       "providerId": "opencode",
       "signInMethod": "apiKeyHost",
       "recipe": {
-        "version": "2.4.3",
+        "version": "2.5.1",
         "executable": "opencode",
         "launchArgs": [
           "serve",
@@ -56,20 +56,20 @@
         "signInArgs": [],
         "artifacts": {
           "arm64": {
-            "url": "https://registry.npmjs.org/@opencode/cli-linux-arm64/-/cli-linux-arm64-2.4.3.tgz",
-            "sha256": "b6310e052c3403902f637f4a56890afe4e7d570fe131f153b198006d711741a3",
+            "url": "https://registry.npmjs.org/@opencode/cli-linux-arm64/-/cli-linux-arm64-2.5.1.tgz",
+            "sha256": "c9d41425539eb25d55270ef97ab8ea24275f533d34d2eb08ce7101fb41207b14",
             "format": "tarGz",
             "member": "package/bin/opencode",
-            "downloadBytes": 127961794,
-            "installedBytes": 270060536
+            "downloadBytes": 131421417,
+            "installedBytes": 267832551
           },
           "x64": {
-            "url": "https://registry.npmjs.org/@opencode/cli-linux-x64-baseline/-/cli-linux-x64-baseline-2.4.3.tgz",
-            "sha256": "802cd5f4e1a974380b3cb2fa6c2f087374fd1f0ec971891ab694d45389ba7ae0",
+            "url": "https://registry.npmjs.org/@opencode/cli-linux-x64-baseline/-/cli-linux-x64-baseline-2.5.1.tgz",
+            "sha256": "a8899a01c7a10c1d57d03796091e43d1d72d748b6b817c9b4806e83378e0ab53",
             "format": "tarGz",
             "member": "package/bin/opencode",
-            "downloadBytes": 129808108,
-            "installedBytes": 275695792
+            "downloadBytes": 133651885,
+            "installedBytes": 274344356
           }
         }
       }
@@ -116,7 +116,7 @@
       "providerId": "codex",
       "signInMethod": "browserOAuthHost",
       "recipe": {
-        "version": "0.172.0",
+        "version": "0.177.4",
         "executable": "codex",
         "launchArgs": [
           "app-server"
@@ -127,20 +127,20 @@
         ],
         "artifacts": {
           "arm64": {
-            "url": "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-package-aarch64-unknown-linux-musl.tar.gz",
-            "sha256": "faf17b8071927f33346a805dc8cb45de4e08c0d75cf0e5e68cecddca28b8861e",
+            "url": "https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-package-aarch64-unknown-linux-musl.tar.gz",
+            "sha256": "708fa553af00bb0ced3695b4d461517a27274aa95bb0d4431061e71f962c0f94",
             "format": "tarGz",
             "member": "bin/codex",
-            "downloadBytes": 201917755,
-            "installedBytes": 521575724
+            "downloadBytes": 193796687,
+            "installedBytes": 496710084
           },
           "x64": {
-            "url": "https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-package-x86_64-unknown-linux-musl.tar.gz",
-            "sha256": "63e3b00065ed7f62166d0522e17f663cb866a31d80d03e63365482ed34a1d991",
+            "url": "https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-package-x86_64-unknown-linux-musl.tar.gz",
+            "sha256": "5723c51c71532ed4b14f842a1378b1662ec893164613f639aa61a6bdb13248e9",
             "format": "tarGz",
             "member": "bin/codex",
-            "downloadBytes": 200434347,
-            "installedBytes": 527693622
+            "downloadBytes": 191915980,
+            "installedBytes": 497711630
           }
         }
       }
@@ -152,7 +152,7 @@
       "providerId": "antigravity",
       "signInMethod": "browserOAuthHost",
       "recipe": {
-        "version": "1.5.20",
+        "version": "1.5.30",
         "executable": "agy",
         "launchArgs": [
           "acp",
@@ -164,20 +164,20 @@
         ],
         "artifacts": {
           "arm64": {
-            "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.20-6722198040346624/linux-arm/cli_linux_arm64.tar.gz",
-            "sha256": "561694715657ff8d3e790fd723de0a5e8be624e95f8b839f171cbafdf334ab9b",
+            "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.30-6546581994995712/linux-arm/cli_linux_arm64.tar.gz",
+            "sha256": "7e03cd5ba796e4ee2c961e3085a1fe6561e7bb554e5f27f4c7535171c33ed192",
             "format": "tarGz",
             "member": "antigravity",
-            "downloadBytes": 94461381,
-            "installedBytes": 263738080
+            "downloadBytes": 110842222,
+            "installedBytes": 324162536
           },
           "x64": {
-            "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.20-6722198040346624/linux-x64/cli_linux_x64.tar.gz",
-            "sha256": "7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb",
+            "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.30-6546581994995712/linux-x64/cli_linux_x64.tar.gz",
+            "sha256": "716f4af3c71492cb6b42a71bce39cce7f861c301f6919ba5348c295adb036060",
             "format": "tarGz",
             "member": "antigravity",
-            "downloadBytes": 103733851,
-            "installedBytes": 281662176
+            "downloadBytes": 121189949,
+            "installedBytes": 344859624
           }
         }
       }
@@ -189,7 +189,7 @@
       "providerId": "gemini",
       "signInMethod": "browserOAuthHost",
       "recipe": {
-        "version": "0.71.1",
+        "version": "0.73.0",
         "executable": "gemini",
         "launchArgs": [
           "--acp"
@@ -197,20 +197,20 @@
         "signInArgs": [],
         "artifacts": {
           "arm64": {
-            "url": "https://registry.npmjs.org/@google/gemini-cli/-/gemini-cli-0.71.1.tgz",
-            "sha256": "3381cebd8a58b43ab161fd9302d5b1f097ab2eb010278176e8afd3533d1c98bc",
+            "url": "https://registry.npmjs.org/@google/gemini-cli/-/gemini-cli-0.73.0.tgz",
+            "sha256": "e0353318f007d18db3f66033f24d918e0b106ee1b19b904388117cfab06194d0",
             "format": "npmTarGz",
             "member": "package/bundle/gemini.js",
-            "downloadBytes": 25000409,
-            "installedBytes": 121875875
+            "downloadBytes": 20921719,
+            "installedBytes": 98895589
           },
           "x64": {
-            "url": "https://registry.npmjs.org/@google/gemini-cli/-/gemini-cli-0.71.1.tgz",
-            "sha256": "3381cebd8a58b43ab161fd9302d5b1f097ab2eb010278176e8afd3533d1c98bc",
+            "url": "https://registry.npmjs.org/@google/gemini-cli/-/gemini-cli-0.73.0.tgz",
+            "sha256": "e0353318f007d18db3f66033f24d918e0b106ee1b19b904388117cfab06194d0",
             "format": "npmTarGz",
             "member": "package/bundle/gemini.js",
-            "downloadBytes": 25000409,
-            "installedBytes": 121875875
+            "downloadBytes": 20921719,
+            "installedBytes": 98895589
           }
         }
       }
@@ -222,7 +222,7 @@
       "providerId": "qwen",
       "signInMethod": "apiKeyHost",
       "recipe": {
-        "version": "0.29.1",
+        "version": "0.30.0",
         "executable": "qwen",
         "launchArgs": [
           "--acp"
@@ -230,20 +230,20 @@
         "signInArgs": [],
         "artifacts": {
           "arm64": {
-            "url": "https://registry.npmjs.org/@qwen-code/qwen-code/-/qwen-code-0.29.1.tgz",
-            "sha256": "42b8cd2949aaf6ae4940fcd85fee17b3674372b8505fecf36f75d1c4b65cdf21",
+            "url": "https://registry.npmjs.org/@qwen-code/qwen-code/-/qwen-code-0.30.0.tgz",
+            "sha256": "577e4c4e7685c390c3e148b9074f0f535c94b54dbef568b211e4b13902e3fef4",
             "format": "npmTarGz",
             "member": "package/cli-entry.js",
-            "downloadBytes": 45077794,
-            "installedBytes": 163665387
+            "downloadBytes": 34244042,
+            "installedBytes": 139686306
           },
           "x64": {
-            "url": "https://registry.npmjs.org/@qwen-code/qwen-code/-/qwen-code-0.29.1.tgz",
-            "sha256": "42b8cd2949aaf6ae4940fcd85fee17b3674372b8505fecf36f75d1c4b65cdf21",
+            "url": "https://registry.npmjs.org/@qwen-code/qwen-code/-/qwen-code-0.30.0.tgz",
+            "sha256": "577e4c4e7685c390c3e148b9074f0f535c94b54dbef568b211e4b13902e3fef4",
             "format": "npmTarGz",
             "member": "package/cli-entry.js",
-            "downloadBytes": 45077794,
-            "installedBytes": 163665387
+            "downloadBytes": 34244042,
+            "installedBytes": 139686306
           }
         }
       }
@@ -271,7 +271,7 @@
             "format": "tarGz",
             "member": "package/bin/kilo",
             "downloadBytes": 84132462,
-            "installedBytes": 264883192
+            "installedBytes": 332194710
           },
           "x64": {
             "url": "https://registry.npmjs.org/@kilocode/cli-linux-x64/-/cli-linux-x64-7.8.40.tgz",
@@ -279,7 +279,7 @@
             "format": "tarGz",
             "member": "package/bin/kilo",
             "downloadBytes": 84743095,
-            "installedBytes": 265853104
+            "installedBytes": 333305074
           }
         }
       }
@@ -306,7 +306,7 @@
             "format": "tarGz",
             "member": "package/bin/cline",
             "downloadBytes": 55226022,
-            "installedBytes": 164874536
+            "installedBytes": 167129192
           },
           "x64": {
             "url": "https://registry.npmjs.org/@cline/cli-linux-x64/-/cli-linux-x64-3.0.76.tgz",
@@ -314,7 +314,7 @@
             "format": "tarGz",
             "member": "package/bin/cline",
             "downloadBytes": 55457056,
-            "installedBytes": 164439520
+            "installedBytes": 166694166
           }
         }
       }
@@ -326,7 +326,7 @@
       "providerId": "goose",
       "signInMethod": "apiKeyHost",
       "recipe": {
-        "version": "1.61.1",
+        "version": "1.63.0",
         "executable": "goose",
         "launchArgs": [
           "acp"
@@ -336,20 +336,20 @@
         ],
         "artifacts": {
           "arm64": {
-            "url": "https://github.com/aaif-goose/goose/releases/download/v1.61.1/goose-aarch64-unknown-linux-gnu.tar.gz",
-            "sha256": "f1ce19c3358df0b0270c844908bb08f5ca246f64692c5b95aeecbaa783dd925f",
+            "url": "https://github.com/aaif-goose/goose/releases/download/v1.63.0/goose-aarch64-unknown-linux-gnu.tar.gz",
+            "sha256": "7b86555205552bd91c17d5e27c57adff5b4202b88194a177500ab57c5d363958",
             "format": "tarGz",
             "member": "./goose",
-            "downloadBytes": 64687700,
-            "installedBytes": 200915560
+            "downloadBytes": 64782053,
+            "installedBytes": 201024008
           },
           "x64": {
-            "url": "https://github.com/aaif-goose/goose/releases/download/v1.61.1/goose-x86_64-unknown-linux-gnu.tar.gz",
-            "sha256": "f578c76447adf07f561201f1984318accc8f907f53e8bc07c350fe31b9c4264b",
+            "url": "https://github.com/aaif-goose/goose/releases/download/v1.63.0/goose-x86_64-unknown-linux-gnu.tar.gz",
+            "sha256": "8d193e48ebb5deb9fe8f1f151b49127d04c7cfa8d174beb9084ab0c7e7f0842e",
             "format": "tarGz",
             "member": "./goose",
-            "downloadBytes": 63657571,
-            "installedBytes": 214157336
+            "downloadBytes": 63763231,
+            "installedBytes": 214247544
           }
         }
       }
@@ -361,7 +361,7 @@
       "providerId": "omp-acp",
       "signInMethod": "browserOAuthHost",
       "recipe": {
-        "version": "19.4.0",
+        "version": "19.6.0",
         "executable": "omp",
         "launchArgs": [
           "acp"
@@ -371,20 +371,20 @@
         ],
         "artifacts": {
           "arm64": {
-            "url": "https://github.com/can1357/oh-my-pi/releases/download/v19.4.0/omp-linux-arm64",
-            "sha256": "3a4a9be722fcec4831627c53afa1fc69ab18cbe8f3a98b1f3a8b5122425ddec4",
+            "url": "https://github.com/can1357/oh-my-pi/releases/download/v19.6.0/omp-linux-arm64",
+            "sha256": "dbb26b44da4a7ac87ce24fd83df46da4b735a43a9c873782c2fda9b29fb33172",
             "format": "executable",
             "member": null,
-            "downloadBytes": 271830008,
-            "installedBytes": 271830008
+            "downloadBytes": 322948088,
+            "installedBytes": 322948088
           },
           "x64": {
-            "url": "https://github.com/can1357/oh-my-pi/releases/download/v19.4.0/omp-linux-x64",
-            "sha256": "2f1c455f5c29d349608971fbb0f2b188e94868924fd447ef5107ac43209463f5",
+            "url": "https://github.com/can1357/oh-my-pi/releases/download/v19.6.0/omp-linux-x64",
+            "sha256": "7e2a5ce837f9924b7f7f3fbd5f74577fdccf08f97e42876d4481472e27c26d7c",
             "format": "executable",
             "member": null,
-            "downloadBytes": 331659440,
-            "installedBytes": 331659440
+            "downloadBytes": 325777584,
+            "installedBytes": 325777584
           }
         }
       }
@@ -396,7 +396,7 @@
       "providerId": "fx",
       "signInMethod": "browserOAuthHost",
       "recipe": {
-        "version": "0.0.18",
+        "version": "0.0.20",
         "executable": "fx",
         "launchArgs": [
           "acp"
@@ -406,20 +406,20 @@
         ],
         "artifacts": {
           "arm64": {
-            "url": "https://github.com/vercel-labs/fx/releases/download/v0.0.18/fx-linux-aarch64.tar.gz",
-            "sha256": "432a343b7d0fb15dce454ab1e100401df1ee4f01fb1e689a64557e6b9a57ece5",
+            "url": "https://github.com/vercel-labs/fx/releases/download/v0.0.20/fx-linux-aarch64.tar.gz",
+            "sha256": "cbe0e41a57e031d841f333a83ca18acc3dd0a33943ecbe91a428420a6adb72c8",
             "format": "tarGz",
             "member": "fx",
-            "downloadBytes": 4933958,
-            "installedBytes": 7426536
+            "downloadBytes": 5620034,
+            "installedBytes": 8034057
           },
           "x64": {
-            "url": "https://github.com/vercel-labs/fx/releases/download/v0.0.18/fx-linux-x86_64.tar.gz",
-            "sha256": "e4912040c1fb2a1cda4162fd8f40fc66aa80a1a0a306af6332b5426bdcac99b6",
+            "url": "https://github.com/vercel-labs/fx/releases/download/v0.0.20/fx-linux-x86_64.tar.gz",
+            "sha256": "20bd61ac3d0558344d540f114d05088fc9f9f4cfeacfed394e785c9ac5af684a",
             "format": "tarGz",
             "member": "fx",
-            "downloadBytes": 5167171,
-            "installedBytes": 9561776
+            "downloadBytes": 6112627,
+            "installedBytes": 10779825
           }
         }
       }
