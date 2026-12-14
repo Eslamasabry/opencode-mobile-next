@@ -1029,7 +1029,7 @@ private fun SheetPanel(
             Column {
                 // A body that fills keeps the header in place at any size: there is no one scroll for it to join.
                 if (!scrollHeader || entry.fills) {
-                    SheetHeader(entry, handle)
+                    OwnSheetHeader(entry, handle)
                 }
                 if (entry.fills)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -1063,7 +1063,7 @@ private fun SheetPanel(
                     verticalArrangement = Arrangement.spacedBy(tokens.labelGap.dp),
                 ) {
                     if (scrollHeader) {
-                        SheetHeader(entry, handle)
+                        OwnSheetHeader(entry, handle)
                         KitLoadingBar(entry.loading, stringResource(Res.string.kitSheetLoading))
                     }
                     val hasActions =
@@ -1125,12 +1125,12 @@ private fun SheetPanel(
  * title (and Back) the outgoing geometry for one frame (the 20 dp start beside no Back, then 56 dp beside it).
  */
 @Composable
-private fun SheetHeader(entry: SheetEntry, handle: Boolean) {
-    key(entry) { SheetHeaderOf(entry, handle) }
+private fun OwnSheetHeader(entry: SheetEntry, handle: Boolean) {
+    key(entry) { SheetHeader(entry, handle) }
 }
 
 @Composable
-private fun SheetHeaderOf(entry: SheetEntry, handle: Boolean) {
+private fun SheetHeader(entry: SheetEntry, handle: Boolean) {
     val tokens = LocalKitTokens.current
     // The close glyph's ink ends on the rail: rail - (minTarget - glyph) / 2 - ink inset.
     val lead = entry.leading
