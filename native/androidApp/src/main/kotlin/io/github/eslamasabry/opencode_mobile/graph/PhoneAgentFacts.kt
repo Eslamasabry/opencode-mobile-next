@@ -1,10 +1,14 @@
 package io.github.eslamasabry.opencode_mobile.graph
 
+import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
+import io.github.eslamasabry.oc.engine.agents.AgentId
 import io.github.eslamasabry.oc.engine.agents.AgentKeys
 import io.github.eslamasabry.oc.engine.agents.catalog.AgentPins
 import io.github.eslamasabry.oc.engine.agents.host.AuthProjection
 import io.github.eslamasabry.oc.engine.agents.host.AuthState
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -30,8 +34,9 @@ import kotlinx.serialization.json.longOrNull
  * copy stays usable while the automatic update brings the pinned one ([provenRuns]), instead of the agent dropping
  * out of every list until then.
  *
- * Only AppPhoneAgents writes it, through one path (`keepFacts`): its reads, a person's steps on an agent, and
- * `noteSetUp` (the set-up terminal ended, or a conversation got an answer).
+ * Only AppPhoneAgents writes it, through one path ([PhoneAgentRecord], behind `keepFacts`): its reads, a person's
+ * steps on an agent, `noteSetUp` (the set-up terminal ended, or a conversation got an answer), and an own provider's
+ * settings change (AUTH-02).
  */
 internal object PhoneAgentFacts {
     /**
@@ -182,6 +187,12 @@ internal object PhoneAgentFacts {
             provenBuild = build?.takeIf { pinned != null },
         )
     }
+
+    /** [fresh] with the sign-in answers of [stale] agents left out; their versions and the rest stay. */
+    fun withoutSignIns(fresh: Map<String, Fact>, stale: Set<String>): Map<String, Fact> =
+        fresh.mapValues { (agent, fact) ->
+            if (agent in stale) fact.copy(signedIn = null, signedInAt = null) else fact
+        }
 
     /** [kept] with [agent] seen set up ([Fact.setUp]); the rest of what is known about it stays. */
     fun seenSetUp(kept: Map<String, Fact>, agent: String): Map<String, Fact> {
@@ -395,4 +406,83 @@ internal object PhoneAgentFacts {
 
     /** An agent id as the catalog writes it. */
     private val ID = Regex("^[a-z0-9-]{1,40}$")
+}
+
+/**
+ * Each owner's registry ([PhoneAgentFacts]) as one lane of changes: [read] and [write] are the preferences, and every
+ * change runs here, one at a time. AUTH-02: an own provider's settings change forgets the changed agent's sign-in here
+ * before the settings are written ([settingsChanging]), and an answer asked before such a change is never written back
+ * ([keepAnswers], [signedInAgain]), so no app start, however soon after the change, finds a "signed in" from before
+ * it. Only the changed owner's agent is touched; nothing here signs anyone out or moves a credential.
+ */
+internal class PhoneAgentRecord(
+    private val auth: ProviderAuthRefresh,
+    private val read: (ProfileId) -> Map<String, PhoneAgentFacts.Fact>,
+    private val write: suspend (ProfileId, Map<String, PhoneAgentFacts.Fact>) -> Outcome<Unit>,
+) {
+    private val lane = Mutex()
+
+    /** [owner]'s record after [change], written only when it changed: the record as it now stands. */
+    suspend fun keep(
+        owner: ProfileId,
+        change: (Map<String, PhoneAgentFacts.Fact>) -> Map<String, PhoneAgentFacts.Fact>,
+    ): Map<String, PhoneAgentFacts.Fact> = commit(owner, change).first
+
+    /** [keep], with whether the change was written down. */
+    private suspend fun commit(
+        owner: ProfileId,
+        change: (Map<String, PhoneAgentFacts.Fact>) -> Map<String, PhoneAgentFacts.Fact>,
+    ): Pair<Map<String, PhoneAgentFacts.Fact>, Outcome<Unit>> =
+        lane.withLock {
+            val kept = read(owner)
+            val next = change(kept)
+            next to if (next != kept) write(owner, next) else Outcome.Ok(Unit)
+        }
+
+    /**
+     * [owner]'s [agent] settings are about to be written: from now on no answer asked before counts
+     * ([ProviderAuthRefresh.changing]; [ProviderAuthRefresh.written] ends it), and the record forgets that agent's
+     * sign-in (signed in or out, with its time) before the write can change anything. Its version, proof, set-up,
+     * lapse and limit stay, and so does every other agent and owner. Ok only when that is written down: otherwise the
+     * settings must stay as they are.
+     */
+    suspend fun settingsChanging(owner: ProfileId, agent: AgentId): Outcome<Unit> {
+        auth.changing(owner, agent)
+        return commit(owner) { PhoneAgentFacts.forget(it, agent.raw, version = false, signIn = true) }.second
+    }
+
+    /**
+     * A read's [fresh] facts of [owner]'s agents, merged in ([PhoneAgentFacts.merge]); [asked] holds the change count
+     * each real sign-in answer among them was asked at. One whose agent's settings changed (or began to) since is not
+     * written: that agent's sign-in is left out instead. The rest become the record's newest answers
+     * ([ProviderAuthRefresh.persisted]).
+     */
+    suspend fun keepAnswers(owner: ProfileId, fresh: Map<String, PhoneAgentFacts.Fact>, asked: Map<AgentId, Long>) {
+        var held: Map<AgentId, Long> = emptyMap()
+        val written =
+            commit(owner) { kept ->
+                held = asked.filter { (agent, at) -> auth.holds(owner to agent, at) }
+                val stale = asked.keys.filterNot { it in held }.map { it.raw }.toSet()
+                PhoneAgentFacts.merge(kept, PhoneAgentFacts.withoutSignIns(fresh, stale))
+            }
+        if (written.second is Outcome.Ok) held.forEach { (agent, at) -> auth.persisted(owner to agent, at) }
+    }
+
+    /**
+     * [PhoneAgentFacts.signedInAgain] at [atMs], for a sign-in whose own check was asked at [asked]: written only
+     * while no settings change of [owner]'s [agent] came since or runs.
+     */
+    suspend fun signedInAgain(owner: ProfileId, agent: AgentId, atMs: Long, asked: Long) {
+        var held = false
+        val written =
+            commit(owner) { kept ->
+                held = auth.holds(owner to agent, asked)
+                if (held) PhoneAgentFacts.signedInAgain(kept, agent.raw, atMs) else kept
+            }
+        if (held && written.second is Outcome.Ok) auth.persisted(owner to agent, asked)
+    }
+
+    /** The record's sign-in of [owner]'s [agent] ([fact]), while it still speaks for the agent's settings. */
+    fun signIn(owner: ProfileId, agent: AgentId, fact: PhoneAgentFacts.Fact?): AuthProjection? =
+        PhoneAgentFacts.signIn(fact)?.takeIf { auth.registryCurrent(owner to agent) }
 }

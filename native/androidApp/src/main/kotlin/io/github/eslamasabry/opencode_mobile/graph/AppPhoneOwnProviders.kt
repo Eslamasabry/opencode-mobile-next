@@ -25,7 +25,6 @@ import io.github.eslamasabry.oc.engine.agents.providers.OwnProviderScript
 import io.github.eslamasabry.oc.engine.agents.providers.OwnProviderStore
 import io.github.eslamasabry.oc.feature.agents.hub.OwnProviderSave
 import io.github.eslamasabry.oc.feature.agents.hub.OwnProviderView
-import io.github.eslamasabry.oc.feature.agents.hub.PhoneAgents
 import io.github.eslamasabry.oc.feature.agents.hub.PhoneOwnProviders
 import io.github.eslamasabry.opencode_mobile.BuiltinLinux
 import kotlinx.collections.immutable.ImmutableMap
@@ -62,7 +61,8 @@ class AppPhoneOwnProviders @Suppress("LongParameterList") constructor(
     private val app: Application,
     private val dispatchers: AppDispatchers,
     private val stores: PreviewStores,
-    private val phone: PhoneAgents,
+    // AUTH-02: the phone agents themselves; their registry forgets a changed agent's sign-in before the change.
+    private val phone: AppPhoneAgents,
     private val redactor: Redactor,
     private val providerAuth: ProviderAuthRefresh,
     appScope: AppCoroutineScope,
@@ -139,11 +139,17 @@ class AppPhoneOwnProviders @Suppress("LongParameterList") constructor(
     /**
      * Runs the settings script as the agent user; its output is never logged, the values ride on stdin only. However it
      * ends (also cut short), [providerAuth] hears of it: [agent]'s sign-in answers may no longer speak for them.
+     * AUTH-02: before it starts, the registry forgets [agent]'s kept sign-in across app starts
+     * ([AppPhoneAgents.settingsChanging]); when that cannot be written down, the script does not run.
      */
     private suspend fun writeSettings(owner: ProfileId, agent: AgentId, stdin: String): Outcome<Unit> =
         withContext(dispatchers.io) {
             var exit: Int? = null
             try {
+                when (val forgotten = phone.settingsChanging(owner, agent)) {
+                    is Outcome.Failed -> return@withContext forgotten
+                    is Outcome.Ok -> Unit
+                }
                 val run =
                     linux.run(
                         OwnProviderScript.script(owner),

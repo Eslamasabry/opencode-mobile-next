@@ -91,8 +91,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -992,7 +990,7 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
                 if (owner in denied) return AgentSignInPhase.Failed
                 liveAnswer(key)
             }
-        val answer = live ?: PhoneAgentFacts.signIn(kept)?.takeIf { providerAuth.registryCurrent(key) }
+        val answer = live ?: record.signIn(owner, agent.id, kept)
         return answer?.let(::phaseOf)
     }
 
@@ -1134,7 +1132,7 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
         val wallNow = System.currentTimeMillis()
         val bootNow = SystemClock.elapsedRealtime()
         // AUTH-01: the real answers this write keeps, with the change count each was asked at ([ProviderAuthRefresh]).
-        val real = HashMap<Pair<ProfileId, AgentId>, Long>()
+        val real = HashMap<AgentId, Long>()
         val facts =
             synchronized(admission) {
                 if (owner in denied) return
@@ -1143,7 +1141,7 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
                     // An answer from before an own-provider change is not kept again: the registry drops its sign-in.
                     val at = providerAuth.currentAt(key)
                     val live = accounts[key]?.takeIf { at != null }
-                    if (at != null && live != null && live.state != AuthState.Error) real[key] = at
+                    if (at != null && live != null && live.state != AuthState.Error) real[agent.id] = at
                     val fact =
                         PhoneAgentFacts.of(
                             versions[key]?.second,
@@ -1167,8 +1165,8 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
                         else fact
                 }
             }
-        keepFacts(owner) { PhoneAgentFacts.merge(it, facts) }
-        real.forEach { (key, at) -> providerAuth.persisted(key, at) }
+        // AUTH-02: an answer whose settings changed (or began to) since it was asked is not written back.
+        record.keepAnswers(owner, facts, real)
     }
 
     /**
@@ -1179,21 +1177,28 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
     private suspend fun keepFacts(
         owner: ProfileId,
         change: (Map<String, PhoneAgentFacts.Fact>) -> Map<String, PhoneAgentFacts.Fact>,
-    ): Map<String, PhoneAgentFacts.Fact> =
-        // A conversation's first answer writes here from outside the read lane ([noteSetUp]): one change at a time.
-        factsWrite.withLock {
-            val kept = keptFacts(owner)
-            val next = change(kept)
-            if (next != kept)
-                gatePrefs(owner).commit {
-                    putString(PhoneAgentFacts.key(owner.raw), PhoneAgentFacts.encode(next))
-                    // The earlier builds' own set-up list is in the record now ([keptFacts]).
-                    remove(AgentKeys.agentSetUp(owner))
-                }
-            next
+    ): Map<String, PhoneAgentFacts.Fact> = record.keep(owner, change)
+
+    /**
+     * The registry's one lane: a conversation's first answer writes here from outside the read lane ([noteSetUp]), and
+     * an own provider's settings change too ([settingsChanging]): one change at a time.
+     */
+    private val record =
+        PhoneAgentRecord(providerAuth, ::keptFacts) { owner, next ->
+            gatePrefs(owner).commit {
+                putString(PhoneAgentFacts.key(owner.raw), PhoneAgentFacts.encode(next))
+                // The earlier builds' own set-up list is in the record now ([keptFacts]).
+                remove(AgentKeys.agentSetUp(owner))
+            }
         }
 
-    private val factsWrite = Mutex()
+    /**
+     * AUTH-02: [owner]'s [agent] own-provider settings are about to be written ([AppPhoneOwnProviders]): its kept
+     * sign-in is forgotten here and across app starts before the file can change ([PhoneAgentRecord.settingsChanging]).
+     * Failed when that could not be written down; the settings must then stay as they are.
+     */
+    internal suspend fun settingsChanging(owner: ProfileId, agent: AgentId): Outcome<Unit> =
+        record.settingsChanging(owner, agent)
 
     /**
      * The app has seen [agent] set up: its set-up terminal ended and the person came back (`NativePhoneSignIn`), or a
@@ -1355,8 +1360,8 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
         if (synchronized(admission) { owner in denied || phone in denied }) return
         val settings = providerAuth.ask(owner to agent)
         try {
-            keepFacts(owner) { PhoneAgentFacts.signedInAgain(it, agent.raw, System.currentTimeMillis()) }
-            providerAuth.persisted(owner to agent, settings)
+            // AUTH-02: kept only while no own-provider change came since its check was asked.
+            record.signedInAgain(owner, agent, System.currentTimeMillis(), settings)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -1846,9 +1851,7 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
             } else probed
         // signin-truth-2: a check that gave no answer is no evidence: the last answer stands, this run's or else the
         // registry's (after an app start), with its own time; only with neither is the sign-in "not confirmed".
-        val kept =
-            if (fresh.error in PhoneAgentRules.NO_ANSWER) PhoneAgentFacts.signIn(keptFacts(owner)[agent.id.raw])
-            else null
+        val kept = if (fresh.error in PhoneAgentRules.NO_ANSWER) keptFacts(owner)[agent.id.raw] else null
         val answer =
             synchronized(admission) {
                 // Deletion can revoke while the native reader drains. A late read never repopulates
@@ -1860,7 +1863,7 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
                 val previous = liveAnswer(key)
                 lastNoAnswer[key] = fresh.error?.takeIf { it in PhoneAgentRules.NO_ANSWER }
                 val standIn =
-                    PhoneAgentRules.standIn(fresh, previous, kept?.takeIf { providerAuth.registryCurrent(key) })
+                    PhoneAgentRules.standIn(fresh, previous, record.signIn(owner, agent.id, kept))
                 when {
                     standIn == null ->
                         fresh.also {
