@@ -451,4 +451,17 @@
     <string name="modelPickerRouteListedTwice">يعرض هذا الخادم «%1$s» لهذا النموذج أكثر من مرة. يبقى نموذجك كما هو.</string>
     <string name="modelPickerRouteThinking">«%1$s» لا يقدّم مستوى التفكير الذي اخترته. اضبط التفكير على «الافتراضي» أولًا؛ يبقى نموذجك كما هو.</string>
     <string name="modelPickerRouteUnavailable">التوجيه غير متاح لهذا النموذج حاليًا. يبقى نموذجك كما هو.</string>
+    <string name="modelPickerRouteAddTitle">إضافة «%1$s» للنموذج %2$s على هذا الهاتف؟</string>
+    <string name="modelPickerRouteAddBody">يضيف هذا إدخالًا واحدًا إلى إعدادات OpenCode على هذا الهاتف ويعيد تشغيل خادم هذا الهاتف. قد تنقطع المحادثات الأخرى على هذا الهاتف.</string>
+    <string name="modelPickerRouteAddAction">إضافة وإعادة التشغيل</string>
+    <string name="modelPickerRouteChecking">جارٍ فحص خادم هذا الهاتف…</string>
+    <string name="modelPickerRouteAdding">جارٍ إضافة التوجيه إلى إعدادات هذا الهاتف…</string>
+    <string name="modelPickerRouteRestarting">جارٍ إعادة تشغيل خادم هذا الهاتف…</string>
+    <string name="modelPickerRouteVerifying">بانتظار أن يعرض خادم هذا الهاتف التوجيه…</string>
+    <string name="modelPickerRouteSelecting">جارٍ التبديل إلى التوجيه…</string>
+    <string name="modelPickerRoutePending">حُفظ التوجيه على هذا الهاتف لكنه ليس جاهزًا بعد. يبقى نموذجك كما هو؛ اختر التوجيه مرة أخرى لاحقًا.</string>
+    <string name="modelPickerRouteAddBusy">هناك عمل يجري على خادم هذا الهاتف، لذا لم يتغير شيء. حاول مرة أخرى عندما ينتهي.</string>
+    <string name="modelPickerRouteAddChanged">تغيّرت المحادثة قبل إضافة التوجيه، لذا لم يتغير شيء.</string>
+    <string name="modelPickerRouteAddNotReady">خادم هذا الهاتف ليس جاهزًا، لذا لم يتغير شيء. حاول مرة أخرى بعد قليل.</string>
+    <string name="modelPickerRouteAddFailed">تعذّرت إضافة التوجيه على هذا الهاتف. لم يتغير شيء؛ يبقى نموذجك كما هو.</string>
 </resources>

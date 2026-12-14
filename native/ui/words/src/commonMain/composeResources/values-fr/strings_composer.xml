@@ -417,4 +417,17 @@
     <string name="modelPickerRouteListedTwice">Ce serveur liste %1$s plusieurs fois pour ce modèle. Votre modèle reste le même.</string>
     <string name="modelPickerRouteThinking">%1$s ne propose pas le niveau de réflexion choisi. Réglez d’abord Réflexion sur Par défaut ; votre modèle reste le même.</string>
     <string name="modelPickerRouteUnavailable">Le routage n’est pas disponible pour ce modèle pour le moment. Votre modèle reste le même.</string>
+    <string name="modelPickerRouteAddTitle">Ajouter %1$s pour %2$s sur ce téléphone\u00A0?</string>
+    <string name="modelPickerRouteAddBody">Cela ajoute une entrée aux paramètres OpenCode de ce téléphone et redémarre le serveur de ce téléphone. Les autres conversations sur ce téléphone peuvent être interrompues.</string>
+    <string name="modelPickerRouteAddAction">Ajouter et redémarrer</string>
+    <string name="modelPickerRouteChecking">Vérification du serveur de ce téléphone…</string>
+    <string name="modelPickerRouteAdding">Ajout de l’option de routage aux paramètres de ce téléphone…</string>
+    <string name="modelPickerRouteRestarting">Redémarrage du serveur de ce téléphone…</string>
+    <string name="modelPickerRouteVerifying">En attente de l’option de routage sur le serveur de ce téléphone…</string>
+    <string name="modelPickerRouteSelecting">Passage à l’option de routage…</string>
+    <string name="modelPickerRoutePending">L’option de routage est enregistrée sur ce téléphone, mais n’est pas encore prête. Votre modèle reste le même\u00A0; choisissez-la de nouveau plus tard.</string>
+    <string name="modelPickerRouteAddBusy">Une tâche est en cours sur le serveur de ce téléphone, rien n’a donc été modifié. Réessayez quand elle sera terminée.</string>
+    <string name="modelPickerRouteAddChanged">La conversation a changé avant l’ajout de l’option de routage, rien n’a donc été modifié.</string>
+    <string name="modelPickerRouteAddNotReady">Le serveur de ce téléphone n’est pas prêt, rien n’a donc été modifié. Réessayez dans un instant.</string>
+    <string name="modelPickerRouteAddFailed">Impossible d’ajouter l’option de routage sur ce téléphone. Rien n’a été modifié\u00A0; votre modèle reste le même.</string>
 </resources>

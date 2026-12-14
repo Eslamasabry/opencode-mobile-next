@@ -1,16 +1,19 @@
 package io.github.eslamasabry.oc.feature.chat
 
+import io.github.eslamasabry.oc.engine.integrations.catalog.OpenRouterRoute as PhoneRoute
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.OpenRouterRoute
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.OpenRouterRouteRefusal
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.OpenRouterRouteResult
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.OpenRouterRoutes
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.UpstreamModelIds
+import io.github.eslamasabry.oc.feature.chat.composer.presentation.addable
 import io.github.eslamasabry.oc.feature.chat.world.ComposerModel
 import io.github.eslamasabry.oc.feature.chat.world.ComposerModels
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 
@@ -247,5 +250,57 @@ class OpenRouterRoutesTest {
             OpenRouterRouteRefusal.NotListed,
             refusal(OpenRouterRoutes.resolve(mixed, OpenRouterRoute.Fastest)),
         )
+    }
+
+    // ROUTE-08: a route this phone may add. The base is listed once, enabled, with an explicit upstream id.
+    private val phoneBase = live("moonshotai/kimi-k2", "moonshotai/kimi-k2")
+    private val phoneFloor = live("moonshotai/kimi-k2:floor", "moonshotai/kimi-k2:floor")
+    private val phoneOther = ComposerModel("anthropic", "claude-sonnet-4-5", "Claude Sonnet 4.5", true)
+
+    private fun phone(
+        choices: List<ComposerModel> = listOf(phoneBase, phoneFloor, phoneOther),
+        selected: ComposerModel? = phoneBase,
+        variant: String = "high",
+    ) = ComposerModels(choices, selected, variant = variant, canRegisterOpenRouterRoute = true, selectionRevision = 4)
+
+    /** Its upstream id is not reported: the listed id is never taken for it (no suffix guessing). */
+    private val unreported = phoneBase.copy(upstreamModelId = null)
+
+    @Test
+    fun `B-ROUTE-08-01 only an eligible missing phone route can be added, never a listed, remote or guessed one`() {
+        val fastest = assertNotNull(OpenRouterRoutes.addable(phone(), OpenRouterRoute.Fastest))
+        assertSame(phoneBase, fastest.base)
+        assertEquals("moonshotai/kimi-k2", fastest.upstream)
+        assertEquals(OpenRouterRoute.Fastest, fastest.route)
+        assertEquals(PhoneRoute.Nitro, fastest.phoneRoute)
+        val lowest = OpenRouterRoutes.addable(phone(listOf(phoneBase, phoneOther)), OpenRouterRoute.LowestPrice)
+        assertEquals(PhoneRoute.Floor, assertNotNull(lowest).phoneRoute)
+        // The listed choices stay as they are: Lowest price is listed, Default is the model itself.
+        assertNull(OpenRouterRoutes.addable(phone(), OpenRouterRoute.LowestPrice))
+        assertNull(OpenRouterRoutes.addable(phone(), OpenRouterRoute.Default))
+        assertSame(phoneFloor, ready(OpenRouterRoutes.resolve(phone(), OpenRouterRoute.LowestPrice)).model)
+        val never =
+            mapOf(
+                "remote" to phone().copy(canRegisterOpenRouterRoute = false),
+                "server default" to phone().copy(usesDefault = true),
+                "loading" to phone().copy(loading = true),
+                "preview" to phone().copy(displayOnly = true),
+                "cold" to phone(choices = emptyList()),
+                "stale" to phone(choices = listOf(phoneFloor, phoneOther)),
+                "disabled base" to phone(listOf(phoneBase.copy(enabled = false), phoneOther)),
+                "base twice" to phone(listOf(phoneBase, phoneBase.copy(label = "Twin"))),
+                "upstream twice" to phone(listOf(phoneBase, live("vendor/kimi-copy", "moonshotai/kimi-k2"))),
+                "no upstream" to phone(listOf(unreported), unreported),
+                "suffixed upstream" to phone(listOf(phoneFloor), phoneFloor),
+                "alias base" to phone(listOf(liveBase), liveBase),
+                "other provider" to phone(listOf(phoneOther.copy(upstreamModelId = "anthropic/claude")), phoneOther),
+                "id taken" to phone(listOf(phoneBase, live("moonshotai/kimi-k2:nitro", "other/model"))),
+                "routed elsewhere" to phone(listOf(phoneBase, live("vendor/fast", "moonshotai/kimi-k2:nitro"))),
+                "turned off" to phone(listOf(phoneBase, live("moonshotai/kimi-k2:nitro", null).copy(enabled = false))),
+                "level not offered" to phone(listOf(phoneBase.copy(variants = listOf("low")))),
+            )
+        for ((case, models) in never) {
+            assertNull(OpenRouterRoutes.addable(models, OpenRouterRoute.Fastest), "never offered: $case")
+        }
     }
 }

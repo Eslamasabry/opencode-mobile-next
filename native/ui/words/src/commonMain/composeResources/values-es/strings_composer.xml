@@ -418,4 +418,17 @@
     <string name="modelPickerRouteListedTwice">Este servidor muestra %1$s para este modelo más de una vez. Tu modelo no cambia.</string>
     <string name="modelPickerRouteThinking">%1$s no ofrece el nivel de razonamiento que elegiste. Primero pon Razonamiento en Predeterminado; tu modelo no cambia.</string>
     <string name="modelPickerRouteUnavailable">El enrutamiento no está disponible para este modelo ahora mismo. Tu modelo no cambia.</string>
+    <string name="modelPickerRouteAddTitle">¿Agregar %1$s para %2$s en este teléfono?</string>
+    <string name="modelPickerRouteAddBody">Esto agrega una entrada a los ajustes de OpenCode de este teléfono y reinicia el servidor de este teléfono. Otras conversaciones en este teléfono pueden interrumpirse.</string>
+    <string name="modelPickerRouteAddAction">Agregar y reiniciar</string>
+    <string name="modelPickerRouteChecking">Revisando el servidor de este teléfono…</string>
+    <string name="modelPickerRouteAdding">Agregando la ruta a los ajustes de este teléfono…</string>
+    <string name="modelPickerRouteRestarting">Reiniciando el servidor de este teléfono…</string>
+    <string name="modelPickerRouteVerifying">Esperando a que el servidor de este teléfono muestre la ruta…</string>
+    <string name="modelPickerRouteSelecting">Cambiando a la ruta…</string>
+    <string name="modelPickerRoutePending">La ruta se guardó en este teléfono, pero aún no está lista. Tu modelo no cambia; vuelve a elegir la ruta más tarde.</string>
+    <string name="modelPickerRouteAddBusy">Algo se está ejecutando en el servidor de este teléfono, así que no se cambió nada. Inténtalo de nuevo cuando termine.</string>
+    <string name="modelPickerRouteAddChanged">La conversación cambió antes de agregar la ruta, así que no se cambió nada.</string>
+    <string name="modelPickerRouteAddNotReady">El servidor de este teléfono no está listo, así que no se cambió nada. Inténtalo de nuevo en un momento.</string>
+    <string name="modelPickerRouteAddFailed">No se pudo agregar la ruta en este teléfono. No se cambió nada; tu modelo no cambia.</string>
 </resources>

@@ -1,5 +1,7 @@
 package io.github.eslamasabry.oc.feature.chat.composer.presentation
 
+import io.github.eslamasabry.oc.engine.integrations.catalog.OpenRouterRoute as PhoneRoute
+import io.github.eslamasabry.oc.engine.integrations.catalog.openRouterRouteMapping
 import io.github.eslamasabry.oc.feature.chat.world.ComposerModel
 import io.github.eslamasabry.oc.feature.chat.world.ComposerModels
 
@@ -42,6 +44,17 @@ public sealed interface OpenRouterRouteResult {
 
     public data class Refused(val why: OpenRouterRouteRefusal) : OpenRouterRouteResult
 }
+
+/**
+ * ROUTE-08: a missing route this phone may add for the chosen model, as the person is asked about it: the listed
+ * [base] it extends, its explicit upstream id, the route and the route this phone's writer knows it by.
+ */
+public data class PhoneRouteCandidate(
+    val base: ComposerModel,
+    val upstream: String,
+    val route: OpenRouterRoute,
+    val phoneRoute: PhoneRoute,
+)
 
 /**
  * The id OpenRouter itself knows a catalog model by. A server may list an alias ("low") whose upstream id is
@@ -150,3 +163,41 @@ public object OpenRouterRoutes {
 
     private fun refused(why: OpenRouterRouteRefusal) = OpenRouterRouteResult.Refused(why)
 }
+
+/**
+ * ROUTE-08: the missing Lowest price or Fastest route this phone may add for the chosen model, or null. Only where
+ * routes can be added here ([ComposerModels.canRegisterOpenRouterRoute]), over the live list, for a model the person
+ * chose from OpenRouter, listed once and enabled, whose upstream id the server reports itself (`vendor/model`, never
+ * read from the listed id), routed by no other enabled model, at a thinking level it offers, and when nothing is
+ * listed yet under the route's id or routes its upstream model. Nothing is guessed from a suffix.
+ */
+public fun OpenRouterRoutes.addable(models: ComposerModels, route: OpenRouterRoute): PhoneRouteCandidate? {
+    val phoneRoute = phoneRouteOf(route) ?: return null
+    val chosen =
+        models
+            .takeIf { it.canRegisterOpenRouterRoute && confirmed(it) }
+            ?.selected
+            ?.takeIf { !models.usesDefault && it.providerId == PROVIDER }
+    val routers = models.choices.filter { it.providerId == PROVIDER }
+    val base = chosen?.let { c -> routers.singleOrNull { it.modelId == c.modelId } }?.takeIf { it.enabled }
+    val upstream = base?.upstreamModelId?.trim()
+    val add = if (base != null && upstream != null) PhoneRouteCandidate(base, upstream, route, phoneRoute) else null
+    return add?.takeIf { missing(models, routers, it) }
+}
+
+private fun missing(models: ComposerModels, routers: List<ComposerModel>, add: PhoneRouteCandidate): Boolean {
+    val target = add.base.modelId + add.phoneRoute.suffix
+    val routed = add.upstream + add.phoneRoute.suffix
+    val level = models.variant
+    val shaped = openRouterRouteMapping(add.base.modelId, add.upstream, add.phoneRoute) != null
+    val unique = routers.count { it.enabled && it.upstreamModelId?.trim() == add.upstream } == 1
+    val free = routers.none { it.modelId == target || OpenRouterRoutes.liveIds.of(it)?.trim() == routed }
+    return shaped && unique && free && (level.isEmpty() || level in add.base.variants)
+}
+
+private fun phoneRouteOf(route: OpenRouterRoute): PhoneRoute? =
+    when (route) {
+        OpenRouterRoute.Default -> null
+        OpenRouterRoute.LowestPrice -> PhoneRoute.Floor
+        OpenRouterRoute.Fastest -> PhoneRoute.Nitro
+    }

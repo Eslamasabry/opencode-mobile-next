@@ -1471,13 +1471,16 @@ public fun BasicComposer(
         }
         }
     }
-    ModelSheet(
-        visible = modelsOpen,
-        targetKey = state.targetKey,
-        models = state.models,
-        actions = actions,
-        onDismiss = { modelsOpen = false },
-    )
+    // ROUTE-08: the conversation a route added on this phone is agreed for.
+    androidx.compose.runtime.CompositionLocalProvider(LocalPhoneRouteRef provides conversationRef) {
+        ModelSheet(
+            visible = modelsOpen,
+            targetKey = state.targetKey,
+            models = state.models,
+            actions = actions,
+            onDismiss = { modelsOpen = false },
+        )
+    }
     ComposerHistorySheet(
         visible = historyOpen,
         state = history,

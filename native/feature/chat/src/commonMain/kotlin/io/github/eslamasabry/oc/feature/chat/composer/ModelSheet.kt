@@ -55,6 +55,9 @@ internal fun ModelSheet(
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    // ROUTE-08: the conversation a route added on this phone is agreed for, and the sheet's one registration.
+    val conversationRef = LocalPhoneRouteRef.current
+    val phone = rememberPhoneRouteFlow(scope, visible, targetKey, models)
     val selectAndClose: (ComposerModel?) -> Unit = { choice ->
         scope.launch { if (actions.selectModel(choice)) onDismiss() }
     }
@@ -174,7 +177,7 @@ internal fun ModelSheet(
             // ROUTE-01: a chosen OpenRouter model's Routing, under Thinking; each route is a model this server lists,
             // chosen through the same model choice as a row, and the sheet closes as after a row: the list would
             // otherwise reorder under the person (the chosen model leads its page).
-            OpenRouterRouting(models, hasThinking) { model, variant ->
+            OpenRouterRouting(models, hasThinking, phone, conversationRef) { model, variant ->
                 scope.launch { if (actions.selectModel(model, variant)) onDismiss() }
             }
         },
@@ -201,6 +204,12 @@ internal fun ModelSheet(
             }
         },
     )
+    // ROUTE-08: the explicit yes; only it sends the consent, and only a verified selection closes the sheet.
+    if (visible) {
+        PhoneRouteQuestion(phone, models, conversationRef) {
+            phone.confirm(models, conversationRef, { actions.registerOpenRouterRoute(it) }, onDismiss)
+        }
+    }
 }
 
 private fun kitOption(model: ComposerModel): KitModelOption =

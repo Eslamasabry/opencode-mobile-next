@@ -396,4 +396,17 @@
     <string name="modelPickerRouteListedTwice">此服务器为该模型列出了多个“%1$s”。你的模型保持不变。</string>
     <string name="modelPickerRouteThinking">“%1$s”不支持你选择的思考级别。请先把思考设为“默认”；你的模型保持不变。</string>
     <string name="modelPickerRouteUnavailable">该模型目前无法使用路由。你的模型保持不变。</string>
+    <string name="modelPickerRouteAddTitle">要在这部手机上为%2$s添加“%1$s”吗？</string>
+    <string name="modelPickerRouteAddBody">这会在这部手机的OpenCode设置中添加一个条目，并重启这部手机的服务器。这部手机上的其他对话可能会被中断。</string>
+    <string name="modelPickerRouteAddAction">添加并重启</string>
+    <string name="modelPickerRouteChecking">正在检查这部手机的服务器…</string>
+    <string name="modelPickerRouteAdding">正在将路由添加到这部手机的设置…</string>
+    <string name="modelPickerRouteRestarting">正在重启这部手机的服务器…</string>
+    <string name="modelPickerRouteVerifying">正在等待这部手机的服务器列出该路由…</string>
+    <string name="modelPickerRouteSelecting">正在切换到该路由…</string>
+    <string name="modelPickerRoutePending">路由已保存在这部手机上，但还没准备好。你的模型保持不变；请稍后再次选择该路由。</string>
+    <string name="modelPickerRouteAddBusy">这部手机的服务器上有任务正在运行，因此没有做任何更改。完成后请重试。</string>
+    <string name="modelPickerRouteAddChanged">添加路由前对话已发生变化，因此没有做任何更改。</string>
+    <string name="modelPickerRouteAddNotReady">这部手机的服务器还没准备好，因此没有做任何更改。请稍后重试。</string>
+    <string name="modelPickerRouteAddFailed">无法在这部手机上添加路由。没有做任何更改；你的模型保持不变。</string>
 </resources>
