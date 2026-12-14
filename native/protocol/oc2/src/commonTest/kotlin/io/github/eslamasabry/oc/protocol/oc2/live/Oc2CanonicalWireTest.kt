@@ -27,6 +27,7 @@ import io.github.eslamasabry.oc.core.testing.TestDispatchers
 import io.github.eslamasabry.oc.protocol.oc2.wire.Oc2ModelInfo
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
@@ -37,6 +38,7 @@ import io.ktor.http.content.TextContent
 import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.writeFully
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -46,10 +48,15 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -111,18 +118,25 @@ class Oc2CanonicalWireTest {
         var failModelsStatus: HttpStatusCode? = null,
         var onModelChannel: ((Int, String?) -> ByteReadChannel?)? = null,
     ) {
+        /** Runs inside the handler before the n-th GET /model is answered (ROUTE-09 scheduling probe). */
+        var onModelRequest: (suspend (Int) -> Unit)? = null
         val postedBodies = mutableListOf<String>()
         var modelRequests = 0
         private val latchedModels = mutableMapOf<String, String>()
         private val latchedAgents = mutableMapOf<String, String>()
 
+        /**
+         * [dispatcher] null keeps Ktor's default (real IO threads). A test that also runs timers on its scheduler
+         * passes that scheduler's dispatcher, so runTest never skips virtual time while a mock answer is pending.
+         */
         fun gateway(
             clock: Clock,
             initialLocation: ServerLocation = ServerLocation.Default,
+            dispatcher: CoroutineDispatcher? = null,
         ): Oc2Gateway =
             Oc2Gateway(
                 NetClient(
-                    HttpClient(MockEngine { request -> handle(request) }) {
+                    HttpClient(engine(dispatcher)) {
                         expectSuccess = false
                         followRedirects = false
                     },
@@ -136,7 +150,15 @@ class Oc2CanonicalWireTest {
                 initialDialect = Oc2Dialect.Stable,
             )
 
-        private fun MockRequestHandleScope.handle(request: HttpRequestData): HttpResponseData {
+        private fun engine(dispatcher: CoroutineDispatcher?): MockEngine =
+            MockEngine(
+                MockEngineConfig().apply {
+                    this.dispatcher = dispatcher
+                    addHandler { request -> handle(request) }
+                }
+            )
+
+        private suspend fun MockRequestHandleScope.handle(request: HttpRequestData): HttpResponseData {
             val path = request.url.encodedPath
             return when (request.method) {
                 HttpMethod.Get -> handleGet(request, path)
@@ -145,7 +167,7 @@ class Oc2CanonicalWireTest {
             }
         }
 
-        private fun MockRequestHandleScope.handleGet(
+        private suspend fun MockRequestHandleScope.handleGet(
             request: HttpRequestData,
             path: String,
         ): HttpResponseData =
@@ -158,10 +180,11 @@ class Oc2CanonicalWireTest {
                 else -> error("Unexpected GET $path")
             }
 
-        private fun MockRequestHandleScope.handleModelsGet(
+        private suspend fun MockRequestHandleScope.handleModelsGet(
             request: HttpRequestData
         ): HttpResponseData {
             modelRequests += 1
+            onModelRequest?.invoke(modelRequests)
             val fail = failModelsStatus
             if (fail != null) return respond("""{"error":"catalog failed"}""", fail)
             val dir = request.url.parameters["location[directory]"]
@@ -675,32 +698,70 @@ class Oc2CanonicalWireTest {
             visibility = MutableStateFlow(Visibility.Foreground),
         )
 
-    private fun sseConnector(
-        opened: List<CompletableDeferred<Unit>>,
-        hold: List<CompletableDeferred<Unit>>,
-    ): SseConnector {
-        var attempt = 0
-        return SseConnector { _, session ->
-            val idx = attempt++
+    /**
+     * The fixture's event stream (ROUTE-09). The first [INTENDED_STREAMS] attempts are the intended connections: each
+     * read holds until the test releases it. Any later attempt is unexpected: it is recorded with the virtual time it
+     * began and held open, so the test can name the extra reconnect instead of churning through new ones.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private class StreamProbe(private val scheduler: TestCoroutineScheduler) {
+        val opened = List(INTENDED_STREAMS) { CompletableDeferred<Unit>() }
+        val hold = List(INTENDED_STREAMS) { CompletableDeferred<Unit>() }
+        private val stray = CompletableDeferred<Unit>()
+        val attemptsAtMs = mutableListOf<Long>()
+
+        val connector = SseConnector { _, session ->
+            val idx = attemptsAtMs.size
+            attemptsAtMs += scheduler.currentTime
             session(
                 object : SseBody {
                     override suspend fun read(buffer: ByteArray): Int {
                         opened.getOrNull(idx)?.complete(Unit)
-                        hold.getOrNull(idx)?.await()
+                        (hold.getOrNull(idx) ?: stray).await()
                         return -1
                     }
                 }
             )
             SseConnectResult.Ended
         }
+
+        fun release() {
+            hold.forEach { it.complete(Unit) }
+            stray.complete(Unit)
+        }
+    }
+
+    /**
+     * The worst case of the nightly race (ROUTE-09): a mock answer made on a real thread can arrive after runTest has
+     * skipped virtual time to the stream's next timer (the 45 s stall), so the stream reconnects mid-refresh. A handler
+     * running off the test scheduler answers only once that reconnect has happened; on the test scheduler it answers
+     * at once, because the scheduler then runs every ready request step before any later timer.
+     */
+    private suspend fun answerLateOffScheduler(gw: Oc2Gateway, connectsBefore: Int) {
+        if (currentCoroutineContext()[ContinuationInterceptor] is TestDispatcher) return
+        gw.events.connects.first { it > connectsBefore }
+    }
+
+    private fun assertNoUnexpectedReconnect(
+        probe: StreamProbe,
+        revisionBefore: Long,
+        revisionAfter: Long,
+        bodies: List<String>,
+    ) {
+        val evidence =
+            "stream attempts began at virtual ms ${probe.attemptsAtMs} (stall limit 45000, first backoff 1000); " +
+                "scope revision $revisionBefore -> $revisionAfter; fifth body ${bodies.getOrNull(4)}"
+        assertEquals(INTENDED_STREAMS, probe.attemptsAtMs.size, "unexpected stream reconnect: $evidence")
+        assertEquals(revisionBefore, revisionAfter, "scope revision moved during the refresh: $evidence")
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun TestScope.assertReconnectInvalidation() {
+        // One scheduler for mock HTTP and the stream: the stall timer can only fire when the test moves time.
+        val scheduled = StandardTestDispatcher(testScheduler)
         val server = SyntheticOc2Server(openRouterProviders, selfPrefixedCatalog)
-        val gw = server.gateway(clock)
-        val opened = listOf(CompletableDeferred<Unit>(), CompletableDeferred<Unit>())
-        val hold = listOf(CompletableDeferred<Unit>(), CompletableDeferred<Unit>())
+        val gw = server.gateway(clock, dispatcher = scheduled)
+        val probe = StreamProbe(testScheduler)
         try {
             val rev0 = gw.scopeRevision
             assertIs<Outcome.Ok<CatalogSnapshot>>(gw.catalog())
@@ -708,32 +769,36 @@ class Oc2CanonicalWireTest {
 
             gw.start(
                 sseSpec(),
-                TestDispatchers(StandardTestDispatcher(testScheduler)),
-                streamConnector = sseConnector(opened, hold),
+                TestDispatchers(scheduled),
+                streamConnector = probe.connector,
             )
             runCurrent()
-            opened[0].await()
+            probe.opened[0].await()
             runCurrent()
             assertEquals(StreamStatus.Connected, gw.events.status.value)
             val rev1 = gw.scopeRevision
-            assertTrue(rev1 > rev0)
+            assertEquals(rev0 + 1, rev1, "first connect: attempts at ${probe.attemptsAtMs}")
 
             assertIs<Outcome.Ok<Unit>>(gw.setSessionModel(SessionId("s1"), selfAutoRef, ""))
             assertIs<Outcome.Ok<CatalogSnapshot>>(gw.catalog())
             assertIs<Outcome.Ok<Unit>>(gw.setSessionModel(SessionId("s1"), selfAutoRef, ""))
 
-            hold[0].complete(Unit)
+            probe.hold[0].complete(Unit)
             runCurrent()
             advanceTimeBy(2_000)
             runCurrent()
-            opened[1].await()
+            probe.opened[1].await()
             runCurrent()
             assertEquals(StreamStatus.Connected, gw.events.status.value)
-            assertTrue(gw.scopeRevision > rev1)
+            val rev2 = gw.scopeRevision
+            assertEquals(rev1 + 1, rev2, "reconnect: attempts at ${probe.attemptsAtMs}")
 
+            val connected = gw.events.connects.value
+            server.onModelRequest = { count -> if (count == 3) answerLateOffScheduler(gw, connected) }
             assertIs<Outcome.Ok<Unit>>(gw.setSessionModel(SessionId("s1"), selfAutoRef, ""))
             assertIs<Outcome.Ok<CatalogSnapshot>>(gw.catalog())
             assertIs<Outcome.Ok<Unit>>(gw.setSessionModel(SessionId("s1"), selfAutoRef, ""))
+            assertNoUnexpectedReconnect(probe, rev2, gw.scopeRevision, server.postedBodies)
             assertEquals(
                 listOf(
                     """{"model":{"id":"openrouter/auto","providerID":"openrouter"}}""",
@@ -745,7 +810,7 @@ class Oc2CanonicalWireTest {
                 server.postedBodies,
             )
         } finally {
-            hold.forEach { it.complete(Unit) }
+            probe.release()
             gw.close()
         }
     }
@@ -807,3 +872,6 @@ class Oc2CanonicalWireTest {
         assertTrue(server.postedBodies.isEmpty())
     }
 }
+
+/** ROUTE-09: the reconnect fixture dials exactly these stream connections; a third one is an unexpected reconnect. */
+private const val INTENDED_STREAMS = 2
