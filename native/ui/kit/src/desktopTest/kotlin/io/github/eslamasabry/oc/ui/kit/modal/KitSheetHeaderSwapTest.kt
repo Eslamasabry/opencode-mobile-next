@@ -342,7 +342,11 @@ class KitSheetHeaderSwapTest {
                 boxInSheet(case, run.restSecond.back, run.restSecond.sheet),
             )
         if (boxes.any { it == null }) return listOf("${case.name}: the resting sheets lack a title or Back")
-        val (first, again, second, b) = boxes.requireNoNulls()
+        val sure = boxes.requireNoNulls()
+        val first = sure[0]
+        val again = sure[1]
+        val second = sure[2]
+        val b = sure[3]
         if (abs(first.left - FlutterKitTokens.RAIL) > TOLERANCE_DP) {
             problems += "${case.name}: \"$FIRST\" rests at ${first.left} dp, the rail is ${FlutterKitTokens.RAIL} dp"
         }
