@@ -384,4 +384,14 @@
     <string name="claudeAgentReady">Claude Agentの準備が整いました。モデルには「お試し」の印が付いています。</string>
     <string name="modelEffortUltra">ウルトラ</string>
     <string name="modelEffortPersistent">持続</string>
+    <string name="modelPickerRouting">ルーティング</string>
+    <string name="modelPickerRouteDefault">既定</string>
+    <string name="modelPickerRouteLowestPrice">最安</string>
+    <string name="modelPickerRouteFastest">最速</string>
+    <string name="modelPickerRouteSpoken">ルーティング: %1$s</string>
+    <string name="modelPickerRouteNotListed">このサーバーはこのモデルの「%1$s」を提供していません。モデルは変わりません。</string>
+    <string name="modelPickerRouteTurnedOff">このサーバーではこのモデルの「%1$s」がオフになっています。モデルは変わりません。</string>
+    <string name="modelPickerRouteListedTwice">このサーバーはこのモデルの「%1$s」を複数表示しています。モデルは変わりません。</string>
+    <string name="modelPickerRouteThinking">「%1$s」は選んだ思考レベルに対応していません。先に思考を「既定」にしてください。モデルは変わりません。</string>
+    <string name="modelPickerRouteUnavailable">今このモデルではルーティングを使えません。モデルは変わりません。</string>
 </resources>

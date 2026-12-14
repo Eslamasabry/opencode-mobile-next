@@ -385,4 +385,14 @@
     <string name="modelPickerModeAutoName">Tự động</string>
     <string name="modelEffortUltra">Siêu cao</string>
     <string name="modelEffortPersistent">Bền bỉ</string>
+    <string name="modelPickerRouting">Định tuyến</string>
+    <string name="modelPickerRouteDefault">Mặc định</string>
+    <string name="modelPickerRouteLowestPrice">Giá thấp nhất</string>
+    <string name="modelPickerRouteFastest">Nhanh nhất</string>
+    <string name="modelPickerRouteSpoken">Định tuyến: %1$s</string>
+    <string name="modelPickerRouteNotListed">Máy chủ này không cung cấp %1$s cho mô hình này. Mô hình của bạn giữ nguyên.</string>
+    <string name="modelPickerRouteTurnedOff">%1$s đang tắt cho mô hình này trên máy chủ này. Mô hình của bạn giữ nguyên.</string>
+    <string name="modelPickerRouteListedTwice">Máy chủ này liệt kê %1$s cho mô hình này nhiều hơn một lần. Mô hình của bạn giữ nguyên.</string>
+    <string name="modelPickerRouteThinking">%1$s không hỗ trợ mức suy nghĩ bạn đã chọn. Hãy đặt Suy nghĩ về Mặc định trước; mô hình của bạn giữ nguyên.</string>
+    <string name="modelPickerRouteUnavailable">Hiện không dùng được định tuyến cho mô hình này. Mô hình của bạn giữ nguyên.</string>
 </resources>

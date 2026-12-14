@@ -386,4 +386,14 @@
     <string name="modelPickerModeAutoName">自动</string>
     <string name="modelEffortUltra">极致</string>
     <string name="modelEffortPersistent">持久</string>
+    <string name="modelPickerRouting">路由</string>
+    <string name="modelPickerRouteDefault">默认</string>
+    <string name="modelPickerRouteLowestPrice">最低价格</string>
+    <string name="modelPickerRouteFastest">最快</string>
+    <string name="modelPickerRouteSpoken">路由：%1$s</string>
+    <string name="modelPickerRouteNotListed">此服务器没有为该模型提供“%1$s”。你的模型保持不变。</string>
+    <string name="modelPickerRouteTurnedOff">此服务器已为该模型关闭“%1$s”。你的模型保持不变。</string>
+    <string name="modelPickerRouteListedTwice">此服务器为该模型列出了多个“%1$s”。你的模型保持不变。</string>
+    <string name="modelPickerRouteThinking">“%1$s”不支持你选择的思考级别。请先把思考设为“默认”；你的模型保持不变。</string>
+    <string name="modelPickerRouteUnavailable">该模型目前无法使用路由。你的模型保持不变。</string>
 </resources>

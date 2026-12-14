@@ -45,7 +45,7 @@ import io.github.eslamasabry.oc.ui.words.res.modelPickerAgentPlanName
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
-/** "Choose a model": the conversation's model, its thinking level and its agent, from kit parts. */
+/** "Choose a model": the conversation's model, its thinking level, its routing and its agent, from kit parts. */
 @Composable
 internal fun ModelSheet(
     visible: Boolean,
@@ -170,6 +170,9 @@ internal fun ModelSheet(
                     modifier = Modifier.fillMaxWidth().testTag("chat-thinking-choices"),
                 )
             }
+            // ROUTE-01: a chosen OpenRouter model's Routing, under Thinking; each route is a model this server lists,
+            // chosen through the same model choice as a row (the sheet stays open, as for a thinking level).
+            OpenRouterRouting(models) { model, variant -> scope.launch { actions.selectModel(model, variant) } }
         },
         below = {
             if (models.choices.isNotEmpty()) {
