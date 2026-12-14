@@ -3,8 +3,11 @@
 
 Run from the repository root: python3 -I native/tools/agent-pins/set_agent_pin.py ID VERSION
   ARM64_URL ARM64_SHA256 ARM64_DOWNLOAD_BYTES ARM64_INSTALLED_BYTES X64_URL X64_SHA256 X64_DOWNLOAD_BYTES X64_INSTALLED_BYTES
-Every value comes from tools/agent-pins/agent_artifact.py output (sha256, downloadBytes, memberBytes for a tar.gz, the
-registry's unpackedSize for an npm package, the file size for a plain executable). Tested-version lists are not touched.
+Exactly ten arguments: ID and VERSION, then for arm64 and then x64 the URL, sha256 (64 lowercase hex), downloadBytes and
+installedBytes. Every value comes from native/tools/agent-pins/agent_artifact.py output: sha256 and downloadBytes as
+printed; installedBytes is its installedBytes for a tar.gz (every regular file in the archive, not only memberBytes),
+the registry's unpackedSize for an npm package, and downloadBytes for a plain executable. The archive member, the format
+and the tested-version lists are not touched.
 """
 import json, sys
 
