@@ -263,7 +263,8 @@ private fun ProjectChoices(state: ChatsUi, actions: ChatsActions) {
             trailing = KitRowTrailing.Chevron,
             onClick = actions::openFilterProject,
         )
-        // This phone's storage (Downloads, Documents): says what the access gives and opens Android's page for it.
+        // This phone's storage (Downloads, Documents): says what the access gives; without it the row opens Android's
+        // page for it, with it the row opens This phone's folders (issue 187).
         state.phoneStorage?.let { access ->
             val on = access == PhoneStorageAccess.On
             KitRow(
@@ -271,8 +272,8 @@ private fun ProjectChoices(state: ChatsUi, actions: ChatsActions) {
                 supporting = stringResource(if (on) Res.string.chatsNewPhoneStorageOn else Res.string.chatsNewPhoneStorageOff),
                 supportingMaxLines = PHONE_STORAGE_LINES,
                 leading = KitRowLeading.Glyph(KitIcons.folders),
-                trailing = if (on) KitRowTrailing.None else KitRowTrailing.Chevron,
-                onClick = if (on) null else actions::requestPhoneStorage,
+                trailing = KitRowTrailing.Chevron,
+                onClick = if (on) actions::browsePhoneStorage else actions::requestPhoneStorage,
                 modifier = Modifier.testTag("chats-home-phone-storage"),
             )
         }
