@@ -19,7 +19,11 @@ public enum class FlickerRule {
     /** Words leave and come back, or a node moves away and comes back, within [FlickerLimits.returnFrames] (F3, F8). */
     ABA,
 
-    /** A node's place moves more than [FlickerLimits.jumpDp] in one frame, still before and after (F1b, F5). */
+    /**
+     * A node's place moves more than [FlickerLimits.jumpDp] in one frame, still before and after (F1b, F5). A node
+     * gone on the next frame is still after, unless the panel it lies in took the same step and is seen moving on
+     * (STORAGE-04).
+     */
     JUMP,
 
     /** The first frame drawn lays a node out more than [FlickerLimits.jumpDp] away from the settled page (F1b). */
@@ -130,8 +134,9 @@ public data class DpBox(val left: Float, val top: Float, val right: Float, val b
 
 /**
  * What one frame showed of one semantics node: its [label] (its words, else its description, else `#tag`), whether the
- * words are text, its [box], the scroll containers around it (innermost first), and [control], the semantics id of the
- * nearest node at or above it that answers a click (null: none).
+ * words are text, its [box], the scroll containers around it (innermost first), [control], the semantics id of the
+ * nearest node at or above it that answers a click (null: none), and [containers], the recorded nodes it lies in
+ * (innermost first): a row's sheet panel, so the rules can see the panel carry it.
  */
 public data class FrameNode(
     val id: Int,
@@ -141,6 +146,7 @@ public data class FrameNode(
     val box: DpBox,
     val scrollers: List<Int>,
     val control: Int? = null,
+    val containers: List<Int> = emptyList(),
 )
 
 /** The nodes of one picture, in tree order, and the scroll position of every scroll container in it. */

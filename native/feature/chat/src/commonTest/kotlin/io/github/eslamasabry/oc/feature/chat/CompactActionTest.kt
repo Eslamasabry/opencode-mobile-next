@@ -25,7 +25,9 @@ import io.github.eslamasabry.oc.feature.chat.world.ReadOnlyChat
 import io.github.eslamasabry.oc.feature.chat.world.TurnFeedKeeper
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.collections.immutable.persistentListOf
@@ -215,6 +217,57 @@ class CompactActionTest {
         assertNull(p.current().confirm)
         p.confirmCompact()
         assertEquals(0, world.compacts)
+    }
+
+    @Test
+    fun `B-SHORTEN-03-01 busy, in-flight, read-only and unavailable refusals are not started and keep the draft`() {
+        world.draft.value = DraftFacts(text = "/compact")
+        val p = presenter()
+        fun refused(why: String) {
+            assertFalse(p.confirmCompactStarted(), "$why: Confirm must answer not started")
+            assertNull(p.current().confirm)
+            assertEquals("/compact", world.draft.value.text, "$why: the typed draft stays")
+        }
+
+        p.compactRequested()
+        world.transcript.value = stateOf(*turn(1).toTypedArray(), run = RunFacts(busy = true))
+        refused("a reply runs")
+        world.transcript.value = stateOf(*turn(1).toTypedArray())
+
+        p.compactRequested()
+        world.readOnly.value = ReadOnlyChat()
+        refused("the chat is read-only")
+        world.readOnly.value = null
+
+        p.compactRequested()
+        world.capabilities.value = ServerCapabilities(sessionCompact = false)
+        refused("the server lost the ability")
+        world.capabilities.value = ServerCapabilities(sessionCompact = true)
+        assertEquals(0, world.compacts)
+
+        p.compactRequested()
+        val gate = CompletableDeferred<Unit>()
+        world.compactGate = gate
+        p.compactAgain()
+        refused("a shortening is already on its way")
+        assertEquals(1, world.compacts)
+        gate.complete(Unit)
+        world.compactGate = null
+
+        refused("no question is open")
+        assertEquals(1, world.compacts)
+    }
+
+    @Test
+    fun `B-SHORTEN-03-02 an accepted confirm answers started once, clears plain compact and shortens once`() {
+        world.draft.value = DraftFacts(text = "/compact")
+        val p = presenter()
+        p.compactRequested()
+        assertTrue(p.confirmCompactStarted())
+        assertEquals(1, world.compacts)
+        assertEquals("", world.draft.value.text)
+        assertFalse(p.confirmCompactStarted(), "a repeated confirm is not started again")
+        assertEquals(1, world.compacts)
     }
 
     private fun ask(sid: String) =
