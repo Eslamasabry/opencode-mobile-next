@@ -7,10 +7,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.unit.Density
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
@@ -89,14 +94,33 @@ class PhoneRouteStatesRenderTest {
         val chosen =
             phone(PhoneRouteStatus.Selected(nitro.modelId, "high")).copy(choices = catalog + nitro, selected = nitro)
         for (shot in SHOTS) {
-            render(shot, "progress", phone(PhoneRouteStatus.Working(PhoneRouteStage.Restarting)))
-            render(shot, "pending", phone(pending))
-            render(shot, "failed", phone(PhoneRouteStatus.Failed(PhoneRouteProblem.Busy)))
-            render(shot, "success", chosen)
+            val words = if (shot.locale == "ar") AR else EN
+            render(shot, "progress", phone(PhoneRouteStatus.Working(PhoneRouteStage.Restarting))) {
+                shows(words.restarting)
+            }
+            render(shot, "pending", phone(pending)) { shows(words.pending) }
+            render(shot, "failed", phone(PhoneRouteStatus.Failed(PhoneRouteProblem.Busy))) { shows(words.busy) }
+            // The verified route is the chosen chip, with no words under the routes.
+            render(shot, "success", chosen) {
+                onNodeWithContentDescription("${words.routing}: ${words.fastest}").assertIsSelected()
+            }
         }
     }
 
-    private fun render(shot: Shot, scene: String, models: ComposerModels) {
+    private fun ComposeUiTest.shows(words: String) {
+        onAllNodesWithText(words, useUnmergedTree = true).onFirst().assertIsDisplayed()
+    }
+
+    /** What each scene must show before it is captured, in the shot's language. */
+    private class Words(
+        val routing: String,
+        val fastest: String,
+        val restarting: String,
+        val pending: String,
+        val busy: String,
+    )
+
+    private fun render(shot: Shot, scene: String, models: ComposerModels, expect: ComposeUiTest.() -> Unit) {
         val before = Locale.getDefault()
         if (shot.locale == "ar") Locale.setDefault(Locale.forLanguageTag("ar"))
         try {
@@ -119,6 +143,7 @@ class PhoneRouteStatesRenderTest {
                     }
                 }
                 waitForIdle()
+                expect()
                 val image = onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage()
                 val file = File("build/renders/route-08-after-${shot.name}-$scene.png")
                 file.parentFile.mkdirs()
@@ -141,6 +166,27 @@ class PhoneRouteStatesRenderTest {
 
     private companion object {
         val REF = ConversationRef(ProfileId("p"), SessionId("s"))
+
+        val EN =
+            Words(
+                routing = "Routing",
+                fastest = "Fastest",
+                restarting = "Restarting this phone's server…",
+                pending =
+                    "The route is saved on this phone but isn't ready yet. Your model stays the same; " +
+                        "choose the route again later.",
+                busy = "Something is running on this phone's server, so nothing was changed. Try again when it's done.",
+            )
+        val AR =
+            Words(
+                routing = "التوجيه",
+                fastest = "الأسرع",
+                restarting = "جارٍ إعادة تشغيل خادم هذا الهاتف…",
+                pending =
+                    "حُفظ التوجيه على هذا الهاتف لكنه ليس جاهزًا بعد. " +
+                        "يبقى نموذجك كما هو؛ اختر التوجيه مرة أخرى لاحقًا.",
+                busy = "هناك عمل يجري على خادم هذا الهاتف، لذا لم يتغير شيء. حاول مرة أخرى عندما ينتهي.",
+            )
 
         val SHOTS =
             listOf(

@@ -388,6 +388,59 @@ class PhoneRouteConfirmationTest {
         }
     }
 
+    @Test
+    fun `B-ROUTE-08-10 a failure the conversation published stands after a rotation and sends nothing`() {
+        // A fresh sheet (as after a rotation) reads the conversation's own status: the failure is said again.
+        val rotated = Actions()
+        kitUiTest(360, 800) {
+            setContent { Sheet(phone(PhoneRouteStatus.Failed(PhoneRouteProblem.Busy)), rotated) }
+            waitForIdle()
+            shows(BUSY)
+            asks(false)
+            keepsDefault()
+        }
+        assertEquals(emptyList(), rotated.consents, "nothing is replayed")
+        assertEquals(emptyList(), rotated.selections)
+    }
+
+    @Test
+    fun `B-ROUTE-08-11 a saved route's pending note goes once the list offers the route`() {
+        val actions = Actions { PhoneRouteStatus.Pending(nitro.modelId, PhoneRouteProblem.RestartFailed) }
+        kitUiTest(360, 800, allow = NOTICE_MOVES) {
+            var models by mutableStateOf(phone())
+            setContent { Sheet(models, actions) }
+            waitForIdle()
+            tap(FASTEST)
+            press(ADD)
+            shows(PENDING)
+            models = phone().copy(choices = catalog + nitro)
+            waitForIdle()
+            onAllNodesWithText(PENDING, useUnmergedTree = true).assertCountEquals(0)
+        }
+        assertEquals(1, actions.consents.size, "no retry: ${actions.consents}")
+    }
+
+    @Test
+    fun `B-ROUTE-08-12 a failure goes when the thinking level or the selection changes`() {
+        val changes =
+            listOf(phone().copy(variant = "low"), phone().copy(selectionRevision = REVISION + 1))
+        for (changed in changes) {
+            val actions = Actions()
+            kitUiTest(360, 800, allow = NOTICE_MOVES) {
+                var models by mutableStateOf(phone())
+                setContent { Sheet(models, actions) }
+                waitForIdle()
+                tap(FASTEST)
+                press(ADD)
+                shows(BUSY)
+                models = changed
+                waitForIdle()
+                onAllNodesWithText(BUSY, useUnmergedTree = true).assertCountEquals(0)
+            }
+            assertEquals(1, actions.consents.size, "no retry after a change: ${actions.consents}")
+        }
+    }
+
     /** The after pictures: the question, then Cancel; the same scene and catalog as the before pictures. */
     @Test
     fun `B-ROUTE-08-08 render the confirmation and cancel for review`() {
