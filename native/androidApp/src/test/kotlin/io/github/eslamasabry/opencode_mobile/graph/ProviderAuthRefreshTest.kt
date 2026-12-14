@@ -51,6 +51,36 @@ class ProviderAuthRefreshTest {
         assertFalse(auth.mayReuse(claude, signedIn, 1L), "a signed in from before the replacement is reused")
     }
 
+    // The landing review: a check with no answer after the change was kept in this run, and that let the registry's
+    // "signed in" from before the change stand in for the next check with no answer.
+    @Test
+    fun `B-AUTH-01-01 a check with no answer after a change does not bring back the registry's older signed in`() {
+        val auth = ProviderAuthRefresh()
+        auth.answered(claude)
+        auth.persisted(claude, auth.ask(claude))
+        assertTrue(auth.registryCurrent(claude), "before any change the registry's answer stands in")
+
+        auth.written(phone, AgentId.CLAUDE, OwnProviderScript.OK)
+        assertFalse(auth.registryCurrent(claude), "the registry's signed in from before the change stands in")
+
+        // Two checks after the change give no answer; each is kept in this run as "no answer".
+        repeat(2) {
+            auth.stored(claude, auth.ask(claude))
+            assertTrue(auth.current(claude))
+            assertFalse(auth.registryCurrent(claude), "a no answer after the change brought back the older signed in")
+        }
+
+        // Only a real answer, asked after the change and kept in the registry, speaks for it again.
+        auth.persisted(claude, auth.ask(claude))
+        assertTrue(auth.registryCurrent(claude), "a registry answer asked after the change does not count")
+
+        // One asked before a later change, kept after it, does not.
+        val before = auth.ask(claude)
+        auth.written(phone, AgentId.CLAUDE, OwnProviderScript.OK)
+        auth.persisted(claude, before)
+        assertFalse(auth.registryCurrent(claude), "a registry answer asked before the change speaks for it")
+    }
+
     @Test
     fun `B-AUTH-01-02 other owners and agents keep their answers, and no sign-in is made up or taken away`() {
         val auth = ProviderAuthRefresh()
