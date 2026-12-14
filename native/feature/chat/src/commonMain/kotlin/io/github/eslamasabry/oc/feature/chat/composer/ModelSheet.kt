@@ -154,7 +154,8 @@ internal fun ModelSheet(
         header = {
             val selected = models.selected
             val levels = ModelPicker.thinkingLevels(models)
-            if (models.choices.isNotEmpty() && selected != null && levels.isNotEmpty()) {
+            val hasThinking = models.choices.isNotEmpty() && selected != null && levels.isNotEmpty()
+            if (hasThinking) {
                 KitThinkingLevels(
                     title = stringResource(Res.string.composerFullThinking),
                     labels =
@@ -173,7 +174,7 @@ internal fun ModelSheet(
             // ROUTE-01: a chosen OpenRouter model's Routing, under Thinking; each route is a model this server lists,
             // chosen through the same model choice as a row, and the sheet closes as after a row: the list would
             // otherwise reorder under the person (the chosen model leads its page).
-            OpenRouterRouting(models) { model, variant ->
+            OpenRouterRouting(models, hasThinking) { model, variant ->
                 scope.launch { if (actions.selectModel(model, variant)) onDismiss() }
             }
         },

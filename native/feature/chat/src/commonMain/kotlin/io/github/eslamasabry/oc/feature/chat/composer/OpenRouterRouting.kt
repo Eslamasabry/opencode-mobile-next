@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.OpenRouterRoute
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.OpenRouterRouteRefusal
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.OpenRouterRouteResult
@@ -19,6 +20,7 @@ import io.github.eslamasabry.oc.ui.kit.chip.KitChipKind
 import io.github.eslamasabry.oc.ui.kit.chip.KitChipWrap
 import io.github.eslamasabry.oc.ui.kit.row.KitSectionLabel
 import io.github.eslamasabry.oc.ui.kit.state.KitNotice
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTokens
 import io.github.eslamasabry.oc.ui.words.res.Res
 import io.github.eslamasabry.oc.ui.words.res.modelPickerRouteDefault
 import io.github.eslamasabry.oc.ui.words.res.modelPickerRouteFastest
@@ -39,14 +41,21 @@ import org.jetbrains.compose.resources.stringResource
  * changes nothing. The route is the conversation's chosen model itself: no other state is kept.
  */
 @Composable
-internal fun OpenRouterRouting(models: ComposerModels, onChoose: (ComposerModel, String) -> Unit) {
+internal fun OpenRouterRouting(
+    models: ComposerModels,
+    hasThinking: Boolean,
+    onChoose: (ComposerModel, String) -> Unit,
+) {
     if (!OpenRouterRoutes.offered(models)) return
     val current = OpenRouterRoutes.current(models)
     var refused by
         remember(models.selected, models.choices, models.variant) {
             mutableStateOf<Pair<OpenRouterRoute, OpenRouterRouteRefusal>?>(null)
         }
-    KitSectionLabel(stringResource(Res.string.modelPickerRouting))
+    // The gap above the label is set from the first frame: under Thinking it is the section gap, at the head's top none
+    // (left to the label, it would measure what is above it and drop by that gap on the next frame).
+    val gap = if (hasThinking) LocalKitTokens.current.sectionGap.dp else 0.dp
+    KitSectionLabel(stringResource(Res.string.modelPickerRouting), gapBefore = gap)
     KitChipWrap(Modifier.testTag("chat-routing-choices")) {
         OpenRouterRoute.entries.forEach { route ->
             val label = routeWords(route)
