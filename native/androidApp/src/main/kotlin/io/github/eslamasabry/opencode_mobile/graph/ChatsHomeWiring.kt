@@ -411,6 +411,13 @@ class AppChatsHome(
         else io.github.eslamasabry.oc.feature.chats.presentation.PhoneStorageAccess.Off
     }
 
+    // Issue 187: read at the tap, from the saved This phone server (never the active one), with its access read again.
+    override suspend fun phoneStorageOwner(): ProfileId? {
+        val owner = phoneOwnerProfile() ?: return null
+        if (phoneStorage() != io.github.eslamasabry.oc.feature.chats.presentation.PhoneStorageAccess.On) return null
+        return owner.takeIf { phoneOwnerProfile() == it }
+    }
+
     override suspend fun requestPhoneStorage(): Outcome<Unit> {
         val access = sharedStorage.singleOrNull() ?: return Outcome.Failed(Failure.Unavailable(FeatureId("phoneStorage")))
         val owner = phoneOwnerProfile() ?: return Outcome.Failed(Failure.Unavailable(FeatureId("phoneStorage")))
