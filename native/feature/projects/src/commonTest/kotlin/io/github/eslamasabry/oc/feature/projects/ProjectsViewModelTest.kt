@@ -20,6 +20,8 @@ import io.github.eslamasabry.oc.feature.projects.presentation.ProjectCreation
 import io.github.eslamasabry.oc.feature.projects.presentation.NoPhoneProjectDiscovery
 import io.github.eslamasabry.oc.feature.projects.presentation.ProjectPagePhase
 import io.github.eslamasabry.oc.feature.projects.presentation.ProjectPageViewModel
+import io.github.eslamasabry.oc.feature.projects.presentation.PhoneFolderUi
+import io.github.eslamasabry.oc.feature.projects.presentation.PhoneFolders
 import io.github.eslamasabry.oc.feature.projects.presentation.ProjectServer
 import io.github.eslamasabry.oc.feature.projects.presentation.ProjectServers
 import io.github.eslamasabry.oc.feature.projects.presentation.ProjectsPhase
@@ -28,6 +30,7 @@ import io.github.eslamasabry.oc.feature.projects.presentation.SessionOpenedFolde
 import io.github.eslamasabry.oc.ui.routes.AppNavigator
 import io.github.eslamasabry.oc.ui.routes.AppRoute
 import io.github.eslamasabry.oc.ui.routes.ProjectsRoute
+import io.github.eslamasabry.oc.ui.routes.RouteSaving
 import io.github.eslamasabry.oc.ui.routes.ServersRoute
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -48,6 +51,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProjectsViewModelTest {
@@ -376,5 +380,85 @@ class ProjectsViewModelTest {
                 emptySet(),
             )
         assertEquals(2, summaries.single().worktrees)
+    }
+
+    /** This phone's shared storage as the picker reads it: every folder list asked for. */
+    private class PhoneStorage : PhoneFolders {
+        val listed = mutableListOf<String>()
+
+        override suspend fun list(path: String): Outcome<ImmutableList<PhoneFolderUi>> {
+            listed += path
+            return persistentListOf(PhoneFolderUi("Download", "$path/Download")).ok()
+        }
+    }
+
+    private val phoneId = ProfileId("phone")
+    private val laptopId = ProfileId("laptop")
+
+    private fun phoneAndLaptop(phoneFolders: Boolean = true): Servers =
+        Servers(
+            listOf(
+                ProjectServer(laptopId, "laptop", FakeServerGateway(), null),
+                ProjectServer(phoneId, "This phone", FakeServerGateway(), null, phoneFolders = phoneFolders),
+            ),
+            active = laptopId,
+        )
+
+    private fun picker(route: ProjectsRoute.Picker, nav: Nav, servers: Servers, phone: PhoneStorage) =
+        ProjectsPickerViewModel(
+            route, nav, servers, SessionOpenedFolders(), NoPhoneProjectDiscovery(), phoneFolders = phone,
+        )
+
+    @Test
+    fun `I187-STORAGE-01 the granted Phone storage route opens This phone's folders once and Back closes them first`() {
+        val nav = Nav()
+        val servers = phoneAndLaptop()
+        val phone = PhoneStorage()
+        val vm = picker(ProjectsRoute.Picker(phoneId, browsePhone = true), nav, servers, phone)
+        assertEquals("This phone", vm.state.value.serverName, "the phone's own server, not the active laptop")
+        assertEquals("/storage/emulated/0", vm.state.value.phonePath)
+        assertEquals(listOf("Download"), vm.state.value.phoneFolders.map { it.name })
+        // A refresh of the live servers does not open the browser again.
+        servers.servers.value = servers.servers.value.reversed().toImmutableList()
+        vm.closePhoneFolders()
+        servers.servers.value = servers.servers.value.reversed().toImmutableList()
+        assertEquals(null, vm.state.value.phonePath)
+        assertEquals(listOf("/storage/emulated/0"), phone.listed)
+        // Back inside the browser leaves the browser; the next Back leaves the page, as before.
+        vm.browsePhone()
+        vm.back()
+        assertEquals(null, vm.state.value.phonePath)
+        assertEquals(emptyList(), nav.calls)
+        vm.back()
+        assertEquals(listOf("back"), nav.calls)
+    }
+
+    @Test
+    fun `I187-STORAGE-01 a stale or remote owner never browses, and no other server is tried`() {
+        val phone = PhoneStorage()
+        // This phone's server gone since the tap: the picker opens as before, on the active server, without browsing.
+        val gone = picker(ProjectsRoute.Picker(ProfileId("gone"), browsePhone = true), Nav(), phoneAndLaptop(), phone)
+        assertEquals("laptop", gone.state.value.serverName)
+        assertEquals(null, gone.state.value.phonePath)
+        // A server that cannot open this phone's shared folders is never browsed.
+        val remote = picker(ProjectsRoute.Picker(phoneId, browsePhone = true), Nav(), phoneAndLaptop(false), phone)
+        assertEquals(null, remote.state.value.phonePath)
+        assertEquals(emptyList(), phone.listed)
+    }
+
+    @Test
+    fun `I187-STORAGE-01 saved Projects routes still decode, and the ordinary picker does not browse`() {
+        val json = Json { serializersModule = RouteSaving.module }
+        val serializer = ProjectsRoute.Picker.serializer()
+        assertEquals(ProjectsRoute.Picker(p1), json.decodeFromString(serializer, """{"profile":"p1"}"""))
+        assertEquals(ProjectsRoute.Picker(), json.decodeFromString(serializer, "{}"))
+        assertFalse(json.decodeFromString(serializer, """{"profile":"p1"}""").browsePhone)
+        val route = ProjectsRoute.Picker(phoneId, browsePhone = true)
+        assertEquals(route, json.decodeFromString(serializer, json.encodeToString(serializer, route)))
+        val phone = PhoneStorage()
+        val vm = picker(ProjectsRoute.Picker(phoneId), Nav(), phoneAndLaptop(), phone)
+        assertEquals("This phone", vm.state.value.serverName)
+        assertEquals(null, vm.state.value.phonePath)
+        assertEquals(emptyList(), phone.listed)
     }
 }
