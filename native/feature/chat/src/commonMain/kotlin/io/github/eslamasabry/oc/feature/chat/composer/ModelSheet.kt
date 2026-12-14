@@ -57,7 +57,7 @@ internal fun ModelSheet(
     val scope = rememberCoroutineScope()
     // ROUTE-08: the conversation a route added on this phone is agreed for, and the sheet's one registration.
     val conversationRef = LocalPhoneRouteRef.current
-    val phone = rememberPhoneRouteFlow(scope, visible, targetKey)
+    val phone = rememberPhoneRouteFlow(scope, visible, targetKey, models)
     val selectAndClose: (ComposerModel?) -> Unit = { choice ->
         scope.launch { if (actions.selectModel(choice)) onDismiss() }
     }

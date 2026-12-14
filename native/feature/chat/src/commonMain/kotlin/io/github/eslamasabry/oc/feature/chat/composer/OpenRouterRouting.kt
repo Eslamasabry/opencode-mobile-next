@@ -71,7 +71,7 @@ internal fun OpenRouterRouting(
                 selected = route == current,
                 spoken = stringResource(Res.string.modelPickerRouteSpoken, label),
                 onClick = {
-                    phone?.forget()
+                    phone?.forget(models)
                     when (val result = OpenRouterRoutes.resolve(models, route)) {
                         is OpenRouterRouteResult.Ready -> {
                             refused = null

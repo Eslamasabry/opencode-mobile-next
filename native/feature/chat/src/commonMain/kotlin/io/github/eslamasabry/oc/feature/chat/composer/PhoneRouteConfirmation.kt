@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -53,18 +54,39 @@ internal val LocalPhoneRouteRef: ProvidableCompositionLocal<ConversationRef?> = 
 
 /**
  * ROUTE-08: the sheet's registration, kept with the sheet (not its head), so a closed sheet never cancels one that
- * runs; closing the sheet drops an open question and the sheet's last answer.
+ * runs; closing the sheet drops an open question and the sheet's last answer, and the conversation's own status is
+ * noted with the selection it was first seen for.
  */
 @Composable
-internal fun rememberPhoneRouteFlow(scope: CoroutineScope, visible: Boolean, targetKey: String): PhoneRouteFlow {
+internal fun rememberPhoneRouteFlow(
+    scope: CoroutineScope,
+    visible: Boolean,
+    targetKey: String,
+    models: ComposerModels,
+): PhoneRouteFlow {
     val flow = remember(targetKey) { PhoneRouteFlow(scope) }
+    val latest by rememberUpdatedState(models)
     LaunchedEffect(flow, visible) {
         if (!visible) {
             flow.cancel()
-            flow.forget()
+            flow.forget(latest)
         }
     }
+    LaunchedEffect(flow, models.routeStatus) { flow.saw(latest) }
     return flow
+}
+
+/** ROUTE-08: the selection a route status was said for: the chosen model, its thinking level and the revision. */
+internal data class RouteShownFor(val provider: String?, val model: String?, val variant: String, val revision: Long) {
+    companion object {
+        fun of(models: ComposerModels): RouteShownFor =
+            RouteShownFor(
+                models.selected?.providerId,
+                models.selected?.modelId,
+                models.variant,
+                models.selectionRevision,
+            )
+    }
 }
 
 /**
@@ -109,7 +131,15 @@ internal class PhoneRouteFlow(private val scope: CoroutineScope) {
         private set
 
     private var sending by mutableStateOf(false)
-    private var answer by mutableStateOf<PhoneRouteStatus?>(null)
+
+    /** This sheet's last answer, with the selection it was asked for. */
+    private var answer by mutableStateOf<Pair<PhoneRouteStatus, RouteShownFor>?>(null)
+
+    /** The conversation's own status the person put away (a new tap, the sheet closed), by identity. */
+    private var dismissed by mutableStateOf<PhoneRouteStatus?>(null)
+
+    /** The conversation's own status as first seen here, with the selection shown then. */
+    private var seen by mutableStateOf<Pair<PhoneRouteStatus, RouteShownFor>?>(null)
 
     fun running(models: ComposerModels): Boolean = sending || models.routeStatus is PhoneRouteStatus.Working
 
@@ -126,9 +156,16 @@ internal class PhoneRouteFlow(private val scope: CoroutineScope) {
         asking = null
     }
 
-    /** A new tap on the routes: the last answer of this sheet is said. */
-    fun forget() {
+    /** A new tap on the routes, or the sheet closed: the last answer and the conversation's status are said. */
+    fun forget(models: ComposerModels) {
         answer = null
+        dismissed = models.routeStatus
+    }
+
+    /** Notes the conversation's status the first time it is seen, with the selection shown then. */
+    fun saw(models: ComposerModels) {
+        val status = models.routeStatus
+        if (seen?.first !== status) seen = status to RouteShownFor.of(models)
     }
 
     /**
@@ -144,12 +181,13 @@ internal class PhoneRouteFlow(private val scope: CoroutineScope) {
         val intent = asking
         asking = null
         if (intent == null || running(models) || !PhoneRouteIntents.holds(intent, models, ref)) return
+        val askedFor = RouteShownFor.of(models)
         sending = true
         answer = null
         scope.launch {
             try {
                 val status = register(intent.consent.copy(confirmed = true))
-                answer = status
+                answer = status to askedFor
                 if (status is PhoneRouteStatus.Selected) onSelected()
             } finally {
                 sending = false
@@ -158,22 +196,37 @@ internal class PhoneRouteFlow(private val scope: CoroutineScope) {
     }
 
     /**
-     * What the routes show: the conversation's own step while one runs, else this sheet's last answer, else a route
-     * saved on this phone that the list does not offer yet. A selected route shows as the chosen chip, no words.
+     * What the routes show: the conversation's own step while one runs; else this sheet's last answer while the same
+     * model, level and revision are shown; else the conversation's own failure or pending route (also after a
+     * rotation) until the person puts it away or the selection moves on. A pending route the list now offers, and a
+     * selected one (the chosen chip says it), show no words.
      */
     fun shown(models: ComposerModels): PhoneRouteStatus {
         val status = models.routeStatus
-        val last = answer
-        val waiting =
-            status is PhoneRouteStatus.Pending &&
-                models.choices.none { it.providerId == OpenRouterRoutes.PROVIDER && it.modelId == status.catalogId }
+        val now = RouteShownFor.of(models)
+        val last = answer?.takeIf { it.second == now }?.first?.takeIf { it !is PhoneRouteStatus.Selected }
+        val world = status.takeIf { it is PhoneRouteStatus.Failed || it is PhoneRouteStatus.Pending }
+        val stands = world != null && world !== dismissed && current(world, now)
         return when {
             status is PhoneRouteStatus.Working -> status
             sending -> PhoneRouteStatus.Working(PhoneRouteStage.Checking)
-            last != null -> last
-            waiting -> status
+            last != null -> unlessListed(last, models)
+            stands && world != null -> unlessListed(world, models)
             else -> PhoneRouteStatus.Idle
         }
+    }
+
+    /** The conversation's status still belongs to what is shown: not seen yet, or seen for this same selection. */
+    private fun current(status: PhoneRouteStatus, now: RouteShownFor): Boolean {
+        val first = seen
+        return first == null || first.first !== status || first.second == now
+    }
+
+    private fun unlessListed(status: PhoneRouteStatus, models: ComposerModels): PhoneRouteStatus {
+        val listed =
+            status is PhoneRouteStatus.Pending &&
+                models.choices.any { it.providerId == OpenRouterRoutes.PROVIDER && it.modelId == status.catalogId }
+        return if (listed) PhoneRouteStatus.Idle else status
     }
 }
 
