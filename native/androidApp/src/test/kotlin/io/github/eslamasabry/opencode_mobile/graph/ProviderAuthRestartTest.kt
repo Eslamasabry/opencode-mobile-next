@@ -23,11 +23,12 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
 /**
- * AUTH-02: after Claude Code's own provider is removed or replaced, the app can die before any sign-in check answers
- * again. The registry ([PhoneAgentFacts], kept across app starts) must not then bring back the "signed in" it held from
- * before the change. Synthetic: no phone's Linux, no agent, no account. A run of the app is a fresh [ProviderAuthRefresh]
- * and [PhoneAgentRecord] over the same saved registry text ([Disk]); a settings write is its exit code, as
- * [AppPhoneOwnProviders] reports it; a recall and a check with no answer read the registry the way [AppPhoneAgents] does.
+ * AUTH-02: after Claude Code's own provider is removed or replaced, the app can die before any sign-in check
+ * answers again. The registry ([PhoneAgentFacts], kept across app starts) must not then bring back the "signed in" it
+ * held from before the change. Synthetic: no phone's Linux, no agent, no account. A run of the app is a fresh
+ * [ProviderAuthRefresh] and [PhoneAgentRecord] over the same saved registry text ([Disk]); a settings write is its
+ * exit code, as [AppPhoneOwnProviders] reports it; a recall and a check with no answer read the registry the way
+ * [AppPhoneAgents] does.
  */
 class ProviderAuthRestartTest {
     private val phone = ProfileId("phone")
@@ -169,11 +170,11 @@ class ProviderAuthRestartTest {
         assertEquals(4_000L, disk.facts(phone)["claude"]?.signedInAt)
         val next = Run(disk)
         assertEquals(AgentSignInPhase.SignedIn, next.recalled(phone, AgentId.CLAUDE), "a fresh sign-in is lost")
-        assertEquals(AuthState.SignedIn, next.noAnswer(phone, AgentId.CLAUDE)?.state, "a fresh answer stands in no more")
+        assertEquals(AuthState.SignedIn, next.noAnswer(phone, AgentId.CLAUDE)?.state, "no stand-in")
     }
 
     @Test
-    fun `B-AUTH-02-03 other agents, owners and facts stay, and a sign-in confirmed after the change is kept`() = runTest {
+    fun `B-AUTH-02-03 other agents, owners and facts stay, and a sign-in confirmed after it is kept`() = runTest {
         val disk = seeded()
         val tabletText = disk.texts.getValue(tablet)
         val codexBefore = disk.facts(phone).getValue("codex")
