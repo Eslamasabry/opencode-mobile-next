@@ -17,6 +17,7 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpStatusCode
 import io.ktor.utils.io.ByteChannel
+import io.ktor.utils.io.readByte
 import io.ktor.utils.io.writeFully
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
@@ -27,7 +28,9 @@ import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 
@@ -153,6 +156,38 @@ class Oc2FilesTest {
         }
     }
 
+    /**
+     * The old B-MEDIA-045 fixture counted what its writer had put into the channel and took that as what the reader
+     * had read. The channel buffers on its own, so one byte read can let the writer run far ahead.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `B-MEDIA-045 a paced writer count is not what the reader took`() = runTest {
+        val channel = ByteChannel(autoFlush = true)
+        val piece = ByteArray(64 * 1024)
+        var written = 0L
+        val writer = backgroundScope.launch {
+            repeat((BODY_BYTES / piece.size).toInt()) {
+                channel.writeFully(piece)
+                written += piece.size
+                yield()
+            }
+            channel.flushAndClose()
+        }
+        runCurrent()
+        val filled = written
+        assertTrue(filled > 0, "the writer never ran")
+        assertEquals(0.toByte(), channel.readByte())
+        val taken = 1L
+        runCurrent()
+        assertTrue(written > filled, "one byte read did not let the writer go on: $filled then $written bytes")
+        assertTrue(writer.isActive && written < BODY_BYTES, "the channel no longer holds the writer back: $written")
+        assertTrue(
+            written - taken <= MIB,
+            "the old fixture assumes its writer stays within 1 MiB of the reader: $written written, $taken read",
+        )
+    }
+
     @Test
     fun `B-MEDIA-045 a 20 MB file without a length header is never read whole`() = runTest {
         val channel = ByteChannel(autoFlush = true)
@@ -200,5 +235,10 @@ class Oc2FilesTest {
         } finally {
             g.close()
         }
+    }
+
+    private companion object {
+        const val MIB: Long = 1024L * 1024
+        const val BODY_BYTES: Long = 20 * MIB
     }
 }
