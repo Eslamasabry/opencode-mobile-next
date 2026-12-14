@@ -11,7 +11,7 @@ import io.github.eslamasabry.oc.engine.runtime.setup.registry.NodeCompatScripts
 public enum class OpenCodeRuntime(public val wireName: String, public val pinnedVersion: String) {
     /** Detection only: an old installation must migrate before it can start. */
     OpenCode1("opencode1", ""),
-    OpenCode2("opencode2", "2.4.3"),
+    OpenCode2("opencode2", "2.5.1"),
     ;
 
     public companion object {
