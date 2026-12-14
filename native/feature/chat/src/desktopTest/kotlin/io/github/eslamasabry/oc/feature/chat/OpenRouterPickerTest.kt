@@ -181,6 +181,31 @@ class OpenRouterPickerTest {
     @Test
     fun `B-ROUTE-01-07 the same route proof beside a provider with a known logo`() = picksRoutes(twoProviders)
 
+    /**
+     * ROUTE-03: the server lists aliases ("low", "fast") whose live upstream ids are the routes; the picker hands the
+     * alias's own catalog object to the model choice, never an id built from the base.
+     */
+    @Test
+    fun `B-ROUTE-01-14 live aliases low and fast are chosen by their upstream ids`() {
+        val aliasBase = base.copy(modelId = "kimi", upstreamModelId = "moonshotai/kimi-k2")
+        val aliasLow = floor.copy(modelId = "low", label = "Kimi low", upstreamModelId = "moonshotai/kimi-k2:floor")
+        val aliasFast = nitro.copy(modelId = "fast", label = "Kimi fast", upstreamModelId = "moonshotai/kimi-k2:nitro")
+        val actions = Actions()
+        kitUiTest(360, 800) {
+            val models =
+                ComposerModels(listOf(elsewhere, direct, aliasBase, aliasLow, aliasFast), aliasBase, variant = "high")
+            setContent { Sheet(models, actions) }
+            waitForIdle()
+            onNodeWithContentDescription("$ROUTING: $DEFAULT").assertIsSelected()
+            tap(LOWEST)
+            tap(FASTEST)
+        }
+        assertEquals(2, actions.selections.size, "one model choice per route: ${actions.selections}")
+        assertSame(aliasLow, actions.selections[0].first, "Lowest price is the alias served as :floor")
+        assertSame(aliasFast, actions.selections[1].first, "Fastest is the alias served as :nitro")
+        assertEquals(listOf("high", "high"), actions.selections.map { it.second })
+    }
+
     private fun picksRoutes(catalog: List<ComposerModel>) {
         val actions = Actions()
         var closed = 0
@@ -406,8 +431,8 @@ class OpenRouterPickerTest {
     @Test
     fun `B-ROUTE-01-09 two providers without a known logo, nothing of ROUTE-01 drawn`() =
         kitUiTest(360, 800) {
-            val one = ComposerModel("openrouter", "vendor/one", "One", supportsAttachments = true)
-            val two = ComposerModel("openrouter-mirror", "vendor/two", "Two", supportsAttachments = true)
+            val one = ComposerModel("openrouter", "vendor/one", "One", true, providerName = "OpenRouter")
+            val two = ComposerModel("openrouter-mirror", "vendor/two", "Two", true, providerName = "Mirror")
             setContent { Sheet(ComposerModels(choices = listOf(one, two), selected = two), Actions()) }
             waitForIdle()
             onAllNodesWithText(ROUTING, useUnmergedTree = true).assertCountEquals(0)

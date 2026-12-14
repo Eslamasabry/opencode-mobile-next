@@ -171,4 +171,81 @@ class OpenRouterRoutesTest {
         )
         assertFalse(OpenRouterRoutes.offered(ComposerModels(selected = kimi)))
     }
+
+    // ---- ROUTE-03: the live upstream id the server reports (ComposerModel.upstreamModelId), with no lookup given ----
+
+    private fun live(id: String, upstream: String?, variants: List<String> = listOf("low", "high")) =
+        router(id, variants).copy(upstreamModelId = upstream)
+
+    private val liveBase = live("kimi", "moonshotai/kimi-k2")
+    private val liveLow = live("low", "moonshotai/kimi-k2:floor")
+    private val liveFast = live("fast", "moonshotai/kimi-k2:nitro")
+
+    @Test
+    fun `B-ROUTE-01-11 aliases low and fast resolve by their live upstream ids to the exact catalog objects`() {
+        val models =
+            ComposerModels(choices = listOf(liveFast, liveBase, liveLow), selected = liveBase, variant = "high")
+        assertEquals(OpenRouterRoute.Default, OpenRouterRoutes.current(models))
+        assertSame(liveLow, ready(OpenRouterRoutes.resolve(models, OpenRouterRoute.LowestPrice)).model)
+        val fast = ready(OpenRouterRoutes.resolve(models, OpenRouterRoute.Fastest))
+        assertSame(liveFast, fast.model)
+        assertEquals("high", fast.variant, "a level the route's model offers is kept")
+        val fromLow = models.copy(selected = liveLow)
+        assertEquals(OpenRouterRoute.LowestPrice, OpenRouterRoutes.current(fromLow))
+        assertSame(liveBase, ready(OpenRouterRoutes.resolve(fromLow, OpenRouterRoute.Default)).model)
+    }
+
+    @Test
+    fun `B-ROUTE-01-12 a catalog id whose upstream says otherwise never claims a route`() {
+        // Listed as ":nitro", served upstream as the plain model: its suffix is not a route.
+        val claimsNitro = live("moonshotai/kimi-k2:nitro", "moonshotai/kimi-k2")
+        val models = ComposerModels(choices = listOf(liveBase, claimsNitro), selected = liveBase)
+        assertEquals(
+            OpenRouterRouteRefusal.NotListed,
+            refusal(OpenRouterRoutes.resolve(models, OpenRouterRoute.Fastest)),
+            "no model is served upstream as :nitro",
+        )
+        val chosen = models.copy(selected = claimsNitro)
+        assertEquals(OpenRouterRoute.Default, OpenRouterRoutes.current(chosen), "its route is what upstream serves")
+        val fromLow = ComposerModels(choices = listOf(liveBase, claimsNitro, liveLow), selected = liveLow)
+        assertEquals(
+            OpenRouterRouteRefusal.ListedTwice,
+            refusal(OpenRouterRoutes.resolve(fromLow, OpenRouterRoute.Default)),
+            "two catalog entries served as the same upstream model cannot be told apart",
+        )
+        // Listed without a suffix, served upstream as :floor: it is the Lowest price route.
+        val plainLooking = live("moonshotai/kimi-k2-cheap", "moonshotai/kimi-k2:floor")
+        val cheap = ComposerModels(choices = listOf(liveBase, plainLooking), selected = liveBase)
+        assertSame(plainLooking, ready(OpenRouterRoutes.resolve(cheap, OpenRouterRoute.LowestPrice)).model)
+    }
+
+    @Test
+    fun `B-ROUTE-01-13 live aliases refuse ambiguous, turned off, thinking-mismatched and unknown routes`() {
+        val twin = live("low-2", "moonshotai/kimi-k2:floor")
+        val twins = ComposerModels(choices = listOf(liveBase, liveLow, twin), selected = liveBase)
+        assertEquals(
+            OpenRouterRouteRefusal.ListedTwice,
+            refusal(OpenRouterRoutes.resolve(twins, OpenRouterRoute.LowestPrice)),
+        )
+        val off = ComposerModels(choices = listOf(liveBase, liveFast.copy(enabled = false)), selected = liveBase)
+        assertEquals(OpenRouterRouteRefusal.TurnedOff, refusal(OpenRouterRoutes.resolve(off, OpenRouterRoute.Fastest)))
+        val noHigh =
+            ComposerModels(
+                choices = listOf(liveBase, liveLow.copy(variants = listOf("low"))),
+                selected = liveBase,
+                variant = "high",
+            )
+        assertEquals(
+            OpenRouterRouteRefusal.ThinkingLevel,
+            refusal(OpenRouterRoutes.resolve(noHigh, OpenRouterRoute.LowestPrice)),
+        )
+        // A listed model without a reported upstream id keeps its listed id; it is never matched by a guess.
+        val unreported = live("moonshotai/kimi-k2:floor", null)
+        val mixed = ComposerModels(choices = listOf(liveBase, unreported), selected = liveBase)
+        assertSame(unreported, ready(OpenRouterRoutes.resolve(mixed, OpenRouterRoute.LowestPrice)).model)
+        assertEquals(
+            OpenRouterRouteRefusal.NotListed,
+            refusal(OpenRouterRoutes.resolve(mixed, OpenRouterRoute.Fastest)),
+        )
+    }
 }
