@@ -27,6 +27,7 @@ import io.github.eslamasabry.oc.core.testing.TestDispatchers
 import io.github.eslamasabry.oc.protocol.oc2.wire.Oc2ModelInfo
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
@@ -47,6 +48,7 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
@@ -123,13 +125,18 @@ class Oc2CanonicalWireTest {
         private val latchedModels = mutableMapOf<String, String>()
         private val latchedAgents = mutableMapOf<String, String>()
 
+        /**
+         * [dispatcher] null keeps Ktor's default (real IO threads). A test that also runs timers on its scheduler
+         * passes that scheduler's dispatcher, so runTest never skips virtual time while a mock answer is pending.
+         */
         fun gateway(
             clock: Clock,
             initialLocation: ServerLocation = ServerLocation.Default,
+            dispatcher: CoroutineDispatcher? = null,
         ): Oc2Gateway =
             Oc2Gateway(
                 NetClient(
-                    HttpClient(MockEngine { request -> handle(request) }) {
+                    HttpClient(engine(dispatcher)) {
                         expectSuccess = false
                         followRedirects = false
                     },
@@ -141,6 +148,14 @@ class Oc2CanonicalWireTest {
                 Redactor(),
                 initialLocation = initialLocation,
                 initialDialect = Oc2Dialect.Stable,
+            )
+
+        private fun engine(dispatcher: CoroutineDispatcher?): MockEngine =
+            MockEngine(
+                MockEngineConfig().apply {
+                    this.dispatcher = dispatcher
+                    addHandler { request -> handle(request) }
+                }
             )
 
         private suspend fun MockRequestHandleScope.handle(request: HttpRequestData): HttpResponseData {
@@ -742,8 +757,10 @@ class Oc2CanonicalWireTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun TestScope.assertReconnectInvalidation() {
+        // One scheduler for mock HTTP and the stream: the stall timer can only fire when the test moves time.
+        val scheduled = StandardTestDispatcher(testScheduler)
         val server = SyntheticOc2Server(openRouterProviders, selfPrefixedCatalog)
-        val gw = server.gateway(clock)
+        val gw = server.gateway(clock, dispatcher = scheduled)
         val probe = StreamProbe(testScheduler)
         try {
             val rev0 = gw.scopeRevision
@@ -752,7 +769,7 @@ class Oc2CanonicalWireTest {
 
             gw.start(
                 sseSpec(),
-                TestDispatchers(StandardTestDispatcher(testScheduler)),
+                TestDispatchers(scheduled),
                 streamConnector = probe.connector,
             )
             runCurrent()
