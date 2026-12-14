@@ -28,8 +28,11 @@ internal interface PhoneRoutePort {
     /** The connection and selection now, or null while there is no live connection. */
     fun context(): PhoneRouteContext?
 
-    /** Nothing runs in the conversation and no message of it is on its way. */
-    fun idle(): Boolean
+    /**
+     * Nothing runs anywhere on this server (a restart stops all of it): no reply or message here, no other
+     * conversation or sub-agent, read fresh from the server. False when that cannot be read.
+     */
+    suspend fun idle(): Boolean
 
     /** One fresh catalog read, bounded; null when it timed out. */
     suspend fun freshCatalog(): Outcome<CatalogSnapshot>?
@@ -108,7 +111,7 @@ internal class PhoneRouteCoordinator(private val port: PhoneRoutePort, private v
         }
 
         /** The person's explicit, current yes for this conversation, on its own phone server, with nothing running. */
-        private fun admission(context: PhoneRouteContext?): PhoneRouteProblem? =
+        private suspend fun admission(context: PhoneRouteContext?): PhoneRouteProblem? =
             when {
                 !consent.confirmed -> PhoneRouteProblem.NoConsent
                 consent.ref != port.ref -> PhoneRouteProblem.Stale
@@ -120,7 +123,7 @@ internal class PhoneRouteCoordinator(private val port: PhoneRoutePort, private v
             }
 
         /** Null while [seen] still holds: the same connection, revision and owner, and an idle conversation. */
-        fun changed(seen: PhoneRouteContext): PhoneRouteProblem? {
+        suspend fun changed(seen: PhoneRouteContext): PhoneRouteProblem? {
             val now = port.context()
             return when {
                 port.host() == null -> PhoneRouteProblem.Stale
@@ -214,23 +217,42 @@ internal class PhoneRouteCoordinator(private val port: PhoneRoutePort, private v
 
     /** ROUTE-07: after the write (or for a route already listed), the fresh proof and the verified selection. */
     private inner class Selection(private val run: Run, private val pair: OpenRouterRouteMapping) {
-        /** Bounded reads after the restart: an empty or cold list is read again, never taken as an answer. */
+        /**
+         * Bounded reads after the restart: an empty or cold list is read again, never taken as an answer. One
+         * reconnect wait that ends without a connection, a new owner or a newer choice ends it at once.
+         */
         suspend fun verify(): PhoneRouteStatus {
             var found: ChatRouteSelection.Route? = null
+            var stop: PhoneRouteProblem? = null
             var attempt = 0
-            while (attempt < reads && found.waiting()) {
-                val fresh = if (port.awaitLive(pauseFirst = attempt > 0)) port.freshCatalog() else null
-                found = (fresh as? Outcome.Ok)?.value?.let { ChatRouteSelection.route(pair, run.level, it) }
+            while (stop == null && attempt < reads && found.waiting()) {
+                stop = interrupted(pauseFirst = attempt > 0)
+                if (stop == null) {
+                    val fresh = port.freshCatalog()
+                    found = (fresh as? Outcome.Ok)?.value?.let { ChatRouteSelection.route(pair, run.level, it) }
+                }
                 attempt++
             }
-            return when (found) {
+            return stop?.let(run::end) ?: verdict(found)
+        }
+
+        /** Why verification cannot go on now, or null when the same owner's server is live for the same choice. */
+        private suspend fun interrupted(pauseFirst: Boolean): PhoneRouteProblem? =
+            when {
+                port.host() == null -> PhoneRouteProblem.Stale
+                !port.awaitLive(pauseFirst) -> PhoneRouteProblem.Offline
+                port.context()?.revision != run.consent.selectionRevision -> PhoneRouteProblem.Stale
+                else -> null
+            }
+
+        private suspend fun verdict(found: ChatRouteSelection.Route?): PhoneRouteStatus =
+            when (found) {
                 ChatRouteSelection.Route.Listed ->
                     port.context()?.let { select(it) } ?: run.end(PhoneRouteProblem.Stale)
                 ChatRouteSelection.Route.Conflict -> run.end(PhoneRouteProblem.Conflict)
                 ChatRouteSelection.Route.VariantUnsupported -> run.end(PhoneRouteProblem.VariantUnsupported)
                 else -> run.end(PhoneRouteProblem.NotListed)
             }
-        }
 
         private fun ChatRouteSelection.Route?.waiting(): Boolean =
             this == null || this == ChatRouteSelection.Route.Absent || this == ChatRouteSelection.Route.Cold
@@ -256,13 +278,18 @@ internal class PhoneRouteCoordinator(private val port: PhoneRoutePort, private v
             }
         }
 
-        /** Selected only when the conversation now holds exactly the route at the consented level. */
+        /**
+         * Selected only when the conversation now holds exactly the route at the consented level, usable: not a
+         * blocked or display-only choice, enabled, and routing exactly the agreed upstream model.
+         */
         private fun readBack(): PhoneRouteStatus {
             val held = port.models()
             val selected = held.selected
             val route =
                 selected != null && selected.providerId == OPENROUTER_PROVIDER_ID && selected.modelId == pair.catalogId
-            return if (route && held.variant == run.level) PhoneRouteStatus.Selected(pair.catalogId, run.level)
+            val usable = selected != null && selected.enabled && selected.upstreamModelId == pair.modelId
+            val shown = !held.displayOnly && held.variant == run.level
+            return if (route && usable && shown) PhoneRouteStatus.Selected(pair.catalogId, run.level)
             else run.end(PhoneRouteProblem.Stale)
         }
     }

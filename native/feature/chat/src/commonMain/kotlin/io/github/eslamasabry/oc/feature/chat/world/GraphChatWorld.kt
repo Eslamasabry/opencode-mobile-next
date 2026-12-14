@@ -29,6 +29,7 @@ import io.github.eslamasabry.oc.core.domain.capabilities.ServerCapabilities
 import io.github.eslamasabry.oc.core.domain.events.GatewayEvent as CoreEvent
 import io.github.eslamasabry.oc.core.domain.facet
 import io.github.eslamasabry.oc.core.domain.readHistoryAtStagedBoundary
+import io.github.eslamasabry.oc.core.model.BackendKind
 import io.github.eslamasabry.oc.core.model.ChatDefaults
 import io.github.eslamasabry.oc.core.model.ModelRef
 import io.github.eslamasabry.oc.core.model.ModelSelection
@@ -1111,8 +1112,10 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         ownDirectory = null
         ownWorkspace = null
         mutableCaps.value = ServerCapabilities()
-        // Another server owns another catalog and selection; a stale graph publishes nothing.
-        mutableModels.value = ComposerModels()
+        // Another server owns another catalog and selection; a stale graph publishes nothing. ROUTE-07: the revision a
+        // consent names and a route registration still running (its server restarts) carry over.
+        val routeStatus = if (routes.running) mutableModels.value.routeStatus else PhoneRouteStatus.Idle
+        mutableModels.value = ComposerModels(selectionRevision = selectionEpoch, routeStatus = routeStatus)
         mutableCommands.value = emptyList()
         catalogDefaults = null
         mutableTranscript.value = TranscriptState.Empty
@@ -2363,10 +2366,19 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
      */
     private fun routeHost(): OpenRouterRouteHost? {
         val server = phoneServer?.takeIf { it.runsHere(ref.profileId) && !it.isAgentHelper(ref.profileId) }
-        val a = currentAttached()
-        val managed =
-            a != null && a.graph.profile.managedOnPhone && a.gateway.capabilities.value.sessionModelProviderSwitching
-        return if (managed) server?.openRouterRouteHost(ref.profileId) else null
+        val profile = currentAttached()?.graph?.profile
+        // Only OpenCode 2 has the settings file the route writer changes; the host checks it again at each write.
+        val managed = profile != null && profile.managedOnPhone && profile.backend == BackendKind.OpenCode2
+        val switching = currentAttached()?.gateway?.capabilities?.value?.sessionModelProviderSwitching == true
+        return if (managed && switching) server?.openRouterRouteHost(ref.profileId) else null
+    }
+
+    /** ROUTE-07: no conversation of this server runs, read fresh and bounded; an unread list is not idle. */
+    private suspend fun serverIdle(): Boolean {
+        val gateway = currentAttached()?.gateway
+        val read = gateway?.let { withTimeoutOrNull(ROUTE_READ_MS) { it.sessionStatuses() } }
+        val statuses = (read as? Outcome.Ok)?.value
+        return statuses != null && statuses.values.none { it == SessionStatus.Busy || it == SessionStatus.Retry }
     }
 
     /** ROUTE-07: the route registration's view of this conversation: each read is about now. */
@@ -2382,11 +2394,16 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                 ?.takeIf { mutableLink.value == ChatLink.Live }
                 ?.let { PhoneRouteContext(it, selectionEpoch) }
 
-        /** No reply runs and no message is on its way (a failed or unconfirmed bubble is not running work). */
-        override fun idle(): Boolean =
-            !mutableTranscript.value.run.busy &&
-                mutablePending.value.none { it.state == PendingState.Sending } &&
-                !readOnlyNow()
+        /**
+         * The restart stops the whole server, so nothing may run anywhere on it: no reply or message on its way here
+         * (a failed or unconfirmed bubble is not running work), no other conversation or sub-agent seen running, and
+         * none in a status list read fresh now. A list that cannot be read is not idle.
+         */
+        override suspend fun idle(): Boolean {
+            val sending = mutablePending.value.any { it.state == PendingState.Sending }
+            val here = !mutableTranscript.value.run.busy && !sending && !readOnlyNow()
+            return here && mutableChildRunning.value.isEmpty() && serverIdle()
+        }
 
         override suspend fun freshCatalog(): Outcome<io.github.eslamasabry.oc.core.model.CatalogSnapshot>? =
             (currentAttached()?.graph as? ChatGraphAccessors)?.chatOperations?.let { operations ->
