@@ -7,7 +7,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -168,6 +171,7 @@ class S8PolishSettingsTest {
         persistentListOf(
             ServerModelChoice(gpt, "GPT 9", "OpenAI", persistentListOf("ultra", "persistent", "turbo-x")),
             ServerModelChoice(gemini, "Gemini 3.8 Flash (High)", "Google", persistentListOf("high")),
+            ServerModelChoice(ModelRef("acme", "plain"), "Plain", "Acme", persistentListOf()),
         )
 
     private fun server(page: ServerSettingsPage, model: ModelRef?, variant: String) =
@@ -235,5 +239,33 @@ class S8PolishSettingsTest {
             onNodeWithText("GPT 9 · Persistent").performClick()
             waitForIdle()
             assertEquals(listOf<Pair<ModelRef?, String>>(gpt to "persistent"), calls.picked, "the choice keeps its id")
+        }
+
+    @Test
+    fun `B-SET-EFFORT-3 a model with levels has a Default row that reads apart from its level row, taps keep ids`() =
+        runComposeUiTest {
+            val calls = ServerCalls()
+            setContent { Themed { ServerSettingsScreen(server(ServerSettingsPage.Model, gpt, "ultra"), calls) } }
+            val name = "Gemini 3.8 Flash (High)"
+            val rows =
+                onAllNodes(hasText(name, substring = true)).fetchSemanticsNodes().map { node ->
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString(" | ") { it.text }
+                }
+            assertEquals(2, rows.size, "the model row and its high row: $rows")
+            assertEquals(2, rows.toSet().size, "the two rows must not read alike: $rows")
+            onNode(hasText(name, substring = true) and hasText("Default", substring = true)).performClick()
+            waitForIdle()
+            onNode(hasText(name, substring = true) and !hasText("Default", substring = true)).performClick()
+            waitForIdle()
+            assertEquals(
+                listOf<Pair<ModelRef?, String>>(gemini to "", gemini to "high"),
+                calls.picked,
+                "the Default row sends no level and the other sends high",
+            )
+            val plain =
+                onAllNodes(hasText("Plain", substring = true)).fetchSemanticsNodes().flatMap { node ->
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+                }
+            assertTrue("Plain" in plain && plain.none { "Default" in it }, "no levels, one plain row: $plain")
         }
 }
