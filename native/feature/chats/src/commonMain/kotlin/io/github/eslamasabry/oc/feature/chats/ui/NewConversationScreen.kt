@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
@@ -624,6 +625,7 @@ private fun NewConversationSheet(state: NewConversationUi, actions: NewConversat
         onDismissRequest = { actions.sheet(null) },
         title = stringResource(Res.string.chatsNewProjectRow),
         closeLabel = stringResource(Res.string.kitSheetClose),
+        height = KitSheetHeight.Half,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.S2.dp)) {
             // The picker starts from the selected project on each visit, after setup has loaded.
@@ -1314,77 +1316,88 @@ private fun StorageFoldersSheet(state: NewConversationUi, actions: NewConversati
     val held =
         if (state.storageLoading) KitEnabled.Disabled(stringResource(Res.string.andrStorageWorking))
         else KitEnabled.Enabled
-    KitSheet(
-        visible = true,
-        onDismissRequest = actions::closeStorageFolders,
-        title = if (atRoot) stringResource(Res.string.folderBrowserInternalStorage) else name,
-        subtitle = stringResource(Res.string.folderBrowserPlacePhone),
-        leading =
-            KitAction(
-                stringResource(if (atRoot) Res.string.kitTopBarBack else Res.string.folderBrowserUp),
-                {
-                    if (atRoot) actions.backFromStorageFolders()
-                    else actions.enterStorageFolder(path.substringBeforeLast('/'))
-                },
-                enabled = held,
-            ),
-        height = KitSheetHeight.Content,
-        primary =
-            if (atRoot || state.storageLoading || state.storageFailure != null) null
-            else KitAction(stringResource(Res.string.folderBrowserOpen, name), actions::useStorageFolder, icon = KitIcons.folderOpen),
-    ) {
-        if (atRoot)
-            KitText(stringResource(Res.string.andrStorageRootHere), role = TypeRole.Secondary)
-        when {
-            state.storageLoading -> KitSkeletonRows(count = 4)
-            state.storageFailure != null ->
+    key(path) {
+        KitSheet(
+            visible = true,
+            onDismissRequest = actions::closeStorageFolders,
+            title = if (atRoot) stringResource(Res.string.folderBrowserInternalStorage) else name,
+            subtitle = stringResource(Res.string.folderBrowserPlacePhone),
+            leading =
+                KitAction(
+                    stringResource(if (atRoot) Res.string.kitTopBarBack else Res.string.folderBrowserUp),
+                    {
+                        if (atRoot) actions.backFromStorageFolders()
+                        else actions.enterStorageFolder(path.substringBeforeLast('/'))
+                    },
+                    enabled = held,
+                ),
+            height = KitSheetHeight.Half,
+            primary =
+                if (atRoot || state.storageLoading || state.storageFailure != null) null
+                else
+                    KitAction(
+                        stringResource(Res.string.folderBrowserOpen, name),
+                        actions::useStorageFolder,
+                        icon = KitIcons.folderOpen,
+                    ),
+        ) {
+            if (atRoot)
+                KitText(stringResource(Res.string.andrStorageRootHere), role = TypeRole.Secondary)
+            when {
+                state.storageLoading -> KitSkeletonRows(count = 4)
+                state.storageFailure != null ->
+                    KitErrorNotice(
+                        message = stringResource(Res.string.folderBrowserErrorTitle),
+                        failure = state.storageFailure,
+                        detailsLabel = stringResource(Res.string.kitDetails),
+                        copyLabel = stringResource(Res.string.kitCopyDetails),
+                        retry =
+                            KitLineAction(
+                                stringResource(Res.string.folderBrowserRetry),
+                                { actions.enterStorageFolder(path) },
+                            ),
+                    )
+                else ->
+                    KitRowGroup(leadingTiles = true) {
+                        // Issue 147: in the phone's storage the row makes an empty folder here (no Git), and says so;
+                        // the app's own projects keep "New project" (a folder in the projects, with Git).
+                        val here = if (atRoot) stringResource(Res.string.folderBrowserInternalStorage) else name
+                        val wait = stringResource(Res.string.serversWorking)
+                        KitRow(
+                            title = stringResource(Res.string.chatsNewStorageFolderNew),
+                            modifier = Modifier.testTag("new-storage-folder-row"),
+                            supporting =
+                                if (state.creatingProject) wait
+                                else stringResource(Res.string.chatsNewStorageFolderNewDetail, here),
+                            supportingMaxLines = Int.MAX_VALUE,
+                            leading = KitRowLeading.Glyph(KitIcons.folderAdd, tile = true),
+                            trailing = KitRowTrailing.Chevron,
+                            titleAccent = true,
+                            enabled = !state.creatingProject,
+                            disabledReason = wait,
+                            onClick = actions::askNewStorageFolder,
+                        )
+                        state.storageFolders.forEach { folder ->
+                            KitRow(
+                                title = folder.name,
+                                leading = KitRowLeading.Glyph(KitIcons.folderOpen),
+                                trailing = KitRowTrailing.Chevron,
+                                modifier = Modifier.testTag("storage-folder-${folder.path}"),
+                                onClick = { actions.enterStorageFolder(folder.path) },
+                            )
+                        }
+                    }
+            }
+            if (state.storageFolders.isEmpty() && !state.storageLoading && state.storageFailure == null)
+                KitText(stringResource(Res.string.andrStorageFoldersEmpty), role = TypeRole.Secondary)
+            state.projectFailure?.let { problem ->
                 KitErrorNotice(
-                    message = stringResource(Res.string.folderBrowserErrorTitle),
-                    failure = state.storageFailure,
+                    message = stringResource(Res.string.projectFolderCreateFailedTitle),
+                    failure = problem,
                     detailsLabel = stringResource(Res.string.kitDetails),
                     copyLabel = stringResource(Res.string.kitCopyDetails),
-                    retry = KitLineAction(stringResource(Res.string.folderBrowserRetry), { actions.enterStorageFolder(path) }),
                 )
-            else ->
-                KitRowGroup(leadingTiles = true) {
-                    // Issue 147: in the phone's storage the row makes an empty folder here (no Git), and says so; the
-                    // app's own projects keep "New project" (a folder in the projects, with Git).
-                    val here = if (atRoot) stringResource(Res.string.folderBrowserInternalStorage) else name
-                    val wait = stringResource(Res.string.serversWorking)
-                    KitRow(
-                        title = stringResource(Res.string.chatsNewStorageFolderNew),
-                        modifier = Modifier.testTag("new-storage-folder-row"),
-                        supporting =
-                            if (state.creatingProject) wait
-                            else stringResource(Res.string.chatsNewStorageFolderNewDetail, here),
-                        supportingMaxLines = Int.MAX_VALUE,
-                        leading = KitRowLeading.Glyph(KitIcons.folderAdd, tile = true),
-                        trailing = KitRowTrailing.Chevron,
-                        titleAccent = true,
-                        enabled = !state.creatingProject,
-                        disabledReason = wait,
-                        onClick = actions::askNewStorageFolder,
-                    )
-                    state.storageFolders.forEach { folder ->
-                        KitRow(
-                            title = folder.name,
-                            leading = KitRowLeading.Glyph(KitIcons.folderOpen),
-                            trailing = KitRowTrailing.Chevron,
-                            modifier = Modifier.testTag("storage-folder-${folder.path}"),
-                            onClick = { actions.enterStorageFolder(folder.path) },
-                        )
-                    }
-                }
-        }
-        if (state.storageFolders.isEmpty() && !state.storageLoading && state.storageFailure == null)
-            KitText(stringResource(Res.string.andrStorageFoldersEmpty), role = TypeRole.Secondary)
-        state.projectFailure?.let { problem ->
-            KitErrorNotice(
-                message = stringResource(Res.string.projectFolderCreateFailedTitle),
-                failure = problem,
-                detailsLabel = stringResource(Res.string.kitDetails),
-                copyLabel = stringResource(Res.string.kitCopyDetails),
-            )
+            }
         }
     }
 }
