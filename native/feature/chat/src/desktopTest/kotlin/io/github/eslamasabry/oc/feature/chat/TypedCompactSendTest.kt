@@ -111,7 +111,8 @@ class TypedCompactSendTest {
             ),
         )
 
-    private class HarnessWorld(compactSupported: Boolean = true) : FakeChatWorld() {
+    /** SHORTEN-04: shared with [ChatBusyTransitionTest] (the same world, presenter and composer). */
+    internal class HarnessWorld(compactSupported: Boolean = true) : FakeChatWorld() {
         override val readOnly = MutableStateFlow<ReadOnlyChat?>(null)
         override val models = MutableStateFlow(ComposerModels(usesDefault = true))
         override val commands =
@@ -151,7 +152,7 @@ class TypedCompactSendTest {
         }
     }
 
-    private class Harness(compactSupported: Boolean = true) {
+    internal class Harness(compactSupported: Boolean = true) {
         val world = HarnessWorld(compactSupported)
         val presenter = ChatPresenter(world, RecordingNavigator(), Immediate)
         private val worlds =
