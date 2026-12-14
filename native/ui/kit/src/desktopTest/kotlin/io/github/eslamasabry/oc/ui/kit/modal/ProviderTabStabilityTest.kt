@@ -69,7 +69,7 @@ class ProviderTabStabilityTest {
                 }
             }
         val options = listOf(option(ALPHA_ID, ALPHA), option(OPENAI_ID, OPENAI))
-        val late = watch(PHONE, "02-late", options, loader) { gate.complete(Unit) }
+        val late = watchThen(PHONE, "02-late", options, loader) { gate.complete(Unit) }
         val atOnce = watch(PHONE, "02-at-once", options, null)
         val problems =
             listOf(late, atOnce).flatMap { run -> steady(run) + markless(run, ALPHA) + marked(run, OPENAI) }
@@ -168,9 +168,10 @@ class ProviderTabStabilityTest {
         options: List<KitModelOption>,
         loader: KitLogoLoader?,
         late: LateMarks? = null,
-    ): Run = watch(room, scene, options, loader, late?.let { l -> { l.answer() } })
+    ): Run = watchThen(room, scene, options, loader, late?.let { l -> { l.answer() } })
 
-    private fun watch(
+    /** The first frames, then [answer] (the loader's late answers, if any) and the frames after it, then settled. */
+    private fun watchThen(
         room: Room,
         scene: String,
         options: List<KitModelOption>,
