@@ -410,12 +410,11 @@ class TypedCompactSendTest {
         }
 
     @Test
-    fun `B-CHAT-179 repeat send, busy chat, offline chat and attachments guard typed compact`() =
-        kitUiTest(WIDTH, HEIGHT, allow = slashStripJump + attachmentRowJump) {
+    fun `B-CHAT-179 repeat send while confirmation is open keeps one confirmation`() =
+        kitUiTest(WIDTH, HEIGHT, allow = slashStripJump) {
             val h = Harness(compactSupported = true)
             mount(h)
 
-            // Repeat send while confirmation is open keeps a single confirmation and sends nothing.
             typeInField("/compact")
             tapSend()
             assertConfirmVisible()
@@ -423,36 +422,55 @@ class TypedCompactSendTest {
             assertFalse(h.vm.send("/compact"))
             h.presenter.compactRequested()
             settleStep()
+
             assertConfirmVisible()
+            assertEquals(ChatConfirm.Compact, h.presenter.current().confirm)
             assertTrue(h.world.sent.isEmpty())
             assertEquals(0, h.world.compacts)
-            tapConfirmButton(CANCEL_ACTION)
-            assertConfirmHidden()
+        }
 
-            // Busy chat refuses typed /compact without confirm or generic dispatch.
+    @Test
+    fun `B-CHAT-179 busy chat refuses typed compact without confirm or generic dispatch`() =
+        kitUiTest(WIDTH, HEIGHT) {
+            val h = Harness(compactSupported = true)
             h.world.transcript.value =
                 stateOf(*turn(1, ask = ASK, answer = ANSWER).toTypedArray(), run = RunFacts(busy = true))
-            settleStep()
+            mount(h)
+
+            typeInField("/compact")
             tapSend()
+
             assertConfirmHidden()
             assertTrue(h.world.sent.isEmpty())
             assertEquals(0, h.world.compacts)
+        }
 
-            // Offline chat refuses typed /compact without confirm or generic dispatch.
-            h.world.transcript.value = stateOf(*turn(1, ask = ASK, answer = ANSWER).toTypedArray())
+    @Test
+    fun `B-CHAT-179 offline chat refuses typed compact without confirm or generic dispatch`() =
+        kitUiTest(WIDTH, HEIGHT, allow = slashStripJump) {
+            val h = Harness(compactSupported = true)
             h.world.link.value = ChatLink.Offline
-            settleStep()
+            mount(h)
+
+            typeInField("/compact")
             tapSend()
+
             assertConfirmHidden()
             assertTrue(h.world.sent.isEmpty())
             assertEquals(0, h.world.compacts)
+        }
 
-            // With an attached file, Send keeps the file and sends as a prompt (never dropping files).
-            h.world.link.value = ChatLink.Live
+    @Test
+    fun `B-CHAT-179 attached file sends typed compact as prompt without losing files`() =
+        kitUiTest(WIDTH, HEIGHT, allow = slashStripJump + attachmentRowJump) {
+            val h = Harness(compactSupported = true)
             val attached = PromptAttachment("text/plain", "spec.md", "data:text/plain;base64,eA==")
             h.world.draft.update { it.copy(attachments = listOf(attached)) }
-            settleStep()
+            mount(h)
+
+            typeInField("/compact")
             tapSend()
+
             assertConfirmHidden()
             assertEquals(listOf("/compact" to listOf(attached)), h.world.promptDispatches)
             assertTrue(h.world.slashDispatches.isEmpty())
