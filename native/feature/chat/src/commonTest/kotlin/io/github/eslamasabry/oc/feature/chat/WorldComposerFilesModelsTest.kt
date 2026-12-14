@@ -57,7 +57,15 @@ import io.github.eslamasabry.oc.engine.transcript.TranscriptAccessors
 import io.github.eslamasabry.oc.engine.transcript.TranscriptEngine
 import io.github.eslamasabry.oc.engine.transcript.state.PromptRow
 import io.github.eslamasabry.oc.feature.chat.world.ChatGraphAccessors
+import io.github.eslamasabry.oc.engine.integrations.catalog.OpenRouterRoute
+import io.github.eslamasabry.oc.feature.chat.composer.ComposerTarget
+import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerActions
+import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerViewModel
 import io.github.eslamasabry.oc.feature.chat.world.ChatWorld
+import io.github.eslamasabry.oc.feature.chat.world.ChatWorlds
+import io.github.eslamasabry.oc.feature.chat.world.PhoneRouteConsent
+import io.github.eslamasabry.oc.feature.chat.world.PhoneRouteProblem
+import io.github.eslamasabry.oc.feature.chat.world.PhoneRouteStatus
 import io.github.eslamasabry.oc.feature.chat.world.ComposerModel
 import io.github.eslamasabry.oc.feature.chat.world.DraftFacts
 import io.github.eslamasabry.oc.feature.chat.world.GraphChatWorlds
@@ -78,6 +86,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.async
@@ -87,7 +97,9 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 
 /**
  * The world slice of the native composer contract (2026-11-02): model choices live in the server
@@ -1763,6 +1775,62 @@ class WorldComposerFilesModelsTest {
         runCurrent()
         assertEquals("m2", f.world.models.value.selected?.modelId)
         assertEquals("plan", f.world.models.value.agent)
+    }
+
+    @Test
+    fun `B-ROUTE-07-10 the composer holds Send and a second route action while a route registers`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        try {
+            val answer = CompletableDeferred<PhoneRouteStatus>()
+            val world =
+                object : FakeChatWorld() {
+                    val consents = mutableListOf<PhoneRouteConsent>()
+
+                    override suspend fun registerOpenRouterRoute(consent: PhoneRouteConsent): PhoneRouteStatus {
+                        consents += consent
+                        return answer.await()
+                    }
+                }
+            val worlds =
+                object : ChatWorlds {
+                    override fun open(ref: ConversationRef): ChatWorld = world
+
+                    override fun release(world: ChatWorld) = Unit
+                }
+            val vm = BasicComposerViewModel(ComposerTarget(world.ref.profileId.raw, world.ref.sessionId.raw), worlds)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+            val consent =
+                PhoneRouteConsent(world.ref, "a/b", "a/b", OpenRouterRoute.Floor, "high", 3, confirmed = true)
+            assertTrue(vm.state.value.available)
+
+            val run = async { vm.registerOpenRouterRoute(consent) }
+            runCurrent()
+            assertFalse(vm.state.value.available, "Send waits while the route registers")
+            assertFalse(vm.send("hello"))
+            assertEquals(PhoneRouteStatus.Failed(PhoneRouteProblem.Busy), vm.registerOpenRouterRoute(consent))
+            assertEquals(listOf(consent), world.consents, "one action for two taps, passed on as given")
+            assertTrue(world.calls.none { it.startsWith("send") }, "nothing was sent")
+
+            answer.complete(PhoneRouteStatus.Selected("a/b:floor", "high"))
+            assertEquals(PhoneRouteStatus.Selected("a/b:floor", "high"), run.await())
+            runCurrent()
+            assertTrue(vm.state.value.available, "Send is back once it ended")
+
+            // Without a phone route binding the default world and composer offer nothing.
+            assertEquals(
+                PhoneRouteStatus.Failed(PhoneRouteProblem.Unavailable),
+                FakeChatWorld().registerOpenRouterRoute(consent),
+            )
+            val bare =
+                object : BasicComposerActions {
+                    override fun draftChanged(text: String) = Unit
+
+                    override suspend fun send(text: String): Boolean = false
+                }
+            assertEquals(PhoneRouteStatus.Failed(PhoneRouteProblem.Unavailable), bare.registerOpenRouterRoute(consent))
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test
