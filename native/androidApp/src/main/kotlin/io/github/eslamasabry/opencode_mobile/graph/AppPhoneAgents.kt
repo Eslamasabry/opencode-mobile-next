@@ -117,6 +117,8 @@ class AppPhoneAgents(
     private val registry: ConnectionRegistry,
     private val redactor: Redactor,
     private val payloads: PhonePayloadGuard,
+    // One per app from the graph, shared with AppPhoneOwnProviders; a test that builds this class alone gets its own.
+    private val providerAuth: ProviderAuthRefresh = ProviderAuthRefresh(),
 ) : PhoneAgents, ProfileCloser {
     override val owner: String = ":engine:agents:auth"
     private val admission = Any()
@@ -983,12 +985,20 @@ class AppPhoneAgents(
                 !AgentAuthScripts.checksSignIn(agent.id)
         )
             return AgentSignInPhase.Failed
+        val key = owner to agent.id
         return synchronized(admission) {
             if (owner in denied) return AgentSignInPhase.Failed
-            accounts[owner to agent.id]
+            liveAnswer(key)
         }
-            ?.let(::phaseOf) ?: PhoneAgentFacts.signIn(kept)?.let(::phaseOf)
+            ?.let(::phaseOf) ?: PhoneAgentFacts.signIn(kept)?.takeIf { providerAuth.current(key) }?.let(::phaseOf)
     }
+
+    /**
+     * [key]'s kept sign-in answer, unless its own provider's settings changed after it was asked
+     * ([ProviderAuthRefresh.current]): then nothing is known until the agent answers again. Under [admission].
+     */
+    private fun liveAnswer(key: Pair<ProfileId, AgentId>): AuthProjection? =
+        accounts[key]?.takeIf { providerAuth.current(key) }
 
     /**
      * When (wall clock) the newest sign-in check of [agent] that answered was asked: this run's own answer, else the
@@ -1338,7 +1348,8 @@ class AppPhoneAgents(
             val key = owner to agent
             val now = SystemClock.elapsedRealtime()
             // The page's answer carries no account name: a "signed in" already known keeps its own.
-            if (accounts[key]?.state != AuthState.SignedIn) accounts[key] = AuthProjection(AuthState.SignedIn)
+            if (liveAnswer(key)?.state != AuthState.SignedIn) accounts[key] = AuthProjection(AuthState.SignedIn)
+            providerAuth.stored(key, providerAuth.ask(key))
             answeredAt[key] = now
             askedAt[key] = now
             lastNoAnswer.remove(key)
@@ -1762,15 +1773,17 @@ class AppPhoneAgents(
         // A probe starts a process, and Android stops an app's child processes past a limit: none while an install
         // runs. The last answer stands in, or none (the row says it is checking).
         if (!PhoneAgentRules.mayProbeSignIn(installing))
-            return synchronized(admission) { accounts[key] }?.let(::phaseOf)
+            return synchronized(admission) { liveAnswer(key) }?.let(::phaseOf)
         if (stop != null) {
             val now = android.os.SystemClock.elapsedRealtime()
             synchronized(admission) {
                 val last = accounts[key]
-                if (last != null && PhoneAgentRules.reuseSignIn(last, answeredAt[key]?.let { now - it }))
+                if (last != null && providerAuth.mayReuse(key, last, answeredAt[key]?.let { now - it }))
                     return phaseOf(last)
             }
         }
+        // AUTH-01: the own provider's settings this check reads; a change before it answers makes the answer old news.
+        val settings = providerAuth.ask(key)
         val asked = android.os.SystemClock.elapsedRealtime()
         val response =
             linux.agentAuthProbe(
@@ -1784,7 +1797,7 @@ class AppPhoneAgents(
                 stop,
             )
         // Ended by a person's step: not news about the account.
-        if (stop?.isStopped == true) return synchronized(admission) { accounts[key] }?.let(::phaseOf)
+        if (stop?.isStopped == true) return synchronized(admission) { liveAnswer(key) }?.let(::phaseOf)
         val probed =
             AuthProjectionJson.decode(
                 JsonObject(
@@ -1822,13 +1835,18 @@ class AppPhoneAgents(
                 // Deletion can revoke while the native reader drains. A late read never repopulates
                 // it.
                 if (owner in denied) return AgentSignInPhase.Failed
-                val previous = accounts[key]
+                // Asked before the own provider changed: it never overwrites what a check asked after says.
+                if (!providerAuth.holds(key, settings)) return liveAnswer(key)?.let(::phaseOf)
+                // An answer from before such a change stands in for nothing, nor does the registry's.
+                val previous = liveAnswer(key)
                 lastNoAnswer[key] = fresh.error?.takeIf { it in PhoneAgentRules.NO_ANSWER }
-                val standIn = PhoneAgentRules.standIn(fresh, previous, kept)
+                val standIn =
+                    PhoneAgentRules.standIn(fresh, previous, kept?.takeIf { providerAuth.current(key) })
                 when {
                     standIn == null ->
                         fresh.also {
                             accounts[key] = it
+                            providerAuth.stored(key, settings)
                             answeredAt[key] = android.os.SystemClock.elapsedRealtime()
                             askedAt[key] = asked
                         }
@@ -1837,6 +1855,7 @@ class AppPhoneAgents(
                     else ->
                         standIn.also {
                             accounts[key] = it
+                            providerAuth.stored(key, settings)
                             answeredAt.remove(key)
                             askedAt.remove(key)
                         }

@@ -63,6 +63,7 @@ class AppPhoneOwnProviders(
     private val stores: PreviewStores,
     private val phone: PhoneAgents,
     private val redactor: Redactor,
+    private val providerAuth: ProviderAuthRefresh,
     appScope: AppCoroutineScope,
 ) : PhoneOwnProviders {
     private val lane = Mutex()
@@ -116,7 +117,7 @@ class AppPhoneOwnProviders(
                 is Outcome.Ok -> Unit
             }
             val provider = store.read(owner)[id] ?: return@withLock Outcome.Failed(Failure.Unexpected())
-            when (val written = writeSettings(owner, OwnProviderScript.apply(provider, typed))) {
+            when (val written = writeSettings(owner, id, OwnProviderScript.apply(provider, typed))) {
                 is Outcome.Failed -> written
                 is Outcome.Ok -> Outcome.Ok(OwnProviderSave.Saved)
             }
@@ -125,17 +126,22 @@ class AppPhoneOwnProviders(
     override suspend fun remove(agent: String): Outcome<Unit> =
         lane.withLock {
             val owner = phone.state.value.owner ?: return@withLock Outcome.Failed(Failure.Unexpected())
+            val id = AgentId(agent)
             // The agent's settings first: a key left there while the app forgot it could never be removed from here.
-            when (val cleared = writeSettings(owner, OwnProviderScript.clear())) {
+            when (val cleared = writeSettings(owner, id, OwnProviderScript.clear())) {
                 is Outcome.Failed -> return@withLock cleared
                 is Outcome.Ok -> Unit
             }
-            store(owner).remove(owner, AgentId(agent))
+            store(owner).remove(owner, id)
         }
 
-    /** Runs the settings script as the agent user; its output is never logged, the values ride on stdin only. */
-    private suspend fun writeSettings(owner: ProfileId, stdin: String): Outcome<Unit> =
+    /**
+     * Runs the settings script as the agent user; its output is never logged, the values ride on stdin only. However it
+     * ends (also cut short), [providerAuth] hears of it: [agent]'s sign-in answers may no longer speak for them.
+     */
+    private suspend fun writeSettings(owner: ProfileId, agent: AgentId, stdin: String): Outcome<Unit> =
         withContext(dispatchers.io) {
+            var exit: Int? = null
             try {
                 val run =
                     linux.run(
@@ -145,12 +151,15 @@ class AppPhoneOwnProviders(
                         logOutput = false,
                         stdin = stdin,
                     )
+                exit = run.exitCode
                 if (run.exitCode == OwnProviderScript.OK) Outcome.Ok(Unit)
                 else Outcome.Failed(Failure.Unexpected(redactor.details("own provider settings: exit ${run.exitCode}")))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Outcome.Failed(Failure.Unexpected(Redacted.shape(e)))
+            } finally {
+                providerAuth.written(owner, agent, exit)
             }
         }
 }
