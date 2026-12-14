@@ -8,6 +8,7 @@ import io.github.eslamasabry.oc.core.common.FeatureId
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
+import io.github.eslamasabry.oc.engine.integrations.catalog.OpenRouterRouteHost
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -69,6 +70,20 @@ public interface ChatPhoneServer : ChatPhoneStart {
     /** The way forward for [reach]: Android's All files access page, or a new start of the side that can't see it. */
     public suspend fun fixPhoneFolder(ref: ConversationRef, reach: ChatPhoneFolder): Outcome<Unit> =
         Outcome.Failed(Failure.Unavailable(FeatureId("phoneFolder")))
+
+    /**
+     * ROUTE-06: the OpenRouter route writer (`registerOpenRouterRoute`'s host) for [profile], present only while it is
+     * this phone's own app-managed OpenCode 2; null for every other server and without the Android binding. Handing
+     * it out runs nothing: the caller asks the person first. Each write checks the owner again.
+     */
+    public fun openRouterRouteHost(profile: ProfileId): OpenRouterRouteHost? = null
+
+    /**
+     * ROUTE-06: restarts [profile]'s server so it loads a written route, only while [profile] still owns this phone's
+     * server (never another one, never the ordinary [restart] as a fallback). Unavailable without the Android binding.
+     */
+    public suspend fun restartForRoute(profile: ProfileId): Outcome<Unit> =
+        Outcome.Failed(Failure.Unavailable(FeatureId("restartForRoute")))
 }
 
 /** Starting this phone's OpenCode or restarting its agents' helper: no question first. */
