@@ -175,10 +175,7 @@ internal class TranscriptModel(
                 if (run.connects > 1) refreshRequests++ // reconcile by refetch, never replay (R20)
                 false
             }
-            is GatewayEvent.RunStarted -> {
-                if (!run.busy) heldAnswer = newestMessage()?.takeIf(::endsItsTurn)
-                setRun(run.copy(busy = true))
-            }
+            is GatewayEvent.RunStarted -> runStarted()
             is GatewayEvent.RunEnded -> {
                 if (crossedDrop) refreshRequests++
                 crossedDrop = false
@@ -312,10 +309,14 @@ internal class TranscriptModel(
 
     /** The newest turn is still the held answer's: it stays finished while the run waits for a different turn. */
     private fun holdsFinished(members: List<MsgEntry>): Boolean {
-        val held = heldAnswer ?: return false
-        if (members.lastOrNull() === held) return true
-        heldAnswer = null
-        return false
+        val held = heldAnswer != null && members.lastOrNull() === heldAnswer
+        if (!held) heldAnswer = null
+        return held
+    }
+
+    private fun runStarted(): Boolean {
+        if (!run.busy) heldAnswer = newestMessage()?.takeIf(::endsItsTurn)
+        return setRun(run.copy(busy = true))
     }
 
     private fun setRun(next: RunFacts): Boolean {

@@ -44,26 +44,34 @@ class CompletedTurnRunStartTest {
             listOf(Part("$id-t", id, S, PartType.Text, text = words, ended = true)),
         )
 
-    /** A final answer as history gives it: completed, finish "stop", its text a plain draft (no end mark). */
-    private fun answer(
-        id: String,
-        words: String,
-        at: Long,
-        finish: String? = "stop",
-        completed: Long? = at + 5,
-        error: String? = null,
-        tool: Boolean = false,
-        ended: Boolean = false,
-    ) = MessageWithParts(
-        MessageInfo(id, S, Role.Assistant, createdMs = at, completedMs = completed, finish = finish, errorText = error),
-        buildList {
-            if (tool) {
-                val done = ToolStatus.Completed
-                add(Part("$id-c", id, S, PartType.Tool, toolName = "bash", toolStatus = done, ended = true))
-            }
-            add(Part("$id-t", id, S, PartType.Text, text = words, ended = ended))
-        },
+    /** How an answer ended: finish reason, completed or not, error, and whether its parts carry the end mark. */
+    private data class Ending(
+        val finish: String? = "stop",
+        val completed: Boolean = true,
+        val error: String? = null,
+        val partsEnded: Boolean = false,
     )
+
+    /** A final answer as history gives it: completed, finish "stop", its text a plain draft (no end mark). */
+    private fun answer(id: String, words: String, at: Long, ending: Ending = Ending(), tool: Boolean = false) =
+        MessageWithParts(
+            MessageInfo(
+                id,
+                S,
+                Role.Assistant,
+                createdMs = at,
+                completedMs = if (ending.completed) at + 5 else null,
+                finish = ending.finish,
+                errorText = ending.error,
+            ),
+            buildList {
+                if (tool) {
+                    val done = ToolStatus.Completed
+                    add(Part("$id-c", id, S, PartType.Tool, toolName = "bash", toolStatus = done, ended = true))
+                }
+                add(Part("$id-t", id, S, PartType.Text, text = words, ended = ending.partsEnded))
+            },
+        )
 
     private fun hydrate(vararg page: MessageWithParts): TranscriptState {
         model.loadHistory(page.toList())
@@ -185,7 +193,7 @@ class CompletedTurnRunStartTest {
     fun `B-SHORTEN-05-02 a step that ended in tool calls or has not completed is still waiting`() {
         hydrate(
             userTurn("u1", "Fix the build", 1),
-            answer("a1", "Let me look.", 2, finish = "tool-calls", tool = true),
+            answer("a1", "Let me look.", 2, Ending(finish = "tool-calls"), tool = true),
         )
         apply(GatewayEvent.RunStarted(S))
         val tools = derive()
@@ -194,7 +202,7 @@ class CompletedTurnRunStartTest {
 
         val pending = TranscriptModel(S, TranscriptCounters())
         pending.loadHistory(
-            listOf(userTurn("u1", "Fix it", 1), answer("a1", "Work", 2, finish = null, completed = null)),
+            listOf(userTurn("u1", "Fix it", 1), answer("a1", "Work", 2, Ending(finish = null, completed = false))),
         )
         pending.apply(GatewayEvent.RunStarted(S))
         assertNull(footer(pending.derive(1), "u1"), "a pending answer is not finished")
@@ -204,7 +212,7 @@ class CompletedTurnRunStartTest {
     fun `B-SHORTEN-05-02 a failed answer being retried is not held finished and the retry finishes it`() {
         hydrate(
             userTurn("u1", "Fix the build", 1),
-            answer("a1", "", 2, finish = "error", error = "Rate limited"),
+            answer("a1", "", 2, Ending(finish = "error", error = "Rate limited")),
         )
         apply(GatewayEvent.RunStarted(S))
         assertNull(footer(derive(), "u1"), "the retry is running: the failed footer is not shown")
@@ -239,7 +247,7 @@ class CompletedTurnRunStartTest {
         // Older answers come ended, as a history read gives them; the newest one is the plain draft of the bug.
         for (i in 0 until 40) {
             page += userTurn("u$i", "Ask $i", i * 10L + 1)
-            page += answer("a$i", "Answer $i.", i * 10L + 2, ended = i < 39)
+            page += answer("a$i", "Answer $i.", i * 10L + 2, Ending(partsEnded = i < 39))
         }
         val idle = hydrate(*page.toTypedArray())
         val writes = counters.rowWrites
