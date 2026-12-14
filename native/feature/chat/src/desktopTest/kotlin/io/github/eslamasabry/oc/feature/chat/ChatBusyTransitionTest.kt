@@ -164,7 +164,7 @@ class ChatBusyTransitionTest {
     /** What a frame shows of the chat: each probe's top and bottom (dp), absent when not drawn. */
     private class Probe(val name: String, val matcher: SemanticsMatcher)
 
-    private class Trace(val what: String) {
+    private class Trace(val what: String, val probes: List<Probe>) {
         val frames = mutableListOf<Map<String, Pair<Float, Float>>>()
 
         fun text(): String =
@@ -194,16 +194,15 @@ class ChatBusyTransitionTest {
         rows: List<TranscriptRow>,
         busy: Boolean,
         trace: Trace,
-        probes: List<Probe> = chatProbes,
         shots: String? = null,
     ) {
         mainClock.autoAdvance = false
-        trace.frames += read(probes)
+        trace.frames += read(trace.probes)
         val revision = h.world.transcript.value.revision + 1
         h.world.transcript.value = stateOf(*rows.toTypedArray(), run = RunFacts(busy = busy), revision = revision)
         repeat(FRAMES) { i ->
             mainClock.advanceTimeByFrame()
-            trace.frames += read(probes)
+            trace.frames += read(trace.probes)
             if (shots != null && i < SHOT_FRAMES) shoot("$shots-f$i")
         }
         mainClock.autoAdvance = true
@@ -219,6 +218,8 @@ class ChatBusyTransitionTest {
             if (n > 1) fail("$what: the previous turn's $row stepped on $n frames (one step at most): ${text()}")
         }
     }
+
+    private fun trace(what: String) = Trace(what, chatProbes)
 
     private val chatProbes =
         listOf(
@@ -238,12 +239,12 @@ class ChatBusyTransitionTest {
         mount(h)
         if (confirm) askShorten()
         shoot("$name-${width}dp-idle")
-        val start = Trace("$name ${width}dp, the reply starts")
+        val start = trace("$name ${width}dp, the reply starts")
         frames(h, oneTurn, busy = true, trace = start, shots = "$name-${width}dp-start")
         shoot("$name-${width}dp-running")
         // A reply runs longer than the recorder's return window: the box's running words are no flash.
         if (confirm) tapConfirmButton(CONFIRM_ACTION) else settleStep()
-        val end = Trace("$name ${width}dp, the reply ends")
+        val end = trace("$name ${width}dp, the reply ends")
         frames(h, oneTurn, busy = false, trace = end, shots = "$name-${width}dp-end")
         shoot("$name-${width}dp-ended")
         return listOf(start, end)
@@ -276,7 +277,7 @@ class ChatBusyTransitionTest {
             val h = TypedCompactSendTest.Harness(compactSupported = true)
             mount(h)
             askShorten()
-            frames(h, oneTurn, busy = true, trace = Trace("busy"))
+            frames(h, oneTurn, busy = true, trace = trace("busy"))
             tapConfirmButton(CONFIRM_ACTION)
             assertEquals(0, h.world.compacts, "a reply runs: Confirm must not shorten")
             assertTrue(h.world.sent.isEmpty(), "a reply runs: nothing may be sent: ${h.world.sent}")
@@ -285,7 +286,7 @@ class ChatBusyTransitionTest {
             assertEquals(TYPED, h.world.draft.value.text, "the stored draft keeps $TYPED")
 
             // RunEnded (success): the question works as before, Cancel first, then Confirm.
-            frames(h, oneTurn, busy = false, trace = Trace("ended"))
+            frames(h, oneTurn, busy = false, trace = trace("ended"))
             tapSend()
             onNodeWithText(CONFIRM_TITLE, useUnmergedTree = true).assertIsDisplayed()
             tapConfirmButton(CANCEL_ACTION)
@@ -306,12 +307,12 @@ class ChatBusyTransitionTest {
             val h = TypedCompactSendTest.Harness(compactSupported = true)
             mount(h, MotionLevel.Full)
             askShorten()
-            val start = Trace("full, the reply starts")
+            val start = trace("full, the reply starts")
             frames(h, oneTurn, busy = true, trace = start, shots = "shorten-04-full-${WIDTH}dp-start")
             assertNewestOnBox("running, the live line", LIVE, start)
             tapConfirmButton(CONFIRM_ACTION)
             assertEquals(0, h.world.compacts)
-            val end = Trace("full, the reply ends")
+            val end = trace("full, the reply ends")
             frames(h, oneTurn, busy = false, trace = end)
             assertNewestOnBox("ended, the footer", "footer", end)
         }
@@ -335,10 +336,10 @@ class ChatBusyTransitionTest {
         mount(h, motion)
         onNodeWithTag("transcript-list").performTouchInput { swipeDown() }
         settleStep()
-        val read = Trace("scrolled up ($motion)")
-        frames(h, longChat, busy = true, trace = read, probes = longProbes)
+        val read = Trace("scrolled up ($motion)", longProbes)
+        frames(h, longChat, busy = true, trace = read)
         settleStep()
-        frames(h, longChat, busy = false, trace = read, probes = longProbes)
+        frames(h, longChat, busy = false, trace = read)
         val shown = read.frames.first().keys
         assertTrue(shown.isNotEmpty() && "answer$LONG_TURNS" !in shown, "the reader is scrolled up: ${read.text()}")
         for (row in shown) {
