@@ -812,14 +812,21 @@ public class BasicComposerViewModel(
     }
 
     override suspend fun registerOpenRouterRoute(consent: PhoneRouteConsent): PhoneRouteStatus {
-        val w = world ?: return PhoneRouteStatus.Failed(PhoneRouteProblem.Unavailable)
-        if (busy()) return PhoneRouteStatus.Failed(PhoneRouteProblem.Busy)
-        registeringRoute.value = true
-        return try {
-            w.registerOpenRouterRoute(consent)
-        } finally {
-            registeringRoute.value = false
-        }
+        val w = world
+        val refusal =
+            when {
+                w == null -> PhoneRouteProblem.Unavailable
+                busy() -> PhoneRouteProblem.Busy
+                else -> null
+            }
+        return if (refusal != null || w == null) PhoneRouteStatus.Failed(refusal ?: PhoneRouteProblem.Unavailable)
+        else
+            try {
+                registeringRoute.value = true
+                w.registerOpenRouterRoute(consent)
+            } finally {
+                registeringRoute.value = false
+            }
     }
 
     override suspend fun cycleModel(reverse: Boolean): Boolean {

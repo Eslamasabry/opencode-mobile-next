@@ -176,14 +176,13 @@ class PhoneRouteRegistrationTest {
         }
     }
 
+    /** The person's yes to the `:floor` route at the high level, as the picker would build it. */
     private fun FakePort.consent(
-        route: OpenRouterRoute = OpenRouterRoute.Floor,
-        variant: String = "high",
         confirmed: Boolean = true,
         revision: Long = this.revision,
         upstream: String = base,
         on: ConversationRef = ref,
-    ): PhoneRouteConsent = PhoneRouteConsent(on, base, upstream, route, variant, revision, confirmed)
+    ): PhoneRouteConsent = PhoneRouteConsent(on, base, upstream, OpenRouterRoute.Floor, "high", revision, confirmed)
 
     private fun FakePort.nothingChanged(why: String) {
         assertEquals(emptyList(), writer.inputs, "$why: nothing written")
