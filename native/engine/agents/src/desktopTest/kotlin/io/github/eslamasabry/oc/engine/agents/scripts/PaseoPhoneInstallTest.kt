@@ -11,6 +11,7 @@ import java.nio.file.Files
 import java.nio.file.Paths
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -76,14 +77,34 @@ class PaseoPhoneInstallTest {
      * A later app's recipe, built only here: a pin bump moves every place the script names the CURRENT pin (its
      * folder, that folder's quoted name in the prune lists, the version it expects). Nothing else in it changes.
      */
-    private fun newerRecipe(script: String) = script
-        .replace(PaseoPhoneScripts.INSTALL_DIRECTORY, "$paseoRoot/$newerName")
-        .replace("'$shippedName'", "'$newerName'")
-        .replace("'${PaseoPhoneScripts.VERSION}'", "'$newerVersion'")
+    private fun newerRecipe(script: String) = recipeOf(script, newerName, newerVersion)
 
-    /** One synthetic helper for both pins: it answers the version of the folder it was started from. */
+    private fun recipeOf(script: String, name: String, version: String) = script
+        .replace(PaseoPhoneScripts.INSTALL_DIRECTORY, "$paseoRoot/$name")
+        .replace("'$shippedName'", "'$name'")
+        .replace("'${PaseoPhoneScripts.VERSION}'", "'$version'")
+
+    // A third app's pin, after the newer one: shipped, then the newer pin (B), then this one (C).
+    private val thirdVersion = "0.20.0"
+    private val thirdName = "$thirdVersion-fedcba987654"
+    private val thirdDirectory get() = "$parent/$thirdName"
+
+    private fun pinRecipe(script: String, newer: Boolean, third: Boolean) = when {
+        third -> recipeOf(script, thirdName, thirdVersion)
+        newer -> newerRecipe(script)
+        else -> script
+    }
+
+    private fun pinDirectory(newer: Boolean, third: Boolean) = when {
+        third -> thirdDirectory
+        newer -> newerDirectory
+        else -> directory
+    }
+
+    /** One synthetic helper for every pin: it answers the version of the folder it was started from. */
     private val versionByPlace get() = "case \"\$(readlink -f \"\$0\")\" in " +
-        "*/$newerName/*|*/$newerName.new/*) echo $newerVersion ;; *) echo ${PaseoPhoneScripts.VERSION} ;; esac"
+        "*/$newerName/*|*/$newerName.new/*) echo $newerVersion ;; " +
+        "*/$thirdName/*|*/$thirdName.new/*) echo $thirdVersion ;; *) echo ${PaseoPhoneScripts.VERSION} ;; esac"
 
     // A synthetic sign-in the helper's own home holds; no script may touch it. Not a real credential.
     private val auth get() = "${temp.path}/oc/.paseo/oc-synthetic-auth"
@@ -147,6 +168,7 @@ sync() {
         val wrongVersion: Boolean = false,
         val activeFails: Boolean = false,
         val newer: Boolean = false,
+        val third: Boolean = false,
         val killAt: String? = null,
     )
 
@@ -185,7 +207,7 @@ sync() {
                 "ln -s '$link' \"\$1/node_modules/.bin/paseo\"\n",
         )
         run(listOf("chmod", "755", node.path, npm.path))
-        val recipe = PaseoPhoneScripts.install(lock, JvmPaseoLockCodec).let { if (newer) newerRecipe(it) else it }
+        val recipe = pinRecipe(PaseoPhoneScripts.install(lock, JvmPaseoLockCodec), newer, third)
         run(
             listOf(
                 "/bin/sh",
@@ -194,7 +216,7 @@ sync() {
                     "uname() { echo aarch64; }\n" +
                     "oc_stage() { printf '::oc stage %s\\n' \"\$1\"; }\n" +
                     "oc_version() { printf '%s\\n' \"\$1\"; }\n" +
-                    "${fixtureSync(if (newer) newerDirectory else directory, killAt)}\n" +
+                    "${fixtureSync(pinDirectory(newer, third), killAt)}\n" +
                     "${fixtureScript(recipe)}\n",
             ),
             environment = mapOf("HOME" to "${temp.path}/oc", "BC3_PRIVATE_TOKEN" to "private-environment-sentinel"),
@@ -202,9 +224,9 @@ sync() {
         )
     }
 
-    private fun runCheck(newer: Boolean = false): ShResult {
-        val script = if (newer) newerRecipe(PaseoPhoneScripts.check) else PaseoPhoneScripts.check
-        val sync = fixtureSync(if (newer) newerDirectory else directory)
+    private fun runCheck(newer: Boolean = false, third: Boolean = false): ShResult {
+        val script = pinRecipe(PaseoPhoneScripts.check, newer, third)
+        val sync = fixtureSync(pinDirectory(newer, third))
         return run(listOf("/bin/sh", "-c", "$sync\n${fixtureScript(script)}"))
     }
 
@@ -634,5 +656,134 @@ sync() {
             assertTrue(shippedName in script, "a newer pin's script no longer names the shipped copy")
         }
         assertTrue(ScriptPrune.LEFTOVERS in check)
+    }
+
+    private val local get() = "${temp.path}/oc/.local"
+    private val nodeHome get() = "$local/node-${PaseoPhoneScripts.NODE_VERSION}"
+    private val outside get() = "${temp.path}/outside"
+    private val newerPayload get() = "$newerDirectory/${PaseoPhoneScripts.PAYLOAD_RELATIVE_PATH}"
+    private val helperSentinel = "synthetic-helper-sentinel"
+
+    private fun assertOk(result: ShResult, step: String) = assertEquals(0, result.exitCode, "$step: ${result.stderr}")
+
+    /**
+     * A synthetic long-running helper. Its program is a copy of the system shell in [binDir] (a Node folder's `bin`,
+     * standing in for Node itself), or the system shell when [binDir] is null; it starts in [cwd] and maps nothing of
+     * any helper tree. It waits for one line on its input, then reads [late] once, as a helper loads a module on
+     * demand. Its input closes with the test and [close] kills it, so it never outlives the test.
+     */
+    private inner class Helper(binDir: String?, cwd: String, late: String) : AutoCloseable {
+        val read = File("${temp.path}/late-read-${System.nanoTime()}")
+        private val process: Process
+
+        init {
+            val shell = if (binDir == null) "/bin/sh" else "$binDir/sh"
+            if (binDir != null) {
+                mkdirs(binDir)
+                if (!exists(shell)) Files.copy(Paths.get("/bin/sh").toRealPath(), Paths.get(shell))
+                assertTrue(File(shell).setExecutable(true, true))
+            }
+            mkdirs(cwd)
+            val script = "IFS= read -r go || exit 70\ncat '$late' > '${read.path}' || exit 71\nexit 0\n"
+            val builder = ProcessBuilder(shell, "-c", script, helperSentinel).directory(File(cwd))
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+            builder.environment()["OC_HELPER_SENTINEL"] = helperSentinel
+            process = builder.start()
+        }
+
+        /** Lets the helper make its late read; its exit code, 0 when the read succeeded. */
+        fun readLate(): Int {
+            process.outputStream.use { it.write("go\n".toByteArray()) }
+            assertTrue(process.waitFor(30, TimeUnit.SECONDS), "the helper did not finish")
+            return process.exitValue()
+        }
+
+        override fun close() {
+            process.destroyForcibly()
+            process.waitFor(10, TimeUnit.SECONDS)
+        }
+    }
+
+    /** Shipped, then pin B, installed and working on a versioned current Node (`node` links `node-<version>`). */
+    private fun shippedThenNewer(): Map<String, String> {
+        mkdirs(nodeHome)
+        link("$local/node", "node-${PaseoPhoneScripts.NODE_VERSION}")
+        val shipped = installShipped()
+        assertOk(runInstall(Install(newer = true)), "the update to B")
+        assertEquals("$newerDirectory/node_modules/.bin/paseo", linkTarget(launcher))
+        return shipped
+    }
+
+    @Test
+    fun `B-AGENTS-10-01 a helper on the current Node keeps its tree through update and cleanup and reads it late`() {
+        shippedThenNewer()
+        Helper("$nodeHome/bin", outside, newerPayload).use { helper ->
+            assertOk(runInstall(Install(third = true)), "the update to C")
+            assertEquals("$thirdDirectory/node_modules/.bin/paseo", linkTarget(launcher))
+            for (round in 1..2) assertOk(runCheck(third = true), "cleanup $round")
+            assertTrue(File(newerDirectory).isDirectory, "the running helper's tree was removed")
+            assertEquals(0, helper.readLate(), "the helper's late read failed")
+            assertEquals(fixturePayload, helper.read.readText())
+        }
+    }
+
+    @Test
+    fun `B-AGENTS-10-02 once the helper exits its tree goes while older Node and live tree guards still hold`() {
+        val shipped = shippedThenNewer()
+        Helper("$nodeHome/bin", outside, newerPayload).use { helper ->
+            assertOk(runInstall(Install(third = true)), "the update to C")
+            assertOk(runCheck(third = true), "cleanup while the helper runs")
+            assertTrue(File(newerDirectory).isDirectory, "the running helper's tree was removed")
+            assertEquals(0, helper.readLate(), "the helper's late read failed")
+        }
+        // Nothing runs on any Node now: the next check reclaims B and keeps the shipped and current copies.
+        assertOk(runCheck(third = true), "the idle cleanup")
+        assertFalse(exists(newerDirectory), "the obsolete tree was kept after its helper exited")
+        assertShippedKept(shipped, "the idle cleanup")
+        assertRelaunches(thirdVersion, thirdDirectory)
+        // An older Node in use still keeps an obsolete tree; so does a program working inside the tree itself.
+        val obsolete = "$parent/0.17.0-aaaaaaaaaaaa"
+        val module = "$obsolete/node_modules/kept.js".also { write(it, "kept\n") }
+        Helper("$local/node-v22.0.0/bin", outside, module).use { older ->
+            assertOk(runCheck(third = true), "cleanup with an older Node in use")
+            assertTrue(exists(obsolete), "an older Node in use no longer keeps old trees")
+            assertEquals(0, older.readLate())
+        }
+        Helper(null, obsolete, module).use { inside ->
+            assertOk(runCheck(third = true), "cleanup with a program inside the tree")
+            assertTrue(exists(obsolete), "a program working inside a tree no longer keeps it")
+            assertEquals(0, inside.readLate())
+        }
+        assertOk(runCheck(third = true), "the last idle cleanup")
+        assertFalse(exists(obsolete), "an unused obsolete tree was kept")
+        assertShippedKept(shipped, "the last idle cleanup")
+    }
+
+    @Test
+    fun `B-AGENTS-10-03 a running helper leaves installs, sign-in, launcher and rollback intact, unread`() {
+        for (script in listOf(PaseoPhoneScripts.install(lock, JvmPaseoLockCodec), PaseoPhoneScripts.check)) {
+            for (word in listOf("/cmdline", "/environ")) assertFalse(word in script, "a script reads $word")
+        }
+        val shipped = shippedThenNewer()
+        val outputs = StringBuilder()
+        fun step(result: ShResult) = result.also { outputs.append(it.stdout).append(it.stderr) }
+        Helper("$nodeHome/bin", outside, newerPayload).use { helper ->
+            // The phone dies after C took the launcher, before the switch was committed; the next check puts B back.
+            assertEquals(137, step(runInstall(Install(third = true, killAt = thirdDirectory))).exitCode)
+            assertNotEquals(0, step(runCheck(third = true)).exitCode)
+            assertFalse(exists("$launcher.oc-pending"))
+            assertFalse(exists(thirdDirectory))
+            assertRelaunches(newerVersion, newerDirectory)
+            // The retry that completes, and the cleanups after it, keep every copy, the launcher and the sign-in.
+            assertOk(step(runInstall(Install(third = true))), "the completed retry")
+            for (round in 1..2) assertOk(step(runCheck(third = true)), "cleanup $round")
+            assertRelaunches(thirdVersion, thirdDirectory)
+            assertShippedKept(shipped, "the completed retry and its cleanups")
+            assertTrue(File(newerDirectory).isDirectory, "the running helper's tree was removed")
+            assertEquals(0, helper.readLate(), "the helper's late read failed")
+            assertEquals(fixturePayload, helper.read.readText())
+        }
+        assertFalse(helperSentinel in outputs, "a script echoed the helper's command line or environment")
     }
 }
