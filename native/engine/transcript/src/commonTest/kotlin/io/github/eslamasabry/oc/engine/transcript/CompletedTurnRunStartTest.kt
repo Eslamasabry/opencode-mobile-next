@@ -53,6 +53,7 @@ class CompletedTurnRunStartTest {
         completed: Long? = at + 5,
         error: String? = null,
         tool: Boolean = false,
+        ended: Boolean = false,
     ) = MessageWithParts(
         MessageInfo(id, S, Role.Assistant, createdMs = at, completedMs = completed, finish = finish, errorText = error),
         buildList {
@@ -60,7 +61,7 @@ class CompletedTurnRunStartTest {
                 val done = ToolStatus.Completed
                 add(Part("$id-c", id, S, PartType.Tool, toolName = "bash", toolStatus = done, ended = true))
             }
-            add(Part("$id-t", id, S, PartType.Text, text = words))
+            add(Part("$id-t", id, S, PartType.Text, text = words, ended = ended))
         },
     )
 
@@ -235,9 +236,10 @@ class CompletedTurnRunStartTest {
     @Test
     fun `B-SHORTEN-05-03 a run that brings no message rewrites no row and rebuilds no message`() {
         val page = ArrayList<MessageWithParts>()
+        // Older answers come ended, as a history read gives them; the newest one is the plain draft of the bug.
         for (i in 0 until 40) {
             page += userTurn("u$i", "Ask $i", i * 10L + 1)
-            page += answer("a$i", "Answer $i.", i * 10L + 2)
+            page += answer("a$i", "Answer $i.", i * 10L + 2, ended = i < 39)
         }
         val idle = hydrate(*page.toTypedArray())
         val writes = counters.rowWrites
