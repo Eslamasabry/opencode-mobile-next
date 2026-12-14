@@ -3641,12 +3641,10 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         val a = currentAttached() ?: return Outcome.Failed(Failure.Network(NetworkWhy.Offline))
         if (!capabilities.value.sessionCompact || mutableTranscript.value.run.busy)
             return Outcome.Failed(Failure.Busy(BusyKind.Starting))
-        val choice =
-            models.value.selected
-                ?: return Outcome.Failed(Failure.Unavailable(FeatureId("sessionCompact")))
-        return (a.graph as ChatGraphAccessors)
-            .chatOperations
-            .compactSession(sid, ModelRef(choice.providerId, choice.modelId))
+        val operations = (a.graph as ChatGraphAccessors).chatOperations
+        // No model chosen here: a server that picks its own (OpenCode 2) shortens; others answer unavailable.
+        val choice = models.value.selected ?: return operations.compactSessionWithServerModel(sid)
+        return operations.compactSession(sid, ModelRef(choice.providerId, choice.modelId))
     }
 
     override suspend fun backgroundWorkSupport(): Outcome<io.github.eslamasabry.oc.core.model.BackgroundWorkSupport> {

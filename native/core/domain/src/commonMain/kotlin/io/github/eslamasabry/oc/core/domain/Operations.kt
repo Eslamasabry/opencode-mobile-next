@@ -113,6 +113,14 @@ public interface SessionOperationsGateway {
     public suspend fun compactSession(id: SessionId, model: ModelRef): Outcome<Unit> =
         unavailable("sessionCompact")
 
+    /**
+     * Shortens [id] with a model the server picks itself, for a conversation with no model chosen on the phone. Only a
+     * backend whose compaction needs no model from the caller overrides it; one that needs [compactSession]'s model
+     * keeps this default, so nothing is sent with a made-up model.
+     */
+    public suspend fun compactSessionWithServerModel(id: SessionId): Outcome<Unit> =
+        unavailable("sessionCompact")
+
     public suspend fun addSessionLocationReminder(
         session: SessionId,
         directory: String,

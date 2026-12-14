@@ -125,6 +125,35 @@ class Oc2OperationsRowsTest {
     }
 
     @Test
+    fun `B-PROTO-179 OpenCode 2 shortens with its own model on the same wire as the model call`() = runTest {
+        val session = io.github.eslamasabry.oc.core.common.ids.SessionId("ses_a1")
+        val server = RowServer(location = demo) { json("""{"data":{"id":"inb_1","type":"compaction"}}""") }
+        assertEquals(Outcome.Ok(Unit), server.gateway.compactSessionWithServerModel(session))
+        assertEquals(
+            Outcome.Ok(Unit),
+            server.gateway.compactSession(
+                io.github.eslamasabry.oc.core.common.ids.SessionId("ses_b2"),
+                ModelRef("anthropic", "opus-4"),
+            ),
+        )
+        val (free, chosen) = server.seen.also { assertEquals(2, it.size, "one request per call") }
+        assertEquals("POST", free.method)
+        assertEquals("/api/session/ses_a1/compact", free.path, "the conversation's own id")
+        assertEquals("/root/projects/demo", free.query["location[directory]"])
+        assertEquals(obj("{}"), free.json, "no model in the body: the server picks one")
+        assertEquals("POST", chosen.method)
+        assertEquals("/api/session/ses_b2/compact", chosen.path, "the model call keeps its own id")
+        assertEquals("/root/projects/demo", chosen.query["location[directory]"])
+        assertEquals(free.json, chosen.json, "the model call keeps the same empty body")
+        server.gateway.close()
+
+        val refused = RowServer(location = demo) { json("""{"error":"busy"}""", HttpStatusCode.Conflict) }
+        assertIs<Outcome.Failed>(refused.gateway.compactSessionWithServerModel(session))
+        assertEquals(1, refused.seen.size, "a refusal is not sent again")
+        refused.gateway.close()
+    }
+
+    @Test
     fun `B-PROTO-035 git init posts vcs init for git in the active location and 409 counts as done`() = runTest {
         val ok = RowServer(location = demo) { respond("", HttpStatusCode.NoContent) }
         assertEquals(Outcome.Ok(Unit), ok.gateway.initializeGitRepository())
