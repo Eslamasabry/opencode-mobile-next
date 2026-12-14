@@ -385,4 +385,14 @@
     <string name="modelPickerModeAutoName">Otomatis</string>
     <string name="modelEffortUltra">Ultra tinggi</string>
     <string name="modelEffortPersistent">Persisten</string>
+    <string name="modelPickerRouting">Perutean</string>
+    <string name="modelPickerRouteDefault">Bawaan</string>
+    <string name="modelPickerRouteLowestPrice">Harga terendah</string>
+    <string name="modelPickerRouteFastest">Tercepat</string>
+    <string name="modelPickerRouteSpoken">Perutean: %1$s</string>
+    <string name="modelPickerRouteNotListed">Server ini tidak menyediakan %1$s untuk model ini. Model Anda tetap sama.</string>
+    <string name="modelPickerRouteTurnedOff">%1$s dinonaktifkan untuk model ini di server ini. Model Anda tetap sama.</string>
+    <string name="modelPickerRouteListedTwice">Server ini mencantumkan %1$s untuk model ini lebih dari sekali. Model Anda tetap sama.</string>
+    <string name="modelPickerRouteThinking">%1$s tidak menyediakan tingkat berpikir yang Anda pilih. Atur Berpikir ke Bawaan dulu; model Anda tetap sama.</string>
+    <string name="modelPickerRouteUnavailable">Perutean tidak tersedia untuk model ini saat ini. Model Anda tetap sama.</string>
 </resources>

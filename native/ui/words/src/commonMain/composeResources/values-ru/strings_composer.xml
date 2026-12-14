@@ -419,4 +419,14 @@
     <string name="modelPickerModeAutoName">Авто</string>
     <string name="modelEffortUltra">Ультра</string>
     <string name="modelEffortPersistent">Упорный</string>
+    <string name="modelPickerRouting">Маршрутизация</string>
+    <string name="modelPickerRouteDefault">По умолчанию</string>
+    <string name="modelPickerRouteLowestPrice">Самая низкая цена</string>
+    <string name="modelPickerRouteFastest">Самый быстрый</string>
+    <string name="modelPickerRouteSpoken">Маршрутизация: %1$s</string>
+    <string name="modelPickerRouteNotListed">Этот сервер не предлагает «%1$s» для этой модели. Модель останется прежней.</string>
+    <string name="modelPickerRouteTurnedOff">«%1$s» отключено для этой модели на этом сервере. Модель останется прежней.</string>
+    <string name="modelPickerRouteListedTwice">Этот сервер показывает «%1$s» для этой модели несколько раз. Модель останется прежней.</string>
+    <string name="modelPickerRouteThinking">«%1$s» не поддерживает выбранный уровень размышления. Сначала выберите для размышления «По умолчанию»; модель останется прежней.</string>
+    <string name="modelPickerRouteUnavailable">Маршрутизация сейчас недоступна для этой модели. Модель останется прежней.</string>
 </resources>

@@ -407,4 +407,14 @@
     <string name="modelPickerModeAutoName">Automatique</string>
     <string name="modelEffortUltra">Ultra-élevé</string>
     <string name="modelEffortPersistent">Persistant</string>
+    <string name="modelPickerRouting">Routage</string>
+    <string name="modelPickerRouteDefault">Par défaut</string>
+    <string name="modelPickerRouteLowestPrice">Prix le plus bas</string>
+    <string name="modelPickerRouteFastest">Le plus rapide</string>
+    <string name="modelPickerRouteSpoken">Routage : %1$s</string>
+    <string name="modelPickerRouteNotListed">Ce serveur ne propose pas %1$s pour ce modèle. Votre modèle reste le même.</string>
+    <string name="modelPickerRouteTurnedOff">%1$s est désactivé pour ce modèle sur ce serveur. Votre modèle reste le même.</string>
+    <string name="modelPickerRouteListedTwice">Ce serveur liste %1$s plusieurs fois pour ce modèle. Votre modèle reste le même.</string>
+    <string name="modelPickerRouteThinking">%1$s ne propose pas le niveau de réflexion choisi. Réglez d’abord Réflexion sur Par défaut ; votre modèle reste le même.</string>
+    <string name="modelPickerRouteUnavailable">Le routage n’est pas disponible pour ce modèle pour le moment. Votre modèle reste le même.</string>
 </resources>

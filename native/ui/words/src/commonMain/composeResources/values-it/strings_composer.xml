@@ -407,4 +407,14 @@
     <string name="modelPickerModeAutoName">Auto</string>
     <string name="modelEffortUltra">Ultra alto</string>
     <string name="modelEffortPersistent">Persistente</string>
+    <string name="modelPickerRouting">Instradamento</string>
+    <string name="modelPickerRouteDefault">Predefinito</string>
+    <string name="modelPickerRouteLowestPrice">Prezzo più basso</string>
+    <string name="modelPickerRouteFastest">Più veloce</string>
+    <string name="modelPickerRouteSpoken">Instradamento: %1$s</string>
+    <string name="modelPickerRouteNotListed">Questo server non offre %1$s per questo modello. Il tuo modello resta lo stesso.</string>
+    <string name="modelPickerRouteTurnedOff">%1$s è disattivato per questo modello su questo server. Il tuo modello resta lo stesso.</string>
+    <string name="modelPickerRouteListedTwice">Questo server elenca %1$s per questo modello più di una volta. Il tuo modello resta lo stesso.</string>
+    <string name="modelPickerRouteThinking">%1$s non offre il livello di pensiero che hai scelto. Imposta prima Pensiero su Predefinito; il tuo modello resta lo stesso.</string>
+    <string name="modelPickerRouteUnavailable">L’instradamento non è disponibile per questo modello al momento. Il tuo modello resta lo stesso.</string>
 </resources>

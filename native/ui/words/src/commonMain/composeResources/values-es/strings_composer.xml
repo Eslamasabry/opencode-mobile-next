@@ -408,4 +408,14 @@
     <string name="modelPickerModeAutoName">Automático</string>
     <string name="modelEffortUltra">Ultra alto</string>
     <string name="modelEffortPersistent">Persistente</string>
+    <string name="modelPickerRouting">Enrutamiento</string>
+    <string name="modelPickerRouteDefault">Predeterminado</string>
+    <string name="modelPickerRouteLowestPrice">Precio más bajo</string>
+    <string name="modelPickerRouteFastest">Más rápido</string>
+    <string name="modelPickerRouteSpoken">Enrutamiento: %1$s</string>
+    <string name="modelPickerRouteNotListed">Este servidor no ofrece %1$s para este modelo. Tu modelo no cambia.</string>
+    <string name="modelPickerRouteTurnedOff">%1$s está desactivado para este modelo en este servidor. Tu modelo no cambia.</string>
+    <string name="modelPickerRouteListedTwice">Este servidor muestra %1$s para este modelo más de una vez. Tu modelo no cambia.</string>
+    <string name="modelPickerRouteThinking">%1$s no ofrece el nivel de razonamiento que elegiste. Primero pon Razonamiento en Predeterminado; tu modelo no cambia.</string>
+    <string name="modelPickerRouteUnavailable">El enrutamiento no está disponible para este modelo ahora mismo. Tu modelo no cambia.</string>
 </resources>
