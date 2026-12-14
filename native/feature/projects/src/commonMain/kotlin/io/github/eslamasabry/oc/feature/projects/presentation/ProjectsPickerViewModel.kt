@@ -53,6 +53,10 @@ public class ProjectsPickerViewModel(
     private var phoneGeneration = 0
     private val runner = NewProjectRunner(creator, opened)
 
+    // Issue 187: the home's granted Phone storage row asks for This phone's folders. Used once, at the first list of
+    // live servers, and only on the server the route names: never another server, never again on a refresh.
+    private var openPhoneOnce = route.browsePhone && route.profile != null
+
     init {
         viewModelScope.launch {
             connections.servers.collect { live ->
@@ -65,6 +69,10 @@ public class ProjectsPickerViewModel(
                 val changed = next != chosen || state.value.phase == ProjectsPhase.NoServer
                 chosen = next
                 if (changed) load()
+                if (openPhoneOnce) {
+                    openPhoneOnce = false
+                    if (chosen == route.profile) browsePhone()
+                }
             }
         }
         // Back from a project page: that page remembered its folder, so Opened before is read again

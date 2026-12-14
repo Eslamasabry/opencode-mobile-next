@@ -378,6 +378,12 @@ class ChatsViewModelTest {
 
         override suspend fun phoneStorage() = storage
 
+        /** The saved This phone server, as the app reads it at the tap (never the active server). */
+        var phoneOwner: ProfileId? = ProfileId("phone")
+
+        override suspend fun phoneStorageOwner(): ProfileId? =
+            phoneOwner.takeIf { storage == io.github.eslamasabry.oc.feature.chats.presentation.PhoneStorageAccess.On }
+
         override suspend fun requestPhoneStorage(): Outcome<Unit> {
             storageRequests++
             return Unit.ok()
@@ -950,6 +956,80 @@ class ChatsViewModelTest {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { remote.state.collect {} }
         remote.showProjectChoices()
         assertNull(remote.state.value.phoneStorage)
+    }
+
+    private fun storageVm(home: Home, nav: RecordingNavigator): ChatsViewModel =
+        ChatsViewModel(Feed(), Briefs(), Door(false), { Instant.fromEpochMilliseconds(0) }, clock, nav, home = home)
+
+    @Test
+    fun `I187-STORAGE-01 granted Phone storage opens This phone's folder browser once, without asking again`() =
+        runTest {
+            val nav = RecordingNavigator()
+            // The server in use is a computer; the phone's storage still belongs to This phone's own server.
+            val home = Home(listOf(source("laptop", main = true)))
+            home.storage = io.github.eslamasabry.oc.feature.chats.presentation.PhoneStorageAccess.On
+            val vm = storageVm(home, nav)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+            vm.showProjectChoices()
+            vm.browsePhoneStorage()
+            vm.browsePhoneStorage()
+            assertEquals(
+                listOf<AppRoute>(
+                    io.github.eslamasabry.oc.ui.routes.ProjectsRoute.Picker(ProfileId("phone"), browsePhone = true)
+                ),
+                nav.routes,
+                "one trip to the phone browser of This phone's server, never the active computer",
+            )
+            assertEquals(0, home.storageRequests, "access already given is never asked for again")
+            assertNull(vm.state.value.sheet, "the sheet closes as the browser opens")
+        }
+
+    @Test
+    fun `I187-STORAGE-01 Off asks once and never browses, and a missing row cannot browse`() = runTest {
+        val nav = RecordingNavigator()
+        val home = Home(listOf(source("main", main = true)))
+        home.storage = io.github.eslamasabry.oc.feature.chats.presentation.PhoneStorageAccess.Off
+        val vm = storageVm(home, nav)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+        vm.showProjectChoices()
+        vm.browsePhoneStorage()
+        vm.requestPhoneStorage()
+        assertEquals(1, home.storageRequests)
+        assertEquals(emptyList(), nav.routes, "Off never opens the browser")
+        // No phone server of the app's own: no row, and nothing to browse.
+        val absent = Home(listOf(source("main", main = true)))
+        val none = storageVm(absent, nav)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { none.state.collect {} }
+        none.showProjectChoices()
+        assertNull(none.state.value.phoneStorage)
+        none.browsePhoneStorage()
+        assertEquals(emptyList(), nav.routes)
+        assertEquals(0, absent.storageRequests)
+    }
+
+    @Test
+    fun `I187-STORAGE-01 access revoked or the phone server gone since the sheet opened never browses`() = runTest {
+        val nav = RecordingNavigator()
+        val home = Home(listOf(source("main", main = true)))
+        home.storage = io.github.eslamasabry.oc.feature.chats.presentation.PhoneStorageAccess.On
+        val vm = storageVm(home, nav)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+        vm.showProjectChoices()
+        // Revoked in Android's settings while the sheet stood open: the row reads Off again, nothing opens.
+        home.storage = io.github.eslamasabry.oc.feature.chats.presentation.PhoneStorageAccess.Off
+        vm.browsePhoneStorage()
+        assertEquals(emptyList(), nav.routes)
+        assertEquals(
+            io.github.eslamasabry.oc.feature.chats.presentation.PhoneStorageAccess.Off,
+            vm.state.value.phoneStorage,
+        )
+        assertEquals(0, home.storageRequests, "a revoked row asks only when the person taps it again")
+        // This phone's server removed: no owner to browse for, and no other server is tried.
+        home.storage = io.github.eslamasabry.oc.feature.chats.presentation.PhoneStorageAccess.On
+        vm.showProjectChoices()
+        home.phoneOwner = null
+        vm.browsePhoneStorage()
+        assertEquals(emptyList(), nav.routes)
     }
 
     private val termux = ProfileId("termux")

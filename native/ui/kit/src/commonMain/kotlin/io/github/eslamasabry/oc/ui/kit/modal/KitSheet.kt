@@ -50,6 +50,7 @@ import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -1028,7 +1029,7 @@ private fun SheetPanel(
             Column {
                 // A body that fills keeps the header in place at any size: there is no one scroll for it to join.
                 if (!scrollHeader || entry.fills) {
-                    SheetHeader(entry, handle)
+                    OwnSheetHeader(entry, handle)
                 }
                 if (entry.fills)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -1062,7 +1063,7 @@ private fun SheetPanel(
                     verticalArrangement = Arrangement.spacedBy(tokens.labelGap.dp),
                 ) {
                     if (scrollHeader) {
-                        SheetHeader(entry, handle)
+                        OwnSheetHeader(entry, handle)
                         KitLoadingBar(entry.loading, stringResource(Res.string.kitSheetLoading))
                     }
                     val hasActions =
@@ -1116,6 +1117,16 @@ private fun SheetPanel(
             }
         }
     }
+}
+
+/**
+ * STORAGE-03: the header belongs to its own sheet. When a second sheet replaces the shown one on the same host, its
+ * header is new nodes, laid out before they are first placed; reusing the outgoing header's nodes gave the incoming
+ * title (and Back) the outgoing geometry for one frame (the 20 dp start beside no Back, then 56 dp beside it).
+ */
+@Composable
+private fun OwnSheetHeader(entry: SheetEntry, handle: Boolean) {
+    key(entry) { SheetHeader(entry, handle) }
 }
 
 @Composable

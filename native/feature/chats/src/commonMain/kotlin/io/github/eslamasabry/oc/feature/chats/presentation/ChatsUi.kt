@@ -603,6 +603,9 @@ public interface ChatsActions {
     /** The projects sheet's Phone storage row without access: opens Android's page for it. */
     public fun requestPhoneStorage() {}
 
+    /** The projects sheet's Phone storage row with access: This phone's folder browser, on This phone's server. */
+    public fun browsePhoneStorage() {}
+
     public fun finishFilterProject(directory: String?) {}
 
     public fun showMonitoring() {}

@@ -12,9 +12,12 @@ import kotlinx.serialization.Serializable
 public sealed interface ProjectsRoute : AppRoute {
     /**
      * "Projects": New project, Open a folder, Opened before, then this server's projects. Null =
-     * active server.
+     * active server. [browsePhone] (issue 187): the home's granted Phone storage row opens the page on This phone's
+     * folder browser, once, only when [profile] is live and can open this phone's folders. Saved routes without it
+     * decode as before (off).
      */
-    @Serializable public data class Picker(val profile: ProfileId? = null) : ProjectsRoute
+    @Serializable
+    public data class Picker(val profile: ProfileId? = null, val browsePhone: Boolean = false) : ProjectsRoute
 
     /**
      * B-182 "Open a project" from the home's project chip: where the project is (each connected server), that
