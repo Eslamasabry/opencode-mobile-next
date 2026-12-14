@@ -190,13 +190,9 @@ public object TabRules {
      * nearest [value] whose window starts and ends between tabs (or at the line's own ends). Null when no window of this width starts and ends between tabs (the tabs overrun it by less than a tab): the strip
      * then packs its tabs closer. [lefts] and [widths] are the tabs in the line's own (left-to-right) coordinates, [max]
      * the scroll range and [view] the window's width; in a right-to-left line the scroll counts from the right.
-     * [keepChosen] false is a strip swiped by hand: it rests near where the finger left it, on the nearest place that
-     * starts or ends between tabs, or on a place whole at both edges when one lies within a quarter of the window of
-     * it (a long strip has few of those, and the nearest can be the line's start: going there would undo the swipe).
      */
     internal fun restSnap(
         value: Int, max: Int, view: Float, lefts: FloatArray, widths: FloatArray, selected: Int, pad: Float, rtl: Boolean,
-        keepChosen: Boolean = true,
     ): Int? {
         if (max <= 0 || lefts.isEmpty()) return value
         fun at(v: Int): Float = if (rtl) (max - v).toFloat() else v.toFloat()
@@ -217,7 +213,7 @@ public object TabRules {
             val sel = selected.coerceIn(0, lefts.size - 1)
             val sa = lefts[sel]
             val sb = sa + widths[sel]
-            return !keepChosen || widths[sel] > view || (sa >= l - tol && sb <= r + tol)
+            return widths[sel] > view || (sa >= l - tol && sb <= r + tol)
         }
         val here = at(value)
         val candidates = ArrayList<Float>()
@@ -228,15 +224,46 @@ public object TabRules {
             candidates += (lefts[i] - EDGE_IN_GAP).coerceIn(0f, max.toFloat())
             candidates += (lefts[i] + widths[i] + EDGE_IN_GAP - view).coerceIn(0f, max.toFloat())
         }
-        val wholes = candidates.filter { whole(it) }
-        if (!keepChosen) {
-            val edge = candidates.minBy { abs(it - here) }
-            val near = wholes.minByOrNull { abs(it - edge) }?.takeIf { abs(it - edge) <= view / BROWSE_REACH }
-            return back(near ?: edge)
-        }
-        val best = wholes.minByOrNull { abs(it - here) } ?: return null
+        val best = candidates.filter { whole(it) }.minByOrNull { abs(it - here) } ?: return null
         return back(best)
     }
+
+    /**
+     * Where a strip swiped by hand ([LocalTabBrowse]) rests: near where the finger left it, on the nearest place that
+     * starts or ends between tabs, or on a place whole at both edges when one lies within a quarter of the window of
+     * it. A long strip has few of those, and the nearest can be the line's start: going there would undo the swipe.
+     */
+    internal fun browseRest(value: Int, max: Int, view: Float, slots: TabSlots, rtl: Boolean): Int {
+        if (max <= 0 || slots.lefts.isEmpty()) return value
+        val here = if (rtl) (max - value).toFloat() else value.toFloat()
+        val all = restCandidates(max, view, slots.lefts, slots.widths)
+        val edge = all.minBy { abs(it - here) }
+        val near =
+            all.filter { cutsNone(it, view, slots.lefts, slots.widths) }
+                .minByOrNull { abs(it - edge) }
+                ?.takeIf { abs(it - edge) <= view / BROWSE_REACH }
+        val x = near ?: edge
+        return (if (rtl) max - x else x).roundToInt().coerceIn(0, max)
+    }
+
+    /** The line's two ends and, for each tab, the windows whose start or end lies in the gap beside it. */
+    private fun restCandidates(max: Int, view: Float, lefts: FloatArray, widths: FloatArray): List<Float> {
+        val top = max.toFloat()
+        val out = arrayListOf(0f, top)
+        for (i in lefts.indices) {
+            out += (lefts[i] - EDGE_IN_GAP).coerceIn(0f, top)
+            out += (lefts[i] + widths[i] + EDGE_IN_GAP - view).coerceIn(0f, top)
+        }
+        return out
+    }
+
+    /** Whether a window starting at [x] cuts no tab at either edge. */
+    private fun cutsNone(x: Float, view: Float, lefts: FloatArray, widths: FloatArray): Boolean =
+        lefts.indices.none { i ->
+            val a = lefts[i] + TAB_EDGE_TOL
+            val b = lefts[i] + widths[i] - TAB_EDGE_TOL
+            (x > a && x < b) || (x + view > a && x + view < b)
+        }
 
     /** A switcher without a strip (`KitTabSwitcher(index, bodies)`): its bodies fade, they do not page. */
     public fun bodyMotion(level: MotionLevel): TabBodyMotion =
@@ -360,12 +387,6 @@ internal fun TabStrip(
     gutter: Dp,
     /** The most tabs this strip takes. A kit part whose tabs are data (one per provider) lifts the strip's usual limit. */
     maxTabs: Int = TabRules.MAX_TABS,
-    /**
-     * A strip a person browses (the model sheet's providers): swiped by hand, it rests near where the finger left it
-     * ([TabRules.restSnap] `keepChosen` false) instead of going back to the chosen tab, until a tab is chosen or the
-     * pages move.
-     */
-    browse: Boolean = false,
 ) {
     kitAssert(tabs.size in TabRules.MIN_TABS..maxTabs) { "KitTabStrip: a strip holds ${TabRules.MIN_TABS}–${TabRules.MAX_TABS} tabs" }
     SideEffect { TabStripProbe.compositions++ }
@@ -397,6 +418,7 @@ internal fun TabStrip(
     var pack by remember(tabs, appDensity.fontScale) { mutableIntStateOf(0) }
     var fit by remember(tabs, appDensity.fontScale) { mutableFloatStateOf(1f) }
     var extraGap by remember(tabs, appDensity.fontScale) { mutableIntStateOf(0) }
+    val browse = LocalTabBrowse.current
     val browsed = remember { StripBrowse() }
     val selectedNow by rememberUpdatedState(selected)
     // A browsed strip marks a hand scroll: a finger's drag, or any scroll (a fling, a wheel) the strip did not make.
@@ -458,10 +480,7 @@ internal fun TabStrip(
             val view = scroll.viewportSize.toFloat()
             val goal = TabRules.restSnap(scroll.value, scroll.maxValue, view, s.lefts, s.widths, selected, padPx, rtl)
             val resting =
-                browsed.rest(goal, selected) {
-                    val (v, max) = scroll.value to scroll.maxValue
-                    TabRules.restSnap(v, max, view, s.lefts, s.widths, selected, padPx, rtl, keepChosen = false)
-                }
+                browsed.rest(goal, selected) { TabRules.browseRest(scroll.value, scroll.maxValue, view, s, rtl) }
             when {
                 goal == null && pack == 0 -> pack = 1
                 goal == null && appDensity.fontScale > 1f && fit > TabRules.MIN_FIT ->
@@ -675,6 +694,13 @@ private fun tabHorizontalPadding(pack: Int): Dp =
         else -> Space.S1.dp
     }
 
+/**
+ * A strip a person browses (the model sheet's providers), off by default: swiped by hand, it rests near where the
+ * finger left it ([TabRules.browseRest]) instead of going back to the chosen tab, until a tab is chosen or the pages
+ * move. Provided around a [TabStrip] by the kit part that owns it.
+ */
+internal val LocalTabBrowse = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 /** How far a packed strip's words are shrunk to fit ([TabRules.fitAfter]); 1 = their usual size. */
 private val LocalTabFit = androidx.compose.runtime.compositionLocalOf { 1f }
 
@@ -750,7 +776,7 @@ private object TabRestFallback {
 }
 
 /**
- * A browsed strip ([TabStrip] `browse`) a finger swiped: [from] is the chosen tab it was swiped away from (-1: not
+ * A browsed strip ([LocalTabBrowse]) a finger swiped: [from] is the chosen tab it was swiped away from (-1: not
  * swiped). The strip then rests where it was left; once a tab is chosen it glides from there to that tab as the pill
  * travels, never back past the start first.
  */
