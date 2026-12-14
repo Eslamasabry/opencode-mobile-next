@@ -14,6 +14,8 @@ import io.github.eslamasabry.oc.engine.requests.forms.FormRequests
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** One request engine per connection, shared across entries; no per-screen gateway writers. */
@@ -53,8 +55,14 @@ public class ConnectionRequests(
                     formScope.launch { refreshForms() }
             }
         }
+        // Forms on from the start read once; forms that arrive later (ASKS-02) read at once, for
+        // the global list and every chat still open, wherever its folder is.
         formScope.launch {
-            if (gateway.capabilities.value.forms) refreshForms()
+            gateway.capabilities.map { it.forms }.distinctUntilChanged().collect { on ->
+                if (on) refreshForms()
+            }
+        }
+        formScope.launch {
             DefaultPacer(visibility).ticks(RequestsTimers.REREAD).collect {
                 if (gateway.capabilities.value.forms) refreshForms()
             }
