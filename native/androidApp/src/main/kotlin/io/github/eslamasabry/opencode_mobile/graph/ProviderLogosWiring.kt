@@ -171,6 +171,9 @@ class AppKitLogoLoader(private val logos: ProviderLogos) : KitLogoLoader {
         if (agent) logos.agentSvg(id) else logos.svgFor(id)
 
     override suspend fun colorSvg(id: String): String? = logos.agentColorSvg(id)
+
+    /** From memory only (bundled marks and what the store has answered), never an asset, a file or the network. */
+    override fun known(id: String, agent: Boolean): Boolean? = if (agent) null else logos.known(id)
 }
 
 @ContributesTo(AppScope::class)
