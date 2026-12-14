@@ -241,7 +241,8 @@ class ChatBusyTransitionTest {
         val start = Trace("$name ${width}dp, the reply starts")
         frames(h, oneTurn, busy = true, revision = 2, trace = start, shots = "$name-${width}dp-start")
         shoot("$name-${width}dp-running")
-        if (confirm) tapConfirmButton(CONFIRM_ACTION)
+        // A reply runs longer than the recorder's return window: the box's running words are no flash.
+        if (confirm) tapConfirmButton(CONFIRM_ACTION) else settleStep()
         val end = Trace("$name ${width}dp, the reply ends")
         frames(h, oneTurn, busy = false, revision = 3, trace = end, shots = "$name-${width}dp-end")
         shoot("$name-${width}dp-ended")
@@ -336,6 +337,7 @@ class ChatBusyTransitionTest {
         settleStep()
         val read = Trace("scrolled up ($motion)")
         frames(h, longChat, busy = true, revision = 2, trace = read, probes = longProbes)
+        settleStep()
         frames(h, longChat, busy = false, revision = 3, trace = read, probes = longProbes)
         val shown = read.frames.first().keys
         assertTrue(shown.isNotEmpty() && "answer$LONG_TURNS" !in shown, "the reader is scrolled up: ${read.text()}")
