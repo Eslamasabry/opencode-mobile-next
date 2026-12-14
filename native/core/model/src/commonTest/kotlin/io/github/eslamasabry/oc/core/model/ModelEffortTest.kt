@@ -57,14 +57,14 @@ class ModelEffortTest {
     }
 
     @Test
-    fun `B-CHAT-EFFORT-12 a name that ends with the chosen level says it once, even in translated words`() {
+    fun `B-CHAT-EFFORT-15 a name that ends with the chosen level says it once, even in translated words`() {
         assertEquals("Sol (Extra high)", ModelEffort.label("Sol (Extra high)", "xhigh", "مرتفع جدًا"))
         assertEquals("Sol (Ultra)", ModelEffort.label("Sol (Ultra)", "ultra", "Ultra"))
         assertEquals("Astra (Persistent)", ModelEffort.label("Astra (Persistent)", "persistent", "متواصل"))
     }
 
     @Test
-    fun `B-CHAT-EFFORT-13 mixed case, every delimiter and the xhigh alias say the level once`() {
+    fun `B-CHAT-EFFORT-16 mixed case, every delimiter and the xhigh alias say the level once`() {
         assertEquals("SOL (ULTRA)", ModelEffort.label("SOL (ULTRA)", "ultra", "فائق"))
         assertEquals("astra (persistent)", ModelEffort.label("astra (persistent)", "Persistent", "Persistent"))
         assertEquals("sol-ultra", ModelEffort.label("sol-ultra", "ultra", "فائق"))
@@ -77,7 +77,7 @@ class ModelEffortTest {
     }
 
     @Test
-    fun `B-CHAT-EFFORT-14 a different level, an unknown word or a partial word keeps its old display`() {
+    fun `B-CHAT-EFFORT-17 a different level, an unknown word or a partial word keeps its old display`() {
         assertEquals("Sol (Ultra) · High", ModelEffort.label("Sol (Ultra)", "high", "High"))
         assertEquals("Astra (Persistent) · مرتفع جدًا", ModelEffort.label("Astra (Persistent)", "xhigh", "مرتفع جدًا"))
         assertEquals("Sol (Extra high) · مرتفع", ModelEffort.label("Sol (Extra high)", "high", "مرتفع"))
@@ -91,7 +91,7 @@ class ModelEffortTest {
     }
 
     @Test
-    fun `B-CHAT-EFFORT-15 names that end with Ultra or Persistent still offer the effort choice`() {
+    fun `B-CHAT-EFFORT-18 names that end with Ultra or Persistent still offer the effort choice`() {
         assertTrue(ModelEffort.offersChoice("Neon Ultra"))
         assertTrue(ModelEffort.offersChoice("Codex (Ultra)"))
         assertTrue(ModelEffort.offersChoice("Astra (Persistent)"))
