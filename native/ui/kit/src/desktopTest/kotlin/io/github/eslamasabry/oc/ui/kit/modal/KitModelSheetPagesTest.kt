@@ -42,12 +42,14 @@ import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.kit.FakeKitPlatform
 import io.github.eslamasabry.oc.ui.kit.InWindow
 import io.github.eslamasabry.oc.ui.kit.KitTheme
+import io.github.eslamasabry.oc.ui.kit.frame.ScrollFadeRules
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.math.roundToInt
 
 /** "Choose a model" as pages: which tabs there are, where it opens, what a search shows, and that a pick still works. */
 @OptIn(ExperimentalTestApi::class)
@@ -499,6 +501,24 @@ class KitModelSheetPagesTest {
     }
 
     /** The window as it stands once everything has settled (a chosen end tab packs the strip in a few steps). */
+    /**
+     * The chosen [tab] lies whole in the strip and clear of every edge fade that is showing (a fade shows only where
+     * more of the strip lies past that edge): its words and pill are never half melted away.
+     */
+    private fun ComposeUiTest.clearOfFade(tab: String, rtl: Boolean) {
+        wholeInStrip(tab)
+        val box = onNode(strip).fetchSemanticsNode().boundsInRoot
+        val node = onNode(hasContentDescription(tab)).fetchSemanticsNode()
+        val left = node.positionInRoot.x
+        val right = left + node.size.width
+        val (value, max) = stripScroll()
+        val edges = ScrollFadeRules.edges(value.roundToInt(), max.roundToInt())
+        val (fadeLeft, fadeRight) = ScrollFadeRules.leftRight(edges, rtl)
+        val fade = ScrollFadeRules.DEFAULT_WIDTH_DP.toFloat()
+        val clear = (!fadeLeft || left >= box.left + fade - 0.5f) && (!fadeRight || right <= box.right - fade + 0.5f)
+        assertTrue(clear, "the $tab tab at $left..$right sits under a fade (left $fadeLeft, right $fadeRight) of $box")
+    }
+
     private fun ComposeUiTest.picture(name: String) {
         settle()
         val out = File("build/renders/kit-model-provider-scroll").also(File::mkdirs)
@@ -567,6 +587,26 @@ class KitModelSheetPagesTest {
             selected(PREVIOUS)
             wholeInStrip(PREVIOUS)
             assertTrue(scene.chosen.isEmpty(), "tabs and pages chose ${scene.chosen}")
+        }
+    }
+
+    @Test
+    fun `B-KIT-2057 a chosen provider tab rests clear of the edge fade, first and last, in either direction`() {
+        eachRoom(listOf(PHONE, PHONE_RTL_LARGE, WIDE)) { room ->
+            val scene = Scene(favorites = listOf(many[0]))
+            setContent { ManySheet(scene, room) }
+            settle()
+            picture("${room.name}-0-opened")
+            clearOfFade("Favorites", room.rtl)
+            browseToFarEnd(room.rtl)
+            onNode(hasContentDescription(LAST)).performClick()
+            settle()
+            clearOfFade(LAST, room.rtl)
+            // The pages turned back by a finger: the tab they land on rests clear of the fade too.
+            onNodeWithTag("kit-tab-pages").performTouchInput { if (room.rtl) swipeLeft() else swipeRight() }
+            settle()
+            selected(PREVIOUS)
+            clearOfFade(PREVIOUS, room.rtl)
         }
     }
 
