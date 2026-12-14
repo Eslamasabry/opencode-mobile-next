@@ -101,11 +101,15 @@ public class ProviderLogoStore(
      * a refresh replaces it, but no longer says "none": that is asked again.
      */
     public fun known(providerId: String): Boolean? {
-        val slug = providerLogoSlug(providerId) ?: return false
-        if (slug !in resolved) return null
-        val mark = resolved[slug] != null
-        val fresh = nowMs() < (resolvedUntil[slug] ?: Long.MIN_VALUE)
-        return if (mark) true else if (fresh) false else null
+        val slug = providerLogoSlug(providerId)
+        val fresh = slug != null && nowMs() < (resolvedUntil[slug] ?: Long.MIN_VALUE)
+        return when {
+            slug == null -> false
+            slug !in resolved -> null
+            resolved[slug] != null -> true
+            fresh -> false
+            else -> null
+        }
     }
 
     private suspend fun bundledOrFetched(slug: String): String? {
