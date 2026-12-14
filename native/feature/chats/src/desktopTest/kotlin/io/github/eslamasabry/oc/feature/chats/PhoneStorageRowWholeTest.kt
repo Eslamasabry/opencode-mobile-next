@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -58,6 +59,8 @@ import kotlinx.collections.immutable.persistentListOf
 private const val DENSITY = 2f
 private const val WIDTH_DP = 360
 private const val HEIGHT_DP = 780
+private const val DESKTOP_WIDTH_DP = 1280
+private const val DESKTOP_HEIGHT_DP = 800
 
 /** B-636, B-373: the Phone storage row of both project sheets is read whole at 360 dp, and still asks for access. */
 @OptIn(ExperimentalTestApi::class)
@@ -150,6 +153,26 @@ class PhoneStorageRowWholeTest {
         }
     }
 
+    /** The home's project sheet as a person with a few projects on This phone sees it (demo data). */
+    private val populatedSheet: @Composable (PhoneStorageAccess) -> Unit = { access ->
+        KitSheetHost {
+            ChatsHomeSheets(
+                ChatsUi(
+                    sheet = ChatsHomeSheet.Projects,
+                    projectChoices =
+                        persistentListOf(
+                            ProjectSummary("/root/projects/shop", "shop", 6, 1, 0),
+                            ProjectSummary("/root/projects/notes", "notes", 3, 0, 0),
+                            ProjectSummary("/storage/emulated/0/Documents/site", "site", 2, 0, 0),
+                        ),
+                    allCount = 11,
+                    phoneStorage = access,
+                ),
+                home,
+            )
+        }
+    }
+
     private val newSheet: @Composable (PhoneStorageAccess) -> Unit = { access ->
         NewConversationScreen(
             NewConversationUi(
@@ -180,11 +203,17 @@ class PhoneStorageRowWholeTest {
         Locale.setDefault(previousLocale)
     }
 
-    private fun scene(case: Case, content: @Composable () -> Unit, check: ComposeUiTest.() -> Unit) {
+    private fun scene(
+        case: Case,
+        content: @Composable () -> Unit,
+        size: Pair<Int, Int> = WIDTH_DP to HEIGHT_DP,
+        density: Float = DENSITY,
+        check: ComposeUiTest.() -> Unit,
+    ) {
         Locale.setDefault(Locale.forLanguageTag(case.locale))
-        kitUiTest((WIDTH_DP * DENSITY).toInt(), (HEIGHT_DP * DENSITY).toInt()) {
+        kitUiTest((size.first * density).toInt(), (size.second * density).toInt()) {
             setContent {
-                CompositionLocalProvider(LocalDensity provides Density(DENSITY, case.scale)) {
+                CompositionLocalProvider(LocalDensity provides Density(density, case.scale)) {
                     ChatEnvironment {
                         KitTheme(
                             platform = DesktopKitPlatform(),
@@ -276,6 +305,49 @@ class PhoneStorageRowWholeTest {
             val above = onNodeWithTag("new-project-row").getUnclippedBoundsInRoot()
             val row = onNodeWithTag("chats-new-phone-storage").getUnclippedBoundsInRoot()
             assertTrue(above.bottom <= row.top, "[${case.label}] ${above.bottom} runs into ${row.top}")
+        }
+    }
+
+    @Test
+    fun `I187-STORAGE-01 granted Phone storage on the home project sheet takes a tap and never asks again`() {
+        for (case in cases) scene(case, { homeSheet(PhoneStorageAccess.On) }) {
+            val before = home.asked
+            val row = onNodeWithTag("chats-home-phone-storage").performScrollTo()
+            row.assertHasClickAction()
+            val bounds = row.getUnclippedBoundsInRoot()
+            assertTrue(bounds.bottom - bounds.top >= 44.dp, "[${case.label}] target ${bounds.bottom - bounds.top}")
+            row.performClick()
+            waitForIdle()
+            assertEquals(before, home.asked, "[${case.label}] access already given is not asked for again")
+        }
+    }
+
+    /**
+     * Pictures for the render pull (`build/renders/`): the populated home project sheet with Phone storage granted
+     * and not, on a 360 dp phone and a desktop window. A row that takes no tap when granted is the old look (before).
+     */
+    @Test
+    fun `I187-STORAGE-01 pictures of the home project sheet's Phone storage row on phone and desktop`() {
+        val out = File("build/renders").also { it.mkdirs() }
+        val phone = listOf(
+            Case("en", 1f, AppearanceMode.Light),
+            Case("en", 1.3f, AppearanceMode.Dark),
+            Case("ar", 1f, AppearanceMode.Light),
+        )
+        val shots =
+            phone.map { Triple(it, "phone", (WIDTH_DP to HEIGHT_DP) to DENSITY) } +
+                Triple(Case("en", 1f, AppearanceMode.Light), "desktop", (DESKTOP_WIDTH_DP to DESKTOP_HEIGHT_DP) to 1f)
+        for ((case, device, frame) in shots) for (access in PhoneStorageAccess.entries) {
+            scene(case, { populatedSheet(access) }, frame.first, frame.second) {
+                val row = onNodeWithTag("chats-home-phone-storage").performScrollTo()
+                waitForIdle()
+                val taps = row.fetchSemanticsNode().config.contains(SemanticsActions.OnClick)
+                val stage = if (access == PhoneStorageAccess.On && !taps) "before" else "after"
+                val name = "storage-01-$stage-$device-${access.name.lowercase()}-${case.label}.png"
+                val file = File(out, name)
+                ImageIO.write(onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage(), "png", file)
+                assertTrue(file.length() > 0L, "no picture $name")
+            }
         }
     }
 
