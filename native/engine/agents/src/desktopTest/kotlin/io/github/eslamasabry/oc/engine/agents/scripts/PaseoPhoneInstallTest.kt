@@ -663,48 +663,11 @@ sync() {
     private val nodeHome get() = "$local/node-${PaseoPhoneScripts.NODE_VERSION}"
     private val outside get() = "${temp.path}/outside"
     private val newerPayload get() = "$newerDirectory/${PaseoPhoneScripts.PAYLOAD_RELATIVE_PATH}"
-    private val helperSentinel = "synthetic-helper-sentinel"
 
     private fun assertOk(result: ShResult, step: String) = assertEquals(0, result.exitCode, "$step: ${result.stderr}")
 
-    /**
-     * A synthetic long-running helper. Its program is a copy of the system shell in [binDir] (a Node folder's `bin`,
-     * standing in for Node itself), or the system shell when [binDir] is null; it starts in [cwd] and maps nothing of
-     * any helper tree. It waits for one line on its input, then reads [late] once, as a helper loads a module on
-     * demand. Its input closes with the test and [close] kills it, so it never outlives the test.
-     */
-    private inner class Helper(binDir: String?, cwd: String, late: String) : AutoCloseable {
-        val read = File("${temp.path}/late-read-${System.nanoTime()}")
-        private val process: Process
-
-        init {
-            val shell = if (binDir == null) "/bin/sh" else "$binDir/sh"
-            if (binDir != null) {
-                mkdirs(binDir)
-                if (!exists(shell)) Files.copy(Paths.get("/bin/sh").toRealPath(), Paths.get(shell))
-                assertTrue(File(shell).setExecutable(true, true))
-            }
-            mkdirs(cwd)
-            val script = "IFS= read -r go || exit 70\ncat '$late' > '${read.path}' || exit 71\nexit 0\n"
-            val builder = ProcessBuilder(shell, "-c", script, helperSentinel).directory(File(cwd))
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
-            builder.environment()["OC_HELPER_SENTINEL"] = helperSentinel
-            process = builder.start()
-        }
-
-        /** Lets the helper make its late read; its exit code, 0 when the read succeeded. */
-        fun readLate(): Int {
-            process.outputStream.use { it.write("go\n".toByteArray()) }
-            assertTrue(process.waitFor(30, TimeUnit.SECONDS), "the helper did not finish")
-            return process.exitValue()
-        }
-
-        override fun close() {
-            process.destroyForcibly()
-            process.waitFor(10, TimeUnit.SECONDS)
-        }
-    }
+    private fun helper(binDir: String?, cwd: String, late: String) =
+        LiveNodeHelper(binDir, cwd, late, File("${temp.path}/late-read-${System.nanoTime()}"))
 
     /** Shipped, then pin B, installed and working on a versioned current Node (`node` links `node-<version>`). */
     private fun shippedThenNewer(): Map<String, String> {
@@ -719,7 +682,7 @@ sync() {
     @Test
     fun `B-AGENTS-10-01 a helper on the current Node keeps its tree through update and cleanup and reads it late`() {
         shippedThenNewer()
-        Helper("$nodeHome/bin", outside, newerPayload).use { helper ->
+        helper("$nodeHome/bin", outside, newerPayload).use { helper ->
             assertOk(runInstall(Install(third = true)), "the update to C")
             assertEquals("$thirdDirectory/node_modules/.bin/paseo", linkTarget(launcher))
             for (round in 1..2) assertOk(runCheck(third = true), "cleanup $round")
@@ -732,7 +695,7 @@ sync() {
     @Test
     fun `B-AGENTS-10-02 once the helper exits its tree goes while older Node and live tree guards still hold`() {
         val shipped = shippedThenNewer()
-        Helper("$nodeHome/bin", outside, newerPayload).use { helper ->
+        helper("$nodeHome/bin", outside, newerPayload).use { helper ->
             assertOk(runInstall(Install(third = true)), "the update to C")
             assertOk(runCheck(third = true), "cleanup while the helper runs")
             assertTrue(File(newerDirectory).isDirectory, "the running helper's tree was removed")
@@ -746,12 +709,12 @@ sync() {
         // An older Node in use still keeps an obsolete tree; so does a program working inside the tree itself.
         val obsolete = "$parent/0.17.0-aaaaaaaaaaaa"
         val module = "$obsolete/node_modules/kept.js".also { write(it, "kept\n") }
-        Helper("$local/node-v22.0.0/bin", outside, module).use { older ->
+        helper("$local/node-v22.0.0/bin", outside, module).use { older ->
             assertOk(runCheck(third = true), "cleanup with an older Node in use")
             assertTrue(exists(obsolete), "an older Node in use no longer keeps old trees")
             assertEquals(0, older.readLate())
         }
-        Helper(null, obsolete, module).use { inside ->
+        helper(null, obsolete, module).use { inside ->
             assertOk(runCheck(third = true), "cleanup with a program inside the tree")
             assertTrue(exists(obsolete), "a program working inside a tree no longer keeps it")
             assertEquals(0, inside.readLate())
@@ -769,7 +732,7 @@ sync() {
         val shipped = shippedThenNewer()
         val outputs = StringBuilder()
         fun step(result: ShResult) = result.also { outputs.append(it.stdout).append(it.stderr) }
-        Helper("$nodeHome/bin", outside, newerPayload).use { helper ->
+        helper("$nodeHome/bin", outside, newerPayload).use { helper ->
             // The phone dies after C took the launcher, before the switch was committed; the next check puts B back.
             assertEquals(137, step(runInstall(Install(third = true, killAt = thirdDirectory))).exitCode)
             assertNotEquals(0, step(runCheck(third = true)).exitCode)
@@ -785,6 +748,47 @@ sync() {
             assertEquals(0, helper.readLate(), "the helper's late read failed")
             assertEquals(fixturePayload, helper.read.readText())
         }
-        assertFalse(helperSentinel in outputs, "a script echoed the helper's command line or environment")
+        assertFalse(HELPER_SENTINEL in outputs, "a script echoed the helper's command line or environment")
+    }
+}
+
+private const val HELPER_SENTINEL = "synthetic-helper-sentinel"
+
+/**
+ * A synthetic long-running helper. Its program is a copy of the system shell in [binDir] (a Node folder's `bin`,
+ * standing in for Node itself), or the system shell when [binDir] is null; it starts in [cwd] and maps nothing of
+ * any helper tree. It waits for one line on its input, then reads [late] once, as a helper loads a module on
+ * demand. Its input closes with the test and [close] kills it, so it never outlives the test.
+ * Its command line and environment carry [HELPER_SENTINEL], which no script output may echo.
+ */
+private class LiveNodeHelper(binDir: String?, cwd: String, late: String, val read: File) : AutoCloseable {
+    private val process: Process
+
+    init {
+        val shell = if (binDir == null) "/bin/sh" else "$binDir/sh"
+        if (binDir != null) {
+            mkdirs(binDir)
+            if (!exists(shell)) Files.copy(Paths.get("/bin/sh").toRealPath(), Paths.get(shell))
+            assertTrue(File(shell).setExecutable(true, true))
+        }
+        mkdirs(cwd)
+        val script = "IFS= read -r go || exit 70\ncat '$late' > '${read.path}' || exit 71\nexit 0\n"
+        val builder = ProcessBuilder(shell, "-c", script, HELPER_SENTINEL).directory(File(cwd))
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+        builder.environment()["OC_HELPER_SENTINEL"] = HELPER_SENTINEL
+        process = builder.start()
+    }
+
+    /** Lets the helper make its late read; its exit code, 0 when the read succeeded. */
+    fun readLate(): Int {
+        process.outputStream.use { it.write("go\n".toByteArray()) }
+        assertTrue(process.waitFor(30, TimeUnit.SECONDS), "the helper did not finish")
+        return process.exitValue()
+    }
+
+    override fun close() {
+        process.destroyForcibly()
+        process.waitFor(10, TimeUnit.SECONDS)
     }
 }
