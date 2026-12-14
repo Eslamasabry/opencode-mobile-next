@@ -41,12 +41,10 @@ public object ModelEffort {
     /** The one suffix parser: the word of [words] a name ends with, as written, or null. */
     private fun suffix(name: String, words: Set<String>): String? {
         val trimmed = name.trim()
-        PARENTHESIS.find(trimmed)?.groupValues?.get(1)?.trim()?.takeIf { normal(it) in words }?.let { return it }
-        val tail = BARE.find(trimmed)?.groupValues?.get(1) ?: return null
-        tail.takeIf { normal(it) in words }?.let { return it }
+        val inParens = PARENTHESIS.find(trimmed)?.groupValues?.get(1)?.trim()
+        val tail = BARE.find(trimmed)?.groupValues?.get(1)
         // "… Extra high" and "…-extra-high": the last word alone is not one, the last two are.
-        val last = tail.split('-', ' ').last()
-        return last.takeIf { normal(it) in words }
+        return listOfNotNull(inParens, tail, tail?.split('-', ' ')?.last()).firstOrNull { normal(it) in words }
     }
 
     /** A word as a level: "Extra high" and xhigh are the same one. */
