@@ -991,7 +991,7 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
             if (owner in denied) return AgentSignInPhase.Failed
             liveAnswer(key)
         }
-            ?.let(::phaseOf) ?: PhoneAgentFacts.signIn(kept)?.takeIf { providerAuth.current(key) }?.let(::phaseOf)
+            ?.let(::phaseOf) ?: PhoneAgentFacts.signIn(kept)?.takeIf { providerAuth.registryCurrent(key) }?.let(::phaseOf)
     }
 
     /**
@@ -1842,7 +1842,7 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
                 val previous = liveAnswer(key)
                 lastNoAnswer[key] = fresh.error?.takeIf { it in PhoneAgentRules.NO_ANSWER }
                 val standIn =
-                    PhoneAgentRules.standIn(fresh, previous, kept?.takeIf { providerAuth.current(key) })
+                    PhoneAgentRules.standIn(fresh, previous, kept?.takeIf { providerAuth.registryCurrent(key) })
                 when {
                     standIn == null ->
                         fresh.also {

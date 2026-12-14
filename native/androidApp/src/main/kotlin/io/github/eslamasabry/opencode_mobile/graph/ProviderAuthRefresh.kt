@@ -54,6 +54,13 @@ class ProviderAuthRefresh {
     internal fun current(key: Pair<ProfileId, AgentId>): Boolean =
         synchronized(lock) { (answered[key] ?: 0L) == (changes[key] ?: 0L) }
 
+    /** The registry ([PhoneAgentFacts]) now keeps a real answer of [key] asked at [asked]. */
+    @Suppress("UnusedParameter") // the registry's own currency comes with the AUTH-01 review fix
+    internal fun persisted(key: Pair<ProfileId, AgentId>, asked: Long) = Unit
+
+    /** Whether the registry's kept sign-in of [key] still speaks for its settings, so it may stand in or show. */
+    internal fun registryCurrent(key: Pair<ProfileId, AgentId>): Boolean = current(key)
+
     /** [PhoneAgentRules.reuseSignIn], for a kept answer that is [current] only. */
     internal fun mayReuse(key: Pair<ProfileId, AgentId>, answer: AuthProjection?, ageMillis: Long?): Boolean =
         current(key) && PhoneAgentRules.reuseSignIn(answer, ageMillis)
