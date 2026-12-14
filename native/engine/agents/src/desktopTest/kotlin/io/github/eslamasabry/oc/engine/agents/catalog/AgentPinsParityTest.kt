@@ -21,16 +21,21 @@ import kotlin.test.assertTrue
 /** One download of a verified pin move: the values the project lead checked against the real files. */
 internal class VerifiedArtifact(val url: String, val sha256: String, val downloadBytes: Long, val installedBytes: Long)
 
-/** One agent's verified move: [previous] is the pin it moves from; format and member do not change. */
+/** How an agent's download is unpacked: its format and the program inside it (unchanged by a move). */
+internal class Packed(val format: AgentArtifactFormat, val member: String?)
+
+/** One agent's verified move: [previous] is the pin it moves from. */
 internal class VerifiedMove(
     val id: String,
     val previous: String,
     val version: String,
-    val format: AgentArtifactFormat,
-    val member: String?,
+    val packed: Packed,
     val arm64: VerifiedArtifact,
     val x64: VerifiedArtifact,
 ) {
+    val format: AgentArtifactFormat get() = packed.format
+    val member: String? get() = packed.member
+
     val artifacts: Map<AgentArchitecture, VerifiedArtifact>
         get() = mapOf(AgentArchitecture.Arm64 to arm64, AgentArchitecture.X64 to x64)
 }
@@ -44,11 +49,12 @@ private const val AGY = "https://storage.googleapis.com/antigravity-public/antig
  * downloaded file's own. installedBytes follows the installer: a plain executable is copied as it is; a tar.gz is
  * extracted whole (EXTRACT_PY keeps every entry, so Codex's package counts its whole tree); an npm package is the
  * registry's unpackedSize. Lead addendum #4039 replaced the OpenCode 2 and fx installed sizes with the sum of every
- * regular file of the exact archives. Claude Code is not here: its pin waits on the tested-list question.
+ * regular file of the exact archives. Claude Code is not here: it stays at its shipped 2.1.333 (lead decision; 2.1.346
+ * waits for its own device qualification, outside the tested lists).
  */
 internal val VERIFIED_MOVES: List<VerifiedMove> = listOf(
     VerifiedMove(
-        "opencode2", "2.4.3", "2.5.1", AgentArtifactFormat.TarGz, "package/bin/opencode",
+        "opencode2", "2.4.3", "2.5.1", Packed(AgentArtifactFormat.TarGz, "package/bin/opencode"),
         VerifiedArtifact(
             "$NPM/@opencode/cli-linux-arm64/-/cli-linux-arm64-2.5.1.tgz",
             "c9d41425539eb25d55270ef97ab8ea24275f533d34d2eb08ce7101fb41207b14", 131421417, 267832551,
@@ -59,7 +65,7 @@ internal val VERIFIED_MOVES: List<VerifiedMove> = listOf(
         ),
     ),
     VerifiedMove(
-        "codex", "0.172.0", "0.177.4", AgentArtifactFormat.TarGz, "bin/codex",
+        "codex", "0.172.0", "0.177.4", Packed(AgentArtifactFormat.TarGz, "bin/codex"),
         VerifiedArtifact(
             "$GITHUB/openai/codex/releases/download/rust-v0.177.4/codex-package-aarch64-unknown-linux-musl.tar.gz",
             "708fa553af00bb0ced3695b4d461517a27274aa95bb0d4431061e71f962c0f94", 193796687, 496710084,
@@ -70,7 +76,7 @@ internal val VERIFIED_MOVES: List<VerifiedMove> = listOf(
         ),
     ),
     VerifiedMove(
-        "antigravity", "1.5.20", "1.5.30", AgentArtifactFormat.TarGz, "antigravity",
+        "antigravity", "1.5.20", "1.5.30", Packed(AgentArtifactFormat.TarGz, "antigravity"),
         VerifiedArtifact(
             "$AGY/linux-arm/cli_linux_arm64.tar.gz",
             "7e03cd5ba796e4ee2c961e3085a1fe6561e7bb554e5f27f4c7535171c33ed192", 110842222, 324162536,
@@ -81,7 +87,7 @@ internal val VERIFIED_MOVES: List<VerifiedMove> = listOf(
         ),
     ),
     VerifiedMove(
-        "gemini", "0.71.1", "0.73.0", AgentArtifactFormat.NpmTarGz, "package/bundle/gemini.js",
+        "gemini", "0.71.1", "0.73.0", Packed(AgentArtifactFormat.NpmTarGz, "package/bundle/gemini.js"),
         VerifiedArtifact(
             "$NPM/@google/gemini-cli/-/gemini-cli-0.73.0.tgz",
             "e0353318f007d18db3f66033f24d918e0b106ee1b19b904388117cfab06194d0", 20921719, 98895589,
@@ -92,7 +98,7 @@ internal val VERIFIED_MOVES: List<VerifiedMove> = listOf(
         ),
     ),
     VerifiedMove(
-        "qwen", "0.29.1", "0.30.0", AgentArtifactFormat.NpmTarGz, "package/cli-entry.js",
+        "qwen", "0.29.1", "0.30.0", Packed(AgentArtifactFormat.NpmTarGz, "package/cli-entry.js"),
         VerifiedArtifact(
             "$NPM/@qwen-code/qwen-code/-/qwen-code-0.30.0.tgz",
             "577e4c4e7685c390c3e148b9074f0f535c94b54dbef568b211e4b13902e3fef4", 34244042, 139686306,
@@ -103,7 +109,7 @@ internal val VERIFIED_MOVES: List<VerifiedMove> = listOf(
         ),
     ),
     VerifiedMove(
-        "goose", "1.61.1", "1.63.0", AgentArtifactFormat.TarGz, "./goose",
+        "goose", "1.61.1", "1.63.0", Packed(AgentArtifactFormat.TarGz, "./goose"),
         VerifiedArtifact(
             "$GITHUB/aaif-goose/goose/releases/download/v1.63.0/goose-aarch64-unknown-linux-gnu.tar.gz",
             "7b86555205552bd91c17d5e27c57adff5b4202b88194a177500ab57c5d363958", 64782053, 201024008,
@@ -114,7 +120,7 @@ internal val VERIFIED_MOVES: List<VerifiedMove> = listOf(
         ),
     ),
     VerifiedMove(
-        "omp-acp", "19.4.0", "19.6.0", AgentArtifactFormat.Executable, null,
+        "omp-acp", "19.4.0", "19.6.0", Packed(AgentArtifactFormat.Executable, null),
         VerifiedArtifact(
             "$GITHUB/can1357/oh-my-pi/releases/download/v19.6.0/omp-linux-arm64",
             "dbb26b44da4a7ac87ce24fd83df46da4b735a43a9c873782c2fda9b29fb33172", 322948088, 322948088,
@@ -125,7 +131,7 @@ internal val VERIFIED_MOVES: List<VerifiedMove> = listOf(
         ),
     ),
     VerifiedMove(
-        "fx", "0.0.18", "0.0.20", AgentArtifactFormat.TarGz, "fx",
+        "fx", "0.0.18", "0.0.20", Packed(AgentArtifactFormat.TarGz, "fx"),
         VerifiedArtifact(
             "$GITHUB/vercel-labs/fx/releases/download/v0.0.20/fx-linux-aarch64.tar.gz",
             "cbe0e41a57e031d841f333a83ca18acc3dd0a33943ecbe91a428420a6adb72c8", 5620034, 8034057,
