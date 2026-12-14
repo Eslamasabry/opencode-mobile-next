@@ -461,11 +461,32 @@ class KitModelSheetPagesTest {
 
     private val strip = hasTestTag("chat-model-tabs") or hasTestTag("kit-tab-strip")
 
-    /** A finger swipes the provider tabs three times toward their far end (the left end in Arabic), then lets go. */
-    private fun ComposeUiTest.browseToFarEnd(rtl: Boolean) {
-        onNode(strip).performTouchInput { repeat(3) { if (rtl) swipeRight() else swipeLeft() } }
-        settle()
+    /** How far the provider tabs are scrolled from their start, and how far they can be. */
+    private fun ComposeUiTest.stripScroll(): Pair<Float, Float> {
+        val range = SemanticsProperties.HorizontalScrollAxisRange
+        val node = onNode(SemanticsMatcher.keyIsDefined(range) and hasAnyAncestor(strip)).fetchSemanticsNode()
+        val axis = node.config[range]
+        return axis.value() to axis.maxValue()
     }
+
+    /**
+     * A finger swipes the provider tabs three times toward their far end (the left end in Arabic), then lets go. The
+     * swipes must move the strip, or the test would prove nothing; what the strip did is kept for the messages.
+     */
+    private fun ComposeUiTest.browseToFarEnd(rtl: Boolean) {
+        val start = stripScroll()
+        mainClock.autoAdvance = false
+        onNode(strip).performTouchInput { repeat(3) { if (rtl) swipeRight() else swipeLeft() } }
+        mainClock.advanceTimeByFrame()
+        val released = stripScroll()
+        mainClock.autoAdvance = true
+        settle()
+        trail = "strip scroll ${start.first} before the swipes, ${released.first} at release, " +
+            "${stripScroll().first} at rest, of ${start.second}"
+        assertTrue(released.first > start.first + SWIPED, "the swipes moved the strip: $trail")
+    }
+
+    private var trail = ""
 
     /** The tab's own box (its bounds in the tree are clipped by the strip, so a hidden tab would read as empty). */
     private fun ComposeUiTest.wholeInStrip(tab: String) {
@@ -474,7 +495,7 @@ class KitModelSheetPagesTest {
         val left = node.positionInRoot.x
         val right = left + node.size.width
         val whole = node.size.width > 0 && left >= box.left - 0.5f && right <= box.right + 0.5f
-        assertTrue(whole, "the $tab tab at $left..$right lies whole inside the strip $box")
+        assertTrue(whole, "the $tab tab at $left..$right lies whole inside the strip $box; $trail")
     }
 
     private fun ComposeUiTest.picture(name: String) {
@@ -537,6 +558,7 @@ class KitModelSheetPagesTest {
         const val FIRST = "Atlas"
         const val LAST = "Juniper"
         const val PREVIOUS = "Iris"
+        const val SWIPED = 100f
         val PHONE = Room("phone-360x800-t10", 360, 800)
         val PHONE_RTL_LARGE = Room("phone-rtl-360x800-t13", 360, 800, fontScale = 1.3f, rtl = true)
         val WIDE = Room("wide-1280x800-t10", 1280, 800)
