@@ -1,6 +1,9 @@
 package io.github.eslamasabry.oc.feature.chat.composer
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -11,6 +14,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.OpenRouterRoute
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.OpenRouterRoutes
+import io.github.eslamasabry.oc.feature.chat.composer.presentation.addable
 import io.github.eslamasabry.oc.feature.chat.world.ComposerModels
 import io.github.eslamasabry.oc.feature.chat.world.PhoneRouteConsent
 import io.github.eslamasabry.oc.feature.chat.world.PhoneRouteProblem
@@ -40,6 +44,28 @@ import io.github.eslamasabry.oc.ui.words.res.modelPickerRouteVerifying
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+
+/**
+ * ROUTE-08: the conversation a route added on this phone is agreed for, provided where the composer knows it. Without
+ * it nothing is added: a missing route keeps ROUTE-01's refusal.
+ */
+internal val LocalPhoneRouteRef: ProvidableCompositionLocal<ConversationRef?> = compositionLocalOf { null }
+
+/**
+ * ROUTE-08: the sheet's registration, kept with the sheet (not its head), so a closed sheet never cancels one that
+ * runs; closing the sheet drops an open question and the sheet's last answer.
+ */
+@Composable
+internal fun rememberPhoneRouteFlow(scope: CoroutineScope, visible: Boolean, targetKey: String): PhoneRouteFlow {
+    val flow = remember(targetKey) { PhoneRouteFlow(scope) }
+    LaunchedEffect(flow, visible) {
+        if (!visible) {
+            flow.cancel()
+            flow.forget()
+        }
+    }
+    return flow
+}
 
 /**
  * ROUTE-08: what the person is asked about, captured when they tap the route: the consent, not confirmed yet, bound to

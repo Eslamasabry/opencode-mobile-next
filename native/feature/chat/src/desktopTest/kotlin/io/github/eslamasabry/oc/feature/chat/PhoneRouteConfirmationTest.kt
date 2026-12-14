@@ -30,6 +30,7 @@ import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.engine.integrations.catalog.OpenRouterRoute as PhoneRoute
+import io.github.eslamasabry.oc.feature.chat.composer.LocalPhoneRouteRef
 import io.github.eslamasabry.oc.feature.chat.composer.ModelSheet
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerActions
 import io.github.eslamasabry.oc.feature.chat.world.ComposerModel
@@ -157,8 +158,8 @@ class PhoneRouteConfirmationTest {
                 localeTag = look.localeTag,
             ) {
                 Box(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
-                    KitSheetHost {
-                        ModelSheet(true, "p/s", models, actions, onDismiss = onDismiss, conversationRef = ref)
+                    CompositionLocalProvider(LocalPhoneRouteRef provides ref) {
+                        KitSheetHost { ModelSheet(true, "p/s", models, actions, onDismiss = onDismiss) }
                     }
                 }
             }

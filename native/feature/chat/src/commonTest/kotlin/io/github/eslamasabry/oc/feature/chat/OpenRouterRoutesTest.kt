@@ -6,6 +6,7 @@ import io.github.eslamasabry.oc.feature.chat.composer.presentation.OpenRouterRou
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.OpenRouterRouteResult
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.OpenRouterRoutes
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.UpstreamModelIds
+import io.github.eslamasabry.oc.feature.chat.composer.presentation.addable
 import io.github.eslamasabry.oc.feature.chat.world.ComposerModel
 import io.github.eslamasabry.oc.feature.chat.world.ComposerModels
 import kotlin.test.Test

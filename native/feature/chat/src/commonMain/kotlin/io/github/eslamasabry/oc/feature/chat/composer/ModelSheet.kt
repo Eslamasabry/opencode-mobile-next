@@ -7,7 +7,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerActions
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.ModelPicker
 import io.github.eslamasabry.oc.feature.chat.world.ComposerModel
@@ -46,11 +45,7 @@ import io.github.eslamasabry.oc.ui.words.res.modelPickerAgentPlanName
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
-/**
- * "Choose a model": the conversation's model, its thinking level, its routing and its agent, from kit parts.
- * [conversationRef] names the conversation a route added on this phone is agreed for (ROUTE-08); without it nothing
- * is added.
- */
+/** "Choose a model": the conversation's model, its thinking level, its routing and its agent, from kit parts. */
 @Composable
 internal fun ModelSheet(
     visible: Boolean,
@@ -58,17 +53,11 @@ internal fun ModelSheet(
     models: ComposerModels,
     actions: BasicComposerActions,
     onDismiss: () -> Unit,
-    conversationRef: ConversationRef? = null,
 ) {
     val scope = rememberCoroutineScope()
-    // ROUTE-08: kept here, not in the sheet's head, so a closed sheet never cancels a registration that runs.
-    val phone = remember(targetKey) { PhoneRouteFlow(scope) }
-    LaunchedEffect(visible) {
-        if (!visible) {
-            phone.cancel()
-            phone.forget()
-        }
-    }
+    // ROUTE-08: the conversation a route added on this phone is agreed for, and the sheet's one registration.
+    val conversationRef = LocalPhoneRouteRef.current
+    val phone = rememberPhoneRouteFlow(scope, visible, targetKey)
     val selectAndClose: (ComposerModel?) -> Unit = { choice ->
         scope.launch { if (actions.selectModel(choice)) onDismiss() }
     }
