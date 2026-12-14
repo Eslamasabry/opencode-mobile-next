@@ -31,6 +31,9 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
+import io.ktor.utils.io.ByteChannel
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.writeFully
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -94,7 +97,7 @@ class Oc2CanonicalWireTest {
         var providersJson: String,
         var modelsJson: String,
         var failModelsStatus: HttpStatusCode? = null,
-        var onModelRequest: (suspend (Int, String?) -> String)? = null,
+        var onModelChannel: ((Int, String?) -> ByteReadChannel?)? = null,
     ) {
         val postedBodies = mutableListOf<String>()
         var modelRequests = 0
@@ -121,8 +124,12 @@ class Oc2CanonicalWireTest {
                                         respond("""{"error":"catalog failed"}""", fail)
                                     } else {
                                         val dir = request.url.parameters["location[directory]"]
-                                        val body = onModelRequest?.invoke(modelRequests, dir) ?: modelsJson
-                                        respond(body, HttpStatusCode.OK)
+                                        val channel = onModelChannel?.invoke(modelRequests, dir)
+                                        if (channel != null) {
+                                            respond(channel, HttpStatusCode.OK)
+                                        } else {
+                                            respond(modelsJson, HttpStatusCode.OK)
+                                        }
                                     }
                                 }
                                 method == HttpMethod.Get && path == "/api/agent" ->
@@ -571,18 +578,17 @@ class Oc2CanonicalWireTest {
 
             // 3. Out-of-order stale catalog completion must not overwrite newer refresh.
             val slowStarted = CompletableDeferred<Unit>()
-            val releaseSlow = CompletableDeferred<Unit>()
+            val slowChannel = ByteChannel(autoFlush = true)
             val raceServer =
                 SyntheticOc2Server(
                     providers,
                     peeledOnlyCatalog,
-                    onModelRequest = { count, _ ->
+                    onModelChannel = { count, _ ->
                         if (count == 1) {
                             slowStarted.complete(Unit)
-                            releaseSlow.await()
-                            selfPrefixedCatalog
+                            slowChannel
                         } else {
-                            peeledOnlyCatalog
+                            null
                         }
                     },
                 )
@@ -591,7 +597,8 @@ class Oc2CanonicalWireTest {
                 val slow = async { raceGw.catalog() }
                 slowStarted.await()
                 assertIs<Outcome.Ok<CatalogSnapshot>>(raceGw.catalog())
-                releaseSlow.complete(Unit)
+                slowChannel.writeFully(selfPrefixedCatalog.encodeToByteArray())
+                slowChannel.flushAndClose()
                 assertIs<Outcome.Ok<CatalogSnapshot>>(slow.await())
                 assertIs<Outcome.Ok<Unit>>(raceGw.setSessionModel(SessionId("s1"), selfRef, ""))
                 assertEquals(
@@ -599,22 +606,24 @@ class Oc2CanonicalWireTest {
                     raceServer.postedBodies,
                 )
             } finally {
+                slowChannel.flushAndClose()
                 raceGw.close()
             }
 
             // 4. Location change invalidates evidence and discards in-flight catalog from old location.
             val locStarted = CompletableDeferred<Unit>()
-            val releaseLoc = CompletableDeferred<Unit>()
+            val locChannel = ByteChannel(autoFlush = true)
             val locServer =
                 SyntheticOc2Server(
                     providers,
                     selfPrefixedCatalog,
-                    onModelRequest = { count, _ ->
+                    onModelChannel = { count, _ ->
                         if (count == 2) {
                             locStarted.complete(Unit)
-                            releaseLoc.await()
+                            locChannel
+                        } else {
+                            null
                         }
-                        selfPrefixedCatalog
                     },
                 )
             val locGw = locServer.gateway(clock, ServerLocation(directory = "/proj-a"))
@@ -628,7 +637,8 @@ class Oc2CanonicalWireTest {
                 val staleLoc = async { locGw.catalog() }
                 locStarted.await()
                 locGw.setLocation(ServerLocation(directory = "/proj-c"))
-                releaseLoc.complete(Unit)
+                locChannel.writeFully(selfPrefixedCatalog.encodeToByteArray())
+                locChannel.flushAndClose()
                 assertIs<Outcome.Ok<CatalogSnapshot>>(staleLoc.await())
                 assertIs<Outcome.Ok<Unit>>(locGw.setSessionModel(SessionId("s1"), selfRef, ""))
 
@@ -642,6 +652,7 @@ class Oc2CanonicalWireTest {
                     locServer.postedBodies,
                 )
             } finally {
+                locChannel.flushAndClose()
                 locGw.close()
             }
 
@@ -750,15 +761,14 @@ class Oc2CanonicalWireTest {
             assertEquals(null, store.current(1L, loc, closed = false))
 
             val closeStarted = CompletableDeferred<Unit>()
-            val releaseClose = CompletableDeferred<Unit>()
+            val closeChannel = ByteChannel(autoFlush = true)
             val closeServer =
                 SyntheticOc2Server(
                     providers,
                     selfPrefixedCatalog,
-                    onModelRequest = { _, _ ->
+                    onModelChannel = { _, _ ->
                         closeStarted.complete(Unit)
-                        releaseClose.await()
-                        selfPrefixedCatalog
+                        closeChannel
                     },
                 )
             val closeGw = closeServer.gateway(clock)
@@ -771,7 +781,10 @@ class Oc2CanonicalWireTest {
             }
             closeStarted.await()
             closeGw.close()
-            releaseClose.complete(Unit)
+            if (!closeChannel.isClosedForWrite) {
+                closeChannel.writeFully(selfPrefixedCatalog.encodeToByteArray())
+                closeChannel.flushAndClose()
+            }
             inflight.await()
             val afterClose =
                 try {
