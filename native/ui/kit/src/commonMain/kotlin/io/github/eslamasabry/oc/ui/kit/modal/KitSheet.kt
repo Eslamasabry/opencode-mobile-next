@@ -50,6 +50,7 @@ import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -1118,8 +1119,18 @@ private fun SheetPanel(
     }
 }
 
+/**
+ * STORAGE-03: the header belongs to its own sheet. When a second sheet replaces the shown one on the same host, its
+ * header is new nodes, laid out before they are first placed; reusing the outgoing header's nodes gave the incoming
+ * title (and Back) the outgoing geometry for one frame (the 20 dp start beside no Back, then 56 dp beside it).
+ */
 @Composable
 private fun SheetHeader(entry: SheetEntry, handle: Boolean) {
+    key(entry) { SheetHeaderOf(entry, handle) }
+}
+
+@Composable
+private fun SheetHeaderOf(entry: SheetEntry, handle: Boolean) {
     val tokens = LocalKitTokens.current
     // The close glyph's ink ends on the rail: rail - (minTarget - glyph) / 2 - ink inset.
     val lead = entry.leading
