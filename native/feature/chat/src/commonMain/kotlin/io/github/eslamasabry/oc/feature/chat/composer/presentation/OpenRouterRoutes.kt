@@ -44,9 +44,9 @@ public sealed interface OpenRouterRouteResult {
 }
 
 /**
- * The id OpenRouter itself knows a catalog model by. A server may list an alias ("kimi-low") whose upstream id is
- * `moonshotai/kimi-k2:floor`; until the catalog carries that field, the app reads the listed id itself
- * ([OpenRouterRoutes.listedIds]). Null: the model has no known upstream id and never matches a route.
+ * The id OpenRouter itself knows a catalog model by. A server may list an alias ("low") whose upstream id is
+ * `moonshotai/kimi-k2:floor`; the live catalog reports it as [ComposerModel.upstreamModelId] (ROUTE-03) and
+ * [OpenRouterRoutes.liveIds] reads it. Null: the model has no known upstream id and never matches a route.
  */
 public fun interface UpstreamModelIds {
     public fun of(model: ComposerModel): String?
@@ -60,8 +60,15 @@ public fun interface UpstreamModelIds {
 public object OpenRouterRoutes {
     public const val PROVIDER: String = "openrouter"
 
-    /** Production today: the server's listed model id is the upstream id. */
+    /** The listed model id as the upstream id (a server that reports none; tests of the match itself). */
     public val listedIds: UpstreamModelIds = UpstreamModelIds { it.modelId }
+
+    /**
+     * Production: the upstream id the server reports for the model. Where it reports one, the listed id's suffix
+     * counts for nothing (a model listed as `:nitro` but served as the plain model is no Fastest route); where it
+     * reports none, the listed id stands, so a server without the field keeps its listed routes.
+     */
+    public val liveIds: UpstreamModelIds = UpstreamModelIds { it.upstreamModelId ?: it.modelId }
 
     /** Routing is drawn only over a confirmed list, for a model the person chose from OpenRouter. */
     public fun offered(models: ComposerModels): Boolean = chosenOpenRouter(models) != null && confirmed(models)
@@ -77,7 +84,7 @@ public object OpenRouterRoutes {
         models.selected?.takeIf { !models.usesDefault && it.providerId == PROVIDER }
 
     /** The chosen model's route, or null when Routing is not offered or its upstream id is unknown. */
-    public fun current(models: ComposerModels, ids: UpstreamModelIds = listedIds): OpenRouterRoute? =
+    public fun current(models: ComposerModels, ids: UpstreamModelIds = liveIds): OpenRouterRoute? =
         models.selected
             ?.takeIf { offered(models) }
             ?.let(ids::of)
@@ -87,7 +94,7 @@ public object OpenRouterRoutes {
     public fun resolve(
         models: ComposerModels,
         route: OpenRouterRoute,
-        ids: UpstreamModelIds = listedIds,
+        ids: UpstreamModelIds = liveIds,
     ): OpenRouterRouteResult {
         val upstream = chosenUpstream(models, ids)
         return when {
