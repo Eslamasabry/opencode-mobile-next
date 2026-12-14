@@ -109,7 +109,8 @@ import org.json.JSONObject
 @Inject
 @ContributesBinding(AppScope::class, binding = binding<PhoneAgents>())
 @ContributesIntoSet(AppScope::class, binding = binding<ProfileCloser>())
-class AppPhoneAgents(
+// One injected part per thing it reaches; only the graph builds it (AUTH-01 added the sign-in refresh).
+class AppPhoneAgents @Suppress("LongParameterList") constructor(
     private val app: Application,
     private val dispatchers: AppDispatchers,
     private val stores: PreviewStores,
