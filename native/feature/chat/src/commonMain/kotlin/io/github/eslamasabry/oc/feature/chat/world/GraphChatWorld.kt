@@ -29,7 +29,6 @@ import io.github.eslamasabry.oc.core.domain.capabilities.ServerCapabilities
 import io.github.eslamasabry.oc.core.domain.events.GatewayEvent as CoreEvent
 import io.github.eslamasabry.oc.core.domain.facet
 import io.github.eslamasabry.oc.core.domain.readHistoryAtStagedBoundary
-import io.github.eslamasabry.oc.core.model.BackendKind
 import io.github.eslamasabry.oc.core.model.ChatDefaults
 import io.github.eslamasabry.oc.core.model.ModelRef
 import io.github.eslamasabry.oc.core.model.ModelSelection
@@ -2367,8 +2366,9 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
     private fun routeHost(): OpenRouterRouteHost? {
         val server = phoneServer?.takeIf { it.runsHere(ref.profileId) && !it.isAgentHelper(ref.profileId) }
         val profile = currentAttached()?.graph?.profile
-        // Only OpenCode 2 has the settings file the route writer changes; the host checks it again at each write.
-        val managed = profile != null && profile.managedOnPhone && profile.backend == BackendKind.OpenCode2
+        // The server kind is the host's to judge (ROUTE-06 hands one out only for this phone's own OpenCode 2, and
+        // checks owner, kind and migration again at each write); the chat never branches on it.
+        val managed = profile != null && profile.managedOnPhone
         val switching = currentAttached()?.gateway?.capabilities?.value?.sessionModelProviderSwitching == true
         return if (managed && switching) server?.openRouterRouteHost(ref.profileId) else null
     }

@@ -167,6 +167,9 @@ class GraphRouteSelectionTest {
     private class Phone(val operations: Operations) : ChatPhoneServer {
         var owner = true
         var helper = false
+
+        /** As ROUTE-06 answers for a server that is not this phone's own OpenCode 2: no route host at all. */
+        var hostless = false
         val host = Host()
         var routeRestarts = 0
         var ordinaryRestarts = 0
@@ -182,7 +185,8 @@ class GraphRouteSelectionTest {
 
         override fun isAgentHelper(profile: ProfileId): Boolean = helper
 
-        override fun openRouterRouteHost(profile: ProfileId): OpenRouterRouteHost? = host.takeIf { owner && !helper }
+        override fun openRouterRouteHost(profile: ProfileId): OpenRouterRouteHost? =
+            host.takeIf { owner && !helper && !hostless }
 
         override suspend fun restartForRoute(profile: ProfileId): Outcome<Unit> {
             routeRestarts++
@@ -506,14 +510,27 @@ class GraphRouteSelectionTest {
             assertEquals(0, late.phone.routeRestarts, "no restart while work runs")
             assertEquals(emptyList(), late.gateway.calls)
 
-            // Another backend saved as this phone's server is not this phone's OpenCode 2.
-            val paseo = Fixture(this, backend = BackendKind.Paseo)
+            // Another backend saved as this phone's server: the phone hands out no route host for it, and the chat
+            // offers nothing although the server runs here, is managed on this phone and switches models.
+            val paseo = Fixture(this, backend = BackendKind.Paseo).apply { phone.hostless = true }
             paseo.open(listed = false)
+            assertTrue(paseo.world.serverOnThisPhone)
             assertFalse(paseo.world.models.value.canRegisterOpenRouterRoute)
             assertEquals(
                 PhoneRouteStatus.Failed(PhoneRouteProblem.Unavailable),
                 paseo.world.registerOpenRouterRoute(paseo.consent()),
             )
             paseo.nothingChanged("another backend")
+
+            // An OpenCode 2 row the phone gives no host for (a move still pending, say): the same refusal.
+            val hostless = Fixture(this).apply { phone.hostless = true }
+            hostless.open()
+            assertTrue(hostless.world.capabilities.value.sessionModelProviderSwitching)
+            assertFalse(hostless.world.models.value.canRegisterOpenRouterRoute)
+            assertEquals(
+                PhoneRouteStatus.Failed(PhoneRouteProblem.Unavailable),
+                hostless.world.registerOpenRouterRoute(hostless.consent()),
+            )
+            hostless.nothingChanged("no route host")
         }
 }
