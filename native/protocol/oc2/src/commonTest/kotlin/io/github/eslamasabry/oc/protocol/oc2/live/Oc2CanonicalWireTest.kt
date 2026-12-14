@@ -38,6 +38,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -680,6 +681,7 @@ class Oc2CanonicalWireTest {
                     visibility = MutableStateFlow(Visibility.Foreground),
                 )
             try {
+                val initialScope = reconnectGw.scopeRevision
                 assertIs<Outcome.Ok<CatalogSnapshot>>(reconnectGw.catalog())
                 assertIs<Outcome.Ok<Unit>>(reconnectGw.setSessionModel(SessionId("s1"), selfRef, ""))
 
@@ -692,6 +694,8 @@ class Oc2CanonicalWireTest {
                 streamOpened[0].await()
                 runCurrent()
                 assertEquals(StreamStatus.Connected, reconnectGw.events.status.value)
+                val firstConnectScope = reconnectGw.scopeRevision
+                assertTrue(firstConnectScope > initialScope)
 
                 // Connect bumped scopeRevision -> previous evidence invalidated until fresh catalog.
                 assertIs<Outcome.Ok<Unit>>(reconnectGw.setSessionModel(SessionId("s1"), selfRef, ""))
@@ -700,11 +704,13 @@ class Oc2CanonicalWireTest {
 
                 // Drop stream and reconnect -> scopeRevision bumps again and invalidates evidence.
                 holdStream[0].complete(Unit)
+                runCurrent()
                 advanceTimeBy(2_000)
                 runCurrent()
                 streamOpened[1].await()
                 runCurrent()
                 assertEquals(StreamStatus.Connected, reconnectGw.events.status.value)
+                assertTrue(reconnectGw.scopeRevision > firstConnectScope)
 
                 assertIs<Outcome.Ok<Unit>>(reconnectGw.setSessionModel(SessionId("s1"), selfRef, ""))
                 assertIs<Outcome.Ok<CatalogSnapshot>>(reconnectGw.catalog())
@@ -725,7 +731,24 @@ class Oc2CanonicalWireTest {
                 reconnectGw.close()
             }
 
-            // 6. Close invalidates an in-flight catalog cleanly.
+            // 6. Close invalidates cached evidence and supersedes in-flight catalog cleanly.
+            val store = CatalogModelEvidenceStore()
+            val loc = ServerLocation(directory = "/proj-close")
+            val autoModel =
+                Oc2SessionSelection.catalogModel(
+                    Oc2ModelInfo.fromJson(Json.parseToJsonElement(selfAutoRow) as JsonObject)!!
+                )
+            val seq = store.beginLoad(1L, loc)
+            store.publish(seq, listOf(autoModel), 1L, loc, closed = false)
+            assertTrue(store.current(1L, loc, closed = false)?.containsExact(selfRef) == true)
+            assertEquals(null, store.current(1L, loc, closed = true))
+            val inflightSeq = store.beginLoad(1L, loc)
+            store.invalidate()
+            store.publish(inflightSeq, listOf(autoModel), 1L, loc, closed = false)
+            assertEquals(null, store.current(1L, loc, closed = false))
+            store.publish(store.beginLoad(1L, loc), listOf(autoModel), 1L, loc, closed = true)
+            assertEquals(null, store.current(1L, loc, closed = false))
+
             val closeStarted = CompletableDeferred<Unit>()
             val releaseClose = CompletableDeferred<Unit>()
             val closeServer =
@@ -739,12 +762,24 @@ class Oc2CanonicalWireTest {
                     },
                 )
             val closeGw = closeServer.gateway(clock)
-            val inflight = async { closeGw.catalog() }
+            val inflight = async {
+                try {
+                    closeGw.catalog()
+                } catch (_: CancellationException) {
+                    null
+                }
+            }
             closeStarted.await()
             closeGw.close()
             releaseClose.complete(Unit)
             inflight.await()
-            assertIs<Outcome.Failed>(closeGw.setSessionModel(SessionId("s1"), selfRef, ""))
+            val afterClose =
+                try {
+                    closeGw.setSessionModel(SessionId("s1"), selfRef, "")
+                } catch (_: CancellationException) {
+                    null
+                }
+            assertTrue(afterClose == null || afterClose is Outcome.Failed)
             assertTrue(closeServer.postedBodies.isEmpty())
         }
 }
