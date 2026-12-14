@@ -1368,8 +1368,10 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
             // Not kept this time: the next completed sign-in says it again.
         }
         synchronized(admission) {
-            if (owner in denied) return
             val key = owner to agent
+            // AUTH-02: a sign-in checked before an own-provider change that came since, or one landing while such a
+            // write runs, speaks for settings that may be gone: it changes nothing here, and the next check answers.
+            if (owner in denied || !providerAuth.holds(key, settings)) return
             val now = SystemClock.elapsedRealtime()
             // The page's answer carries no account name: a "signed in" already known keeps its own.
             if (liveAnswer(key)?.state != AuthState.SignedIn) accounts[key] = AuthProjection(AuthState.SignedIn)

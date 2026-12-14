@@ -70,9 +70,12 @@ class ProviderAuthRefresh {
     internal fun holds(key: Pair<ProfileId, AgentId>, asked: Long): Boolean =
         synchronized(lock) { key !in writing && (changes[key] ?: 0L) == asked }
 
-    /** The answer of a check of [key] asked at [asked] is now its kept one. */
+    /**
+     * The answer of a check of [key] asked at [asked] is now its kept one, while it [holds]: one asked before a
+     * settings change that came since, or one landing while a write runs, never replaces a newer answer.
+     */
     internal fun stored(key: Pair<ProfileId, AgentId>, asked: Long) {
-        synchronized(lock) { answered[key] = asked }
+        synchronized(lock) { if (key !in writing && (changes[key] ?: 0L) == asked) answered[key] = asked }
     }
 
     /** Whether [key]'s answer kept in this run was asked after its settings last changed. */
