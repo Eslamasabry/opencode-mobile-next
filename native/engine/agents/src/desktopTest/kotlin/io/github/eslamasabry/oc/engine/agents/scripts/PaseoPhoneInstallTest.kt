@@ -673,28 +673,27 @@ sync() {
         return shipped
     }
 
-    @Test
-    fun `B-AGENTS-10-01 a helper on the current Node keeps its tree through update and cleanup and reads it late`() {
-        shippedThenNewer()
+    /** While a helper on the current Node runs outside B, C installs and two cleanups run; B stays and reads late. */
+    private fun updateWhileHelperRuns(shipped: Map<String, String>) {
         helper("$nodeHome/bin", outside, newerPayload).use { helper ->
             assertOk(runInstall(Install(third = true)), "the update to C")
             assertEquals("$thirdDirectory/node_modules/.bin/paseo", linkTarget(launcher))
             for (round in 1..2) assertOk(runCheck(third = true), "cleanup $round")
             assertTrue(File(newerDirectory).isDirectory, "the running helper's tree was removed")
+            assertShippedKept(shipped, "the update and cleanups while the helper runs")
             assertEquals(0, helper.readLate(), "the helper's late read failed")
             assertEquals(fixturePayload, helper.read.readText())
         }
     }
 
     @Test
+    fun `B-AGENTS-10-01 a helper on the current Node keeps its tree through update and cleanup and reads it late`() =
+        updateWhileHelperRuns(shippedThenNewer())
+
+    @Test
     fun `B-AGENTS-10-02 once the helper exits its tree goes while older Node and live tree guards still hold`() {
         val shipped = shippedThenNewer()
-        helper("$nodeHome/bin", outside, newerPayload).use { helper ->
-            assertOk(runInstall(Install(third = true)), "the update to C")
-            assertOk(runCheck(third = true), "cleanup while the helper runs")
-            assertTrue(File(newerDirectory).isDirectory, "the running helper's tree was removed")
-            assertEquals(0, helper.readLate(), "the helper's late read failed")
-        }
+        updateWhileHelperRuns(shipped)
         // Nothing runs on any Node now: the next check reclaims B and keeps the shipped and current copies.
         assertOk(runCheck(third = true), "the idle cleanup")
         assertFalse(exists(newerDirectory), "the obsolete tree was kept after its helper exited")
@@ -756,9 +755,7 @@ private const val HELPER_SENTINEL = "synthetic-helper-sentinel"
  * Its command line and environment carry [HELPER_SENTINEL], which no script output may echo.
  */
 private class LiveNodeHelper(binDir: String?, cwd: String, late: String, val read: File) : AutoCloseable {
-    private val process: Process
-
-    init {
+    private val process: Process = kotlin.run {
         val shell = if (binDir == null) "/bin/sh" else "$binDir/sh"
         if (binDir != null) {
             mkdirs(binDir)
@@ -767,10 +764,9 @@ private class LiveNodeHelper(binDir: String?, cwd: String, late: String, val rea
         }
         mkdirs(cwd)
         val script = "IFS= read -r go || exit 70\ncat '$late' > '${read.path}' || exit 71\nexit 0\n"
-        val builder = ProcessBuilder(shell, "-c", script, HELPER_SENTINEL).directory(File(cwd))
+        ProcessBuilder(shell, "-c", script, HELPER_SENTINEL).directory(File(cwd))
             .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD)
-        builder.environment()["OC_HELPER_SENTINEL"] = HELPER_SENTINEL
-        process = builder.start()
+            .also { it.environment()["OC_HELPER_SENTINEL"] = HELPER_SENTINEL }.start()
     }
 
     /** Lets the helper make its late read; its exit code, 0 when the read succeeded. */
