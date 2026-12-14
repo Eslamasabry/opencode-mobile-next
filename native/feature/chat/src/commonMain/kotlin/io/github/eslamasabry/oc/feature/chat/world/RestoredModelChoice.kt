@@ -24,12 +24,15 @@ internal object RestoredModelChoice {
     }
 
     fun judge(model: ModelRef?, variant: String, choices: List<ComposerModel>): Verdict {
-        if (model == null || !model.providerId.equals(OPENROUTER, ignoreCase = true)) return Verdict.Usable
-        if (choices.isEmpty()) return Verdict.Warming
-        val listed = choices.firstOrNull { it.providerId == model.providerId && it.modelId == model.modelId }
+        val route = model?.takeIf { it.providerId.equals(OPENROUTER, ignoreCase = true) } ?: return Verdict.Usable
+        val listed = choices.firstOrNull { it.providerId == route.providerId && it.modelId == route.modelId }
         val level = level(variant)
         val usable = listed != null && listed.enabled && (level.isEmpty() || level in listed.variants)
-        return if (usable) Verdict.Usable else Verdict.Blocked(BlockedRoute(model, variant.trim()))
+        return when {
+            choices.isEmpty() -> Verdict.Warming
+            usable -> Verdict.Usable
+            else -> Verdict.Blocked(BlockedRoute(route, variant.trim()))
+        }
     }
 
     /** A thinking level as the server holds it; "default" is none (B-STATE-112). */

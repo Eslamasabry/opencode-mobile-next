@@ -2100,7 +2100,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         // ROUTE-04: an unread or superseded choice keeps the block it had; a read one is judged afresh.
         val route = if (failure != null || newer) routeBlock else restoredRoute(session, choices)
         routeBlock = route
-        val missing = if (failure == null && !newer && resolved == null && route == null) effective else null
+        val missing = if (route == null && failure == null && !newer) effective?.takeIf { resolved == null } else null
         val fallback =
             if (missing != null && choices.isNotEmpty())
                 ModelFallback.pick(
@@ -2188,8 +2188,8 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         val epoch = selectionEpoch
         val result = loadModels()
         // A blocked route is the read's own answer, never an old list to keep showing (ROUTE-04).
-        if (result !is Outcome.Failed || before.choices.isEmpty() || currentAttached() !== a || routeBlock != null)
-            return
+        if (routeBlock != null) return
+        if (result !is Outcome.Failed || before.choices.isEmpty() || currentAttached() !== a) return
         val now = mutableModels.value
         mutableModels.value =
             if (selectionEpoch != epoch) now.copy(failure = before.failure)
@@ -2650,16 +2650,11 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         /** B-169: the files a stopped prompt carried, sent again instead of the draft's. */
         again: List<PromptAttachment> = emptyList(),
     ): Outcome<Unit> {
-        if (readOnlyNow()) return readOnlyFailure()
+        sendRefusal()?.let { return it }
         // Issue 147: never into a folder in the phone's storage the agent cannot reach now; the notice says why.
         phoneServer.phoneFolderRefusal(ref, directory)?.let { (failure, reach) ->
             mutablePhoneFolder.value = reach
             return Outcome.Failed(failure)
-        }
-        // ROUTE-04: an OpenRouter choice the list cannot serve never goes out, queued or live, under another route.
-        routeBlock?.let { blocked ->
-            mutableModels.value = mutableModels.value.copy(failure = blocked.failure)
-            return Outcome.Failed(blocked.failure)
         }
         val id = nextLocalId++
         if (mutableLoad.value !is ChatLoad.Live)
@@ -2719,6 +2714,18 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
             if (submission != null) submissionOwner?.releaseSubmission(submission)
         }
     }
+
+    /**
+     * Why no send may start at all: a read-only chat, or (ROUTE-04) an OpenRouter choice the list cannot serve,
+     * which never goes out, queued or live, under another route; its refusal shows again on the model chip.
+     */
+    private fun sendRefusal(): Outcome.Failed? =
+        if (readOnlyNow()) readOnlyFailure()
+        else
+            routeBlock?.let { blocked ->
+                mutableModels.value = mutableModels.value.copy(failure = blocked.failure)
+                Outcome.Failed(blocked.failure)
+            }
 
     /**
      * B-500: the app's one offline queue, when a send here may wait in it: no connection to this server at all (the
