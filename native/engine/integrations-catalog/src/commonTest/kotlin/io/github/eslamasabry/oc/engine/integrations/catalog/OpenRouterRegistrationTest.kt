@@ -66,13 +66,12 @@ class OpenRouterRegistrationTest {
     ) = CatalogSnapshot(providers.toImmutableList(), models.toImmutableList(), persistentListOf())
 
     private fun request(
-        consented: Boolean = true,
         target: OpenRouterRouteTarget = phone,
         providerId: String = "openrouter",
         base: String = "anthropic/claude-sonnet-4.5",
         upstream: String = "anthropic/claude-sonnet-4.5",
         route: OpenRouterRoute = OpenRouterRoute.Floor,
-    ) = OpenRouterRouteRequest(target, consented, providerId, base, upstream, route)
+    ) = OpenRouterRouteRequest(target, true, providerId, base, upstream, route)
 
     private class FakeRouteHost(var answer: Outcome<Int> = Outcome.Ok(0)) : OpenRouterRouteHost {
         val inputs = mutableListOf<String>()
@@ -120,7 +119,7 @@ class OpenRouterRegistrationTest {
             val remote = OpenRouterRouteTarget("https://laptop.example:4096", false, false, false)
             val cases =
                 listOf(
-                    request(consented = false) to OpenRouterRouteRefusal.NoConsent,
+                    request().copy(consented = false) to OpenRouterRouteRefusal.NoConsent,
                     // A loopback address alone never makes a server this phone's own.
                     request(target = phone.copy(managedOnPhone = false)) to OpenRouterRouteRefusal.NotThisPhone,
                     request(target = phone.copy(runsHere = false)) to OpenRouterRouteRefusal.NotThisPhone,

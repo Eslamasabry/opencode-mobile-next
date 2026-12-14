@@ -40,6 +40,34 @@ class OpenRouterRegistrationScriptTest {
     private val floor = OpenRouterRouteMapping(floorId, floorId)
     private val nitro = OpenRouterRouteMapping(nitroId, nitroId)
 
+    /** Settings the writer must leave alone: ambiguous, malformed, of the wrong shape or oversized. */
+    private val unreadable =
+        listOf(
+            """{"providers":{},"providers":{}}""",
+            """{"providers":{"openrouter":{"models":{"a":{},"a":{}}}}}""",
+            """{"providers":""",
+            "[1]",
+            """{"providers":[]}""",
+            """{"providers":{"openrouter":{"models":[]}}}""",
+            "{ /* never closed }",
+            "\uFEFF{}",
+            " ".repeat(1_048_577),
+        )
+
+    /** Input that is not one floor or nitro route of a safe id. */
+    private val badInputs =
+        listOf(
+            "not json",
+            """{"op":"register","alias":"a/b","modelID":"a/b","requireExisting":false}""",
+            """{"op":"register","alias":"a/b:free","modelID":"a/b:free","requireExisting":false}""",
+            """{"op":"register","alias":"a/b:floor","modelID":"a/b:nitro","requireExisting":false}""",
+            """{"op":"register","alias":"a/b:floor","modelID":"a/b/c:floor","requireExisting":false}""",
+            """{"op":"register","alias":"a#b:floor","modelID":"a/b:floor","requireExisting":false}""",
+            """{"op":"register","alias":"a/b:floor","modelID":"a/b:floor","requireExisting":"no"}""",
+            """{"op":"register","alias":"a/b:floor","modelID":"a/b:floor","requireExisting":false,"apiKey":"x"}""",
+            """{"op":"write","alias":"a/b:floor","modelID":"a/b:floor","requireExisting":false}""",
+        )
+
     @AfterTest
     fun clean() {
         root.deleteRecursively()
@@ -260,18 +288,6 @@ try: code = main()""",
         file.writeText("""{"providers":{}}""")
         assertRefused(OpenRouterRouteWrite.Conflict.code, file.readText()) { register(requireExisting = true) }
         // Ambiguous, malformed or oversized settings are left alone.
-        val unreadable =
-            listOf(
-                """{"providers":{},"providers":{}}""",
-                """{"providers":{"openrouter":{"models":{"a":{},"a":{}}}}}""",
-                """{"providers":""",
-                "[1]",
-                """{"providers":[]}""",
-                """{"providers":{"openrouter":{"models":[]}}}""",
-                "{ /* never closed }",
-                "﻿{}",
-                " ".repeat(1_048_577),
-            )
         for (text in unreadable) {
             file.writeText(text)
             assertRefused(OpenRouterRouteWrite.Unreadable.code, text) { register() }
@@ -300,18 +316,6 @@ try: code = main()""",
         assertEquals(touched, file.readText())
         assertFalse(root.walk().any { it.name.startsWith(".oc-route-") }, "no temporary file is left")
         // Input that is not one floor or nitro route of a safe id is refused before the file is read.
-        val bad =
-            listOf(
-                "not json",
-                """{"op":"register","alias":"a/b","modelID":"a/b","requireExisting":false}""",
-                """{"op":"register","alias":"a/b:free","modelID":"a/b:free","requireExisting":false}""",
-                """{"op":"register","alias":"a/b:floor","modelID":"a/b:nitro","requireExisting":false}""",
-                """{"op":"register","alias":"a/b:floor","modelID":"a/b/c:floor","requireExisting":false}""",
-                """{"op":"register","alias":"a#b:floor","modelID":"a/b:floor","requireExisting":false}""",
-                """{"op":"register","alias":"a/b:floor","modelID":"a/b:floor","requireExisting":"no"}""",
-                """{"op":"register","alias":"a/b:floor","modelID":"a/b:floor","requireExisting":false,"apiKey":"x"}""",
-                """{"op":"write","alias":"a/b:floor","modelID":"a/b:floor","requireExisting":false}""",
-            )
-        for (text in bad) assertRefused(OpenRouterRouteWrite.Failed.code, touched) { run(text).first }
+        for (text in badInputs) assertRefused(OpenRouterRouteWrite.Failed.code, touched) { run(text).first }
     }
 }
