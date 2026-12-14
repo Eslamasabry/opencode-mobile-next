@@ -931,6 +931,31 @@ public class ChatsViewModel(
         }
     }
 
+    private var browsingPhone = false
+
+    /**
+     * Issue 187: the granted row opens This phone's folder browser on the server that owns the storage, read again at
+     * the tap; access revoked or the server gone since the sheet opened shows the row as it is now, and opens nothing.
+     */
+    override fun browsePhoneStorage() {
+        if (browsingPhone || sheet.value != ChatsHomeSheet.Projects) return
+        if (phoneStorage.value != PhoneStorageAccess.On) return
+        browsingPhone = true
+        viewModelScope.launch {
+            try {
+                val owner = home.phoneStorageOwner()
+                if (owner == null) {
+                    phoneStorage.value = home.phoneStorage()
+                } else if (sheet.value == ChatsHomeSheet.Projects) {
+                    sheet.value = null
+                    nav.open(ProjectsRoute.Picker(owner, browsePhone = true))
+                }
+            } finally {
+                browsingPhone = false
+            }
+        }
+    }
+
     override fun showSources() {
         sourceFailure.value = null
         sheet.value = ChatsHomeSheet.Sources
