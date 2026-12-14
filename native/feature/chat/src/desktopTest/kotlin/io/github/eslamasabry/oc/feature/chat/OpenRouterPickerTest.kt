@@ -1,0 +1,370 @@
+package io.github.eslamasabry.oc.feature.chat
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
+import io.github.eslamasabry.oc.feature.chat.composer.ModelSheet
+import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerActions
+import io.github.eslamasabry.oc.feature.chat.world.ComposerAgent
+import io.github.eslamasabry.oc.feature.chat.world.ComposerModel
+import io.github.eslamasabry.oc.feature.chat.world.ComposerModels
+import io.github.eslamasabry.oc.ui.design.effects.AppearanceMode
+import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
+import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
+import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
+import io.github.eslamasabry.oc.ui.kit.KitTheme
+import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHost
+import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
+import java.io.File
+import java.util.Locale
+import javax.imageio.ImageIO
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/**
+ * ROUTE-01: in "Choose a model", a model the person chose from OpenRouter offers Routing: Default, Lowest price and
+ * Fastest. Each choice is the exact model this server lists (`<id>`, `<id>:floor`, `<id>:nitro` under the provider id
+ * `openrouter`), handed to the existing model choice with the current thinking level; anything the server does not
+ * list cleanly is refused on screen and the model stays as it is. Synthetic catalogs only, no network, no account.
+ */
+@OptIn(ExperimentalTestApi::class)
+class OpenRouterPickerTest {
+    private class Actions : BasicComposerActions {
+        val selections = mutableListOf<Pair<ComposerModel?, String>>()
+
+        override fun draftChanged(text: String) = Unit
+
+        override suspend fun send(text: String): Boolean = true
+
+        override suspend fun selectModel(choice: ComposerModel?, variant: String): Boolean {
+            selections += choice to variant
+            return true
+        }
+    }
+
+    private val levels = listOf("low", "high")
+
+    private fun router(id: String, label: String, variants: List<String> = levels, enabled: Boolean = true) =
+        ComposerModel(
+            providerId = "openrouter",
+            modelId = id,
+            label = label,
+            supportsAttachments = true,
+            variants = variants,
+            providerName = "OpenRouter",
+            enabled = enabled,
+        )
+
+    private val base = router("anthropic/claude-sonnet-4.5", "Claude Sonnet 4.5")
+    private val floor = router("anthropic/claude-sonnet-4.5:floor", "Claude Sonnet 4.5 (floor)")
+    private val nitro = router("anthropic/claude-sonnet-4.5:nitro", "Claude Sonnet 4.5 (nitro)")
+
+    /** Its name reads like the fast route, its id is another model: never chosen by its name. */
+    private val lookalike = router("anthropic/claude-sonnet-4.5-fast", "Claude Sonnet 4.5:nitro")
+
+    /** The same id under another provider: only the provider id `openrouter` counts. */
+    private val mirror =
+        ComposerModel(
+            "openrouter-mirror",
+            "anthropic/claude-sonnet-4.5:nitro",
+            "Mirror nitro",
+            supportsAttachments = true,
+            variants = levels,
+            providerName = "Mirror",
+        )
+
+    private val direct =
+        ComposerModel(
+            "anthropic",
+            "claude-sonnet-4-5",
+            "Claude Sonnet 4.5",
+            supportsAttachments = true,
+            variants = levels,
+            providerName = "Anthropic",
+        )
+
+    private val listed = listOf(mirror, lookalike, base, floor, nitro, direct)
+
+    @Composable
+    private fun Sheet(
+        models: ComposerModels,
+        actions: Actions,
+        density: Float = 1f,
+        scale: Float = 1f,
+        mode: AppearanceMode = AppearanceMode.Dark,
+        localeTag: String = "en",
+    ) {
+        CompositionLocalProvider(LocalDensity provides Density(density, scale)) {
+            KitTheme(
+                platform = DesktopKitPlatform(),
+                appearance = KitAppearance(mode = mode, motion = MotionLevel.Off),
+                stillFrame = true,
+                localeTag = localeTag,
+            ) {
+                Box(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
+                    KitSheetHost { ModelSheet(true, "p/s", models, actions, onDismiss = {}) }
+                }
+            }
+        }
+    }
+
+    private fun ComposeUiTest.tap(route: String) = tapSpoken("$ROUTING: $route")
+
+    private fun ComposeUiTest.refusedWith(message: String) {
+        onNodeWithText(message, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `B-ROUTE-01-01 Default, Lowest price and Fastest pick the exact OpenRouter models this server lists`() =
+        kitUiTest(360, 800) {
+            val actions = Actions()
+            var models by mutableStateOf(ComposerModels(choices = listed, selected = base, variant = "high"))
+            setContent { Sheet(models, actions) }
+            waitForIdle()
+            onNodeWithText(ROUTING, useUnmergedTree = true).assertIsDisplayed()
+            onNodeWithContentDescription("$ROUTING: $DEFAULT").assertIsSelected()
+            onNodeWithContentDescription("$ROUTING: $LOWEST").assertIsNotSelected()
+            tap(LOWEST)
+            tap(FASTEST)
+            models = models.copy(selected = nitro)
+            waitForIdle()
+            onNodeWithContentDescription("$ROUTING: $FASTEST").assertIsSelected()
+            tap(DEFAULT)
+            assertEquals(3, actions.selections.size, "one model choice per route: ${actions.selections}")
+            assertSame(floor, actions.selections[0].first, "Lowest price is the listed :floor model itself")
+            assertSame(nitro, actions.selections[1].first, "Fastest is the listed :nitro model itself")
+            assertSame(base, actions.selections[2].first, "Default is the listed model without a suffix")
+            assertEquals(listOf("high", "high", "high"), actions.selections.map { it.second }, "thinking is kept")
+        }
+
+    @Test
+    fun `B-ROUTE-01-02 a route this server does not list, or lists turned off, is refused on screen`() =
+        kitUiTest(360, 800) {
+            val actions = Actions()
+            val models =
+                ComposerModels(choices = listOf(base, floor.copy(enabled = false), direct), selected = base)
+            setContent { Sheet(models, actions) }
+            waitForIdle()
+            tap(FASTEST)
+            refusedWith("This server doesn't offer $FASTEST for this model. $STAYS")
+            tap(LOWEST)
+            refusedWith("$LOWEST is turned off for this model on this server. $STAYS")
+            assertEquals(emptyList(), actions.selections, "a refused route changes nothing")
+            onNodeWithContentDescription("$ROUTING: $DEFAULT").assertIsSelected()
+        }
+
+    @Test
+    fun `B-ROUTE-01-03 an ambiguous, stale or thinking-mismatched route is refused on screen`() {
+        // The server lists the :floor model twice: which one is meant cannot be told.
+        refuses(
+            ComposerModels(choices = listOf(base, floor, floor.copy(label = "Twin")), selected = base),
+            LOWEST,
+            "This server lists $LOWEST for this model more than once. $STAYS",
+        )
+        // The fast model does not offer the thinking level in use: thinking is never dropped silently.
+        refuses(
+            ComposerModels(
+                choices = listOf(base, nitro.copy(variants = emptyList())),
+                selected = base,
+                variant = "high",
+            ),
+            FASTEST,
+            "$FASTEST doesn't offer the thinking level you chose. Set Thinking to Default first; $STAYS_LOWER",
+        )
+        // A refresh dropped the chosen model itself: its routes are not offered from a stale choice.
+        refuses(
+            ComposerModels(choices = listOf(floor, nitro, direct), selected = base),
+            LOWEST,
+            "Routing isn't available for this model right now. $STAYS",
+        )
+    }
+
+    private fun refuses(models: ComposerModels, route: String, message: String) =
+        kitUiTest(360, 800) {
+            val actions = Actions()
+            setContent { Sheet(models, actions) }
+            waitForIdle()
+            tap(route)
+            refusedWith(message)
+            assertEquals(emptyList(), actions.selections, "a refused route changes nothing ($route)")
+        }
+
+    @Test
+    fun `B-ROUTE-01-04 Routing shows only for a chosen OpenRouter model and every other choice stays`() {
+        val agents = listOf(ComposerAgent("build"), ComposerAgent("plan"))
+        // Another provider's model: no Routing, its thinking levels, search and Server default as before.
+        kitUiTest(360, 800) {
+            setContent { Sheet(ComposerModels(choices = listed, selected = direct, agents = agents), Actions()) }
+            waitForIdle()
+            onAllNodesWithText(ROUTING, useUnmergedTree = true).assertCountEquals(0)
+            onNodeWithText(THINKING, useUnmergedTree = true).assertIsDisplayed()
+            onNodeWithTag("chat-model-search").assertIsDisplayed()
+            onAllNodesWithTag("chat-model-default", useUnmergedTree = true).onFirst().assertExists()
+        }
+        // Server default that resolves to an OpenRouter model: the person chose no model, so no Routing.
+        kitUiTest(360, 800) {
+            setContent {
+                Sheet(
+                    ComposerModels(choices = listed, selected = base, usesDefault = true, serverDefault = base),
+                    Actions(),
+                )
+            }
+            waitForIdle()
+            onAllNodesWithText(ROUTING, useUnmergedTree = true).assertCountEquals(0)
+        }
+        // A chosen OpenRouter model: Routing under Thinking, above the search, and the rest of the sheet kept.
+        kitUiTest(360, 800) {
+            setContent {
+                Sheet(ComposerModels(choices = listed, selected = base, variant = "low", agents = agents), Actions())
+            }
+            waitForIdle()
+            val thinking = onNodeWithText(THINKING, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val routing = onNodeWithText(ROUTING, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val search = onNodeWithTag("chat-model-search").fetchSemanticsNode().boundsInRoot
+            assertTrue(thinking.bottom <= routing.top, "Thinking ($thinking) stays above Routing ($routing)")
+            assertTrue(routing.bottom <= search.top, "Routing ($routing) is above the search field ($search)")
+            onNodeWithContentDescription("Low").assertIsSelected()
+            onAllNodesWithTag("chat-model-default", useUnmergedTree = true).onFirst().assertExists()
+            onNodeWithTag("chat-model-list").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `B-ROUTE-01-05 routing chips read their names and stay whole at 360 dp with large text, also in Arabic`() {
+        kitUiTest(360, 800) {
+            setContent { Sheet(ComposerModels(choices = listed, selected = base), Actions(), scale = 1.3f) }
+            waitForIdle()
+            for (route in listOf(DEFAULT, LOWEST, FASTEST)) assertWhole("$ROUTING: $route")
+            onNodeWithTag("chat-model-search").assertIsDisplayed()
+            onNodeWithTag("chat-model-list").assertIsDisplayed()
+        }
+        val before = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag("ar"))
+        try {
+            kitUiTest(360, 800) {
+                setContent {
+                    Sheet(ComposerModels(choices = listed, selected = base), Actions(), scale = 1.3f, localeTag = "ar")
+                }
+                waitForIdle()
+                onNodeWithText(AR_ROUTING, useUnmergedTree = true).assertIsDisplayed()
+                for (route in AR_ROUTES) assertWhole("$AR_ROUTING: $route")
+                onNodeWithTag("chat-model-list").assertIsDisplayed()
+            }
+        } finally {
+            Locale.setDefault(before)
+        }
+    }
+
+    private fun ComposeUiTest.assertWhole(spoken: String) {
+        val b = onNodeWithContentDescription(spoken).fetchSemanticsNode().boundsInRoot
+        assertTrue(b.left >= 0f && b.right <= 360f, "'$spoken' is whole inside 360 dp: $b")
+    }
+
+    /**
+     * The real sheet, before and after ROUTE-01, for review: phone 438 dp at text 0.85, compact phone 360 dp at text
+     * 1.0 and 1.3, desktop 1280 dp, Arabic (right to left), light and dark; a chosen route, a refused route and another
+     * provider's model, unchanged. A picture is named `before` when the sheet has no Routing yet.
+     */
+    @Test
+    fun `B-ROUTE-01-05 render the picker for review`() {
+        for (shot in SHOTS) render(shot)
+    }
+
+    private fun render(shot: Shot) {
+        val before = Locale.getDefault()
+        if (shot.locale == "ar") Locale.setDefault(Locale.forLanguageTag("ar"))
+        try {
+            kitUiTest((shot.widthDp * shot.density).toInt(), (shot.heightDp * shot.density).toInt()) {
+                val models =
+                    when (shot.scene) {
+                        "route" -> ComposerModels(choices = listed, selected = floor, variant = "high")
+                        "refused" -> ComposerModels(choices = listOf(base, floor, direct), selected = base)
+                        else -> ComposerModels(choices = listed, selected = direct)
+                    }
+                setContent { Sheet(models, Actions(), shot.density, shot.scale, shot.mode, shot.locale) }
+                waitForIdle()
+                val routing = if (shot.locale == "ar") AR_ROUTING else ROUTING
+                val fastest = if (shot.locale == "ar") AR_ROUTES[2] else FASTEST
+                val has = onAllNodesWithContentDescription("$routing: $fastest").fetchSemanticsNodes().isNotEmpty()
+                if (shot.scene == "refused" && has) tapSpoken("$routing: $fastest")
+                val image = onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage()
+                val phase = if (has) "after" else "before"
+                val file = File("build/renders/route-01-$phase-${shot.name}.png")
+                file.parentFile.mkdirs()
+                ImageIO.write(image, "png", file)
+            }
+        } finally {
+            Locale.setDefault(before)
+        }
+    }
+
+    private fun ComposeUiTest.tapSpoken(spoken: String) {
+        onNodeWithContentDescription(spoken).performClick()
+        waitForIdle()
+    }
+
+    private data class Shot(
+        val name: String,
+        val scene: String,
+        val widthDp: Int,
+        val heightDp: Int,
+        val density: Float,
+        val scale: Float,
+        val mode: AppearanceMode,
+        val locale: String = "en",
+    )
+
+    private companion object {
+        const val ROUTING = "Routing"
+        const val DEFAULT = "Default"
+        const val LOWEST = "Lowest price"
+        const val FASTEST = "Fastest"
+        const val THINKING = "Thinking"
+        const val STAYS = "Your model stays the same."
+        const val STAYS_LOWER = "your model stays the same."
+        const val AR_ROUTING = "التوجيه"
+        val AR_ROUTES = listOf("الافتراضي", "أقل سعر", "الأسرع")
+
+        val SHOTS =
+            listOf(
+                Shot("phone438-text085-light-route", "route", 438, 900, 2.5f, 0.85f, AppearanceMode.Light),
+                Shot("phone438-text085-dark-route", "route", 438, 900, 2.5f, 0.85f, AppearanceMode.Dark),
+                Shot("phone438-text085-dark-refused", "refused", 438, 900, 2.5f, 0.85f, AppearanceMode.Dark),
+                Shot("phone360-text13-light-refused", "refused", 360, 800, 3f, 1.3f, AppearanceMode.Light),
+                Shot("phone360-text10-dark-other", "other", 360, 800, 3f, 1f, AppearanceMode.Dark),
+                Shot("phone360-text10-light-ar-route", "route", 360, 800, 3f, 1f, AppearanceMode.Light, "ar"),
+                Shot("phone360-text13-dark-ar-refused", "refused", 360, 800, 3f, 1.3f, AppearanceMode.Dark, "ar"),
+                Shot("desktop1280-light-route", "route", 1280, 800, 1f, 1f, AppearanceMode.Light),
+                Shot("desktop1280-dark-refused", "refused", 1280, 800, 1f, 1f, AppearanceMode.Dark),
+                Shot("desktop1280-light-other", "other", 1280, 800, 1f, 1f, AppearanceMode.Light),
+            )
+    }
+}
