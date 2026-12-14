@@ -12,6 +12,7 @@ import io.github.eslamasabry.oc.feature.chat.composer.ComposerTarget
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.AppCommand
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerViewModel
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.ComposerAppCommands
+import io.github.eslamasabry.oc.feature.chat.composer.presentation.ComposerSendOutcome
 import io.github.eslamasabry.oc.feature.chat.world.ChatLink
 import io.github.eslamasabry.oc.feature.chat.world.ChatLoad
 import io.github.eslamasabry.oc.feature.chat.world.ChatWorld
@@ -83,6 +84,8 @@ class TypedCompactTest {
             val vm = BasicComposerViewModel(ComposerTarget("p1", "s1"), worldsFor(world))
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
 
+            assertEquals(ComposerSendOutcome.ConfirmCompact, vm.submit("/compact"))
+            assertEquals(ComposerSendOutcome.ConfirmCompact, vm.submit("  /compact \n\t "))
             assertFalse(vm.send("/compact"), "plain /compact must not dispatch directly")
             assertFalse(vm.send("  /compact \n\t "), "outer whitespace /compact must not dispatch directly")
             assertTrue(world.sent.isEmpty(), "world.send must not run for supported plain /compact: ${world.sent}")
@@ -98,29 +101,29 @@ class TypedCompactTest {
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
 
             world.transcript.value = stateOf(*turn(1).toTypedArray(), run = RunFacts(busy = true))
-            assertFalse(vm.send("/compact"), "busy chat refuses typed /compact")
+            assertEquals(ComposerSendOutcome.Refused, vm.submit("/compact"), "busy chat refuses typed /compact")
 
             world.transcript.value = stateOf(*turn(1).toTypedArray())
             world.link.value = ChatLink.Offline
-            assertFalse(vm.send("/compact"), "offline chat refuses typed /compact")
+            assertEquals(ComposerSendOutcome.Refused, vm.submit("/compact"), "offline chat refuses typed /compact")
 
             world.link.value = ChatLink.Connecting
-            assertFalse(vm.send("/compact"), "connecting chat refuses typed /compact")
+            assertEquals(ComposerSendOutcome.Refused, vm.submit("/compact"), "connecting chat refuses typed /compact")
 
             world.link.value = ChatLink.Live
             world.load.value = ChatLoad.Loading
-            assertFalse(vm.send("/compact"), "loading chat refuses typed /compact")
+            assertEquals(ComposerSendOutcome.Refused, vm.submit("/compact"), "loading chat refuses typed /compact")
 
             world.load.value = ChatLoad.Live
             world.readOnly.value = ReadOnlyChat()
-            assertFalse(vm.send("/compact"), "read-only chat refuses typed /compact")
+            assertEquals(ComposerSendOutcome.Refused, vm.submit("/compact"), "read-only chat refuses typed /compact")
 
             world.readOnly.value = null
             world.draft.value = DraftFacts(text = "/compact", sendBlocked = true)
-            assertFalse(vm.send("/compact"), "sendBlocked draft refuses typed /compact")
+            assertEquals(ComposerSendOutcome.Refused, vm.submit("/compact"), "sendBlocked draft refuses typed /compact")
 
             world.draft.value = DraftFacts(text = "/compact", failure = Failure.StorageRefused())
-            assertFalse(vm.send("/compact"), "failed draft refuses typed /compact")
+            assertEquals(ComposerSendOutcome.Refused, vm.submit("/compact"), "failed draft refuses typed /compact")
 
             assertTrue(world.sent.isEmpty(), "no gate failure may dispatch: ${world.sent}")
             assertTrue(world.slashDispatches.isEmpty())

@@ -217,7 +217,7 @@ class TypedCompactSendTest {
     }
 
     private fun KitUiTest.tapConfirmButton(label: String) {
-        onNode(hasAnyAncestor(hasTestTag("kit-confirm-content")) and hasText(label), useUnmergedTree = true)
+        onNode(hasAnyAncestor(hasTestTag("kit-confirm-content")) and hasText(label))
             .performClick()
         mainClock.advanceTimeBy(STEP_MS)
         waitForIdle()

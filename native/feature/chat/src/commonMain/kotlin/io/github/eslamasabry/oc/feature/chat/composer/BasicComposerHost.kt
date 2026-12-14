@@ -64,7 +64,9 @@ import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposer
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerUi
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerViewModel
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.ComposerQuery
+import io.github.eslamasabry.oc.feature.chat.composer.presentation.ComposerSendOutcome
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.SendFieldRules
+import io.github.eslamasabry.oc.feature.chat.composer.presentation.TypedCompact
 import io.github.eslamasabry.oc.feature.chat.presentation.RunTailRules
 import io.github.eslamasabry.oc.feature.chat.presentation.QuoteRules
 import io.github.eslamasabry.oc.feature.chat.presentation.formatQuotedReply
@@ -234,6 +236,21 @@ public class BasicComposerHost(
         )
     }
 }
+
+/**
+ * SHORTEN-01: chat-owned confirmation hook for typed `/compact`, provided by `ChatScreen` beside
+ * `LocalReplyHint`. Keeps the confirmation modal, its cancel/confirm lifecycle and its single
+ * compact dispatch in `ChatPresenter` with no new UI.
+ */
+internal class ComposerCompactBridge(
+    val supported: () -> Boolean,
+    val request: () -> Unit,
+    val confirmedId: () -> Long?,
+    val confirmedHandled: (Long) -> Unit,
+)
+
+internal val LocalComposerCompact =
+    androidx.compose.runtime.compositionLocalOf<ComposerCompactBridge?> { null }
 
 /** Platform file pickers into the composer graph; desktop's empty set disables the action. */
 @ContributesTo(AppScope::class)
@@ -437,6 +454,20 @@ public fun BasicComposer(
     val busy = chrome.busy()
     val scope = rememberCoroutineScope()
     val lift = LocalKitPromptLift.current
+    val focusManager = LocalFocusManager.current
+    val compactBridge = LocalComposerCompact.current
+    val compactConfirmed = compactBridge?.confirmedId?.invoke()
+    LaunchedEffect(compactConfirmed) {
+        if (compactConfirmed != null) {
+            if (TypedCompact.matches(field.text.toString()) && state.draft.attachments.isEmpty()) {
+                field.edit { replace(0, length, "") }
+                editor.userEditSerial += 1
+                editor.lastReported = ""
+                actions.draftChanged("")
+            }
+            compactBridge.confirmedHandled(compactConfirmed)
+        }
+    }
     var followed by remember(state.targetKey) { mutableStateOf<FollowedSend?>(null) }
     // Issue 165: the quote a Send later schedule took, dropped once the schedule is saved.
     var laterQuote by remember(state.targetKey) { mutableStateOf<Long?>(null) }
@@ -450,34 +481,66 @@ public fun BasicComposer(
         val typedWords = field.text.toString()
         val held = quoteFor(typedWords)
         val text = withQuote(typedWords)
-        val liftId = lift?.offer(text)
-        // P-003: the words leave the box at the tap (they are on their bubble now). The draft owner
-        // keeps them until the server acknowledges the send, so this clear is not reported; its
-        // clear revision empties the field for good. A send that does not go puts them back.
-        val serial = editor.userEditSerial
-        field.edit { replace(0, length, "") }
-        editor.adopted("")
-        editor.sentWords = text
-        editor.sentSerial = editor.userEditSerial
-        scope.launch {
-            if (actions.send(text)) {
-                // A local admission is not a server acknowledgement. The draft owner publishes its
-                // clear revision.
-                followed = FollowedSend(text, serial)
-                // A later restore of this send (P-003) puts the whole message back, the quote in its words.
-                held?.let { chrome.clearQuote(it.id) }
-                chrome.onSent()
-            } else {
-                if (liftId != null) lift?.cancel(liftId)
-                // A send that may already have gone keeps its exact words (the repeat guard is keyed to them); any
-                // other refusal gives back the words as typed, and the quote stays on its chip.
-                val back = if (held != null && !draftNow.sendBlocked) typedWords else text
-                if (SendFieldRules.restoreAfterFailedSend(field.text.toString(), serial, editor.userEditSerial)) {
-                    field.edit { replace(0, length, back) }
-                    editor.adopted(back)
-                    if (back != text) actions.draftChanged(back)
-                    // The quote is in the words put back: the chip would repeat it.
-                    if (held != null && back == text) chrome.clearQuote(held.id)
+        if (
+            compactBridge != null &&
+                compactBridge.supported() &&
+                TypedCompact.matches(typedWords) &&
+                state.draft.attachments.isEmpty()
+        ) {
+            val serial = editor.userEditSerial
+            scope.launch {
+                when (actions.submit(text)) {
+                    ComposerSendOutcome.ConfirmCompact -> {
+                        focusManager.clearFocus()
+                        compactBridge.request()
+                    }
+                    ComposerSendOutcome.Sent -> {
+                        if (
+                            SendFieldRules.restoreAfterFailedSend("", serial, editor.userEditSerial) &&
+                                field.text.toString() == typedWords
+                        ) {
+                            field.edit { replace(0, length, "") }
+                            editor.adopted("")
+                            editor.sentWords = text
+                            editor.sentSerial = editor.userEditSerial
+                        }
+                        followed = FollowedSend(text, serial)
+                        held?.let { chrome.clearQuote(it.id) }
+                        chrome.onSent()
+                    }
+                    ComposerSendOutcome.Refused -> Unit
+                }
+            }
+        } else {
+            val liftId = lift?.offer(text)
+            // P-003: the words leave the box at the tap (they are on their bubble now). The draft owner
+            // keeps them until the server acknowledges the send, so this clear is not reported; its
+            // clear revision empties the field for good. A send that does not go puts them back.
+            val serial = editor.userEditSerial
+            field.edit { replace(0, length, "") }
+            editor.adopted("")
+            editor.sentWords = text
+            editor.sentSerial = editor.userEditSerial
+            scope.launch {
+                if (actions.send(text)) {
+                    // A local admission is not a server acknowledgement. The draft owner publishes its
+                    // clear revision.
+                    followed = FollowedSend(text, serial)
+                    // A later restore of this send (P-003) puts the whole message back, the quote in its words.
+                    held?.let { chrome.clearQuote(it.id) }
+                    chrome.onSent()
+                } else {
+                    if (liftId != null) lift?.cancel(liftId)
+                    // A send that may already have gone keeps its exact words (the repeat guard is keyed to them);
+                    // any other refusal gives back the words as typed, and the quote stays on its chip.
+                    val back = if (held != null && !draftNow.sendBlocked) typedWords else text
+                    if (SendFieldRules.restoreAfterFailedSend(field.text.toString(), serial, editor.userEditSerial)) {
+                        field.edit { replace(0, length, back) }
+                        editor.adopted(back)
+                        if (back != text) actions.draftChanged(back)
+                        // The quote is in the words put back: the chip would repeat it.
+                        if (held != null && back == text) chrome.clearQuote(held.id)
+                    }
                 }
             }
         }
@@ -546,7 +609,6 @@ public fun BasicComposer(
     // Leaving this conversation (a switch, Files, Back) ends any dictation into its box.
     voice?.StopWhenLeft(voiceField)
     var modelsOpen by remember(state.targetKey) { mutableStateOf(false) }
-    val focusManager = LocalFocusManager.current
     // Error card -> "Choose another model": open the list once, then acknowledge.
     val pickerId = chrome.modelPickerRequest()
     LaunchedEffect(pickerId) {

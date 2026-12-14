@@ -427,6 +427,8 @@ public fun ChatScreen(
         }
     var commandInsertId by rememberSaveable(state.ref) { mutableStateOf(0L) }
     var modelPicker by remember(state.ref) { mutableStateOf<Long?>(null) }
+    var compactConfirmed by remember(state.ref) { mutableStateOf<Long?>(null) }
+    var compactConfirmedSeq by rememberSaveable(state.ref) { mutableStateOf(0L) }
     var modelCycle by remember(state.ref) { mutableStateOf<io.github.eslamasabry.oc.feature.chat.composer.ModelCycleRequest?>(null) }
     var editorRequest by remember(state.ref) { mutableStateOf<Long?>(null) }
     var sentPicture by remember(state.ref) { mutableStateOf<PictureRequest?>(null) }
@@ -619,6 +621,15 @@ public fun ChatScreen(
     // crashed the app right after a conversation went from loading to live (2026-11-14).
     val headerUnder by remember(list) { derivedStateOf { list.lazy.canScrollForward } }
     val scheduledId by actions.laterScheduled.collectAsState()
+    val compactBridge =
+        remember(actions) {
+            io.github.eslamasabry.oc.feature.chat.composer.ComposerCompactBridge(
+                supported = { latest.capabilities.compact },
+                request = actions::compactRequested,
+                confirmedId = { compactConfirmed },
+                confirmedHandled = { id -> if (compactConfirmed == id) compactConfirmed = null },
+            )
+        }
     val chrome =
         remember(actions, prompts) {
             ComposerChrome(
@@ -1132,7 +1143,11 @@ public fun ChatScreen(
                             // shape and showed nothing), so the person sees where they will type; Send waits for the
                             // load (ComposerChrome.loading). The could-not-load page has none.
                             if (state.phase == ChatPhase.Live || state.phase == ChatPhase.Loading)
-                              CompositionLocalProvider(LocalReplyHint provides replyHint) {
+                              CompositionLocalProvider(
+                                  LocalReplyHint provides replyHint,
+                                  io.github.eslamasabry.oc.feature.chat.composer.LocalComposerCompact provides
+                                      compactBridge,
+                              ) {
                                 composerHost.Composer(
                                     ComposerTarget(
                                         state.ref.profileId.raw,
@@ -1471,7 +1486,14 @@ public fun ChatScreen(
                             is ChatConfirm.DeleteMessage -> actions.confirmDelete()
                             ChatConfirm.LeaveUnsaved -> actions.confirmLeave()
                             is ChatConfirm.UndoFrom -> actions.confirmUndo()
-                            ChatConfirm.Compact -> actions.confirmCompact()
+                            ChatConfirm.Compact -> {
+                                val canConfirm = latest.live == null && latest.capabilities.compact
+                                actions.confirmCompact()
+                                if (canConfirm) {
+                                    compactConfirmedSeq += 1L
+                                    compactConfirmed = compactConfirmedSeq
+                                }
+                            }
                             ChatConfirm.RestartPhoneServer -> actions.confirmRestartPhoneServer()
                             is ChatConfirm.OpenLink -> actions.confirmOpenLink()
                             is ChatConfirm.PhoneFile,
