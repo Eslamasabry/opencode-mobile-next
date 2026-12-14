@@ -1,15 +1,21 @@
 package io.github.eslamasabry.oc.engine.agents.scripts
 
+import io.github.eslamasabry.oc.engine.agents.AgentId
 import io.github.eslamasabry.oc.engine.agents.catalog.AgentArchitecture
 import io.github.eslamasabry.oc.engine.agents.catalog.AgentArtifact
 import io.github.eslamasabry.oc.engine.agents.catalog.AgentArtifactFormat
 import io.github.eslamasabry.oc.engine.agents.catalog.AgentAvailability
+import io.github.eslamasabry.oc.engine.agents.catalog.AgentCatalog
 import io.github.eslamasabry.oc.engine.agents.catalog.AgentDescriptor
 import io.github.eslamasabry.oc.engine.agents.catalog.AgentInstallRecipe
 import io.github.eslamasabry.oc.engine.agents.catalog.AgentPins
 import io.github.eslamasabry.oc.engine.agents.install.AgentVersionCheck
 
 private const val D = "$"
+private const val CLAUDE_283_ARM64_BYTES = 240902136L
+private const val CLAUDE_283_X64_BYTES = 241556664L
+private const val CLAUDE_333_ARM64_BYTES = 397076048L
+private const val CLAUDE_333_X64_BYTES = 414204472L
 
 /**
  * Port of lib/builtin/agents/agent_scripts.dart (`AgentPhoneScripts`,
@@ -20,6 +26,7 @@ private const val D = "$"
 public object AgentPhoneScripts {
     private val VERSION = Regex("^[0-9][a-zA-Z0-9.+_-]*$")
     private val MEMBER = Regex("^(?:\\./)?[a-zA-Z0-9_./+-]+$")
+    private val SEMVER = Regex("^([0-9]+)\\.([0-9]+)\\.([0-9]+)$")
 
     private fun recipe(agent: AgentDescriptor): AgentInstallRecipe {
         val recipe = agent.recipe
@@ -134,43 +141,88 @@ printf '%s\n' ${quote(recipe.version)}
 """
     }
 
-    /**
-     * Previous app-authored Claude pin, retained solely for an explicit rollback (official 2.1.283
-     * manifest).
-     */
-    public val previousClaudeRecipe: AgentInstallRecipe =
+    private fun claudeReleaseRecipe(
+        version: String,
+        arm64: Pair<String, Long>,
+        x64: Pair<String, Long>,
+        includeInstalledBytes: Boolean = false,
+    ): AgentInstallRecipe =
         AgentInstallRecipe(
-            version = "2.1.283",
+            version = version,
             executable = "claude",
             artifacts =
                 linkedMapOf(
                     AgentArchitecture.Arm64 to
                         AgentArtifact(
-                            url =
-                                "https://downloads.claude.ai/claude-code-releases/2.1.283/linux-arm64/claude",
-                            sha256 =
-                                "346d294f0103d6fc0de11ac953579b5c62dfa90698a4cfc486b6f927c615e697",
+                            url = "https://downloads.claude.ai/claude-code-releases/$version/linux-arm64/claude",
+                            sha256 = arm64.first,
                             format = AgentArtifactFormat.Executable,
-                            downloadBytes = 240902136,
+                            downloadBytes = arm64.second,
+                            installedBytes = if (includeInstalledBytes) arm64.second else null,
                         ),
                     AgentArchitecture.X64 to
                         AgentArtifact(
-                            url =
-                                "https://downloads.claude.ai/claude-code-releases/2.1.283/linux-x64/claude",
-                            sha256 =
-                                "1859583ce32920595c61ef868bee52e1b1594f7486db209935e01f1e5e804ae2",
+                            url = "https://downloads.claude.ai/claude-code-releases/$version/linux-x64/claude",
+                            sha256 = x64.first,
                             format = AgentArtifactFormat.Executable,
-                            downloadBytes = 241556664,
+                            downloadBytes = x64.second,
+                            installedBytes = if (includeInstalledBytes) x64.second else null,
                         ),
                 ),
             signInArgs = listOf("auth", "login", "--claudeai"),
         )
 
-    private fun previousClaude(agent: AgentDescriptor, activate: Boolean): String {
-        require(agent.id.raw == "claude" && agent.recipe?.executable == "claude") {
+    private val legacyPreviousClaudeRecipe: AgentInstallRecipe =
+        claudeReleaseRecipe(
+            version = "2.1.283",
+            arm64 = "346d294f0103d6fc0de11ac953579b5c62dfa90698a4cfc486b6f927c615e697" to CLAUDE_283_ARM64_BYTES,
+            x64 = "1859583ce32920595c61ef868bee52e1b1594f7486db209935e01f1e5e804ae2" to CLAUDE_283_X64_BYTES,
+        )
+
+    private val shippedPreviousClaudeRecipe: AgentInstallRecipe =
+        claudeReleaseRecipe(
+            version = "2.1.333",
+            arm64 = "98fbb6645712107686cffc5813b1cf9048611ebf5b7dcc2fe843cebf95ff75b2" to CLAUDE_333_ARM64_BYTES,
+            x64 = "d8b4eb85b7df544a72d690779048ec5eff60c1475f00cdd4f73d0c473634967b" to CLAUDE_333_X64_BYTES,
+            includeInstalledBytes = true,
+        )
+
+    private fun parseTriplet(version: String): List<Int>? =
+        SEMVER.matchEntire(version)?.groupValues?.drop(1)?.mapNotNull(String::toIntOrNull)
+
+    private fun isAfterShippedClaude(version: String): Boolean {
+        val current = parseTriplet(version)
+        val shipped = parseTriplet(shippedPreviousClaudeRecipe.version)
+        return if (current == null || shipped == null) {
+            false
+        } else {
+            current.zip(shipped).firstOrNull { (a, b) -> a != b }?.let { (a, b) -> a > b } == true
+        }
+    }
+
+    private fun previousClaudeRecipeFor(recipe: AgentInstallRecipe): AgentInstallRecipe =
+        if (isAfterShippedClaude(recipe.version)) shippedPreviousClaudeRecipe else legacyPreviousClaudeRecipe
+
+    private fun requireClaudeRecipe(agent: AgentDescriptor): AgentInstallRecipe {
+        val recipe = agent.recipe
+        require(agent.id.raw == "claude" && recipe != null && recipe.executable == "claude") {
             "This agent has no previous pinned version."
         }
-        val recipe = previousClaudeRecipe
+        return recipe
+    }
+
+    /**
+     * Previous app-authored Claude pin for the bundled catalog, retained solely for an explicit
+     * rollback (official 2.1.283 on the shipped 2.1.333 catalog; official 2.1.333 once the catalog
+     * moves past 2.1.333).
+     */
+    public val previousClaudeRecipe: AgentInstallRecipe
+        get() =
+            AgentCatalog.builtIn.byId(AgentId.CLAUDE)?.recipe?.let(::previousClaudeRecipeFor)
+                ?: legacyPreviousClaudeRecipe
+
+    private fun previousClaude(agent: AgentDescriptor, activate: Boolean): String {
+        val recipe = previousClaudeRecipeFor(requireClaudeRecipe(agent))
         // The Dart source writes `printf '%s\n'` in a non-raw string here: a real newline inside
         // the quotes.
         return """${selection(agent, recipe)}
@@ -208,7 +260,8 @@ printf '%s
      * No download and no account/data changes. The host restarts its daemon and checks Ready again.
      */
     public fun usePreviousVersion(agent: AgentDescriptor, version: String): String {
-        require(version == previousClaudeRecipe.version) {
+        val expected = previousClaudeRecipeFor(requireClaudeRecipe(agent))
+        require(version == expected.version) {
             "This previous version is not a known pin."
         }
         return previousClaude(agent, activate = true)
@@ -340,7 +393,11 @@ oc_version $version
      */
     private fun keepVersions(agent: AgentDescriptor, recipe: AgentInstallRecipe): String =
         recipe.version +
-            if (agent.id.raw == "claude" && recipe.executable == "claude") " ${previousClaudeRecipe.version}" else ""
+            if (agent.id.raw == "claude" && recipe.executable == "claude") {
+                " ${previousClaudeRecipeFor(recipe).version}"
+            } else {
+                ""
+            }
 
     private fun pruneOldVersions(agent: AgentDescriptor, keep: String, probe: Boolean): String =
         """if [ "${D}(readlink "${D}oc_bin")" = "${D}oc_final/launch" ]${if (probe) " && oc_probe_version \"${D}oc_final\"" else ""}; then
