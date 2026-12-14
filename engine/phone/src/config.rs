@@ -137,7 +137,7 @@ impl Config {
                 return Err("credentialsInvalid");
             }
         }
-        if self.server_base_url != "http://127.0.0.1:4097" {
+        if !phone_server_url(&self.server_base_url) {
             return Err("serverNotLoopback");
         }
         // Only native-parent-pinned signed receipts confer protected authority.
@@ -184,6 +184,18 @@ fn normalize_below(raw_base: &Path, base: &Path, path: &Path) -> Result<PathBuf,
         }
     }
     Ok(normalized)
+}
+// The phone server the app selected at setup (#192): the literal loopback origin and a canonical
+// four-digit decimal port: the installed app's 4098, a spare 4100..4199 (preview 4100, dev 4102)
+// or the legacy 4097. Signs, leading zeros, other hosts, userinfo, paths, queries and fragments
+// never match.
+fn phone_server_url(url: &str) -> bool {
+    let Some(port) = url.strip_prefix("http://127.0.0.1:") else {
+        return false;
+    };
+    port.len() == 4
+        && port.bytes().all(|b| b.is_ascii_digit())
+        && matches!(port.parse::<u16>(), Ok(4097 | 4098 | 4100..=4199))
 }
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty()
@@ -343,5 +355,152 @@ mod tests {
         config.boundary.verified = false;
         config.worker_root = config.private_root.join("work");
         assert_eq!(config.validate().unwrap_err(), "boundaryInvalid");
+    }
+
+    // A first-start config on disposable data: private root with 0600 credentials and no worker
+    // directory yet.
+    fn phone_server_fixture(temp: &Path, server_base_url: &str) -> Config {
+        let private = temp.join("private");
+        fs::create_dir_all(&private).unwrap();
+        let token = private.join("auth.token");
+        let credentials = private.join("credentials.json");
+        for file in [&token, &credentials] {
+            fs::write(file, "fixture").unwrap();
+            fs::set_permissions(file, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        Config {
+            schema_version: 1,
+            profile_id: "profile".into(),
+            private_root: private,
+            worker_root: temp.join("rootfs/work/profile"),
+            guest_worker_root: "/root/aiteam/work/profile".into(),
+            port: 0,
+            auth_token_file: token,
+            server_credential_file: credentials,
+            server_base_url: server_base_url.into(),
+            source_roots: vec![],
+            boundary: Boundary {
+                verified: false,
+                reason: "boundary_unverified".into(),
+                restart_required: false,
+                receipt_file: None,
+                public_key_file: None,
+                generation: None,
+            },
+        }
+    }
+
+    // #192: the phone server the setup selected (installed 4098, preview 4100, dev 4102, a spare
+    // port 4100..4199, the legacy 4097) passes the real Config::validate.
+    #[test]
+    fn validate_accepts_the_phone_server_selected_at_setup() {
+        let temp = tempfile::tempdir().unwrap();
+        let ports: Vec<u16> = [4098, 4097, 4100, 4102].into_iter().chain(4100..=4199).collect();
+        assert_eq!(ports.len(), 104);
+        for port in ports {
+            let url = format!("http://127.0.0.1:{port}");
+            let config = phone_server_fixture(temp.path(), &url);
+            assert_eq!(config.validate(), Ok(()), "{url} must pass validate");
+        }
+        let private = temp.path().join("private");
+        let mut value = serde_json::json!({"schemaVersion":1,"profileId":"profile",
+            "privateRoot":private,"workerRoot":temp.path().join("rootfs/work/first"),
+            "guestWorkerRoot":"/root/aiteam/work/profile","port":0,
+            "authTokenFile":private.join("auth.token"),
+            "serverCredentialFile":private.join("credentials.json"),
+            "sourceRoots":[],"boundary":{"verified":false,"reason":"boundary_unverified"}});
+        let path = private.join("native-config.json");
+        for key in ["serverBaseUrl", "oc1BaseUrl"] {
+            let mut entry = value.clone();
+            entry[key] = serde_json::json!("http://127.0.0.1:4098");
+            fs::write(&path, entry.to_string()).unwrap();
+            let config =
+                Config::read(&path).unwrap_or_else(|error| panic!("{key} 4098 refused: {error}"));
+            assert_eq!(config.server_base_url, "http://127.0.0.1:4098");
+        }
+        value["serverBaseUrl"] = serde_json::json!("http://127.0.0.1:4099");
+        fs::write(&path, value.to_string()).unwrap();
+        assert!(matches!(Config::read(&path), Err("serverNotLoopback")));
+    }
+
+    // #192: only the literal http://127.0.0.1:<canonical decimal port> of a phone server passes;
+    // every other shape is refused as serverNotLoopback, and the boundary refusals still hold.
+    #[test]
+    fn validate_refuses_every_other_server_shape_and_keeps_the_boundary() {
+        let temp = tempfile::tempdir().unwrap();
+        let refused = [
+            "http://127.0.0.1:4096",
+            "http://127.0.0.1:4099",
+            "http://127.0.0.1:4200",
+            "http://127.0.0.1:4000",
+            "http://127.0.0.1:0",
+            "http://127.0.0.1:65535",
+            "http://127.0.0.1:65536",
+            "http://127.0.0.1:69634",
+            "http://127.0.0.1:18446744073709555714",
+            "http://127.0.0.1:+4098",
+            "http://127.0.0.1:-4098",
+            "http://127.0.0.1:04098",
+            "http://127.0.0.1:004097",
+            "http://127.0.0.1:4098.0",
+            "http://127.0.0.1:0x1002",
+            "http://127.0.0.1:\u{ff14}\u{ff10}\u{ff19}\u{ff18}",
+            "http://127.0.0.1:",
+            "http://127.0.0.1",
+            " http://127.0.0.1:4098",
+            "http://127.0.0.1:4098 ",
+            "http://127.0.0.1: 4098",
+            "http://127.0.0.1:4098\n",
+            "\thttp://127.0.0.1:4098",
+            "http://127.0.0.1 :4098",
+            "http://localhost:4098",
+            "http://127.0.0.2:4098",
+            "http://127.1:4098",
+            "http://0.0.0.0:4098",
+            "http://[::1]:4098",
+            "http://[::ffff:127.0.0.1]:4098",
+            "http://2130706433:4098",
+            "http://127.0.0.1.example.com:4098",
+            "https://127.0.0.1:4098",
+            "ws://127.0.0.1:4098",
+            "HTTP://127.0.0.1:4098",
+            "http:/127.0.0.1:4098",
+            "//127.0.0.1:4098",
+            "127.0.0.1:4098",
+            "http://user@127.0.0.1:4098",
+            "http://user:secret@127.0.0.1:4098",
+            "http://127.0.0.1:4098@example.com",
+            "http://127.0.0.1:4098/",
+            "http://127.0.0.1:4098/path",
+            "http://127.0.0.1:4098/..",
+            "http://127.0.0.1:4098?token=x",
+            "http://127.0.0.1:4098#fragment",
+            "http://127.0.0.1:4098\\",
+            "http://127.0.0.1:4098\0",
+            "",
+        ];
+        for url in refused {
+            let config = phone_server_fixture(temp.path(), url);
+            assert_eq!(config.validate(), Err("serverNotLoopback"), "{url:?} must be refused");
+        }
+        let mut config = phone_server_fixture(temp.path(), "http://127.0.0.1:4098");
+        config.boundary.verified = true;
+        assert_eq!(config.validate(), Err("boundaryProofRequired"));
+        config.boundary.verified = false;
+        config.worker_root = config.private_root.join("work");
+        assert_eq!(config.validate(), Err("boundaryInvalid"));
+        let mut config = phone_server_fixture(temp.path(), "http://127.0.0.1:4098");
+        let outside = temp.path().join("outside.token");
+        fs::write(&outside, "fixture").unwrap();
+        fs::set_permissions(&outside, fs::Permissions::from_mode(0o600)).unwrap();
+        config.auth_token_file = outside;
+        assert_eq!(config.validate(), Err("boundaryInvalid"));
+        let mut config = phone_server_fixture(temp.path(), "http://127.0.0.1:4100");
+        let token = config.auth_token_file.clone();
+        fs::set_permissions(&token, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(config.validate(), Err("credentialsUnsafe"));
+        fs::set_permissions(&token, fs::Permissions::from_mode(0o600)).unwrap();
+        config.profile_id = "../profile".into();
+        assert_eq!(config.validate(), Err("configInvalid"));
     }
 }
