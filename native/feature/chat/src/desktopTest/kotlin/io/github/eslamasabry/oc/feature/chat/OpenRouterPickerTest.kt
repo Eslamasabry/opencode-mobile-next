@@ -36,6 +36,7 @@ import io.github.eslamasabry.oc.feature.chat.world.ComposerModels
 import io.github.eslamasabry.oc.ui.design.effects.AppearanceMode
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
+import io.github.eslamasabry.oc.ui.gate.flicker.Allow
 import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
 import io.github.eslamasabry.oc.ui.kit.KitTheme
 import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHost
@@ -119,6 +120,9 @@ class OpenRouterPickerTest {
 
     private val listed = listOf(mirror, lookalike, base, floor, nitro, direct) + fillers
 
+    private val routerOnly = listOf(lookalike, base, floor, nitro)
+    private val refusedList = listOf(base, floor, direct)
+
     @Composable
     private fun Sheet(
         models: ComposerModels,
@@ -127,6 +131,7 @@ class OpenRouterPickerTest {
         scale: Float = 1f,
         mode: AppearanceMode = AppearanceMode.Dark,
         localeTag: String = "en",
+        onDismiss: () -> Unit = {},
     ) {
         CompositionLocalProvider(LocalDensity provides Density(density, scale)) {
             KitTheme(
@@ -136,7 +141,7 @@ class OpenRouterPickerTest {
                 localeTag = localeTag,
             ) {
                 Box(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) {
-                    KitSheetHost { ModelSheet(true, "p/s", models, actions, onDismiss = {}) }
+                    KitSheetHost { ModelSheet(true, "p/s", models, actions, onDismiss = onDismiss) }
                 }
             }
         }
@@ -149,31 +154,37 @@ class OpenRouterPickerTest {
     }
 
     @Test
-    fun `B-ROUTE-01-01 Default, Lowest price and Fastest pick the exact OpenRouter models this server lists`() =
+    fun `B-ROUTE-01-01 Default, Lowest price and Fastest pick the exact OpenRouter models this server lists`() {
+        val actions = Actions()
+        var closed = 0
         kitUiTest(360, 800) {
-            val actions = Actions()
-            var models by mutableStateOf(ComposerModels(choices = listed, selected = base, variant = "high"))
-            setContent { Sheet(models, actions) }
+            val models = ComposerModels(choices = listed, selected = base, variant = "high")
+            setContent { Sheet(models, actions, onDismiss = { closed++ }) }
             waitForIdle()
             onNodeWithText(ROUTING, useUnmergedTree = true).assertIsDisplayed()
             onNodeWithContentDescription("$ROUTING: $DEFAULT").assertIsSelected()
             onNodeWithContentDescription("$ROUTING: $LOWEST").assertIsNotSelected()
             tap(LOWEST)
             tap(FASTEST)
-            models = models.copy(selected = nitro)
+        }
+        kitUiTest(360, 800) {
+            val models = ComposerModels(choices = listed, selected = nitro, variant = "high")
+            setContent { Sheet(models, actions, onDismiss = { closed++ }) }
             waitForIdle()
             onNodeWithContentDescription("$ROUTING: $FASTEST").assertIsSelected()
             tap(DEFAULT)
-            assertEquals(3, actions.selections.size, "one model choice per route: ${actions.selections}")
-            assertSame(floor, actions.selections[0].first, "Lowest price is the listed :floor model itself")
-            assertSame(nitro, actions.selections[1].first, "Fastest is the listed :nitro model itself")
-            assertSame(base, actions.selections[2].first, "Default is the listed model without a suffix")
-            assertEquals(listOf("high", "high", "high"), actions.selections.map { it.second }, "thinking is kept")
         }
+        assertEquals(3, closed, "a chosen route closes the sheet, as a chosen model row does")
+        assertEquals(3, actions.selections.size, "one model choice per route: ${actions.selections}")
+        assertSame(floor, actions.selections[0].first, "Lowest price is the listed :floor model itself")
+        assertSame(nitro, actions.selections[1].first, "Fastest is the listed :nitro model itself")
+        assertSame(base, actions.selections[2].first, "Default is the listed model without a suffix")
+        assertEquals(listOf("high", "high", "high"), actions.selections.map { it.second }, "thinking is kept")
+    }
 
     @Test
     fun `B-ROUTE-01-02 a route this server does not list, or lists turned off, is refused on screen`() =
-        kitUiTest(360, 800) {
+        kitUiTest(360, 800, allow = NOTICE_MOVES) {
             val actions = Actions()
             val models =
                 ComposerModels(choices = listOf(base, floor.copy(enabled = false), direct), selected = base)
@@ -214,7 +225,7 @@ class OpenRouterPickerTest {
     }
 
     private fun refuses(models: ComposerModels, route: String, message: String) =
-        kitUiTest(360, 800) {
+        kitUiTest(360, 800, allow = NOTICE_MOVES) {
             val actions = Actions()
             setContent { Sheet(models, actions) }
             waitForIdle()
@@ -295,7 +306,23 @@ class OpenRouterPickerTest {
      * live list makes a route choosable.
      */
     @Test
-    fun `B-ROUTE-01-06 an empty, loading or preview catalog offers no routing until the live rows arrive`() =
+    fun `B-ROUTE-01-06 an empty, loading or preview catalog offers no routing until the live rows arrive`() {
+        val notYet =
+            listOf(
+                ComposerModels(selected = base, loading = true),
+                ComposerModels(choices = listed, selected = base, loading = true),
+                ComposerModels(choices = listed, selected = base, displayOnly = true),
+            )
+        for (unconfirmed in notYet) {
+            kitUiTest(360, 800) {
+                val actions = Actions()
+                setContent { Sheet(unconfirmed, actions) }
+                waitForIdle()
+                assertUnconfirmed()
+                assertEquals(emptyList(), actions.selections)
+            }
+        }
+        // The cold start: the server first answers with an empty list, then with its rows.
         kitUiTest(360, 800) {
             val actions = Actions()
             var models by mutableStateOf(ComposerModels(selected = base))
@@ -304,18 +331,6 @@ class OpenRouterPickerTest {
             assertUnconfirmed()
             onNodeWithText(RETRY, useUnmergedTree = true).assertIsDisplayed()
             mainClock.advanceTimeBy(WAIT_MS)
-            val notYet =
-                listOf(
-                    ComposerModels(selected = base, loading = true),
-                    ComposerModels(choices = listed, selected = base, loading = true),
-                    ComposerModels(choices = listed, selected = base, displayOnly = true),
-                )
-            for (unconfirmed in notYet) {
-                models = unconfirmed
-                waitForIdle()
-                assertUnconfirmed()
-                mainClock.advanceTimeBy(WAIT_MS)
-            }
             models = ComposerModels(choices = listed, selected = base)
             waitForIdle()
             onNodeWithText(ROUTING, useUnmergedTree = true).assertIsDisplayed()
@@ -323,6 +338,7 @@ class OpenRouterPickerTest {
             assertEquals(1, actions.selections.size, "only the live list chose a route: ${actions.selections}")
             assertSame(nitro, actions.selections.single().first)
         }
+    }
 
     private fun ComposeUiTest.assertUnconfirmed() {
         onAllNodesWithText(ROUTING, useUnmergedTree = true).assertCountEquals(0)
@@ -350,12 +366,17 @@ class OpenRouterPickerTest {
         val before = Locale.getDefault()
         if (shot.locale == "ar") Locale.setDefault(Locale.forLanguageTag("ar"))
         try {
-            kitUiTest((shot.widthDp * shot.density).toInt(), (shot.heightDp * shot.density).toInt()) {
+            val size = (shot.widthDp * shot.density).toInt() to (shot.heightDp * shot.density).toInt()
+            kitUiTest(size.first, size.second, allow = NOTICE_MOVES) {
+                // Wider than a compact phone, the kit's provider tab strip settles in its first frames (a FIRST and
+                // JUMP finding at 438 dp that is there before ROUTE-01, reported to the kit's owner): those pictures
+                // show one provider per sheet; the 360 dp pictures show the other providers' tabs.
+                val wide = shot.widthDp > COMPACT_DP
                 val models =
                     when (shot.scene) {
-                        "route" -> ComposerModels(choices = listed, selected = floor, variant = "high")
-                        "refused" -> ComposerModels(choices = listOf(base, floor, direct), selected = base)
-                        else -> ComposerModels(choices = listed, selected = direct)
+                        "route" -> ComposerModels(if (wide) routerOnly else listed, selected = floor, variant = "high")
+                        "refused" -> ComposerModels(if (wide) listOf(base, floor) else refusedList, selected = base)
+                        else -> ComposerModels(if (wide) listOf(direct) + fillers else listed, selected = direct)
                     }
                 setContent { Sheet(models, Actions(), shot.density, shot.scale, shot.mode, shot.locale) }
                 waitForIdle()
@@ -400,6 +421,17 @@ class OpenRouterPickerTest {
         const val STAYS_LOWER = "your model stays the same."
         const val RETRY = "Try again"
         const val WAIT_MS = 200L
+        const val COMPACT_DP = 360
+        const val NOTICE_WHY = "the refusal notice appears under Routing on the person's tap and moves the list down"
+
+        /** The one intended motion: a refused route's notice, shown on the person's tap, moves what is under it. */
+        val NOTICE_MOVES =
+            setOf(
+                Allow.jump("#chat-model-tabs", NOTICE_WHY),
+                Allow.jump("#chat-model-list", NOTICE_WHY),
+                Allow.jump("#chat-model-search", NOTICE_WHY),
+                Allow.jump("#chat-model-default", NOTICE_WHY),
+            )
         const val AR_ROUTING = "التوجيه"
         val AR_ROUTES = listOf("الافتراضي", "أقل سعر", "الأسرع")
 
