@@ -266,25 +266,22 @@ class KitSheetHeaderSwapTest {
         val rest = mapOf(FIRST to restBox(case, run.restFirst), SECOND to restBox(case, run.restSecond))
         val problems = ArrayList<String>()
         if (rest.values.any { it == null }) problems += "${case.name}: a resting sheet showed no single title"
-        for (s in run.watched) {
-            val t = s.title ?: continue
-            val sheet = s.sheet ?: continue
-            val want = rest[t.label] ?: continue
-            val now = inSheet(t.box, sheet, case.rtl)
-            if (now.edgeMove(want) > TOLERANCE_DP) {
-                problems +=
-                    "${case.name} frame ${s.frame}: \"${t.label}\" at ${fmt(now)} in the sheet, " +
-                    "rests at ${fmt(want)}"
-            }
-        }
+        problems += run.watched.mapNotNull { s -> titleShift(case, s, rest[s.title?.label]) }
         return problems
     }
 
-    private fun restBox(case: Case, rest: Sample): DpBox? {
-        val t = rest.title ?: return null
-        val sheet = rest.sheet ?: return null
-        return inSheet(t.box, sheet, case.rtl)
+    /** The shown title's distance from [want], its resting box, when it is more than the tolerance. */
+    private fun titleShift(case: Case, s: Sample, want: DpBox?): String? {
+        val now = boxInSheet(case, s.title, s.sheet)
+        return if (now == null || want == null || now.edgeMove(want) <= TOLERANCE_DP) null
+        else "${case.name} frame ${s.frame}: \"${s.title?.label}\" at ${fmt(now)} in the sheet, rests at ${fmt(want)}"
     }
+
+    /** [node]'s box in [sheet]'s own frame; null when either is missing. */
+    private fun boxInSheet(case: Case, node: FrameNode?, sheet: DpBox?): DpBox? =
+        if (node == null || sheet == null) null else inSheet(node.box, sheet, case.rtl)
+
+    private fun restBox(case: Case, rest: Sample): DpBox? = boxInSheet(case, rest.title, rest.sheet)
 
     /**
      * Check 2: one sheet at a time; a frame naming a sheet shows that sheet's own controls (First: Close at the end,
@@ -308,11 +305,22 @@ class KitSheetHeaderSwapTest {
 
     private fun frameControls(case: Case, s: Sample, run: Run): List<String> {
         val where = "${case.name} frame ${s.frame}"
-        val title = s.title?.label ?: return emptyList()
-        val sheet = s.sheet ?: return emptyList()
+        val title = s.title?.label.orEmpty()
         val problems = ArrayList<String>()
         if (s.panes != listOf(title)) problems += "$where: pane title ${s.panes} while \"$title\" is shown"
+        problems += ownControls(where, title, s)
         val rest = if (title == FIRST) run.restFirst else run.restSecond
+        val now = boxInSheet(case, s.back ?: s.close, s.sheet)
+        val want = boxInSheet(case, rest.back ?: rest.close, rest.sheet)
+        if (now != null && want != null && now.edgeMove(want) > TOLERANCE_DP) {
+            problems += "$where: \"${(s.back ?: s.close)?.label}\" at ${fmt(now)} in the sheet, rests at ${fmt(want)}"
+        }
+        return problems
+    }
+
+    /** First shows Close and no Back; Second shows Back and no Close. */
+    private fun ownControls(where: String, title: String, s: Sample): List<String> {
+        val problems = ArrayList<String>()
         if (title == FIRST) {
             if (s.back != null) problems += "$where: Back shown on \"$FIRST\" (at ${s.back.box})"
             if (s.close == null) problems += "$where: no Close on \"$FIRST\""
@@ -320,37 +328,27 @@ class KitSheetHeaderSwapTest {
             if (s.close != null) problems += "$where: Close shown on \"$SECOND\" (at ${s.close.box})"
             if (s.back == null) problems += "$where: no Back on \"$SECOND\""
         }
-        val control = s.back ?: s.close
-        val restControl = rest.back ?: rest.close
-        val restSheet = rest.sheet
-        if (control != null && restControl != null && restSheet != null) {
-            val now = inSheet(control.box, sheet, case.rtl)
-            val want = inSheet(restControl.box, restSheet, case.rtl)
-            if (now.edgeMove(want) > TOLERANCE_DP) {
-                problems += "$where: \"${control.label}\" at ${fmt(now)} in the sheet, rests at ${fmt(want)}"
-            }
-        }
         return problems
     }
 
     /** The resting header as it always was: 20 dp start without a leading action; Back at 4 dp, 48 dp, title after. */
     private fun restGeometry(case: Case, run: Run): List<String> {
         val problems = ArrayList<String>()
-        val first = restBox(case, run.restFirst)
-        val again = restBox(case, run.restBack)
-        val second = restBox(case, run.restSecond)
-        val back = run.restSecond.back
-        val sheet = run.restSecond.sheet
-        if (first == null || second == null || again == null || back == null || sheet == null) {
-            return listOf("${case.name}: the resting sheets lack a title or Back")
-        }
+        val boxes =
+            listOf(
+                restBox(case, run.restFirst),
+                restBox(case, run.restBack),
+                restBox(case, run.restSecond),
+                boxInSheet(case, run.restSecond.back, run.restSecond.sheet),
+            )
+        if (boxes.any { it == null }) return listOf("${case.name}: the resting sheets lack a title or Back")
+        val (first, again, second, b) = boxes.requireNoNulls()
         if (abs(first.left - FlutterKitTokens.RAIL) > TOLERANCE_DP) {
             problems += "${case.name}: \"$FIRST\" rests at ${first.left} dp, the rail is ${FlutterKitTokens.RAIL} dp"
         }
         if (again.edgeMove(first) > TOLERANCE_DP) {
             problems += "${case.name}: \"$FIRST\" rests at ${fmt(again)} after Back, at ${fmt(first)} before"
         }
-        val b = inSheet(back.box, sheet, case.rtl)
         if (abs(b.left - Space.S1) > TOLERANCE_DP || b.right - b.left < MIN_TARGET_DP - TOLERANCE_DP) {
             problems += "${case.name}: Back rests at ${fmt(b)}, expected at ${Space.S1} dp and $MIN_TARGET_DP dp wide"
         }
