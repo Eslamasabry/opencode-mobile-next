@@ -5,6 +5,7 @@ import io.github.eslamasabry.oc.ui.kit.foundation.kitRestsWhole
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.collectLatest
+import io.github.eslamasabry.oc.ui.kit.frame.ScrollFadeRules
 import io.github.eslamasabry.oc.ui.kit.frame.kitScrollFade
 import androidx.compose.foundation.ExperimentalFoundationApi
 import io.github.eslamasabry.oc.ui.kit.frame.kitPageGutter
@@ -383,6 +384,12 @@ internal fun TabStrip(
     var extraGap by remember(tabs, appDensity.fontScale) { mutableIntStateOf(0) }
     val browse = LocalTabBrowse.current
     val browsed = remember { StripBrowse() }
+    val fadePx = with(LocalDensity.current) { ScrollFadeRules.DEFAULT_WIDTH_DP.dp.toPx() }
+    // A browsed strip's chosen tab rests clear of the edge fades (the picker's first and last providers too).
+    val clearOfFade: (Int) -> Int = { v ->
+        val window = TabWindow(scroll.maxValue, scroll.viewportSize.toFloat(), fadePx, rtl)
+        if (browse) TabBrowse.clear(v, window, model.slots, selected) else v
+    }
     val selectedNow by rememberUpdatedState(selected)
     // A browsed strip marks a hand scroll: a finger's drag, or any scroll (a fling, a wheel) the strip did not make.
     LaunchedEffect(scroll, browse) {
@@ -401,7 +408,8 @@ internal fun TabStrip(
     }
     val rest: (Int) -> Int = { v ->
         val s = model.slots
-        TabRules.restSnap(v, scroll.maxValue, scroll.viewportSize.toFloat(), s.lefts, s.widths, selected, padPx, rtl) ?: v
+        val view = scroll.viewportSize.toFloat()
+        clearOfFade(TabRules.restSnap(v, scroll.maxValue, view, s.lefts, s.widths, selected, padPx, rtl) ?: v)
     }
     LaunchedEffect(model, scroll, rtl, elastic) {
         var last = Float.NaN
@@ -443,7 +451,9 @@ internal fun TabStrip(
             val view = scroll.viewportSize.toFloat()
             val goal = TabRules.restSnap(scroll.value, scroll.maxValue, view, s.lefts, s.widths, selected, padPx, rtl)
             val resting =
-                browsed.rest(goal, selected) { TabBrowse.rest(scroll.value, scroll.maxValue, view, s, rtl) }
+                browsed.rest(goal, selected, clearOfFade) {
+                    TabBrowse.rest(scroll.value, scroll.maxValue, view, s, rtl)
+                }
             when {
                 goal == null && pack == 0 -> pack = 1
                 goal == null && appDensity.fontScale > 1f && fit > TabRules.MIN_FIT ->
@@ -738,6 +748,9 @@ private object TabRestFallback {
     }
 }
 
+/** A strip's window: its scroll range, its width, its edge fades' width (all px) and its reading direction. */
+internal class TabWindow(val max: Int, val view: Float, val fade: Float, val rtl: Boolean)
+
 /** Where a browsed strip ([LocalTabBrowse]) comes to rest once a finger has swiped it. */
 internal object TabBrowse {
     /**
@@ -770,6 +783,22 @@ internal object TabBrowse {
             out += (lefts[i] + widths[i] + EDGE_IN_GAP - view).coerceIn(0f, top)
         }
         return out
+    }
+
+    /**
+     * [value] moved as little as it takes for tab [selected] to clear the edge fades that show (where more of the line
+     * lies past an edge). Near an end the strip goes to the end itself, so that fade is gone.
+     */
+    fun clear(value: Int, window: TabWindow, slots: TabSlots, selected: Int): Int {
+        val max = window.max
+        if (max <= 0 || selected !in slots.lefts.indices) return value
+        val a = slots.lefts[selected]
+        val b = a + slots.widths[selected]
+        val top = max.toFloat()
+        var x = if (window.rtl) top - value else value.toFloat()
+        if (x < top && b > x + window.view - window.fade) x = minOf(top, b - window.view + window.fade)
+        if (x > 0f && a < x + window.fade) x = maxOf(0f, a - window.fade)
+        return (if (window.rtl) top - x else x).roundToInt().coerceIn(0, max)
     }
 
     /** Whether tab [i] lies whole inside a window starting at [x]. */
@@ -824,12 +853,12 @@ private class StripBrowse {
     }
 
     /**
-     * The resting place: [goal] keeps the chosen tab whole; a swiped strip takes [free] when [goal] exists at all. A
-     * strip at rest has no glide left.
+     * The resting place: [goal] keeps the chosen tab whole, moved by [clear] out from under the edge fades; a swiped
+     * strip takes [free] instead when [goal] exists at all. A strip at rest has no glide left.
      */
-    fun rest(goal: Int?, selected: Int, free: () -> Int?): Int? {
+    fun rest(goal: Int?, selected: Int, clear: (Int) -> Int, free: () -> Int?): Int? {
         glide = null
-        return if (goal != null && from == selected) free() ?: goal else goal
+        return if (goal != null && from == selected) free() ?: goal else goal?.let(clear)
     }
 }
 
