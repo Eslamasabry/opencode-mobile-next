@@ -103,6 +103,12 @@ class PhoneStorageRowWholeTest {
         override fun requestPhoneStorage() {
             asked++
         }
+
+        var browsed = 0
+
+        override fun browsePhoneStorage() {
+            browsed++
+        }
     }
 
     private class NewCalls : NewConversationActions {
@@ -312,6 +318,7 @@ class PhoneStorageRowWholeTest {
     fun `I187-STORAGE-01 granted Phone storage on the home project sheet takes a tap and never asks again`() {
         for (case in cases) scene(case, { homeSheet(PhoneStorageAccess.On) }) {
             val before = home.asked
+            val browsed = home.browsed
             val row = onNodeWithTag("chats-home-phone-storage").performScrollTo()
             row.assertHasClickAction()
             val bounds = row.getUnclippedBoundsInRoot()
@@ -319,6 +326,7 @@ class PhoneStorageRowWholeTest {
             row.performClick()
             waitForIdle()
             assertEquals(before, home.asked, "[${case.label}] access already given is not asked for again")
+            assertEquals(browsed + 1, home.browsed, "[${case.label}] one tap opens the phone's folders once")
         }
     }
 
