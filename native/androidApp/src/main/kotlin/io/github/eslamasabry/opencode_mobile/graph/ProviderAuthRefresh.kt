@@ -26,8 +26,11 @@ class ProviderAuthRefresh {
     /** How many settings changes each owner's agent has had in this run. */
     private val changes = HashMap<Pair<ProfileId, AgentId>, Long>()
 
-    /** The change count each owner's agent's kept answer was asked at. */
+    /** The change count each owner's agent's kept answer was asked at (a "no answer" counts too). */
     private val answered = HashMap<Pair<ProfileId, AgentId>, Long>()
+
+    /** The change count the registry's newest real answer of each owner's agent was asked at. */
+    private val persistedAt = HashMap<Pair<ProfileId, AgentId>, Long>()
 
     /**
      * The settings write for [owner]'s [agent] ended with [exit] (null: it did not run to an exit code, so it may have
@@ -50,16 +53,25 @@ class ProviderAuthRefresh {
         synchronized(lock) { answered[key] = asked }
     }
 
-    /** Whether [key]'s kept answer (this run's, or the registry's) was asked after its settings last changed. */
-    internal fun current(key: Pair<ProfileId, AgentId>): Boolean =
-        synchronized(lock) { (answered[key] ?: 0L) == (changes[key] ?: 0L) }
+    /** Whether [key]'s answer kept in this run was asked after its settings last changed. */
+    internal fun current(key: Pair<ProfileId, AgentId>): Boolean = currentAt(key) != null
 
-    /** The registry ([PhoneAgentFacts]) now keeps a real answer of [key] asked at [asked]. */
-    @Suppress("UnusedParameter") // the registry's own currency comes with the AUTH-01 review fix
-    internal fun persisted(key: Pair<ProfileId, AgentId>, asked: Long) = Unit
+    /** The change count [key]'s kept answer was asked at, when it is [current]; read in one step with it. */
+    internal fun currentAt(key: Pair<ProfileId, AgentId>): Long? =
+        synchronized(lock) { (changes[key] ?: 0L).takeIf { it == (answered[key] ?: 0L) } }
 
-    /** Whether the registry's kept sign-in of [key] still speaks for its settings, so it may stand in or show. */
-    internal fun registryCurrent(key: Pair<ProfileId, AgentId>): Boolean = current(key)
+    /** The registry ([PhoneAgentFacts]) now keeps a real answer (signed in or out) of [key] asked at [asked]. */
+    internal fun persisted(key: Pair<ProfileId, AgentId>, asked: Long) {
+        synchronized(lock) { persistedAt[key] = maxOf(persistedAt[key] ?: 0L, asked) }
+    }
+
+    /**
+     * Whether the registry's kept sign-in of [key] still speaks for its settings, so it may stand in or show: no change
+     * in this run, or a real answer asked after the last one reached the registry. Apart from [current]: a "no answer"
+     * kept in this run says nothing about the registry's older answer.
+     */
+    internal fun registryCurrent(key: Pair<ProfileId, AgentId>): Boolean =
+        synchronized(lock) { (persistedAt[key] ?: 0L) == (changes[key] ?: 0L) }
 
     /** [PhoneAgentRules.reuseSignIn], for a kept answer that is [current] only. */
     internal fun mayReuse(key: Pair<ProfileId, AgentId>, answer: AuthProjection?, ageMillis: Long?): Boolean =

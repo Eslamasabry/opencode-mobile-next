@@ -1009,10 +1009,11 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
         val key = owner to agent
         val live =
             synchronized(admission) {
-                accounts[key]?.takeIf { it.state != AuthState.Error }?.let { askedAt[key] ?: Long.MIN_VALUE }
+                liveAnswer(key)?.takeIf { it.state != AuthState.Error }?.let { askedAt[key] ?: Long.MIN_VALUE }
             }
         if (live != null && live != Long.MIN_VALUE) return wallOf(live)
-        return record?.signedInAt?.takeIf { record.signedIn != null }
+        // AUTH-01: the registry's time from before an own-provider change is no evidence about the settings now.
+        return record?.signedInAt?.takeIf { record.signedIn != null && providerAuth.registryCurrent(key) }
     }
 
     /**
@@ -1022,7 +1023,13 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
      */
     private fun evidenceOf(owner: ProfileId, agent: AgentDescriptor, record: PhoneAgentFacts.Fact?): Redacted {
         val key = owner to agent.id
-        val (live, asked) = synchronized(admission) { accounts[key] to askedAt[key] }
+        val (live, asked) =
+            synchronized(admission) {
+                val answer = liveAnswer(key)
+                answer to askedAt[key]?.takeIf { answer != null }
+            }
+        // AUTH-01: the registry's answer from before an own-provider change is not shown as the agent's.
+        val keptSignIn = record?.signedIn?.takeIf { providerAuth.registryCurrent(key) }
         val noAnswer = synchronized(admission) { lastNoAnswer[key] }
         val lines = buildList {
             when (noAnswer) {
@@ -1031,10 +1038,10 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
                 else -> add("newest check: no answer (${noAnswer.name})")
             }
             when {
-                live != null && asked == null && record?.signedIn != null ->
+                live != null && asked == null && keptSignIn != null ->
                     add(
-                        "sign-in check (kept): ${if (record.signedIn) "signed in" else "signed out"}" +
-                            (record.signedInAt?.let { ", asked ${stamp(it)}" } ?: "")
+                        "sign-in check (kept): ${if (keptSignIn) "signed in" else "signed out"}" +
+                            (record?.signedInAt?.let { ", asked ${stamp(it)}" } ?: "")
                     )
                 live != null ->
                     add(
@@ -1045,10 +1052,10 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
                                 AuthState.Error -> "no answer (${live.error?.name ?: "error"})"
                             } + (asked?.let { ", asked ${stamp(wallOf(it))}" } ?: "")
                     )
-                record?.signedIn != null ->
+                keptSignIn != null ->
                     add(
-                        "sign-in check (kept): ${if (record.signedIn) "signed in" else "signed out"}" +
-                            (record.signedInAt?.let { ", asked ${stamp(it)}" } ?: "")
+                        "sign-in check (kept): ${if (keptSignIn) "signed in" else "signed out"}" +
+                            (record?.signedInAt?.let { ", asked ${stamp(it)}" } ?: "")
                     )
                 else -> add("sign-in check: no answer yet")
             }
@@ -1124,19 +1131,25 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
         val record = keptFacts(owner)
         val wallNow = System.currentTimeMillis()
         val bootNow = SystemClock.elapsedRealtime()
+        // AUTH-01: the real answers this write keeps, with the change count each was asked at ([ProviderAuthRefresh]).
+        val real = HashMap<Pair<ProfileId, AgentId>, Long>()
         val facts =
             synchronized(admission) {
                 if (owner in denied) return
                 agents.associate { agent ->
                     val key = owner to agent.id
+                    // An answer from before an own-provider change is not kept again: the registry drops its sign-in.
+                    val at = providerAuth.currentAt(key)
+                    val live = accounts[key]?.takeIf { at != null }
+                    if (at != null && live != null && live.state != AuthState.Error) real[key] = at
                     val fact =
                         PhoneAgentFacts.of(
                             versions[key]?.second,
-                            accounts[key],
+                            live,
                             helperPin,
                             appBuild,
                             // When the check was asked, not when it answered: a failure reported meanwhile is newer.
-                            signedInAt = askedAt[key]?.let { wallNow - (bootNow - it) },
+                            signedInAt = askedAt[key]?.takeIf { live != null }?.let { wallNow - (bootNow - it) },
                         )
                     val row = shown[agent.id.raw]
                     val runs = row?.installedVersion
@@ -1153,6 +1166,7 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
                 }
             }
         keepFacts(owner) { PhoneAgentFacts.merge(it, facts) }
+        real.forEach { (key, at) -> providerAuth.persisted(key, at) }
     }
 
     /**
@@ -1238,7 +1252,7 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
         val asked =
             synchronized(admission) {
                 val key = owner to descriptor.id
-                accounts[key]?.takeIf { it.state != AuthState.Error }?.let { askedAt[key] }
+                liveAnswer(key)?.takeIf { it.state != AuthState.Error }?.let { askedAt[key] }
             }
         if (asked != null && wallOf(asked) >= atMs) return
         val now =
@@ -1337,8 +1351,10 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
         if (needsRestart || ownerId() != phone) return
         val owner = agentOwner(phone) ?: return
         if (synchronized(admission) { owner in denied || phone in denied }) return
+        val settings = providerAuth.ask(owner to agent)
         try {
             keepFacts(owner) { PhoneAgentFacts.signedInAgain(it, agent.raw, System.currentTimeMillis()) }
+            providerAuth.persisted(owner to agent, settings)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -1350,7 +1366,7 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
             val now = SystemClock.elapsedRealtime()
             // The page's answer carries no account name: a "signed in" already known keeps its own.
             if (liveAnswer(key)?.state != AuthState.SignedIn) accounts[key] = AuthProjection(AuthState.SignedIn)
-            providerAuth.stored(key, providerAuth.ask(key))
+            providerAuth.stored(key, settings)
             answeredAt[key] = now
             askedAt[key] = now
             lastNoAnswer.remove(key)
