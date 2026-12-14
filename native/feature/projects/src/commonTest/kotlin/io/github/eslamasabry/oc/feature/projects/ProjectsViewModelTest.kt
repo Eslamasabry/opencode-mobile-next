@@ -405,10 +405,12 @@ class ProjectsViewModelTest {
         )
 
     private fun picker(route: ProjectsRoute.Picker, nav: Nav, servers: Servers, phone: PhoneStorage) =
-        ProjectsPickerViewModel(route, nav, servers, SessionOpenedFolders(), NoPhoneProjectDiscovery(), phoneFolders = phone)
+        ProjectsPickerViewModel(
+            route, nav, servers, SessionOpenedFolders(), NoPhoneProjectDiscovery(), phoneFolders = phone,
+        )
 
     @Test
-    fun `I187-STORAGE-01 the granted Phone storage route opens This phone's folders once, and Back leaves them first`() {
+    fun `I187-STORAGE-01 the granted Phone storage route opens This phone's folders once and Back closes them first`() {
         val nav = Nav()
         val servers = phoneAndLaptop()
         val phone = PhoneStorage()

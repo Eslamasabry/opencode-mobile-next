@@ -1019,7 +1019,10 @@ class ChatsViewModelTest {
         home.storage = io.github.eslamasabry.oc.feature.chats.presentation.PhoneStorageAccess.Off
         vm.browsePhoneStorage()
         assertEquals(emptyList(), nav.routes)
-        assertEquals(io.github.eslamasabry.oc.feature.chats.presentation.PhoneStorageAccess.Off, vm.state.value.phoneStorage)
+        assertEquals(
+            io.github.eslamasabry.oc.feature.chats.presentation.PhoneStorageAccess.Off,
+            vm.state.value.phoneStorage,
+        )
         assertEquals(0, home.storageRequests, "a revoked row asks only when the person taps it again")
         // This phone's server removed: no owner to browse for, and no other server is tried.
         home.storage = io.github.eslamasabry.oc.feature.chats.presentation.PhoneStorageAccess.On
