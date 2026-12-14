@@ -42,6 +42,7 @@ while [[ ${'$'}# -gt 0 ]]; do
   esac
 done
 echo "${'$'}url" >> "${'$'}FAKE_ROOT/curl.log"
+if [[ -n "${'$'}{FAKE_CURL_FAIL:-}" ]]; then exit 28; fi
 cp "${'$'}FAKE_ROOT/release.tar.gz" "${'$'}out"
 """,
         )
@@ -87,7 +88,11 @@ cp "${'$'}FAKE_ROOT/release.tar.gz" "${'$'}out"
         }
     }
 
-    private fun run(script: File, command: UbuntuHostScript.Command): ShRun =
+    private fun run(
+        script: File,
+        command: UbuntuHostScript.Command,
+        extraEnv: Map<String, String> = emptyMap(),
+    ): ShRun =
         Sh.run(
             listOf("bash", script.path, command.wireName),
             mapOf(
@@ -96,7 +101,7 @@ cp "${'$'}FAKE_ROOT/release.tar.gz" "${'$'}out"
                 "PATH" to "${root.path}/bin:/usr/bin:/bin",
                 "USER" to "tester",
                 "FAKE_ROOT" to root.path,
-            ),
+            ) + extraEnv,
         )
 
     private fun unitExecStart(): String =
@@ -118,7 +123,7 @@ cp "${'$'}FAKE_ROOT/release.tar.gz" "${'$'}out"
         assertTrue("got:      $archiveSha" in result.stderr)
         val asset = pinnedAsset()
         assertEquals(
-            "https://registry.npmjs.org/@opencode/${asset.replaceFirst("-2.4.3.tgz", "")}/-/$asset",
+            "https://registry.npmjs.org/@opencode/${asset.replaceFirst("-2.5.1.tgz", "")}/-/$asset",
             read("curl.log").trim(),
         )
         assertEquals(UbuntuHostScript.downloadUrl(asset), read("curl.log").trim())
@@ -216,6 +221,63 @@ cp "${'$'}FAKE_ROOT/release.tar.gz" "${'$'}out"
         assertFalse(File(home, ".opencode/bin/opencode").exists())
         assertTrue(existing.exists())
         assertFalse("restart" in read("systemctl.log"))
+    }
+
+    @Test
+    fun `B-LINUX-077 warm update from 2_4_3 to 2_5_1 preserves sessions, sign-in and password`() {
+        if (shadowed) return
+        existingOpenCode("2.4.3")
+        val env = File(home, ".config/opencode-serve.env").apply {
+            parentFile.mkdirs()
+            writeText("OPENCODE_SERVER_PASSWORD=warm-disposable-pass\n")
+            Sh.chmod("600", this)
+        }
+        val dataDir = File(home, ".local/share/opencode").apply { mkdirs() }
+        val db = File(dataDir, "opencode.db").apply { writeText("warm-session-db") }
+        val auth = File(dataDir, "auth.json").apply { writeText("{\"provider\":\"synthetic\"}") }
+
+        val result = run(scriptTrustingFakeArchive(), UbuntuHostScript.Command.Update)
+        assertEquals(0, result.exitCode, result.stderr)
+        assertTrue("Moving OpenCode 2.4.3 to the pinned 2.5.1" in result.stdout, result.stdout)
+        assertEquals("OPENCODE_SERVER_PASSWORD=warm-disposable-pass\n", env.readText())
+        assertEquals("warm-session-db", db.readText())
+        assertEquals("{\"provider\":\"synthetic\"}", auth.readText())
+        assertTrue("--user restart opencode-serve" in read("systemctl.log"))
+    }
+
+    @Test
+    fun `B-LINUX-077 interrupted update keeps prior 2_4_3 binary, sessions and sign-in intact`() {
+        if (shadowed) return
+        val existing = existingOpenCode("2.4.3")
+        val env = File(home, ".config/opencode-serve.env").apply {
+            parentFile.mkdirs()
+            writeText("OPENCODE_SERVER_PASSWORD=warm-disposable-pass\n")
+            Sh.chmod("600", this)
+        }
+        val dataDir = File(home, ".local/share/opencode").apply { mkdirs() }
+        val db = File(dataDir, "opencode.db").apply { writeText("warm-session-db") }
+        val auth = File(dataDir, "auth.json").apply { writeText("{\"provider\":\"synthetic\"}") }
+
+        val result = run(scriptTrustingFakeArchive(), UbuntuHostScript.Command.Update, mapOf("FAKE_CURL_FAIL" to "1"))
+        assertEquals(1, result.exitCode)
+        assertTrue("2.4.3" in existing.readText())
+        assertFalse(File(home, ".opencode/bin/opencode").exists())
+        assertEquals("OPENCODE_SERVER_PASSWORD=warm-disposable-pass\n", env.readText())
+        assertEquals("warm-session-db", db.readText())
+        assertEquals("{\"provider\":\"synthetic\"}", auth.readText())
+        assertTrue(tmp.listFiles()!!.isEmpty(), "partial download work dir cleaned up")
+        assertFalse("restart" in read("systemctl.log"))
+    }
+
+    @Test
+    fun `B-LINUX-077 update never downgrades a newer 2_5_2 install`() {
+        if (shadowed) return
+        val existing = existingOpenCode("2.5.2")
+        val result = run(scriptTrustingFakeArchive(), UbuntuHostScript.Command.Update)
+        assertEquals(0, result.exitCode, result.stderr)
+        assertTrue("OpenCode 2.5.2 is already at or past the pinned 2.5.1" in result.stdout, result.stdout)
+        assertEquals("", read("curl.log"))
+        assertTrue(unitExecStart().startsWith("ExecStart=${existing.path} serve "))
     }
 
     @Test
