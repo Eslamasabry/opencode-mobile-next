@@ -15,6 +15,7 @@ import io.github.eslamasabry.oc.core.common.pace.Pacer
 import io.github.eslamasabry.oc.core.domain.events.GatewayEvent
 import io.github.eslamasabry.oc.core.domain.events.RunOutcome
 import io.github.eslamasabry.oc.core.model.transcript.MessageErrorKind
+import io.github.eslamasabry.oc.core.model.PendingQuestion
 import io.github.eslamasabry.oc.core.model.PermissionReply
 import io.github.eslamasabry.oc.core.model.PermissionRequest
 import io.github.eslamasabry.oc.engine.requests.consent.AlwaysAllowInvitation
@@ -61,6 +62,8 @@ import kotlinx.coroutines.withContext
  *   session's own list no longer has them, so a chat in another folder never loses its card to a
  *   reread of the pinned folder.
  *   A watched turn that runs with no activity for [QUIET_RUN_AFTER] is re-read too.
+ * - Legacy questions have no per-session read: an open chat takes its own questions from the
+ *   connection's list and reconciles only that chat's cards; reads that overlap share one call.
  *
  * Structure changes (add, remove, the settled ledger) run on the engine's serial lane; phase
  * changes are atomic updates from any thread. The connection graph owns [scope] and cancels it on
@@ -213,8 +216,17 @@ public class RequestsEngine(
         val result: CompletableDeferred<Outcome<Unit>> = CompletableDeferred(),
     )
 
+    /** One legacy question list read, shared by every reader of the same [epoch]. */
+    private class QuestionRead(
+        val epoch: Long,
+        /** [seq] when the read left: asks added or changed later are newer than its list. */
+        val start: Long,
+        val result: CompletableDeferred<Outcome<ImmutableList<PendingQuestion>>> = CompletableDeferred(),
+    )
+
     private var readEpoch = 0L
     private var pendingRead: PendingRead? = null
+    private var questionRead: QuestionRead? = null
     private val addedAt = HashMap<RequestId, Long>()
     private val settled = LinkedHashSet<RequestId>()
 
@@ -287,8 +299,9 @@ public class RequestsEngine(
     }
 
     /**
-     * A chat for [session] opened ([open]) or closed. The first open reads that session's asks at
-     * once: an ask the server emitted before this phone subscribed still gets its card.
+     * A chat for [session] opened ([open]) or closed. The first open reads that session's asks
+     * (permissions and legacy questions) at once: an ask the server emitted before this phone
+     * subscribed still gets its card. A second screen on the same chat reads nothing.
      */
     public fun watchSession(session: SessionId, open: Boolean) {
         scope.launch(lane) {
@@ -312,28 +325,74 @@ public class RequestsEngine(
         runs.update { if (running) it + (session to now) else it - session }
     }
 
-    /** Reads one session's waiting asks and reconciles only that session's cards. */
+    /**
+     * Reads one session's waiting asks and reconciles only that session's cards: its permissions
+     * where the server has permission requests, its legacy questions where it has those. A failed
+     * read keeps that kind's cards; a read that outlives its connection epoch changes nothing.
+     */
     public suspend fun refreshSession(session: SessionId): Outcome<Unit> =
         withContext(lane) {
-            if (!port.capabilities.value.permissionRequests) return@withContext Unit.ok()
+            val caps = port.capabilities.value
             val epoch = readEpoch
-            val start = seq
-            val read = port.sessionPermissions(session)
-            if (readEpoch != epoch)
-                return@withContext Failure.Refused(RefusalReason.StaleScope).failed()
-            when (read) {
-                is Outcome.Failed -> read
-                is Outcome.Ok -> {
-                    reconcilePermissions(
-                        read.value,
-                        mapOf(session to read.value),
-                        locationRead = false,
-                        start = start,
-                    )
-                    Unit.ok()
-                }
+            val permissions =
+                if (caps.permissionRequests) refreshSessionPermissions(session, epoch) else Unit.ok()
+            val questions =
+                if (caps.legacyQuestionRequests && readEpoch == epoch)
+                    refreshSessionQuestions(session, epoch)
+                else Unit.ok()
+            if (readEpoch != epoch) Failure.Refused(RefusalReason.StaleScope).failed()
+            else (permissions as? Outcome.Failed) ?: questions
+        }
+
+    private suspend fun refreshSessionPermissions(session: SessionId, epoch: Long): Outcome<Unit> {
+        val start = seq
+        val read = port.sessionPermissions(session)
+        if (readEpoch == epoch && read is Outcome.Ok) {
+            reconcilePermissions(
+                read.value,
+                mapOf(session to read.value),
+                locationRead = false,
+                start = start,
+            )
+        }
+        return (read as? Outcome.Failed) ?: Unit.ok()
+    }
+
+    /** The connection's question list, applied to [session]'s cards only. */
+    private suspend fun refreshSessionQuestions(session: SessionId, epoch: Long): Outcome<Unit> {
+        val read = readQuestions(epoch)
+        val listed = read.result.await()
+        if (readEpoch == epoch && listed is Outcome.Ok) {
+            val mine = listed.value.filter { it.sessionId == session }
+            reconcile(mine.map { PendingRequest.Question(it) }, read.start) {
+                it is PendingRequest.Question && it.sessionId == session
             }
         }
+        return (listed as? Outcome.Failed) ?: Unit.ok()
+    }
+
+    /**
+     * Lane only. Joins a question read of this [epoch] already in flight, or starts one: chats
+     * opened together and the connection's reread make one call.
+     */
+    private suspend fun readQuestions(epoch: Long): QuestionRead {
+        questionRead
+            ?.takeIf { it.epoch == epoch }
+            ?.let {
+                it.result.await()
+                return it
+            }
+        val mine = QuestionRead(epoch, seq)
+        questionRead = mine
+        try {
+            mine.result.complete(port.pendingQuestions())
+        } finally {
+            if (!mine.result.isCompleted)
+                mine.result.complete(Failure.Refused(RefusalReason.StaleScope).failed())
+            if (questionRead === mine) questionRead = null
+        }
+        return mine
+    }
 
     private suspend fun quietCheck() {
         val now = now()
@@ -613,7 +672,8 @@ public class RequestsEngine(
             }
         }
         val located = (permissions as? Outcome.Ok)?.value.orEmpty()
-        val questions = if (caps.legacyQuestionRequests) port.pendingQuestions() else null
+        val questionList = if (caps.legacyQuestionRequests) readQuestions(epoch) else null
+        val questions = questionList?.result?.await()
         if (readEpoch != epoch) return Failure.Refused(RefusalReason.StaleScope).failed()
         if (permissions is Outcome.Ok || bySession.isNotEmpty()) {
             reconcilePermissions(
@@ -624,7 +684,9 @@ public class RequestsEngine(
             )
         }
         if (questions is Outcome.Ok) {
-            reconcile(questions.value.map { PendingRequest.Question(it) }, start) {
+            // A shared read that left before this reread began answers for its own start.
+            val since = minOf(start, questionList?.start ?: start)
+            reconcile(questions.value.map { PendingRequest.Question(it) }, since) {
                 it is PendingRequest.Question
             }
         }

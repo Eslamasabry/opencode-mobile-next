@@ -71,9 +71,21 @@ internal class FakeRequestsPort : RequestsPort {
         }
     }
 
+    /** Fails the next question list read once. */
+    var failNextQuestions: Failure? = null
+
+    /** Holds question list reads (after their snapshot) while it is set. */
+    var questionGate: CompletableDeferred<Unit>? = null
+
     override suspend fun pendingQuestions(): Outcome<ImmutableList<PendingQuestion>> {
+        val snapshot = questions.toImmutableList()
         calls += "pendingQuestions"
-        return questions.toImmutableList().ok()
+        questionGate?.await()
+        failNextQuestions?.let {
+            failNextQuestions = null
+            return it.failed()
+        }
+        return snapshot.ok()
     }
 
     override suspend fun replyPermission(session: SessionId, request: RequestId, reply: PermissionReply, note: String?): Outcome<Unit> =
