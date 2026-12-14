@@ -277,7 +277,8 @@ class GraphRouteSelectionTest {
             GraphChatWorlds(registry, setOf(drafts), phoneServers = if (withPhone) setOf(phone) else emptySet())
         val world: ChatWorld by lazy { worlds.open(ref) }
 
-        suspend fun open() {
+        /** [listed]: the model list must load (another backend's list may not; the route never depends on it). */
+        suspend fun open(listed: Boolean = true) {
             base.capabilities.value =
                 base.capabilities.value.copy(
                     serverCatalog = true,
@@ -288,7 +289,8 @@ class GraphRouteSelectionTest {
             registry.open(profile)
             world
             test.runCurrent()
-            assertIs<Outcome.Ok<Unit>>(world.loadModels())
+            val models = world.loadModels()
+            if (listed) assertIs<Outcome.Ok<Unit>>(models)
         }
 
         fun consent(
@@ -506,7 +508,7 @@ class GraphRouteSelectionTest {
 
             // Another backend saved as this phone's server is not this phone's OpenCode 2.
             val paseo = Fixture(this, backend = BackendKind.Paseo)
-            paseo.open()
+            paseo.open(listed = false)
             assertFalse(paseo.world.models.value.canRegisterOpenRouterRoute)
             assertEquals(
                 PhoneRouteStatus.Failed(PhoneRouteProblem.Unavailable),
