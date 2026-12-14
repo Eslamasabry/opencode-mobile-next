@@ -973,6 +973,11 @@ public interface NewConversationActions {
 
     public fun enterStorageFolder(path: String) {}
 
+    /** Leaves phone storage back to Projects when opened from it, or closes cleanly if standalone. */
+    public fun backFromStorageFolders() {
+        closeStorageFolders()
+    }
+
     public fun closeStorageFolders() {}
 
     /** Uses the folder shown as the project (never the storage root itself). */
@@ -1797,9 +1802,16 @@ public class NewConversationViewModel(
         // The model sheet never opens with nothing to choose.
         if (sheet == NewConversationSheet.Models && !mutable.value.modelChoosable) return
         val profile = mutable.value.profile
+        if (mutable.value.storagePath != null) storageRun++
         mutable.update {
+            val clearStorage = it.storagePath != null
             it.copy(
                 sheet = sheet,
+                storagePath = if (clearStorage) null else it.storagePath,
+                storageFolders = if (clearStorage) emptyList() else it.storageFolders,
+                storageLoading = if (clearStorage) false else it.storageLoading,
+                storageFailure = if (clearStorage) null else it.storageFailure,
+                askingProjectName = if (clearStorage) false else it.askingProjectName,
                 canCreateProject =
                     if (sheet == NewConversationSheet.Projects && profile != null) host.canCreateProject(profile)
                     else it.canCreateProject,
@@ -1860,10 +1872,32 @@ public class NewConversationViewModel(
         }
     }
 
-    override fun closeStorageFolders() {
+    override fun backFromStorageFolders() {
+        if (mutable.value.storagePath == null) return
         storageRun++
         mutable.update {
-            it.copy(storagePath = null, storageFolders = emptyList(), storageLoading = false, storageFailure = null, askingProjectName = false)
+            it.copy(
+                storagePath = null,
+                storageFolders = emptyList(),
+                storageLoading = false,
+                storageFailure = null,
+                askingProjectName = false,
+            )
+        }
+    }
+
+    override fun closeStorageFolders() {
+        if (mutable.value.storagePath == null) return
+        storageRun++
+        mutable.update {
+            it.copy(
+                sheet = if (it.sheet == NewConversationSheet.Projects) null else it.sheet,
+                storagePath = null,
+                storageFolders = emptyList(),
+                storageLoading = false,
+                storageFailure = null,
+                askingProjectName = false,
+            )
         }
     }
 
