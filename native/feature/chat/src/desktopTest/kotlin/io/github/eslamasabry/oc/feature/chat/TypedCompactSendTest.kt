@@ -1,0 +1,451 @@
+package io.github.eslamasabry.oc.feature.chat
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Density
+import io.github.eslamasabry.oc.core.common.Outcome
+import io.github.eslamasabry.oc.core.common.ids.ConversationRef
+import io.github.eslamasabry.oc.core.domain.capabilities.ServerCapabilities
+import io.github.eslamasabry.oc.core.model.PromptAttachment
+import io.github.eslamasabry.oc.core.security.Redactor
+import io.github.eslamasabry.oc.engine.delivery.TypedKind
+import io.github.eslamasabry.oc.engine.transcript.state.RunFacts
+import io.github.eslamasabry.oc.feature.chat.composer.BasicComposer
+import io.github.eslamasabry.oc.feature.chat.composer.ComposerChrome
+import io.github.eslamasabry.oc.feature.chat.composer.ComposerHost
+import io.github.eslamasabry.oc.feature.chat.composer.ComposerTarget
+import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerViewModel
+import io.github.eslamasabry.oc.feature.chat.presentation.ChatConfirm
+import io.github.eslamasabry.oc.feature.chat.presentation.ChatPresenter
+import io.github.eslamasabry.oc.feature.chat.ui.ChatScreen
+import io.github.eslamasabry.oc.feature.chat.world.ChatLink
+import io.github.eslamasabry.oc.feature.chat.world.ChatLoad
+import io.github.eslamasabry.oc.feature.chat.world.ChatWorld
+import io.github.eslamasabry.oc.feature.chat.world.ChatWorlds
+import io.github.eslamasabry.oc.feature.chat.world.ComposerCommand
+import io.github.eslamasabry.oc.feature.chat.world.ComposerModels
+import io.github.eslamasabry.oc.feature.chat.world.DraftFacts
+import io.github.eslamasabry.oc.feature.chat.world.ReadOnlyChat
+import io.github.eslamasabry.oc.ui.design.effects.AppearanceMode
+import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
+import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
+import io.github.eslamasabry.oc.ui.design.style.Style
+import io.github.eslamasabry.oc.ui.gate.flicker.KitUiTest
+import io.github.eslamasabry.oc.ui.gate.flicker.kitUiTest
+import io.github.eslamasabry.oc.ui.kit.KitTheme
+import io.github.eslamasabry.oc.ui.kit.modal.KitSheetHost
+import io.github.eslamasabry.oc.ui.kit.platform.DesktopKitPlatform
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
+import io.github.eslamasabry.oc.ui.kitchat.LocalKitRedactor
+import java.io.File
+import javax.imageio.ImageIO
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+
+/**
+ * B-CHAT-179 / SHORTEN-01: pressing Send on plain `/compact` through [ChatScreen], [BasicComposer]
+ * and [BasicComposerViewModel] opens the existing "Shorten conversation" confirmation instead of
+ * sending a generic slash command. Captures 360 dp renders (text 1.0 and 1.3) to `build/renders/`.
+ */
+@OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
+class TypedCompactSendTest {
+    private class HarnessWorld(compactSupported: Boolean = true) : FakeChatWorld() {
+        override val readOnly = MutableStateFlow<ReadOnlyChat?>(null)
+        override val models = MutableStateFlow(ComposerModels(usesDefault = true))
+        override val commands =
+            MutableStateFlow(listOf(ComposerCommand("init", "Create AGENTS.md")))
+        val sent = mutableListOf<String>()
+        val slashDispatches = mutableListOf<TypedKind.Command>()
+        val promptDispatches = mutableListOf<Pair<String, List<PromptAttachment>>>()
+        var compacts = 0
+
+        init {
+            transcript.value = stateOf(*turn(1, ask = ASK, answer = ANSWER).toTypedArray())
+            capabilities.value =
+                ServerCapabilities(
+                    sessionCompact = compactSupported,
+                    slashCommands = true,
+                    promptSteering = true,
+                )
+            link.value = ChatLink.Live
+            load.value = ChatLoad.Live
+            draft.value = DraftFacts(text = "", ready = true)
+        }
+
+        override suspend fun send(text: String): Outcome<Unit> {
+            sent += text
+            val files = draft.value.attachments
+            val kind = if (files.isNotEmpty()) TypedKind.Prompt else TypedKind.of(text.trim())
+            if (kind is TypedKind.Command) slashDispatches += kind else promptDispatches += text to files
+            return super.send(text)
+        }
+
+        override suspend fun compact(): Outcome<Unit> {
+            compacts++
+            return Outcome.Ok(Unit)
+        }
+    }
+
+    private class Harness(compactSupported: Boolean = true) {
+        val world = HarnessWorld(compactSupported)
+        val presenter = ChatPresenter(world, RecordingNavigator(), Immediate)
+        private val worlds =
+            object : ChatWorlds {
+                override fun open(ref: ConversationRef): ChatWorld = world
+
+                override fun release(world: ChatWorld) = Unit
+            }
+        val vm = BasicComposerViewModel(ComposerTarget(Ref.profileId.raw, Ref.sessionId.raw), worlds)
+        val composer =
+            object : ComposerHost {
+                @Composable
+                override fun Composer(
+                    target: ComposerTarget,
+                    chrome: ComposerChrome,
+                    modifier: Modifier,
+                ) {
+                    val state by vm.state.collectAsState()
+                    BasicComposer(state, vm, chrome, modifier)
+                }
+            }
+    }
+
+    @BeforeTest fun setUpMain() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @AfterTest fun tearDownMain() = Dispatchers.resetMain()
+
+    @Composable
+    private fun Scene(scale: Float, content: @Composable () -> Unit) {
+        CompositionLocalProvider(LocalDensity provides Density(1f, scale)) {
+            KitTheme(
+                appearance =
+                    KitAppearance(
+                        mode = AppearanceMode.Dark,
+                        style = Style.Solid,
+                        motion = MotionLevel.Off,
+                    ),
+                platform = DesktopKitPlatform(),
+                localeTag = "en",
+                stillFrame = true,
+            ) {
+                CompositionLocalProvider(LocalKitRedactor provides Redactor()) {
+                    Box(Modifier.fillMaxSize().background(LocalKitColors.current.ground)) { content() }
+                }
+            }
+        }
+    }
+
+    private fun KitUiTest.mount(harness: Harness, scale: Float = 1.0f) {
+        setContent {
+            val scope = rememberCoroutineScope()
+            val state by
+                remember(harness.presenter, scope) {
+                    harness.presenter.states(scope, EmptyCoroutineContext, SharingStarted.Eagerly)
+                }
+                    .collectAsState()
+            Scene(scale) {
+                KitSheetHost {
+                    ChatScreen(
+                        state = state,
+                        actions = harness.presenter,
+                        composerHost = harness.composer,
+                        serverCommands = harness.world.commands.value,
+                    )
+                }
+            }
+        }
+        waitForIdle()
+    }
+
+    private fun KitUiTest.field() =
+        onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("chat-composer-field")), useUnmergedTree = true)
+
+    private fun KitUiTest.typeInField(text: String) {
+        field().performTextInput(text)
+        mainClock.advanceTimeBy(STEP_MS)
+        waitForIdle()
+    }
+
+    private fun KitUiTest.replaceField(text: String) {
+        field().performTextReplacement(text)
+        mainClock.advanceTimeBy(STEP_MS)
+        waitForIdle()
+    }
+
+    private fun KitUiTest.tapSend() {
+        onNodeWithTag("chat-send-button").performClick()
+        mainClock.advanceTimeBy(STEP_MS)
+        waitForIdle()
+    }
+
+    private fun KitUiTest.tapConfirmButton(label: String) {
+        onNode(hasAnyAncestor(hasTestTag("kit-confirm-content")) and hasText(label), useUnmergedTree = true)
+            .performClick()
+        mainClock.advanceTimeBy(STEP_MS)
+        waitForIdle()
+    }
+
+    private fun KitUiTest.shoot(name: String) {
+        val out = File("build/renders").also(File::mkdirs)
+        ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(out, "$name.png"))
+    }
+
+    private fun KitUiTest.assertConfirmVisible() {
+        onNodeWithText(CONFIRM_TITLE, useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithText(CONFIRM_BODY, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    private fun KitUiTest.assertConfirmHidden() {
+        assertTrue(
+            onAllNodesWithText(CONFIRM_TITLE, useUnmergedTree = true).fetchSemanticsNodes().isEmpty(),
+            "confirm dialog must not be displayed",
+        )
+    }
+
+    @Test
+    fun `B-CHAT-179 plain compact on supported idle chat opens confirmation without sending slashCommand`() =
+        kitUiTest(WIDTH, HEIGHT) {
+            val h = Harness(compactSupported = true)
+            mount(h, scale = 1.0f)
+
+            typeInField("  /compact  ")
+            shoot("typed-compact-before-360dp-1.0")
+            tapSend()
+            shoot("typed-compact-after-360dp-1.0")
+
+            assertConfirmVisible()
+            assertEquals(ChatConfirm.Compact, h.presenter.current().confirm)
+            assertTrue(h.world.sent.isEmpty(), "plain /compact must not call world.send: ${h.world.sent}")
+            assertTrue(h.world.slashDispatches.isEmpty(), "plain /compact must not send slashCommand")
+            assertTrue(h.world.pending.value.isEmpty(), "no optimistic prompt bubble may be added")
+            assertEquals(0, h.world.compacts, "must not auto-confirm compact")
+        }
+
+    @Test
+    fun `B-CHAT-179 typed compact confirmation renders cleanly at 360dp text 1_3`() =
+        kitUiTest(WIDTH, HEIGHT) {
+            val h = Harness(compactSupported = true)
+            mount(h, scale = 1.3f)
+
+            typeInField("/compact")
+            shoot("typed-compact-before-360dp-1.3")
+            tapSend()
+            shoot("typed-compact-after-360dp-1.3")
+
+            assertConfirmVisible()
+            assertTrue(h.world.slashDispatches.isEmpty())
+            assertEquals(0, h.world.compacts)
+        }
+
+    @Test
+    fun `B-CHAT-179 cancel cannot dispatch, lose files or overwrite newer drafts and confirm compacts once`() =
+        kitUiTest(WIDTH, HEIGHT) {
+            val h = Harness(compactSupported = true)
+            mount(h)
+
+            // Cancel after Send dispatches nothing and lets the user retry.
+            typeInField("/compact")
+            tapSend()
+            assertConfirmVisible()
+            tapConfirmButton(CANCEL_ACTION)
+            assertConfirmHidden()
+            assertNull(h.presenter.current().confirm)
+            assertEquals(0, h.world.compacts)
+            assertTrue(h.world.sent.isEmpty())
+
+            // Retry after cancel opens confirmation again; a newer draft + attachment survive cancellation.
+            tapSend()
+            assertConfirmVisible()
+            val attached = PromptAttachment("text/plain", "plan.txt", "data:text/plain;base64,eA==")
+            h.world.draft.update {
+                it.copy(
+                    text = "newer draft",
+                    attachments = listOf(attached),
+                    restoreRevision = it.restoreRevision + 1,
+                )
+            }
+            mainClock.advanceTimeBy(STEP_MS)
+            waitForIdle()
+            tapConfirmButton(CANCEL_ACTION)
+            assertConfirmHidden()
+            assertEquals(0, h.world.compacts)
+            assertTrue(h.world.sent.isEmpty())
+            assertEquals("newer draft", h.world.draft.value.text)
+            assertEquals(listOf(attached), h.world.draft.value.attachments)
+            field().assert(hasText("newer draft"))
+
+            // Clean plain /compact confirms once and clears the typed command.
+            h.world.draft.update {
+                it.copy(text = "", attachments = emptyList(), restoreRevision = it.restoreRevision + 1)
+            }
+            mainClock.advanceTimeBy(STEP_MS)
+            waitForIdle()
+            typeInField("/compact")
+            tapSend()
+            assertConfirmVisible()
+            tapConfirmButton(CONFIRM_ACTION)
+            h.presenter.confirmCompact()
+            mainClock.advanceTimeBy(STEP_MS)
+            waitForIdle()
+
+            assertConfirmHidden()
+            assertEquals(1, h.world.compacts, "confirming must compact exactly once")
+            assertTrue(h.world.sent.isEmpty())
+            field().assert(hasText(""))
+        }
+
+    @Test
+    fun `B-CHAT-179 menu, slash suggestions, other commands and unsupported servers retain behavior`() =
+        kitUiTest(WIDTH, HEIGHT) {
+            val h = Harness(compactSupported = true)
+            mount(h)
+
+            // Menu entry opens the existing confirmation and compacts once.
+            h.presenter.compactRequested()
+            mainClock.advanceTimeBy(STEP_MS)
+            waitForIdle()
+            assertConfirmVisible()
+            tapConfirmButton(CONFIRM_ACTION)
+            assertEquals(1, h.world.compacts)
+
+            // Slash suggestion row clears the typed prefix and opens the same confirmation.
+            typeInField("/comp")
+            onNodeWithTag("chat-slash-compact").assertIsDisplayed().performClick()
+            mainClock.advanceTimeBy(STEP_MS)
+            waitForIdle()
+            assertConfirmVisible()
+            assertTrue(h.world.sent.isEmpty())
+            tapConfirmButton(CANCEL_ACTION)
+            assertConfirmHidden()
+            assertEquals(1, h.world.compacts)
+
+            // Arguments and other commands dispatch normally without opening compact confirmation.
+            replaceField("/compact keep error logs")
+            tapSend()
+            assertConfirmHidden()
+            replaceField("/init")
+            tapSend()
+            assertConfirmHidden()
+            assertEquals(
+                listOf(
+                    TypedKind.Command("compact", "keep error logs"),
+                    TypedKind.Command("init", ""),
+                ),
+                h.world.slashDispatches,
+            )
+
+            // Unsupported server retains generic slash command dispatch for plain /compact.
+            h.world.capabilities.value =
+                ServerCapabilities(sessionCompact = false, slashCommands = true, promptSteering = true)
+            mainClock.advanceTimeBy(STEP_MS)
+            waitForIdle()
+            replaceField("/compact")
+            tapSend()
+            assertConfirmHidden()
+            assertEquals(TypedKind.Command("compact", ""), h.world.slashDispatches.last())
+            assertEquals(1, h.world.compacts)
+        }
+
+    @Test
+    fun `B-CHAT-179 double tap send, busy chat, offline chat and attachments guard typed compact`() =
+        kitUiTest(WIDTH, HEIGHT) {
+            val h = Harness(compactSupported = true)
+            mount(h)
+
+            // Double-tap Send opens a single confirmation without dispatching or auto-compacting.
+            typeInField("/compact")
+            onNodeWithTag("chat-send-button").performClick()
+            onNodeWithTag("chat-send-button").performClick()
+            mainClock.advanceTimeBy(STEP_MS)
+            waitForIdle()
+            assertConfirmVisible()
+            assertTrue(h.world.sent.isEmpty())
+            assertEquals(0, h.world.compacts)
+            tapConfirmButton(CANCEL_ACTION)
+            assertConfirmHidden()
+
+            // Busy chat refuses typed /compact without confirm or generic dispatch.
+            h.world.transcript.value =
+                stateOf(*turn(1, ask = ASK, answer = ANSWER).toTypedArray(), run = RunFacts(busy = true))
+            mainClock.advanceTimeBy(STEP_MS)
+            waitForIdle()
+            tapSend()
+            assertConfirmHidden()
+            assertTrue(h.world.sent.isEmpty())
+            assertEquals(0, h.world.compacts)
+
+            // Offline chat refuses typed /compact without confirm or generic dispatch.
+            h.world.transcript.value = stateOf(*turn(1, ask = ASK, answer = ANSWER).toTypedArray())
+            h.world.link.value = ChatLink.Offline
+            mainClock.advanceTimeBy(STEP_MS)
+            waitForIdle()
+            tapSend()
+            assertConfirmHidden()
+            assertTrue(h.world.sent.isEmpty())
+            assertEquals(0, h.world.compacts)
+
+            // With an attached file, Send keeps the file and sends as a prompt (never dropping files).
+            h.world.link.value = ChatLink.Live
+            val attached = PromptAttachment("text/plain", "spec.md", "data:text/plain;base64,eA==")
+            h.world.draft.update { it.copy(attachments = listOf(attached)) }
+            mainClock.advanceTimeBy(STEP_MS)
+            waitForIdle()
+            tapSend()
+            assertConfirmHidden()
+            assertEquals(listOf("/compact" to listOf(attached)), h.world.promptDispatches)
+            assertTrue(h.world.slashDispatches.isEmpty())
+            assertEquals(0, h.world.compacts)
+        }
+
+    private companion object {
+        const val WIDTH = 360
+        const val HEIGHT = 800
+        const val STEP_MS = 400L
+        const val ASK = "Fix the failing build"
+        const val ANSWER = "The build passes again."
+        const val CONFIRM_TITLE = "Shorten this conversation?"
+        const val CONFIRM_BODY =
+            "Shortens this conversation's history into a summary so the agent can keep going; " +
+                "your messages stay visible."
+        const val CONFIRM_ACTION = "Shorten conversation"
+        const val CANCEL_ACTION = "Cancel"
+    }
+}
