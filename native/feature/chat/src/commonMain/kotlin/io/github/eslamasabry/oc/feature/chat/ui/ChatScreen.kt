@@ -428,7 +428,7 @@ public fun ChatScreen(
     var commandInsertId by rememberSaveable(state.ref) { mutableStateOf(0L) }
     var modelPicker by remember(state.ref) { mutableStateOf<Long?>(null) }
     var compactConfirmed by remember(state.ref) { mutableStateOf<Long?>(null) }
-    var compactConfirmedSeq by rememberSaveable(state.ref) { mutableStateOf(0L) }
+    var compactConfirmedSeq by remember(state.ref) { mutableStateOf(0L) }
     var modelCycle by remember(state.ref) { mutableStateOf<io.github.eslamasabry.oc.feature.chat.composer.ModelCycleRequest?>(null) }
     var editorRequest by remember(state.ref) { mutableStateOf<Long?>(null) }
     var sentPicture by remember(state.ref) { mutableStateOf<PictureRequest?>(null) }

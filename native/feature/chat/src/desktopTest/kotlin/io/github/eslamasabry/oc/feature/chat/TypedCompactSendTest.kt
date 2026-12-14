@@ -344,11 +344,10 @@ class TypedCompactSendTest {
             tapSend()
             assertConfirmVisible()
             tapConfirmButton(CONFIRM_ACTION)
-            h.presenter.confirmCompact()
-            settleStep()
-
             assertConfirmHidden()
-            assertEquals(1, h.world.compacts, "confirming must compact exactly once")
+            assertEquals(1, h.world.compacts, "Confirm button must compact once")
+            h.presenter.confirmCompact()
+            assertEquals(1, h.world.compacts, "a duplicate confirm must not compact twice")
             assertTrue(h.world.sent.isEmpty())
             field().assert(hasText(""))
         }
