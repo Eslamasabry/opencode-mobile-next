@@ -45,6 +45,9 @@ class ProviderAuthRestartTest {
         /** The preferences refuse the next writes (a full disk, a write cut short). */
         var refuses = false
 
+        /** Whose registry each write went to, in order. */
+        val writes = ArrayList<ProfileId>()
+
         fun facts(owner: ProfileId): Map<String, PhoneAgentFacts.Fact> = PhoneAgentFacts.decode(texts[owner])
     }
 
@@ -55,6 +58,7 @@ class ProviderAuthRestartTest {
             PhoneAgentRecord(auth, disk::facts) { owner, next ->
                 if (disk.refuses) Outcome.Failed(Failure.Unexpected())
                 else {
+                    disk.writes += owner
                     disk.texts[owner] = PhoneAgentFacts.encode(next)
                     Outcome.Ok(Unit)
                 }
@@ -209,5 +213,32 @@ class ProviderAuthRestartTest {
         run.record.signedInAgain(phone, AgentId.CLAUDE, 5_000L, run.auth.ask(key))
         assertEquals(5_000L, disk.facts(phone)["claude"]?.signedInAt)
         assertEquals(AgentSignInPhase.SignedIn, Run(disk).recalled(phone, AgentId.CLAUDE), "the official sign-in lost")
+
+        // Upgrade evidence #4235: a Flutter mapping oc.phoneAgentOwner.B = A survives the upgrade. The settings script
+        // writes B's agent home (AppPhoneOwnProviders keys by the state owner, B); the probe, the helper and the
+        // registry the rows read are A's (agentOwner(B) = A). The change forgets only B's evidence: no remap, nothing
+        // of A's is cleared.
+        val stateOwner = ProfileId("b")
+        val helperOwner = ProfileId("a")
+        val mapped =
+            Disk().apply {
+                texts[stateOwner] = PhoneAgentFacts.encode(mapOf("claude" to fact(), "codex" to fact()))
+                texts[helperOwner] = PhoneAgentFacts.encode(mapOf("claude" to fact()))
+            }
+        val helperText = mapped.texts.getValue(helperOwner)
+        val mappedRun = Run(mapped)
+        val helperKey = helperOwner to AgentId.CLAUDE
+        mappedRun.auth.stored(helperKey, mappedRun.auth.ask(helperKey))
+        assertIs<Outcome.Ok<*>>(mappedRun.record.settingsChanging(stateOwner, AgentId.CLAUDE))
+        mappedRun.auth.written(stateOwner, AgentId.CLAUDE, OwnProviderScript.OK)
+        assertEquals(listOf(stateOwner), mapped.writes, "the change wrote another owner's registry")
+        assertEquals(fact(signedIn = null), mapped.facts(stateOwner)["claude"], "the changed home kept its sign-in")
+        assertEquals(fact(), mapped.facts(stateOwner)["codex"], "the changed home's other agent lost its facts")
+        assertEquals(helperText, mapped.texts[helperOwner], "the mapped owner's registry was cleared")
+        assertTrue(mappedRun.auth.current(helperKey), "the mapped owner's answer was dropped")
+        val coldMapped = Run(mapped)
+        assertNull(coldMapped.recalled(stateOwner, AgentId.CLAUDE), "the changed home recalls its older signed in")
+        assertNull(coldMapped.noAnswer(stateOwner, AgentId.CLAUDE), "the changed home's older signed in stands in")
+        assertEquals(AgentSignInPhase.SignedIn, coldMapped.recalled(helperOwner, AgentId.CLAUDE))
     }
 }
