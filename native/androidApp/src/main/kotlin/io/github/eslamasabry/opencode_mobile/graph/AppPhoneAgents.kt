@@ -296,13 +296,18 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
      * offers them. Their state is set up at first use, already seen set up (they have no sign-in the app can read; their
      * first answer tells), or Stopped while the helper is down as for every agent; never installable or removable here
      * (the Agents page's own-agent sheet removes them).
+     *
+     * AUTH-03: the helper runs with its owner's config ([phoneHelperConfig] for [agentOwner]). A profile linked to
+     * another agent home (`oc.phoneAgentOwner.<profile>`) adds no own agent: its own are not in that helper, and the
+     * other home's are never shown under it. Nothing is changed or removed; an unreadable link adds none (in memory).
      */
     private fun withOwnAgents(state: PhoneAgentsState): PhoneAgentsState {
         val owner = state.owner ?: return state
         if (!state.available || state.needsRestart) return state
         val own =
             try {
-                ownAgentStore(stores, owner, redactor::registerSecret).read(owner)
+                if (agentOwner(owner) != owner) emptyList()
+                else ownAgentStore(stores, owner, redactor::registerSecret).read(owner)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
