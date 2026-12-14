@@ -1137,14 +1137,11 @@ internal constructor(
             }
         IdleHelperHandshake(now = { android.os.SystemClock.elapsedRealtime() }, pause = { delay(it) })
             .resume(helper, stillCurrent = { current() && idleGenerationHeld(generation) }) {
-                val live = (runtimeStatus() as? Outcome.Ok)?.value
-                if (
-                    live == null ||
-                        !live.serverIdleReceiptValid ||
-                        live.serverIdleGeneration != generation ||
-                        !live.serverRunning ||
-                        live.serverIdleStopped
-                )
+                val live =
+                    (runtimeStatus() as? Outcome.Ok)?.value?.takeIf {
+                        it.serverIdleReceiptValid && it.serverIdleGeneration == generation
+                    }
+                if (live == null || !live.serverRunning || live.serverIdleStopped)
                     Outcome.Failed(Failure.Runtime(RuntimeProblem.RecoveryUnavailable))
                 else
                     when (
