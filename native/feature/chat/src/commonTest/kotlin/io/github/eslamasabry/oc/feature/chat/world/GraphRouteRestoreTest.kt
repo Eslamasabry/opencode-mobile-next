@@ -171,9 +171,12 @@ class GraphRouteRestoreTest {
         FakeOperationsGateway() {
         var catalogGate: CompletableDeferred<Unit>? = null
 
+        /** A read that fails (after its gate, when one is set). */
+        var catalogFailure: Failure? = null
+
         override suspend fun catalog(): Outcome<CatalogSnapshot> {
             catalogGate?.await()
-            return Outcome.Ok(snapshot)
+            return catalogFailure?.let { Outcome.Failed(it) } ?: Outcome.Ok(snapshot)
         }
 
         override suspend fun chatDefaults(): Outcome<ChatDefaults> = Outcome.Ok(ChatDefaults(defaultModel, null))
@@ -443,4 +446,44 @@ class GraphRouteRestoreTest {
         assertEquals("low", fresh.world.models.value.selected?.modelId)
         assertNull(fresh.world.models.value.failure)
     }
+
+    @Test
+    fun `B-ROUTE-04-07 an unusable remote OpenRouter pick blocks sends at once while its refresh waits or fails`() =
+        runTest {
+            val f = Fixture(this, ModelRef("openrouter", "low"), "high")
+            f.open()
+            assertIs<Outcome.Ok<Unit>>(f.world.loadModels())
+            assertNull(f.world.models.value.failure, "the old choice is valid")
+
+            // Another client picks a switched-off route; the re-read it causes is held, then fails.
+            val gate = CompletableDeferred<Unit>()
+            f.operations.catalogGate = gate
+            f.operations.catalogFailure = Failure.Network(NetworkWhy.Refused)
+            val off = ModelRef("openrouter", "off")
+            f.gateway.applied = off
+            f.base.events.emit(GatewayEvent.SessionSelection(ref.sessionId, off, null, "high"))
+            runCurrent()
+            assertNotNull(f.world.models.value.failure, "blocked before the re-read answers")
+            assertIs<Outcome.Failed>(f.send("hello"))
+            assertEquals("hello", f.world.draft.value.text, "the words stay in the box")
+
+            gate.complete(Unit)
+            runCurrent()
+            assertIs<Outcome.Failed>(f.send("hello"))
+            assertEquals("hello", f.world.draft.value.text)
+            assertEquals(emptyList(), f.sentModels(), "no prompt under the old or the off route")
+            assertTrue(f.world.pending.value.isEmpty(), "nothing waits in a queue")
+            assertEquals(emptyList(), f.gateway.calls, "no model was set on the server")
+
+            // A verified re-read that finds a route the list serves lets the chat send again.
+            f.operations.catalogGate = null
+            f.operations.catalogFailure = null
+            f.gateway.applied = ModelRef("openrouter", "low")
+            f.base.events.emit(GatewayEvent.RefreshHint(HintKind("catalog")))
+            runCurrent()
+            assertNull(f.world.models.value.failure)
+            assertEquals("low", f.world.models.value.selected?.modelId)
+            assertIs<Outcome.Ok<Unit>>(f.send("hello"))
+            assertEquals(listOf(ModelSelection(ModelRef("openrouter", "low"), "high")), f.sentModels())
+        }
 }
