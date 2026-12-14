@@ -36,6 +36,7 @@ import io.github.eslamasabry.oc.core.model.PromptAttachment
 import io.github.eslamasabry.oc.core.model.transcript.PartType
 import io.github.eslamasabry.oc.core.model.transcript.Role
 import io.github.eslamasabry.oc.core.model.Session
+import io.github.eslamasabry.oc.core.model.SessionSelection
 import io.github.eslamasabry.oc.core.model.SessionStatus
 import io.github.eslamasabry.oc.core.model.StreamStatus
 import io.github.eslamasabry.oc.engine.analytics.health.AppTelemetry
@@ -291,6 +292,8 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
     private var catalogDefaults: ChatDefaults? = null
     /** Bumped by every verified selection: a load that began earlier never publishes its choice. */
     private var selectionEpoch = 0L
+    /** ROUTE-04: the session's explicit OpenRouter choice the list cannot serve; no send goes out while it stands. */
+    private var routeBlock: BlockedRoute? = null
     /**
      * Bumped whenever the draft owner is replaced: a delayed pick for the old one writes nothing.
      */
@@ -2094,7 +2097,10 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         val previous = mutableModels.value
         // A choice verified while this load ran is newer than anything this load read.
         val newer = selectionEpoch != epoch
-        val missing = if (failure == null && !newer && resolved == null) effective else null
+        // ROUTE-04: an unread or superseded choice keeps the block it had; a read one is judged afresh.
+        val route = if (failure != null || newer) routeBlock else restoredRoute(session, choices)
+        routeBlock = route
+        val missing = if (failure == null && !newer && resolved == null && route == null) effective else null
         val fallback =
             if (missing != null && choices.isNotEmpty())
                 ModelFallback.pick(
@@ -2110,8 +2116,12 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         mutableModels.value =
             ComposerModels(
                 choices,
-                if (newer || failure != null) previous.selected else resolved ?: fallback,
-                failure = failure,
+                when {
+                    newer || failure != null -> previous.selected
+                    route != null -> resolved ?: shownChoice(route)
+                    else -> resolved ?: fallback
+                },
+                failure = failure ?: route?.failure,
                 variant =
                     if (newer || failure != null) previous.variant else session?.variant.orEmpty(),
                 agents = agents,
@@ -2126,11 +2136,33 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                     },
                 recent = recentOf(choices),
                 favorites = favoritesOf(choices),
-                displayOnly = if (newer) previous.displayOnly else failure != null,
+                displayOnly = if (newer) previous.displayOnly else failure != null || route != null,
                 replaced = if (newer) previous.replaced else replaced,
             )
-        return if (failure != null) Outcome.Failed(failure) else Outcome.Ok(Unit)
+        val refusal = failure ?: route?.failure
+        return if (refusal != null) Outcome.Failed(refusal) else Outcome.Ok(Unit)
     }
+
+    /**
+     * ROUTE-04: the block the session's read choice earns now. A still empty list judges nothing: the block it had
+     * stays while the session still holds that same choice.
+     */
+    private fun restoredRoute(session: SessionSelection?, choices: List<ComposerModel>): BlockedRoute? =
+        when (val verdict = RestoredModelChoice.judge(session?.model, session?.variant.orEmpty(), choices)) {
+            RestoredModelChoice.Verdict.Usable -> null
+            RestoredModelChoice.Verdict.Warming -> routeBlock?.takeIf { it.model == session?.model }
+            is RestoredModelChoice.Verdict.Blocked -> verdict.route
+        }
+
+    /** A blocked choice the list does not name is still shown by its own name, never as a sibling's. */
+    private fun shownChoice(route: BlockedRoute): ComposerModel =
+        ComposerModel(
+            route.model.providerId,
+            route.model.modelId,
+            ModelNames.fromId(route.model.modelId),
+            supportsAttachments = false,
+            enabled = false,
+        )
 
     /**
      * The server says its models or providers changed (OpenCode 2.4 fills both lists after it has started): the list is
@@ -2155,7 +2187,9 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         val a = currentAttached()
         val epoch = selectionEpoch
         val result = loadModels()
-        if (result !is Outcome.Failed || before.choices.isEmpty() || currentAttached() !== a) return
+        // A blocked route is the read's own answer, never an old list to keep showing (ROUTE-04).
+        if (result !is Outcome.Failed || before.choices.isEmpty() || currentAttached() !== a || routeBlock != null)
+            return
         val now = mutableModels.value
         mutableModels.value =
             if (selectionEpoch != epoch) now.copy(failure = before.failure)
@@ -2235,18 +2269,25 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                     now.selected?.modelId != remoteModel.modelId ||
                     event.variant != now.variant)
         val agentChanged = event.agent != null && event.agent != now.agent
-        if (event.model != null && model == null) {
+        val unusable =
+            RestoredModelChoice.judge(remoteModel, event.variant, now.choices) is RestoredModelChoice.Verdict.Blocked
+        if (event.model != null && (model == null || unusable)) {
             // A newer catalog choice cannot be guessed. Re-read the catalog and session once;
-            // a model event never invents the still-unread agent half.
+            // a model event never invents the still-unread agent half. An OpenRouter route the
+            // list cannot serve is judged by that read, never adopted as sendable (ROUTE-04).
             selectionEpoch++
             registry.appScope.launch(registry.mainContext) { loadModels() }
             return
         }
         if (!modelChanged && !agentChanged) return
         selectionEpoch++
+        // The server now holds a route the list serves: the block and the refusal it showed end (ROUTE-04).
+        val unblocked = modelChanged && routeBlock != null
+        if (unblocked) routeBlock = null
         mutableModels.value =
             now.copy(
                 selected = if (modelChanged) model else now.selected,
+                failure = if (unblocked) null else now.failure,
                 variant = if (modelChanged) event.variant else now.variant,
                 usesDefault = if (modelChanged) false else now.usesDefault,
                 agent = if (agentChanged) event.agent else now.agent,
@@ -2258,7 +2299,8 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                 recentModels.rememberSession(
                     ref.profileId.raw,
                     sid.raw,
-                    SavedSessionModel(remoteModel.providerId, remoteModel.modelId),
+                    // The exact level the server verified, so a cold reopen shows it (ROUTE-04).
+                    SavedSessionModel(remoteModel.providerId, remoteModel.modelId, event.variant),
                 )
             }
     }
@@ -2402,6 +2444,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                                         recent = recentOf(mutableModels.value.choices),
                                         replaced = null,
                                     )
+                                routeBlock = null
                                 Outcome.Ok(Unit)
                             }
                         }
@@ -2612,6 +2655,11 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
         phoneServer.phoneFolderRefusal(ref, directory)?.let { (failure, reach) ->
             mutablePhoneFolder.value = reach
             return Outcome.Failed(failure)
+        }
+        // ROUTE-04: an OpenRouter choice the list cannot serve never goes out, queued or live, under another route.
+        routeBlock?.let { blocked ->
+            mutableModels.value = mutableModels.value.copy(failure = blocked.failure)
+            return Outcome.Failed(blocked.failure)
         }
         val id = nextLocalId++
         if (mutableLoad.value !is ChatLoad.Live)
