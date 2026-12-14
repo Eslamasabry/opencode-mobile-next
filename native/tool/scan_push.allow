@@ -8,3 +8,4 @@ private-ip 10.0.2.2  # the Android emulator's fixed alias for the host's loopbac
 private-ip 100.64.0.1  # the example Tailscale address shown in UI copy, the same in every language's hint
 private-ip 100.101.102.103  # the example address in the Settings help text, the same in English
 private-host name.ts.net  # the placeholder tailnet name in the team help text, the same in English
+url-credential 127.0.0.1:4098  # #192 synthetic loopback authority in rejection test, no real credentials
