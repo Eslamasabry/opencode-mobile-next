@@ -157,6 +157,12 @@ class OpenRouterRegistrationTest {
             assertEquals(refused(OpenRouterRouteRefusal.ProviderMissing), register(request(), offRouter, host))
             assertEquals(refused(OpenRouterRouteRefusal.Ambiguous), register(request(), twoRouters, host))
             assertEquals(refused(OpenRouterRouteRefusal.Ambiguous), register(request(), twoBases, host))
+            // A cold OpenCode 2 answers 200 with an empty catalog before its rows arrive: that proves nothing, so
+            // nothing is registered on it.
+            val cold = catalog(providers = emptyList(), models = emptyList())
+            val noRows = catalog(models = listOf(model("only/elsewhere", provider = "anthropic")))
+            assertEquals(refused(OpenRouterRouteRefusal.CatalogUnverified), register(request(), cold, host))
+            assertEquals(refused(OpenRouterRouteRefusal.CatalogUnverified), register(request(), noRows, host))
             assertTrue(host.inputs.isEmpty(), "nothing reached the settings writer")
             assertNull(openRouterRouteMapping("anthropic/claude", "anthropic/claude:floor", OpenRouterRoute.Nitro))
         }
@@ -194,12 +200,19 @@ class OpenRouterRegistrationTest {
             val broken = FakeRouteHost(Outcome.Failed(Failure.Runtime(RuntimeProblem.Generic)))
             assertEquals(refused(OpenRouterRouteRefusal.Failed), register(request(), host = broken))
             // Written is not loaded and not selected: only a fresh catalog listing the id under OpenRouter proves it.
-            assertFalse(expected.listedIn(catalog()), "the catalog read before the write does not list it")
-            val fresh = catalog(models = listOf(model("anthropic/claude-sonnet-4.5"), model(expected.catalogId)))
-            assertTrue(expected.listedIn(fresh))
-            assertFalse(expected.listedIn(catalog(models = listOf(model(expected.catalogId, enabled = false)))))
-            assertFalse(expected.listedIn(catalog(models = listOf(model(expected.catalogId, provider = "anthropic")))))
-            assertFalse(expected.listedIn(catalog(models = List(2) { model(expected.catalogId) })))
+            val base = model("anthropic/claude-sonnet-4.5")
+            assertEquals(OpenRouterRouteSeen.Missing, expected.seenIn(catalog()), "the catalog before the write")
+            val fresh = catalog(models = listOf(base, model(expected.catalogId)))
+            assertEquals(OpenRouterRouteSeen.Listed, expected.seenIn(fresh))
+            val off = catalog(models = listOf(base, model(expected.catalogId, enabled = false)))
+            assertEquals(OpenRouterRouteSeen.Missing, expected.seenIn(off))
+            val elsewhere = catalog(models = listOf(base, model(expected.catalogId, provider = "anthropic")))
+            assertEquals(OpenRouterRouteSeen.Missing, expected.seenIn(elsewhere))
+            // An empty, cold or doubled answer is not proof that the route is missing.
+            val twice = catalog(models = listOf(base) + List(2) { model(expected.catalogId) })
+            assertEquals(OpenRouterRouteSeen.Unverified, expected.seenIn(twice))
+            assertEquals(OpenRouterRouteSeen.Unverified, expected.seenIn(catalog(emptyList(), emptyList())))
+            assertEquals(OpenRouterRouteSeen.Unverified, expected.seenIn(catalog(models = emptyList())))
             // An id the server already lists may only be this app's own exact entry: the writer is told to require it.
             val host = FakeRouteHost(Outcome.Ok(29))
             assertEquals(OpenRouterRouteOutcome.Registered(expected, added = false), register(request(), fresh, host))
