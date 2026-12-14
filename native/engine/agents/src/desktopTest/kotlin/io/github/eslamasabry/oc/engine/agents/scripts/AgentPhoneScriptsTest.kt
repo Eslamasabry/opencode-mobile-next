@@ -695,4 +695,187 @@ with tarfile.open(sys.argv[1], 'w:gz') as t:
         assertEquals(0, checked.exitCode, checked.stderr)
         for (path in go) assertTrue(exists(path), path)
     }
+
+    private fun shippedOfficialClaudeRecipe(): AgentInstallRecipe =
+        AgentCatalog.builtIn.byId(AgentId.CLAUDE)!!.recipe!!
+
+    private fun withSyntheticShippedSha(script: String, syntheticHash: String): String =
+        script.replace(
+            shippedOfficialClaudeRecipe().artifacts.getValue(AgentArchitecture.X64).sha256,
+            syntheticHash,
+        )
+
+    private fun installShippedClaude(): Pair<AgentDescriptor, String> {
+        guest.prepare(version = "2.1.333")
+        val shippedHash = guest.hash
+        val shipped = fixtureAgent(shippedHash, id = "claude", version = "2.1.333")
+        val installed = guest.run(AgentPhoneScripts.install(shipped))
+        assertEquals(0, installed.exitCode, installed.stderr)
+        return shipped to shippedHash
+    }
+
+    private fun plantSyntheticAuth(): Pair<File, String> {
+        val authDir = "${guest.home}/.oc-profiles/profile-1/claude"
+        mkdirs(authDir)
+        val marker = File("$authDir/auth-marker").also { it.writeText("synthetic-auth-v1") }
+        link("${guest.home}/.claude", authDir)
+        return marker to authDir
+    }
+
+    private fun assertSyntheticAuthIntact(marker: File, authDir: String) {
+        assertEquals("synthetic-auth-v1", marker.readText())
+        assertEquals(authDir, linkTarget("${guest.home}/.claude"))
+    }
+
+    private fun coldRelaunchClaude(): ShResult =
+        run(
+            listOf("${guest.bin}/claude", "--version"),
+            environment = mapOf("HOME" to guest.home, "PATH" to "${guest.bin}:$TEST_PATH"),
+            workingDirectory = guest.root,
+        )
+
+    private fun simulateInterruptedSwitch(version: String, pendingCode: Boolean) {
+        val target = "$agents/claude/$version"
+        mkdirs(target)
+        File("$target/launch").writeText("#!/bin/sh\nexit 2\n")
+        if (pendingCode) File("$target.oc-pending").writeText("new\n")
+        val bin = File("${guest.bin}/claude")
+        assertTrue(bin.renameTo(File("${guest.bin}/claude.oc-good")))
+        link(bin.path, "$target/launch")
+        File("${bin.path}.oc-pending").writeText("existing\n")
+    }
+
+    @Test
+    fun `B-LINUX-122 shipped Claude 2_1_333 survives simulated upgrade and later cleanup`() {
+        val (shipped, shippedHash) = installShippedClaude()
+        val (authMarker, authDir) = plantSyntheticAuth()
+        mkdirs("$agents/claude/2.1.330")
+        guest.prepare(version = "2.1.346")
+        val upgraded = fixtureAgent(guest.hash, id = "claude", version = "2.1.346")
+        assertEquals(0, guest.run(AgentPhoneScripts.install(upgraded)).exitCode)
+        assertEquals("$agents/claude/2.1.346/launch", linkTarget("${guest.bin}/claude"))
+        assertFalse(exists("$agents/claude/2.1.330"))
+        assertTrue(exists("$agents/claude/2.1.333/payload/claude"))
+        assertTrue(exists("$agents/claude/2.1.333/.oc-pin"))
+        repeat(2) { assertEquals(0, guest.run(AgentPhoneScripts.check(upgraded)).exitCode) }
+        assertEquals(0, guest.run(AgentPhoneScripts.install(upgraded)).exitCode)
+        assertTrue(exists("$agents/claude/2.1.333/payload/claude"))
+        val official = shippedOfficialClaudeRecipe()
+        val previousScript = AgentPhoneScripts.previousVersion(upgraded)
+        for (artifact in official.artifacts.values) {
+            assertTrue(artifact.url in previousScript, artifact.url)
+            assertTrue(artifact.sha256 in previousScript, artifact.sha256)
+            assertTrue("oc_bytes=${artifact.downloadBytes}" in previousScript)
+        }
+        val available = guest.run(withSyntheticShippedSha(previousScript, shippedHash))
+        assertEquals(0, available.exitCode, available.stderr)
+        assertEquals("2.1.333\n", available.stdout)
+        assertEquals("$agents/claude/2.1.346/launch", linkTarget("${guest.bin}/claude"))
+        File("$agents/claude/2.1.333/launch").writeText("#!/bin/sh\nexit 99\n")
+        val rollback = withSyntheticShippedSha(
+            AgentPhoneScripts.usePreviousVersion(upgraded, "2.1.333"),
+            shippedHash,
+        )
+        val restored = guest.run(rollback)
+        assertEquals(0, restored.exitCode, restored.stderr)
+        assertEquals("2.1.333\n", restored.stdout)
+        assertEquals("$agents/claude/2.1.333/launch", linkTarget("${guest.bin}/claude"))
+        val relaunched = coldRelaunchClaude()
+        assertEquals(0, relaunched.exitCode, relaunched.stderr)
+        assertEquals("2.1.333\n", relaunched.stdout)
+        assertEquals(0, guest.run(AgentPhoneScripts.check(shipped)).exitCode)
+        assertSyntheticAuthIntact(authMarker, authDir)
+    }
+
+    @Test
+    fun `B-LINUX-122 interrupted switch and failed replacement relaunch working 2_1_333 with auth intact`() {
+        val (shipped, shippedHash) = installShippedClaude()
+        val (authMarker, authDir) = plantSyntheticAuth()
+        File(guest.payload).writeText(
+            "#!/bin/sh\ncase \"\$0\" in *\".new/\"*) printf \"2.1.346\\n\";; *) exit 2;; esac\n",
+        )
+        val upgraded = fixtureAgent(guest.hash, id = "claude", version = "2.1.346")
+        val failed = guest.run(AgentPhoneScripts.install(upgraded))
+        assertNotEquals(0, failed.exitCode)
+        assertTrue("Claude could not finish updating. Run setup again." in failed.stderr, failed.stderr)
+        assertEquals("$agents/claude/2.1.333/launch", linkTarget("${guest.bin}/claude"))
+        assertFalse(exists("$agents/claude/2.1.346"))
+        val afterFailure = coldRelaunchClaude()
+        assertEquals(0, afterFailure.exitCode, afterFailure.stderr)
+        assertEquals("2.1.333\n", afterFailure.stdout)
+        assertSyntheticAuthIntact(authMarker, authDir)
+        simulateInterruptedSwitch("2.1.346", pendingCode = true)
+        assertNotEquals(0, guest.run(AgentPhoneScripts.check(upgraded)).exitCode)
+        assertFalse(exists("$agents/claude/2.1.346"))
+        assertFalse(exists("$agents/claude/2.1.346.oc-pending"))
+        assertFalse(exists("${guest.bin}/claude.oc-pending"))
+        assertEquals("$agents/claude/2.1.333/launch", linkTarget("${guest.bin}/claude"))
+        val afterCheckRecovery = coldRelaunchClaude()
+        assertEquals(0, afterCheckRecovery.exitCode, afterCheckRecovery.stderr)
+        assertEquals("2.1.333\n", afterCheckRecovery.stdout)
+        simulateInterruptedSwitch("2.1.346", pendingCode = false)
+        val recovered = guest.run(withSyntheticShippedSha(AgentPhoneScripts.previousVersion(upgraded), shippedHash))
+        assertEquals(0, recovered.exitCode, recovered.stderr)
+        assertEquals("2.1.333\n", recovered.stdout)
+        assertFalse(exists("${guest.bin}/claude.oc-pending"))
+        assertEquals("$agents/claude/2.1.333/launch", linkTarget("${guest.bin}/claude"))
+        val afterLinkRecovery = coldRelaunchClaude()
+        assertEquals(0, afterLinkRecovery.exitCode, afterLinkRecovery.stderr)
+        assertEquals("2.1.333\n", afterLinkRecovery.stdout)
+        assertEquals(0, guest.run(AgentPhoneScripts.check(shipped)).exitCode)
+        assertSyntheticAuthIntact(authMarker, authDir)
+    }
+
+    private fun runPreviousShipped(upgraded: AgentDescriptor, syntheticHash: String): ShResult =
+        guest.run(withSyntheticShippedSha(AgentPhoneScripts.previousVersion(upgraded), syntheticHash))
+
+    private fun runRollbackToShipped(upgraded: AgentDescriptor, syntheticHash: String): ShResult =
+        guest.run(withSyntheticShippedSha(AgentPhoneScripts.usePreviousVersion(upgraded, "2.1.333"), syntheticHash))
+
+    private fun assertShippedRollbackRefused(upgraded: AgentDescriptor, syntheticHash: String) {
+        assertNotEquals(0, runPreviousShipped(upgraded, syntheticHash).exitCode)
+        assertNotEquals(0, runRollbackToShipped(upgraded, syntheticHash).exitCode)
+        assertEquals("$agents/claude/2.1.346/launch", linkTarget("${guest.bin}/claude"))
+    }
+
+    @Test
+    fun `B-LINUX-122 rollback enforces pin, hash and version without scanning or automatic downgrade`() {
+        val (shipped, shippedHash) = installShippedClaude()
+        guest.prepare(version = "2.1.346")
+        val upgraded = fixtureAgent(guest.hash, id = "claude", version = "2.1.346")
+        assertEquals(0, guest.run(AgentPhoneScripts.install(upgraded)).exitCode)
+        assertEquals("2.1.333", shippedOfficialClaudeRecipe().version)
+        assertEquals("2.1.283", AgentPhoneScripts.previousClaudeVersion)
+        val builtInClaude = AgentCatalog.builtIn.byId(AgentId.CLAUDE)!!
+        assertTrue("/2.1.283/" in AgentPhoneScripts.previousVersion(builtInClaude))
+        assertTrue("/2.1.283/" in AgentPhoneScripts.usePreviousVersion(builtInClaude, "2.1.283"))
+        assertFailsWith<IllegalArgumentException> { AgentPhoneScripts.usePreviousVersion(builtInClaude, "2.1.333") }
+        assertFailsWith<IllegalArgumentException> { AgentPhoneScripts.usePreviousVersion(upgraded, "2.1.332") }
+        assertFailsWith<IllegalArgumentException> { AgentPhoneScripts.usePreviousVersion(upgraded, "2.1.346") }
+        assertFailsWith<IllegalArgumentException> { AgentPhoneScripts.usePreviousVersion(upgraded, "2.1.283") }
+        assertEquals(0, runPreviousShipped(upgraded, shippedHash).exitCode)
+        assertEquals("$agents/claude/2.1.346/launch", linkTarget("${guest.bin}/claude"))
+        val prior = "$agents/claude/2.1.333"
+        val pinFile = File("$prior/.oc-pin")
+        val goodPin = pinFile.readText()
+        pinFile.writeText("2.1.333|x64|${"0".repeat(64)}")
+        assertShippedRollbackRefused(upgraded, shippedHash)
+        pinFile.writeText(goodPin)
+        val payloadFile = File("$prior/payload/claude")
+        payloadFile.writeText("#!/bin/sh\nprintf '2.1.333\\n'\n# tampered\n")
+        assertShippedRollbackRefused(upgraded, shippedHash)
+        guest.prepare(version = "2.1.999")
+        val wrongVersionHash = guest.hash
+        payloadFile.writeBytes(File(guest.payload).readBytes())
+        pinFile.writeText("2.1.333|x64|$wrongVersionHash")
+        assertShippedRollbackRefused(upgraded, wrongVersionHash)
+        File(prior).deleteRecursively()
+        val decoy = "$agents/claude/2.1.332"
+        mkdirs("$decoy/payload")
+        File("$decoy/.oc-pin").writeText("2.1.332|x64|$shippedHash")
+        File("$decoy/payload/claude").writeText("#!/bin/sh\nprintf '2.1.332\\n'\n")
+        assertNotEquals(0, runPreviousShipped(upgraded, shippedHash).exitCode)
+        assertEquals("$agents/claude/2.1.346/launch", linkTarget("${guest.bin}/claude"))
+        assertEquals("2.1.333", shipped.recipe!!.version)
+    }
 }
