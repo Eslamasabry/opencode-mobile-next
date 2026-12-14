@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -74,6 +75,7 @@ import io.github.eslamasabry.oc.ui.kit.motion.STAGGER_MS
 import io.github.eslamasabry.oc.ui.kit.motion.STAGGER_TRAVEL_DP
 import io.github.eslamasabry.oc.ui.kit.nav.KitTab
 import io.github.eslamasabry.oc.ui.kit.nav.KitTabPages
+import io.github.eslamasabry.oc.ui.kit.nav.LocalTabBrowse
 import io.github.eslamasabry.oc.ui.kit.nav.TabRules
 import io.github.eslamasabry.oc.ui.kit.nav.TabStrip
 import io.github.eslamasabry.oc.ui.kit.nav.rememberKitTabsState
@@ -504,17 +506,20 @@ private fun ColumnScope.ModelSheetBody(
             }
             tabs != null ->
                 Column(Modifier.fillMaxSize()) {
-                    TabStrip(
-                        tabs = pages.mapIndexed { i, page -> modelTab(page, labels[i]) },
-                        selected = tabs.index.coerceIn(0, pages.size - 1),
-                        onSelected = tabs::choose,
-                        position = tabs.place,
-                        elastic = TabRules.pillStretches(KitMotion.state.level),
-                        modifier = Modifier.testTag("chat-model-tabs").onSizeChanged { room.tabs = it.height },
-                        semanticsLabel = null,
-                        gutter = rail,
-                        maxTabs = Int.MAX_VALUE,
-                    )
+                    // The providers are browsed: a strip swiped by hand stays where it was left (#190).
+                    CompositionLocalProvider(LocalTabBrowse provides true) {
+                        TabStrip(
+                            tabs = pages.mapIndexed { i, page -> modelTab(page, labels[i]) },
+                            selected = tabs.index.coerceIn(0, pages.size - 1),
+                            onSelected = tabs::choose,
+                            position = tabs.place,
+                            elastic = TabRules.pillStretches(KitMotion.state.level),
+                            modifier = Modifier.testTag("chat-model-tabs").onSizeChanged { room.tabs = it.height },
+                            semanticsLabel = null,
+                            gutter = rail,
+                            maxTabs = Int.MAX_VALUE,
+                        )
+                    }
                     KitTabPages(tabs, Modifier.weight(1f).fillMaxWidth(), pageTitle = { labels.getOrNull(it).orEmpty() }) { i ->
                         val page = pages.getOrNull(i)
                         if (page != null) {

@@ -6,12 +6,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -21,23 +25,31 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import io.github.eslamasabry.oc.ui.design.effects.KitAppearance
 import io.github.eslamasabry.oc.ui.design.motion.MotionLevel
 import io.github.eslamasabry.oc.ui.kit.FakeKitPlatform
 import io.github.eslamasabry.oc.ui.kit.InWindow
 import io.github.eslamasabry.oc.ui.kit.KitTheme
+import io.github.eslamasabry.oc.ui.kit.frame.ScrollFadeRules
+import java.io.File
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.math.roundToInt
 
 /** "Choose a model" as pages: which tabs there are, where it opens, what a search shows, and that a pick still works. */
 @OptIn(ExperimentalTestApi::class)
@@ -403,5 +415,208 @@ class KitModelSheetPagesTest {
         onNodeWithTag("kit-tab-pages").performTouchInput { up() }
         mainClock.autoAdvance = true
         settle()
+    }
+
+    // --- a provider swiped into view stays in reach (#190) ----------------------------------------------------------
+
+    /** The window the sheet is laid out in: its size in dp (1 px each), the text scale and the reading direction. */
+    private data class Room(
+        val name: String,
+        val width: Int,
+        val height: Int,
+        val fontScale: Float = 1f,
+        val rtl: Boolean = false,
+    )
+
+    // Ten providers, so at 360 dp most tabs lie past the strip's end; Atlas holds the chosen model and the favourite.
+    private val providers =
+        listOf("Atlas", "Borealis", "Cobalt", "Delta", "Ember", "Fjord", "Granite", "Harbor", "Iris", "Juniper")
+    private val many =
+        providers.flatMap { p ->
+            val id = p.lowercase()
+            listOf(model(id, p, "$id-one", "$p One"), model(id, p, "$id-two", "$p Two"))
+        }
+
+    @Composable
+    private fun ManySheet(scene: Scene, room: Room) {
+        CompositionLocalProvider(LocalDensity provides Density(1f, room.fontScale)) {
+            KitTheme(KitAppearance(motion = MotionLevel.Full), scene.platform, "en", stillFrame = true) {
+                val direction = if (room.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    InWindow(room.width, room.height) {
+                        KitSheetHost {
+                            KitModelSheet(
+                                visible = true,
+                                onDismissRequest = { scene.dismissed++ },
+                                options = many,
+                                current = many[0].key,
+                                onChoose = { scene.chosen += it },
+                                favorites = scene.favorites,
+                                onToggleFavorite = {},
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private val strip = hasTestTag("chat-model-tabs") or hasTestTag("kit-tab-strip")
+
+    /** How far the provider tabs are scrolled from their start, and how far they can be. */
+    private fun ComposeUiTest.stripScroll(): Pair<Float, Float> {
+        val range = SemanticsProperties.HorizontalScrollAxisRange
+        val node = onNode(SemanticsMatcher.keyIsDefined(range) and hasAnyAncestor(strip)).fetchSemanticsNode()
+        val axis = node.config[range]
+        return axis.value() to axis.maxValue()
+    }
+
+    /**
+     * A finger swipes the provider tabs three times toward their far end (the left end in Arabic), then lets go. The
+     * swipes must move the strip, or the test would prove nothing; what the strip did is kept for the messages.
+     */
+    private fun ComposeUiTest.browseToFarEnd(rtl: Boolean) {
+        val start = stripScroll()
+        mainClock.autoAdvance = false
+        onNode(strip).performTouchInput { repeat(3) { if (rtl) swipeRight() else swipeLeft() } }
+        mainClock.advanceTimeByFrame()
+        val released = stripScroll()
+        mainClock.autoAdvance = true
+        settle()
+        trail = "strip scroll ${start.first} before the swipes, ${released.first} at release, " +
+            "${stripScroll().first} at rest, of ${start.second}"
+        assertTrue(released.first > start.first + SWIPED, "the swipes moved the strip: $trail")
+    }
+
+    private var trail = ""
+
+    /** The tab's own box (its bounds in the tree are clipped by the strip, so a hidden tab would read as empty). */
+    private fun ComposeUiTest.wholeInStrip(tab: String) {
+        val box = onNode(strip).fetchSemanticsNode().boundsInRoot
+        val node = onNode(hasContentDescription(tab)).fetchSemanticsNode()
+        val left = node.positionInRoot.x
+        val right = left + node.size.width
+        val whole = node.size.width > 0 && left >= box.left - 0.5f && right <= box.right + 0.5f
+        assertTrue(whole, "the $tab tab at $left..$right lies whole inside the strip $box; $trail")
+    }
+
+    /** The window as it stands once everything has settled (a chosen end tab packs the strip in a few steps). */
+    /**
+     * The chosen [tab] lies whole in the strip and clear of every edge fade that is showing (a fade shows only where
+     * more of the strip lies past that edge): its words and pill are never half melted away.
+     */
+    private fun ComposeUiTest.clearOfFade(tab: String, rtl: Boolean) {
+        wholeInStrip(tab)
+        val box = onNode(strip).fetchSemanticsNode().boundsInRoot
+        val node = onNode(hasContentDescription(tab)).fetchSemanticsNode()
+        val left = node.positionInRoot.x
+        val right = left + node.size.width
+        val (value, max) = stripScroll()
+        val edges = ScrollFadeRules.edges(value.roundToInt(), max.roundToInt())
+        val (fadeLeft, fadeRight) = ScrollFadeRules.leftRight(edges, rtl)
+        val fade = ScrollFadeRules.DEFAULT_WIDTH_DP.toFloat()
+        val clear = (!fadeLeft || left >= box.left + fade - 0.5f) && (!fadeRight || right <= box.right - fade + 0.5f)
+        assertTrue(clear, "the $tab tab at $left..$right sits under a fade (left $fadeLeft, right $fadeRight) of $box")
+    }
+
+    private fun ComposeUiTest.picture(name: String) {
+        settle()
+        val out = File("build/renders/kit-model-provider-scroll").also(File::mkdirs)
+        ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(out, "$name.png"))
+    }
+
+    /** Runs [body] in each room and reports every room that fails, so one room's failure hides no other's picture. */
+    private fun eachRoom(rooms: List<Room>, body: ComposeUiTest.(Room) -> Unit) {
+        val failed = ArrayList<String>()
+        for (room in rooms) {
+            try {
+                runDesktopComposeUiTest(room.width, room.height) { body(room) }
+            } catch (e: AssertionError) {
+                failed += "${room.name}: ${e.message}"
+            }
+        }
+        assertTrue(failed.isEmpty(), failed.joinToString("\n"))
+    }
+
+    @Test
+    fun `B-KIT-2052 a provider swiped into view stays whole and tappable, browsing changes neither model nor page`() {
+        eachRoom(listOf(PHONE, WIDE)) { room ->
+            val scene = Scene(favorites = listOf(many[0]))
+            setContent { ManySheet(scene, room) }
+            settle()
+            selected("Favorites")
+            browseToFarEnd(room.rtl)
+            picture("${room.name}-1-released")
+            wholeInStrip(LAST)
+            onNode(hasContentDescription(LAST)).assertHasClickAction()
+            selected("Favorites")
+            selected(LAST, yes = false)
+            onNode(hasTestTag("chat-model-choice") and hasText("Atlas One") and hasText("Atlas")).assertExists()
+            assertTrue(scene.chosen.isEmpty(), "browsing chose ${scene.chosen}")
+            assertEquals(0, scene.dismissed)
+        }
+    }
+
+    @Test
+    fun `B-KIT-2053 a tap on a swiped-to provider opens it once and page changes keep the chosen tab in view`() {
+        eachRoom(listOf(PHONE, PHONE_RTL_LARGE, WIDE)) { room ->
+            val scene = Scene(favorites = listOf(many[0]))
+            setContent { ManySheet(scene, room) }
+            settle()
+            // An ordinary tap on the tab beside Favorites, to know what one tap does.
+            var before = scene.platform.haptics.size
+            onNode(hasContentDescription(FIRST)).performClick()
+            settle()
+            val oneTap = scene.platform.haptics.size - before
+            selected(FIRST)
+            browseToFarEnd(room.rtl)
+            picture("${room.name}-2-browsed")
+            wholeInStrip(LAST)
+            before = scene.platform.haptics.size
+            onNode(hasContentDescription(LAST)).performClick()
+            settle()
+            picture("${room.name}-2-tapped")
+            assertEquals(oneTap, scene.platform.haptics.size - before, "the far tab opened once, as a near one does")
+            selected(LAST)
+            selected(FIRST, yes = false)
+            onNodeWithText("Juniper One").assertExists()
+            wholeInStrip(LAST)
+            // The pages turned back by a finger: the tab they land on is chosen and in view.
+            onNodeWithTag("kit-tab-pages").performTouchInput { if (room.rtl) swipeLeft() else swipeRight() }
+            settle()
+            selected(PREVIOUS)
+            wholeInStrip(PREVIOUS)
+            assertTrue(scene.chosen.isEmpty(), "tabs and pages chose ${scene.chosen}")
+        }
+    }
+
+    @Test
+    fun `B-KIT-2057 a chosen provider tab rests clear of the edge fade, first and last, in either direction`() {
+        eachRoom(listOf(PHONE, PHONE_RTL_LARGE, WIDE)) { room ->
+            val scene = Scene(favorites = listOf(many[0]))
+            setContent { ManySheet(scene, room) }
+            settle()
+            picture("${room.name}-0-opened")
+            clearOfFade("Favorites", room.rtl)
+            browseToFarEnd(room.rtl)
+            onNode(hasContentDescription(LAST)).performClick()
+            settle()
+            clearOfFade(LAST, room.rtl)
+            // The pages turned back by a finger: the tab they land on rests clear of the fade too.
+            onNodeWithTag("kit-tab-pages").performTouchInput { if (room.rtl) swipeLeft() else swipeRight() }
+            settle()
+            selected(PREVIOUS)
+            clearOfFade(PREVIOUS, room.rtl)
+        }
+    }
+
+    private companion object {
+        const val FIRST = "Atlas"
+        const val LAST = "Juniper"
+        const val PREVIOUS = "Iris"
+        const val SWIPED = 100f
+        val PHONE = Room("phone-360x800-t10", 360, 800)
+        val PHONE_RTL_LARGE = Room("phone-rtl-360x800-t13", 360, 800, fontScale = 1.3f, rtl = true)
+        val WIDE = Room("wide-1280x800-t10", 1280, 800)
     }
 }

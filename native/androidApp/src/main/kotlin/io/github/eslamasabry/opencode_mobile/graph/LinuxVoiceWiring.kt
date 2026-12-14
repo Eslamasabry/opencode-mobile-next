@@ -1113,84 +1113,97 @@ internal constructor(
                 port.probe(target.password) != ProbeAnswer.Answered
         )
             return@withLock Outcome.Failed(Failure.Runtime(RuntimeProblem.RecoveryUnavailable))
-        if (before.serverIdleHelperStopped) {
-            val helper =
-                (stores.prefs.get("oc.phoneAgentOwner.${target.profile.raw}") as? PrefValue.Str)
-                    ?.value ?: target.profile.raw
-            if (!Regex("[A-Za-z0-9_-]{1,80}").matches(helper))
-                return@withLock Outcome.Failed(Failure.Runtime(RuntimeProblem.RecoveryUnavailable))
-            val password =
-                when (val read = stores.secrets.read("oc.agentHostSecret.$helper")) {
-                    is Outcome.Failed -> return@withLock read
-                    is Outcome.Ok ->
-                        read.value?.takeIf { Regex("[a-f0-9]{64}").matches(it) }
-                            ?: return@withLock Outcome.Failed(
-                                Failure.Runtime(RuntimeProblem.RecoveryUnavailable)
-                            )
-                }
-            if (!current())
-                return@withLock Outcome.Failed(Failure.Runtime(RuntimeProblem.RecoveryUnavailable))
-            // Issue 147: the person's own agents join the catalog's in the helper's config (values go only there).
-            val config = phoneHelperConfig(stores, helper) {}
-            val restored = mutation {
-                linux.resumeIdleStoppedAgentHost(
-                    helper,
-                    generation,
-                    password,
-                    config,
-                )
+        val helper =
+            if (!before.serverIdleHelperStopped) null
+            else {
+                val owner =
+                    (stores.prefs.get("oc.phoneAgentOwner.${target.profile.raw}") as? PrefValue.Str)
+                        ?.value ?: target.profile.raw
+                if (!Regex("[A-Za-z0-9_-]{1,80}").matches(owner))
+                    return@withLock Outcome.Failed(Failure.Runtime(RuntimeProblem.RecoveryUnavailable))
+                val password =
+                    when (val read = stores.secrets.read("oc.agentHostSecret.$owner")) {
+                        is Outcome.Failed -> return@withLock read
+                        is Outcome.Ok ->
+                            read.value?.takeIf { Regex("[a-f0-9]{64}").matches(it) }
+                                ?: return@withLock Outcome.Failed(
+                                    Failure.Runtime(RuntimeProblem.RecoveryUnavailable)
+                                )
+                    }
+                if (!current())
+                    return@withLock Outcome.Failed(Failure.Runtime(RuntimeProblem.RecoveryUnavailable))
+                // Issue 147: the person's own agents join the catalog's in the helper's config (values go only there).
+                idleHelper(owner, generation, password, phoneHelperConfig(stores, owner) {})
             }
-            if (restored is Outcome.Failed) return@withLock restored
-            val handshake =
-                PaseoTransport(
-                    "ws://127.0.0.1:4099/ws",
-                    password,
-                    OkHttpPaseoSockets(),
-                    scope,
-                    helperLane,
-                    requestTimeoutMs = 8_000,
-                )
-            val ready =
-                try {
-                    attempt(::classifyRuntime) { handshake.connect() }
-                } finally {
-                    handshake.close()
-                }
-            if (ready is Outcome.Failed) return@withLock ready
-        }
-        if (!current())
-            return@withLock Outcome.Failed(Failure.Runtime(RuntimeProblem.RecoveryUnavailable))
-        val live =
-            (runtimeStatus() as? Outcome.Ok)?.value
-                ?: return@withLock Outcome.Failed(
-                    Failure.Runtime(RuntimeProblem.RecoveryUnavailable)
-                )
-        if (
-            !live.serverIdleReceiptValid ||
-                live.serverIdleGeneration != generation ||
-                !live.serverRunning ||
-                live.serverIdleStopped
-        )
-            return@withLock Outcome.Failed(Failure.Runtime(RuntimeProblem.RecoveryUnavailable))
-        when (
-            val completed = mutation {
-                linux.completePhoneServerIdleResume(target.profile.raw, generation)
+        IdleHelperHandshake(now = { android.os.SystemClock.elapsedRealtime() }, pause = { delay(it) })
+            .resume(helper, stillCurrent = { current() && idleGenerationHeld(generation) }) {
+                val live =
+                    (runtimeStatus() as? Outcome.Ok)?.value?.takeIf {
+                        it.serverIdleReceiptValid && it.serverIdleGeneration == generation
+                    }
+                if (live == null || !live.serverRunning || live.serverIdleStopped)
+                    Outcome.Failed(Failure.Runtime(RuntimeProblem.RecoveryUnavailable))
+                else
+                    when (
+                        val completed = mutation {
+                            linux.completePhoneServerIdleResume(target.profile.raw, generation)
+                        }
+                    ) {
+                        is Outcome.Failed -> completed
+                        is Outcome.Ok ->
+                            NativeRuntimeStatus.read(completed.value).let { after ->
+                                if (
+                                    !current() ||
+                                        !after.serverIdleReceiptValid ||
+                                        !after.serverRunning ||
+                                        after.serverIdleStopped ||
+                                        after.serverIdleHelperStopped
+                                )
+                                    Outcome.Failed(Failure.Runtime(RuntimeProblem.RecoveryUnavailable))
+                                else Outcome.Ok(after)
+                            }
+                    }
             }
-        ) {
-            is Outcome.Failed -> completed
-            is Outcome.Ok ->
-                NativeRuntimeStatus.read(completed.value).let { after ->
-                    if (
-                        !current() ||
-                            !after.serverIdleReceiptValid ||
-                            !after.serverRunning ||
-                            after.serverIdleStopped ||
-                            after.serverIdleHelperStopped
+    }
+
+    /** The idle receipt still names [generation]: a newer idle stop or resume ends an older wait at once. */
+    private suspend fun idleGenerationHeld(generation: Long): Boolean {
+        val status = (runtimeStatus() as? Outcome.Ok)?.value
+        return status != null && status.serverIdleReceiptValid && status.serverIdleGeneration == generation
+    }
+
+    /** The idle-stopped helper: started once, then asked for a hello on a fresh loopback socket per attempt. */
+    private fun idleHelper(
+        owner: String,
+        generation: Long,
+        password: String,
+        config: String,
+    ): IdleHelperHandshake.Helper {
+        val sockets = OkHttpPaseoSockets()
+        return IdleHelperHandshake.Helper(
+            start = {
+                when (
+                    val restored = mutation {
+                        linux.resumeIdleStoppedAgentHost(owner, generation, password, config)
+                    }
+                ) {
+                    is Outcome.Failed -> restored
+                    is Outcome.Ok -> Outcome.Ok(Unit)
+                }
+            },
+            open = {
+                PaseoHelloSocket(
+                    PaseoTransport(
+                        "ws://127.0.0.1:4099/ws",
+                        password,
+                        sockets,
+                        scope,
+                        helperLane,
+                        requestTimeoutMs = 8_000,
                     )
-                        Outcome.Failed(Failure.Runtime(RuntimeProblem.RecoveryUnavailable))
-                    else Outcome.Ok(after)
-                }
-        }
+                )
+            },
+        )
     }
 
     /**
