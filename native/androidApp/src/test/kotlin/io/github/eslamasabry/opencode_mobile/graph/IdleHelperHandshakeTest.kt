@@ -47,7 +47,7 @@ class IdleHelperHandshakeTest {
                             answer(scope.testScheduler.currentTime)
                         }
 
-                        // As PaseoTransport.close: it hops onto a lane first, so a cancelled caller must still reach it.
+                        // As PaseoTransport.close, it hops onto a lane first: a cancelled caller must still close it.
                         override suspend fun close() {
                             yield()
                             closed++
@@ -134,7 +134,7 @@ class IdleHelperHandshakeTest {
 
     @Test
     fun `B-LINUX-154 generation, identity, idle receipt and cleanup hold under cancellation and failure`() = runTest {
-        // The idle generation moves on at 1 s while the helper still refuses: the wait ends as stale, nothing completes.
+        // The idle generation moves on at 1 s while the helper still refuses: the wait ends stale, nothing completes.
         val movedFrom = testScheduler.currentTime
         val moved =
             Scripted(this) { at -> if (at - movedFrom < 3_000) refused() }
