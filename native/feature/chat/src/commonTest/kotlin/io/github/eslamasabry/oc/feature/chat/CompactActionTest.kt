@@ -162,7 +162,7 @@ class CompactActionTest {
     }
 
     @Test
-    fun `B-CHAT-179 confirming clears plain compact draft, keeps newer drafts and blocks duplicate in-flight compact`() =
+    fun `B-CHAT-179 confirm clears compact draft, keeps newer drafts and blocks duplicate compact`() =
         runTest {
             val file = PromptAttachment("text/plain", "keep.txt", "data:text/plain;base64,eA==")
             val p = presenter()

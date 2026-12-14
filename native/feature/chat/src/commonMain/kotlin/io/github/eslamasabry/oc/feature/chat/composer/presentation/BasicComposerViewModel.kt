@@ -673,36 +673,25 @@ public class BasicComposerViewModel(
         )
     }
 
-    private fun typedCompactOutcome(w: ChatWorld, text: String): ComposerSendOutcome? {
-        if (!TypedCompact.matches(text)) return null
-        if (w.draft.value.attachments.isNotEmpty()) return null
-        if (!w.capabilities.value.sessionCompact) return null
-        if (w.load.value !is io.github.eslamasabry.oc.feature.chat.world.ChatLoad.Live) {
-            return ComposerSendOutcome.Refused
+    private fun typedCompactOutcome(w: ChatWorld, text: String): ComposerSendOutcome? =
+        when {
+            !TypedCompact.matches(text) -> null
+            w.draft.value.attachments.isNotEmpty() -> null
+            !w.capabilities.value.sessionCompact -> null
+            w.load.value !is io.github.eslamasabry.oc.feature.chat.world.ChatLoad.Live ->
+                ComposerSendOutcome.Refused
+            w.transcript.value.run.busy -> ComposerSendOutcome.Refused
+            w.link.value != io.github.eslamasabry.oc.feature.chat.world.ChatLink.Live ->
+                ComposerSendOutcome.Refused
+            else -> ComposerSendOutcome.ConfirmCompact
         }
-        if (w.transcript.value.run.busy) return ComposerSendOutcome.Refused
-        if (w.link.value != io.github.eslamasabry.oc.feature.chat.world.ChatLink.Live) {
-            return ComposerSendOutcome.Refused
-        }
-        return ComposerSendOutcome.ConfirmCompact
+
+    private fun canSubmitNow(w: ChatWorld, text: String): Boolean {
+        val open = w.readOnly.value == null && !busy()
+        return open && SendGate.accepts(state.value.copy(sending = sending.value), text)
     }
 
-    override suspend fun submit(text: String): ComposerSendOutcome {
-        if (world?.readOnly?.value != null) return ComposerSendOutcome.Refused
-        val w = world ?: return ComposerSendOutcome.Refused
-        if (busy()) return ComposerSendOutcome.Refused
-        if (!SendGate.accepts(state.value.copy(sending = sending.value), text)) {
-            return ComposerSendOutcome.Refused
-        }
-        typedCompactOutcome(w, text)?.let { return it }
-        // Codex composer #5: the app's own commands run here and leave the box; nothing goes to the
-        // server.
-        AppCommands.of(text)?.let { command ->
-            val runner = appCommands.firstOrNull() ?: return@let
-            w.draftChanged("")
-            runner.run(command, profileId)
-            return ComposerSendOutcome.Sent
-        }
+    private suspend fun dispatchPrompt(w: ChatWorld, text: String): ComposerSendOutcome {
         w.draftChanged(
             text
         ) // capture exact editor whitespace before the dispatch text is normalized
@@ -721,6 +710,24 @@ public class BasicComposerViewModel(
                 }
                 .await()
         return if (accepted) ComposerSendOutcome.Sent else ComposerSendOutcome.Refused
+    }
+
+    override suspend fun submit(text: String): ComposerSendOutcome {
+        val w = world?.takeIf { canSubmitNow(it, text) } ?: return ComposerSendOutcome.Refused
+        val intercepted = typedCompactOutcome(w, text)
+        val appCommand = if (intercepted == null) AppCommands.of(text) else null
+        val runner = if (appCommand != null) appCommands.firstOrNull() else null
+        return when {
+            intercepted != null -> intercepted
+            appCommand != null && runner != null -> {
+                // Codex composer #5: the app's own commands run here and leave the box; nothing
+                // goes to the server.
+                w.draftChanged("")
+                runner.run(appCommand, profileId)
+                ComposerSendOutcome.Sent
+            }
+            else -> dispatchPrompt(w, text)
+        }
     }
 
     override suspend fun send(text: String): Boolean = submit(text) == ComposerSendOutcome.Sent

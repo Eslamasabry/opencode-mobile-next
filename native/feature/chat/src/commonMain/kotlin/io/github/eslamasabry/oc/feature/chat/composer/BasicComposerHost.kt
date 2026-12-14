@@ -481,18 +481,14 @@ public fun BasicComposer(
         val typedWords = field.text.toString()
         val held = quoteFor(typedWords)
         val text = withQuote(typedWords)
-        if (
-            compactBridge != null &&
-                compactBridge.supported() &&
-                TypedCompact.matches(typedWords) &&
-                state.draft.attachments.isEmpty()
-        ) {
+        val bridge = compactBridge?.takeIf { it.supported() && state.draft.attachments.isEmpty() }
+        if (bridge != null && TypedCompact.matches(typedWords)) {
             val serial = editor.userEditSerial
             scope.launch {
                 when (actions.submit(text)) {
                     ComposerSendOutcome.ConfirmCompact -> {
                         focusManager.clearFocus()
-                        compactBridge.request()
+                        bridge.request()
                     }
                     ComposerSendOutcome.Sent -> {
                         if (
