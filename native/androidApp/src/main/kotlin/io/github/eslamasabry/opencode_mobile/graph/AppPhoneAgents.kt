@@ -990,7 +990,7 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
                 if (owner in denied) return AgentSignInPhase.Failed
                 liveAnswer(key)
             }
-        val answer = live ?: record.signIn(owner, agent.id, kept)
+        val answer = live ?: factsLane.signIn(owner, agent.id, kept)
         return answer?.let(::phaseOf)
     }
 
@@ -1166,7 +1166,7 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
                 }
             }
         // AUTH-02: an answer whose settings changed (or began to) since it was asked is not written back.
-        record.keepAnswers(owner, facts, real)
+        factsLane.keepAnswers(owner, facts, real)
     }
 
     /**
@@ -1177,13 +1177,13 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
     private suspend fun keepFacts(
         owner: ProfileId,
         change: (Map<String, PhoneAgentFacts.Fact>) -> Map<String, PhoneAgentFacts.Fact>,
-    ): Map<String, PhoneAgentFacts.Fact> = record.keep(owner, change)
+    ): Map<String, PhoneAgentFacts.Fact> = factsLane.keep(owner, change)
 
     /**
      * The registry's one lane: a conversation's first answer writes here from outside the read lane ([noteSetUp]), and
      * an own provider's settings change too ([settingsChanging]): one change at a time.
      */
-    private val record =
+    private val factsLane =
         PhoneAgentRecord(providerAuth, ::keptFacts) { owner, next ->
             gatePrefs(owner).commit {
                 putString(PhoneAgentFacts.key(owner.raw), PhoneAgentFacts.encode(next))
@@ -1198,7 +1198,7 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
      * Failed when that could not be written down; the settings must then stay as they are.
      */
     internal suspend fun settingsChanging(owner: ProfileId, agent: AgentId): Outcome<Unit> =
-        record.settingsChanging(owner, agent)
+        factsLane.settingsChanging(owner, agent)
 
     /**
      * The app has seen [agent] set up: its set-up terminal ended and the person came back (`NativePhoneSignIn`), or a
@@ -1361,7 +1361,7 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
         val settings = providerAuth.ask(owner to agent)
         try {
             // AUTH-02: kept only while no own-provider change came since its check was asked.
-            record.signedInAgain(owner, agent, System.currentTimeMillis(), settings)
+            factsLane.signedInAgain(owner, agent, System.currentTimeMillis(), settings)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -1863,7 +1863,7 @@ class AppPhoneAgents @Suppress("LongParameterList") constructor(
                 val previous = liveAnswer(key)
                 lastNoAnswer[key] = fresh.error?.takeIf { it in PhoneAgentRules.NO_ANSWER }
                 val standIn =
-                    PhoneAgentRules.standIn(fresh, previous, record.signIn(owner, agent.id, kept))
+                    PhoneAgentRules.standIn(fresh, previous, factsLane.signIn(owner, agent.id, kept))
                 when {
                     standIn == null ->
                         fresh.also {
