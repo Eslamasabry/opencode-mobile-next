@@ -30,6 +30,7 @@ public data class ComposerModel(
     val fast: Boolean = false,
     val variantLabels: Map<String, String> = emptyMap(),
     val variantEfforts: Map<String, String> = emptyMap(),
+    val upstreamModelId: String? = null,
 )
 
 /**

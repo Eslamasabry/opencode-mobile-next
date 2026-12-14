@@ -2045,6 +2045,7 @@ internal class GraphChatWorld @Suppress("LongParameterList") constructor(
                                         ?.let { !it.isString && it.content == "true" } == true
                             }
                             ?.id,
+                    upstreamModelId = m.upstreamModelId?.trim()?.takeIf { it.isNotEmpty() },
                 )
         }
         recentModels.prune(

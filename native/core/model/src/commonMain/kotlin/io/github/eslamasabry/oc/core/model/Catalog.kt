@@ -50,6 +50,7 @@ public data class CatalogModel(
     val variants: ImmutableList<CatalogVariant>,
     val cost: ModelCost?,
     val releasedAtMs: Long?,
+    val upstreamModelId: String? = null,
 )
 
 public data class CatalogProvider(val id: String, val name: String, val enabled: Boolean, val integrationId: String?)
