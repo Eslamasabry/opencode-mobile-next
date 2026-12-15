@@ -237,9 +237,8 @@ public class EventStreamLoop(
      * the connect to the last byte received. A stall is never stable: it ends a silence, not a working stream.
      */
     private fun wasStable(end: End?, connectedAt: Long?): Boolean {
-        val upSince = connectedAt ?: return false
-        val lastByte = lastByteAt ?: return false
-        return end != End.Stalled && lastByte - upSince >= policy.resetAfterStableMs
+        val upFor = lastByteAt?.let { lastByte -> connectedAt?.let { lastByte - it } }
+        return end != End.Stalled && upFor != null && upFor >= policy.resetAfterStableMs
     }
 
     /** Tells [StreamInputs.onEnd] how this try ended: refused, failed, stalled or closed by the server. */
