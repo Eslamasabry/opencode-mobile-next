@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -67,7 +67,7 @@ class DesktopActivity : ComponentActivity(), InputManager.InputDeviceListener {
         val platform = AndroidKitPlatform(window.decorView, window)
         setContent {
             graph.kitChatEnvironment.Provide {
-                val appearance by settings.appPreferences.appearance.collectAsState()
+                val appearance by settings.appPreferences.appearance.collectAsStateWithLifecycle()
                 CompositionLocalProvider(LocalKitPlatform provides platform) {
                     KitTheme(appearance = appearance, platform = platform, localeTag = AppLocale.applied ?: "en") {
                         BackHandler { leave() }
