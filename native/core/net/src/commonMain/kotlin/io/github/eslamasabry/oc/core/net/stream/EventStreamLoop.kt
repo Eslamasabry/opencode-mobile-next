@@ -67,7 +67,8 @@ public class StreamEnd(
  *
  * Timing (all under the injected [clock] and the caller's dispatcher, so tests run it in virtual time):
  * - a failed or dropped try waits [BackoffPolicy.delayMs] (OpenCode 2: 1, 2, 4, 8, then every 16 s, N4-D6);
- *   30 s connected resets the count; from the 6th failure the status says Disconnected but tries go on;
+ *   a try that received bytes for 30 s and then ended (not by a stall) resets the count; a stall never does
+ *   (RECON-01); from the 6th failure the status says Disconnected but tries go on;
  * - no byte for [BackoffPolicy.stallTimeoutMs] (45 s) is a drop (N4-D7, B-PROTO-132);
  * - a non-loopback host with no network waits in [StreamStatus.WaitingForNetwork] without spending tries and connects
  *   at once when the network returns, with the count reset; a new default network does the same, also for a live
@@ -141,6 +142,9 @@ public class EventStreamLoop(
     /** The exception of the last failed read, for [StreamInputs.onEnd]; only the loop's collector touches it. */
     private var readError: Throwable? = null
 
+    /** When this try last received a byte; only the loop's collector touches it. */
+    private var lastByteAt: Long? = null
+
     private enum class Wake { Timer, RetryNow, NetworkChanged, Visible, Idle, Disallowed }
 
     private enum class Resume { RetryNow, Allowed }
@@ -175,6 +179,7 @@ public class EventStreamLoop(
             var connectedAt: Long? = null
             var end: End? = null
             val startedAt = now()
+            lastByteAt = null
             val result = connector.connect(lastEventId.takeIf { resume == ResumeMode.LastEventId }) { body ->
                 generation += 1
                 val gen = generation
@@ -200,8 +205,7 @@ public class EventStreamLoop(
                 nextAt = null
                 continue
             }
-            val upSince = connectedAt
-            if (upSince != null && now() - upSince >= policy.resetAfterStableMs) attempt = 0
+            if (wasStable(end, connectedAt)) attempt = 0
             attempt += 1
             val seen = visibility.value
             if (seen == Visibility.HiddenIdle) continue // Suspended at the top of the loop
@@ -226,6 +230,16 @@ public class EventStreamLoop(
                 }
             }
         }
+    }
+
+    /**
+     * Only real stability resets the count (RECON-01): bytes kept coming for [BackoffPolicy.resetAfterStableMs] from
+     * the connect to the last byte received. A stall is never stable: it ends a silence, not a working stream.
+     */
+    private fun wasStable(end: End?, connectedAt: Long?): Boolean {
+        val upSince = connectedAt ?: return false
+        val lastByte = lastByteAt ?: return false
+        return end != End.Stalled && lastByte - upSince >= policy.resetAfterStableMs
     }
 
     /** Tells [StreamInputs.onEnd] how this try ended: refused, failed, stalled or closed by the server. */
@@ -338,6 +352,7 @@ public class EventStreamLoop(
                 deliver(pending, generation, onId)
                 return End.Clean
             }
+            if (read > 0) lastByteAt = now()
             parser.feed(buffer, 0, read)
             deliver(pending, generation, onId)
         }
