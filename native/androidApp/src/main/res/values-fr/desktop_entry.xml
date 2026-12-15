@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desktop_entry_title">Ouvrir le bureau</string>
+    <string name="desktop_entry_detail">Écran tactile, clavier ou souris</string>
+    <string name="desktop_entry_folder">Ouvrir ce dossier sur le bureau</string>
+</resources>

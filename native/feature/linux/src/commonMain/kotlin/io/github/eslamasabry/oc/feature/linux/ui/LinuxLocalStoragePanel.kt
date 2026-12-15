@@ -2,7 +2,9 @@ package io.github.eslamasabry.oc.feature.linux.ui
 
 import androidx.compose.runtime.Composable
 import io.github.eslamasabry.oc.engine.runtime.storage.LinuxLocalStorage
+import io.github.eslamasabry.oc.feature.linux.presentation.LinuxDesktopEntry
 import io.github.eslamasabry.oc.feature.linux.presentation.LinuxHomeActions
+import io.github.eslamasabry.oc.feature.linux.presentation.isDesktopProject
 import io.github.eslamasabry.oc.feature.linux.presentation.LinuxHomeUi
 import io.github.eslamasabry.oc.ui.kit.foundation.KitLineAction
 import io.github.eslamasabry.oc.ui.kit.modal.KitInputDialog
@@ -35,7 +37,11 @@ import org.jetbrains.compose.resources.stringResource
  * Always reachable even when the disposable runtime was removed; these rows never start a server.
  */
 @Composable
-internal fun LinuxLocalStoragePanel(state: LinuxHomeUi, actions: LinuxHomeActions) {
+internal fun LinuxLocalStoragePanel(
+    state: LinuxHomeUi,
+    actions: LinuxHomeActions,
+    desktop: LinuxDesktopEntry?,
+) {
     KitRowGroup {
         if (state.ready)
             KitRow(
@@ -60,6 +66,15 @@ internal fun LinuxLocalStoragePanel(state: LinuxHomeUi, actions: LinuxHomeAction
     }
     state.folderPath?.let { path ->
         KitRowGroup(label = path) {
+            if (desktop != null && !state.folderLoading && !state.folderFailed && isDesktopProject(path)) {
+                KitRow(
+                    title = desktop.folderTitle,
+                    enabled = !state.working && !state.job.running,
+                    disabledReason = stringResource(Res.string.linuxComponentsBusy),
+                    trailing = KitRowTrailing.Chevron,
+                    onClick = { desktop.open(path) },
+                )
+            }
             LinuxLocalStorage.parent(path)?.let { parent ->
                 KitRow(
                     title = stringResource(Res.string.linuxLocalParent),

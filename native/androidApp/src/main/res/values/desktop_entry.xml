@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desktop_entry_title">Open desktop</string>
+    <string name="desktop_entry_detail">Use touch, keyboard or mouse</string>
+    <string name="desktop_entry_folder">Open this folder in desktop</string>
+</resources>

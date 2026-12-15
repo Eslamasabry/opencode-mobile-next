@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desktop_entry_title">Abrir escritorio</string>
+    <string name="desktop_entry_detail">Usa el tacto, el teclado o el ratón</string>
+    <string name="desktop_entry_folder">Abrir esta carpeta en el escritorio</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desktop_entry_title">打开桌面</string>
+    <string name="desktop_entry_detail">使用触控、键盘或鼠标</string>
+    <string name="desktop_entry_folder">在桌面中打开此文件夹</string>
+</resources>

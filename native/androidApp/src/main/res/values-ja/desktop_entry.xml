@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desktop_entry_title">デスクトップを開く</string>
+    <string name="desktop_entry_detail">タッチ、キーボード、マウスで操作</string>
+    <string name="desktop_entry_folder">このフォルダをデスクトップで開く</string>
+</resources>

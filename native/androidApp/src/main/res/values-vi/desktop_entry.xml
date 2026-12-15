@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desktop_entry_title">Mở màn hình nền</string>
+    <string name="desktop_entry_detail">Dùng cảm ứng, bàn phím hoặc chuột</string>
+    <string name="desktop_entry_folder">Mở thư mục này trên màn hình nền</string>
+</resources>

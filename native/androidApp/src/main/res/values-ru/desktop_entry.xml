@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desktop_entry_title">Открыть рабочий стол</string>
+    <string name="desktop_entry_detail">Сенсорный экран, клавиатура или мышь</string>
+    <string name="desktop_entry_folder">Открыть эту папку на рабочем столе</string>
+</resources>

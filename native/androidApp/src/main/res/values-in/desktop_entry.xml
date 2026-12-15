@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desktop_entry_title">Buka desktop</string>
+    <string name="desktop_entry_detail">Sentuh layar, gunakan keyboard atau mouse</string>
+    <string name="desktop_entry_folder">Buka folder ini di desktop</string>
+</resources>

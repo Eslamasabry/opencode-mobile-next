@@ -104,6 +104,7 @@ Decision needed: yes, one — D16-1 (which analytics service, if any), best answ
 | CR16-17 | 10 C10-14 / §15.2 (camera FileProvider root) | 16's first draft allowed two roots and said "never `files-path`". | Accepted: three roots (§1.8.3); `FileProviderPathsTest` and B-SEC-195 name the camera root. | Resolved here. |
 | CR16-18 | ADR §6.1 (`:ui:kit-content` may not depend on `:core:security`) | `KitWebPreview` cannot call `ExternalLinkPolicy` directly. | The kit link API in `:ui:kit` gains an origin: `KitLinks.open(uri, origin: KitLinkOrigin)`; `:ui:shell`'s root implementation maps `KitLinkOrigin` to the policy's origins (§1.1). No ADR change. | As stated. |
 | CR16-19 | 14 §4.4 `QaHooks` | Needs the two overrides of N16-D13. | Add `val updateFeed: QaUpdateFeed? = null` (`feedUrl`, `assetPrefix`, `expectedPublicSigner`) and `val analyticsEndpoint: String? = null`; both read only in `stableQa`. `updateFeed` supersedes 14's `updateFeedUrl`. | As stated. |
+| CR16-DESKTOP | Android desktop activity | Linux home opens a local display with an optional project folder. | Private explicit intent only. No exported component, intent filter or URI grants. Revalidate the selected folder before mounting it. | Reviewed in native/android/linux/DESKTOP.md. |
 
 ### 0.4 What this section does not decide
 

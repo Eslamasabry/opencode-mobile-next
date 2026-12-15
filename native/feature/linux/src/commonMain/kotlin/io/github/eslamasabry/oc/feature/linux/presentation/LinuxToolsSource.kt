@@ -17,6 +17,9 @@ public data class LinuxToolsUi(
 )
 
 public interface LinuxToolsSource {
+    public val desktop: LinuxDesktopEntry?
+        get() = null
+
     public val state: StateFlow<LinuxToolsUi>
 
     public suspend fun refresh()

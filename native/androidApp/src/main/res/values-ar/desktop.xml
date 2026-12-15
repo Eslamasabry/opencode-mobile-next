@@ -1,0 +1,34 @@
+<resources>
+    <string name="desk_title">سطح مكتب لينكس</string>
+    <string name="desk_back">رجوع</string>
+    <string name="desk_home">افتح الطرفية ومدير الملفات ومحرر النصوص في مساحة عمل خاصة بسطح المكتب.</string>
+    <string name="desk_folder">ستفتح مساحة العمل المجلد %1$s. تُحفظ التغييرات في مشروعك مباشرة.</string>
+    <string name="desk_download">يتطلب الإعداد الأول تنزيل Ubuntu 26.04.1 LTS وأدوات سطح المكتب. استخدم شبكة واي فاي ووفّر ٢ غيغابايت. لن يتغير لينكس المثبت على هاتفك.</string>
+    <string name="desk_install">تثبيت وفتح</string>
+    <string name="desk_size">دقة سطح المكتب</string>
+    <string name="desk_pair">إقران أجهزة بلوتوث</string>
+    <string name="desk_devices">لوحة المفاتيح · %1$s\nالفأرة · %2$s</string>
+    <string name="desk_yes">متصلة</string>
+    <string name="desk_no">غير متصلة</string>
+    <string name="desk_layout">تخطيط لوحة المفاتيح الخارجية</string>
+    <string name="desk_usb">تعمل لوحة المفاتيح والفأرة عند توصيلهما عبر USB.</string>
+    <string name="desk_touch">أدر الهاتف لمساحة أوسع. انقر للتحديد، واضغط مطولاً للنقر بالزر الأيمن، واسحب للتحريك، ومرّر بإصبعين.</string>
+    <string name="desk_unavailable">افتح إعدادات الجهاز لضبط الملحقات.</string>
+    <string name="desk_keys">لوحة المفاتيح</string>
+    <string name="desk_stop">إيقاف</string>
+    <string name="desk_downloading">جارٍ تنزيل أوبونتو…</string>
+    <string name="desk_unpack">جارٍ فك ضغط أوبونتو…</string>
+    <string name="desk_installing">جارٍ تثبيت أدوات سطح المكتب…</string>
+    <string name="desk_packages">جارٍ تثبيت أدوات سطح المكتب · بدأ تثبيت %1$d حزمة</string>
+    <string name="desk_percent">%1$s %2$d%%</string>
+    <string name="desk_start">جارٍ تشغيل سطح المكتب…</string>
+    <string name="desk_busy">هناك جلسة قيد التشغيل أو الإغلاق. أعد المحاولة بعد قليل.</string>
+    <string name="desk_blocked">سطح المكتب غير متاح أثناء تفعيل وضع حماية الوكلاء.</string>
+    <string name="desk_space">وفّر ٢ غيغابايت على الأقل قبل التثبيت.</string>
+    <string name="desk_missing">المجلد غير متاح. اختر مجلد مشروع آخر.</string>
+    <string name="desk_closed">توقف سطح المكتب.</string>
+    <string name="desk_failed_install">تعذّر الإعداد. تحقق من الاتصال والمساحة المتاحة ثم أعد المحاولة.</string>
+    <string name="desk_failed">انقطع الاتصال بسطح المكتب. افتحه من جديد لإعادة تشغيله.</string>
+    <string name="desk_confirm">إيقاف سطح المكتب وإغلاق تطبيقاته؟ ستفقد التغييرات غير المحفوظة.</string>
+    <string name="desk_cancel">إيقاف الإعداد؟ ستبدأ التنزيلات غير المكتملة من جديد في المرة القادمة.</string>
+</resources>

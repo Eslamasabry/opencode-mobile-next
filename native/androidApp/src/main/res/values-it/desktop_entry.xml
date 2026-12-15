@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desktop_entry_title">Apri desktop</string>
+    <string name="desktop_entry_detail">Usa il tocco, la tastiera o il mouse</string>
+    <string name="desktop_entry_folder">Apri questa cartella sul desktop</string>
+</resources>

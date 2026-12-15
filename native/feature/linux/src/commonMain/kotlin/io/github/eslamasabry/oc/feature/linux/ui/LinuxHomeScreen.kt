@@ -233,6 +233,12 @@ public fun LinuxHomeScreen(
                     liveRegion = false,
                 )
             }
+            val desktop = toolsActions?.desktop
+            if (desktop != null) {
+                KitRowGroup(leadingTiles = true) {
+                    PageRow(desktop.title, desktop.detail, KitIcons.computer) { desktop.open() }
+                }
+            }
             val vitals = state.vitals
             if (state.ready && vitals != null) LinuxVitalsPanel(vitals) { actions.open(LinuxPage.Running) }
             LinuxJobPanel(state.job, actions::askStopJob, actions::dismissJob)
@@ -286,7 +292,7 @@ public fun LinuxHomeScreen(
             if (presence != null && presence != LinuxPresence.NotOnThisBuild) {
                 if (!state.ready) {
                     LinuxSetupPanel(state, actions, toolsActions?.let { it::openAppSettings })
-                    LinuxLocalStoragePanel(state, actions)
+                    LinuxLocalStoragePanel(state, actions, desktop)
                 } else KitExpandRow(stringResource(Res.string.serverEditorMoreOptions), moreOpen,
                     onExpandedChange = { moreOpen = it }) {
                     LinuxIdlePanel(state, actions)
@@ -295,7 +301,7 @@ public fun LinuxHomeScreen(
                         LinuxToolsPanel(tools, toolsActions, busy = state.working || state.job.running ||
                             state.setup.state == io.github.eslamasabry.oc.engine.runtime.setup.SetupState.Running)
                     LinuxComponentsPanel(state, actions)
-                    LinuxLocalStoragePanel(state, actions)
+                    LinuxLocalStoragePanel(state, actions, desktop)
                     LinuxLifetimesPanel(state.lifetimes, actions::refreshLifetimes)
                     KitRowGroup(leadingTiles = true) {
                     PageRow(

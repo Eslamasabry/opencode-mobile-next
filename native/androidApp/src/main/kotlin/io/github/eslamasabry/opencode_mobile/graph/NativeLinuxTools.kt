@@ -38,6 +38,8 @@ class NativeLinuxTools(
     private val redactor: Redactor,
     appScope: AppCoroutineScope,
 ) : LinuxToolsSource {
+    override val desktop = NativeDesktopEntry.available(app)
+
     private val serial = dispatchers.serial("linux-tools")
     private val scope = CoroutineScope(appScope.coroutineContext + serial)
     private val shown = MutableStateFlow(LinuxToolsUi())

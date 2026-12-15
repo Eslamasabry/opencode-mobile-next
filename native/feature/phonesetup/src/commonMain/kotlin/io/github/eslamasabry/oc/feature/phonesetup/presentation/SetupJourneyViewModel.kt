@@ -18,6 +18,7 @@ import io.github.eslamasabry.oc.engine.runtime.setup.SetupProgress
 import io.github.eslamasabry.oc.engine.runtime.setup.SetupState
 import io.github.eslamasabry.oc.ui.routes.AppNavigator
 import io.github.eslamasabry.oc.ui.routes.ChatsRoute
+import io.github.eslamasabry.oc.ui.routes.LinuxRoute
 import io.github.eslamasabry.oc.ui.routes.PhoneSetupRoute
 import io.github.eslamasabry.oc.ui.routes.ProjectsRoute
 import io.github.eslamasabry.oc.ui.routes.ServersRoute
@@ -124,6 +125,7 @@ public interface SetupJourneyActions {
     public fun done()
 
     /** Node.js cannot run on this phone (#117): use OpenCode through a computer instead. */
+    public fun openLinux() {}
     public fun connectComputer() {}
 
     /** Node.js cannot run on this phone (#117): send the failure as a problem report. */
@@ -355,6 +357,10 @@ public class SetupJourneyViewModel(
     override fun done() {
         nav.land()
         nav.open(ChatsRoute.New(profile = null))
+    }
+
+    override fun openLinux() {
+        nav.open(LinuxRoute.Home)
     }
 
     override fun connectComputer() {

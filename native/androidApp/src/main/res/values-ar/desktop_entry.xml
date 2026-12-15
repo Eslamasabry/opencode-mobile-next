@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desktop_entry_title">فتح سطح المكتب</string>
+    <string name="desktop_entry_detail">استخدم اللمس أو لوحة المفاتيح أو الفأرة</string>
+    <string name="desktop_entry_folder">فتح هذا المجلد على سطح المكتب</string>
+</resources>

@@ -473,6 +473,57 @@ class BuiltinLinux(private val context: Context) {
             }
     }
 
+    /** A separate, verified base. Never run the agent installer or reset its project storage. */
+    internal fun unpackDesktopBase(destination: File, progress: InstallProgress) {
+        check(!prootIsConfined)
+        val archive = File(context.cacheDir, "desktop-base.tar.gz")
+        download(desktopImage(), archive, progress)
+        progress.stage(InstallStage.UNPACK)
+        unpack(archive, destination, progress, preserveLinks = true)
+        // Resolute's multicall binary reads the PRoot loader name instead of the command.
+        // Select the standalone GNU equivalents bundled in the verified image before invoking env.
+        val bin = File(destination, "usr/bin")
+        for (binary in bin.listFiles().orEmpty()) {
+            if (!binary.name.startsWith("gnu") || !binary.isFile) continue
+            val command = File(bin, binary.name.removePrefix("gnu"))
+            if (java.nio.file.Files.isSymbolicLink(command.toPath()) &&
+                Os.readlink(command.path).startsWith("../lib/cargo/bin/coreutils/")
+            ) {
+                check(command.delete())
+                Os.symlink(binary.name, command.path)
+            }
+        }
+        archive.delete()
+        File(destination, "etc/hosts").writeText("127.0.0.1 localhost\n::1 localhost\n")
+    }
+
+    /** Desktop processes participate in the same stop and protection checks as terminal children. */
+    @Synchronized
+    internal fun startDesktop(root: File, project: File?, script: String, geometry: String): Process {
+        check(!prootIsConfined && !installingRuntime)
+        pruneExitedProcesses()
+        val args = mutableListOf(
+            prootPath, "--root-id", "--kill-on-exit", "--link2symlink", "-L", "--sysvipc",
+            "--rootfs=${root.absolutePath}", "--bind=/dev", "--bind=/proc", "--bind=/sys",
+            "--bind=${File(root, "tmp").absolutePath}:/dev/shm",
+        )
+        if (project != null) args.add("--bind=${project.absolutePath}:/root/Workspace")
+        args.addAll(listOf(
+            "--cwd=/root", "/usr/bin/env", "-i", "HOME=/root", "LANG=C.UTF-8", COMPAT_GLIBC_TUNABLES,
+            "PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin", "TMPDIR=/tmp",
+            "/bin/sh", "-c", script, "desktop", geometry,
+        ))
+        return ProcessBuilder(args).apply {
+            environment().clear()
+            environment().putAll(prootEnvironment(compat = true))
+            redirectErrorStream(true)
+        }.start().also {
+            processes.add(it)
+            processConfinement[it] = false
+            orphanReaper.soon()
+        }
+    }
+
     private val installerPreferences by lazy {
         context.getSharedPreferences("builtin_component_writer", Context.MODE_PRIVATE)
     }
@@ -7051,7 +7102,7 @@ exec gc supervisor run
         }
     }
 
-    private fun unpack(archive: File, into: File, progress: InstallProgress) {
+    private fun unpack(archive: File, into: File, progress: InstallProgress, preserveLinks: Boolean = false) {
         // Hard links are made after everything else is in place: their targets
         // may come later in the archive.
         val hardLinks = mutableListOf<Pair<File, File>>()
@@ -7104,6 +7155,12 @@ exec gc supervisor run
         for ((link, source) in hardLinks) {
             link.parentFile?.mkdirs()
             link.delete()
+            if (preserveLinks) {
+                // Android SELinux can deny hard links even between two private app files.
+                // Relative symlinks also survive the rename from staging to the installed root.
+                Os.symlink(source.relativeTo(checkNotNull(link.parentFile)).path, link.absolutePath)
+                continue
+            }
             source.copyTo(link)
             chmod(link, Os.stat(source.absolutePath).st_mode and 0xFFF)
         }
@@ -7464,6 +7521,15 @@ exec gc supervisor run
                 BASE + "ubuntu-base-24.04.5-base-amd64.tar.gz",
                 "e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86",
             )
+
+        internal fun desktopImage(): Image {
+            val base = "https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/ubuntu-base-26.04.1-base-"
+            return when (Build.SUPPORTED_ABIS.firstOrNull()) {
+                "arm64-v8a" -> Image(base + "arm64.tar.gz", "5a1906794ced63a71a8119c3f211ef5f0bbe0a243001b4bbd41fdf80c5b219fd")
+                "x86_64" -> Image(base + "amd64.tar.gz", "a496a960472ce474a59590b8987d3a1135d3cbef1991f3b1abe8cacfea8bf85a")
+                else -> error("Unsupported desktop architecture")
+            }
+        }
 
         fun imageForDevice(): Image =
             if (Build.SUPPORTED_ABIS.firstOrNull() == "x86_64") amd64 else arm64

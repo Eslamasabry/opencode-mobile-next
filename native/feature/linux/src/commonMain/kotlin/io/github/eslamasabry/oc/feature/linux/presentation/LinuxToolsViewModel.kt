@@ -22,6 +22,9 @@ public data class LinuxToolsPanelUi(
 )
 
 public interface LinuxToolsActions {
+    public val desktop: LinuxDesktopEntry?
+        get() = null
+
     public fun refresh()
 
     public fun askRemove()
@@ -80,6 +83,9 @@ public class LinuxToolsModel(
         ui.update { it.copy(confirming = false, bytes = null) }
     }
 
+    override val desktop: LinuxDesktopEntry?
+        get() = source.desktop
+
     override fun openAppSettings(): Unit = source.openAppSettings()
 
     override fun openStorageSettings(): Unit = source.openStorageSettings()
@@ -99,6 +105,9 @@ public class LinuxToolsViewModel(source: LinuxToolsSource) : ViewModel(), LinuxT
     override fun confirmRemove(): Unit = model.confirmRemove()
 
     override fun dismiss(): Unit = model.dismiss()
+
+    override val desktop: LinuxDesktopEntry?
+        get() = model.desktop
 
     override fun openAppSettings(): Unit = model.openAppSettings()
 

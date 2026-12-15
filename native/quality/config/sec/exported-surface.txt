@@ -5,6 +5,8 @@ activity .ManageSpaceActivity exported=true
 activity .WidgetConfigureActivity exported=true filter(action=name:android.appwidget.action.APPWIDGET_CONFIGURE)
 activity .WidgetOverlayActivity exported=false
 activity .WidgetRouteActivity exported=false
+# CR16-DESKTOP. Internal explicit launch only. No filters, no URI grants. See android/linux/DESKTOP.md.
+activity .desktop.DesktopActivity exported=false
 activity .graph.FactsBookConfirmActivity exported=false
 activity .graph.ScheduleOpenActivity exported=unset
 provider androidx.core.content.FileProvider exported=false grantUriPermissions=true

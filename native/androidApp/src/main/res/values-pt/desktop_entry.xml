@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desktop_entry_title">Abrir área de trabalho</string>
+    <string name="desktop_entry_detail">Use toque, teclado ou mouse</string>
+    <string name="desktop_entry_folder">Abrir esta pasta na área de trabalho</string>
+</resources>

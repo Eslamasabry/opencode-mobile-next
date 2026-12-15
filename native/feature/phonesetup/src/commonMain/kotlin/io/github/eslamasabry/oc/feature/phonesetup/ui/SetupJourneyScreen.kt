@@ -278,11 +278,7 @@ private fun StartHero(state: SetupJourneyUi, actions: SetupJourneyActions) {
     )
 }
 
-/**
- * F: lib/ui/screens/phone_setup/phone_setup_start_screen.dart:686-760 (`_otherWays`): a divider, then one row that
- * unfolds in place. Native keeps only the way it can take: Termux setup was dropped (D7), so "Connect to a computer
- * by address" is the one row.
- */
+/** Allow access to the Linux manager before installing a phone agent. */
 @Composable
 private fun OtherWays(actions: SetupJourneyActions) {
     var open by rememberSaveable { mutableStateOf(false) }
@@ -309,6 +305,12 @@ private fun OtherWays(actions: SetupJourneyActions) {
                 leading = KitRowLeading.Glyph(KitIcons.link),
                 trailing = KitRowTrailing.Chevron,
                 onClick = actions::connectComputer,
+            )
+            KitRow(
+                title = stringResource(Res.string.linuxMgrRow),
+                leading = KitRowLeading.Glyph(KitIcons.terminal),
+                trailing = KitRowTrailing.Chevron,
+                onClick = actions::openLinux,
             )
         }
     }
