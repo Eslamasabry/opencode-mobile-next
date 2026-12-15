@@ -7,7 +7,7 @@ import android.os.Build
 import android.os.Bundle
 
 /**
- * Phones stay upright; tablets rotate. The one rule for every activity the app owns, decided from the screen's
+ * Phone screens stay upright except the resizable Linux desktop. Tablets rotate. Use the screen's
  * smallest width (a width class, never a device list) and installed once from [OcApplication].
  *
  * Why code and not `android:screenOrientation` in the manifest: a manifest value cannot depend on the screen, and a
@@ -47,7 +47,7 @@ internal object PhoneOrientation {
     }
 
     fun apply(activity: Activity) {
-        if (!covers(activity)) return
+        if (!covers(activity) || activity is io.github.eslamasabry.opencode_mobile.desktop.DesktopActivity) return
         val wanted = requestedFor(smallestWidthDp(activity))
         if (activity.requestedOrientation != wanted) activity.requestedOrientation = wanted
     }

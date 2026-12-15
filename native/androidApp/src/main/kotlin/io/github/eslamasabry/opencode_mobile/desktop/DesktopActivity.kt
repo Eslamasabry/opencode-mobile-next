@@ -14,6 +14,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,10 +29,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.eslamasabry.oc.ui.kit.KitButton
 import io.github.eslamasabry.oc.ui.kit.KitButtonRole
-import io.github.eslamasabry.oc.ui.kit.KitRow
+import io.github.eslamasabry.oc.ui.kit.row.KitRow
+import io.github.eslamasabry.oc.ui.kit.row.KitRowTrailing
 import io.github.eslamasabry.oc.ui.kit.KitScreen
 import io.github.eslamasabry.oc.ui.kit.KitText
 import io.github.eslamasabry.oc.ui.kit.KitTheme
@@ -85,16 +88,29 @@ class DesktopActivity : ComponentActivity(), InputManager.InputDeviceListener {
             if (session == null) {
                 if (!installed) KitText(stringResource(R.string.desk_download))
                 KitButton(stringResource(if (installed) R.string.desktop_entry_title else R.string.desk_install), { launch(folder) })
-                KitRow(stringResource(R.string.desk_size), sizes[size], { size = (size + 1) % sizes.size })
+                KitRow(
+                    title = stringResource(R.string.desk_size),
+                    supporting = sizes[size],
+                    trailing = KitRowTrailing.Chevron,
+                    onClick = { size = (size + 1) % sizes.size },
+                )
             } else {
                 KitButton(stringResource(android.R.string.cancel), ::leave, role = KitButtonRole.Secondary)
             }
-            KitRow(stringResource(R.string.desk_pair), stringResource(
-                R.string.desk_devices, availability(keyboard), availability(mouse),
-            ), { settings(Settings.ACTION_BLUETOOTH_SETTINGS) })
-            KitRow(stringResource(R.string.desk_layout), stringResource(R.string.desk_usb), {
-                settings(Settings.ACTION_HARD_KEYBOARD_SETTINGS)
-            })
+            KitRow(
+                title = stringResource(R.string.desk_pair),
+                supporting = stringResource(R.string.desk_devices, availability(keyboard), availability(mouse)),
+                supportingMaxLines = 4,
+                trailing = KitRowTrailing.Chevron,
+                onClick = { settings(Settings.ACTION_BLUETOOTH_SETTINGS) },
+            )
+            KitRow(
+                title = stringResource(R.string.desk_layout),
+                supporting = stringResource(R.string.desk_usb),
+                supportingMaxLines = 3,
+                trailing = KitRowTrailing.Chevron,
+                onClick = { settings(Settings.ACTION_HARD_KEYBOARD_SETTINGS) },
+            )
             KitText(stringResource(R.string.desk_touch))
         }
     }
@@ -115,13 +131,16 @@ class DesktopActivity : ComponentActivity(), InputManager.InputDeviceListener {
     private fun viewer() {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             AndroidView(factory = { canvas }, modifier = Modifier.weight(1f).fillMaxWidth())
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 KitButton(stringResource(R.string.desk_keys), canvas::showKeyboard, role = KitButtonRole.Secondary)
-                KitButton(stringResource(R.string.desk_esc), { stroke(0xff1b) }, role = KitButtonRole.Tertiary)
-                KitButton(stringResource(R.string.desk_tab), { stroke(0xff09) }, role = KitButtonRole.Tertiary)
-                KitButton(stringResource(R.string.desk_stop), ::leave, role = KitButtonRole.Tertiary)
-                KitButton(stringResource(R.string.desk_copy), { stroke(99, true) }, role = KitButtonRole.Tertiary)
-                KitButton(stringResource(R.string.desk_paste), { stroke(118, true) }, role = KitButtonRole.Tertiary)
+                KitButton(stringResource(R.string.desk_esc), { stroke(0xff1b) }, role = KitButtonRole.Secondary)
+                KitButton(stringResource(R.string.desk_tab), { stroke(0xff09) }, role = KitButtonRole.Secondary)
+                KitButton(stringResource(R.string.desk_stop), ::leave, role = KitButtonRole.Secondary)
+                KitButton(stringResource(R.string.desk_copy), { stroke(99, true) }, role = KitButtonRole.Secondary)
+                KitButton(stringResource(R.string.desk_paste), { stroke(118, true) }, role = KitButtonRole.Secondary)
             }
         }
     }

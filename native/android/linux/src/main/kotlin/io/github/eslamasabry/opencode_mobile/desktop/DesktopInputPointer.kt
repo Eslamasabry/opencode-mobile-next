@@ -57,11 +57,7 @@ internal class DesktopInputPointer(
             wheel.scroll(event.getAxisValue(MotionEvent.AXIS_VSCROLL), held, ::buttons)
             return true
         }
-        val state = if (action == MotionEvent.ACTION_UP) 0 else event.buttonState
-        var mask = 0
-        if (state and MotionEvent.BUTTON_PRIMARY != 0) mask = mask or 1
-        if (state and MotionEvent.BUTTON_TERTIARY != 0) mask = mask or 2
-        if (state and MotionEvent.BUTTON_SECONDARY != 0) mask = mask or 4
+        val mask = desktopMouseMask(action, event.buttonState, held)
         buttons(mask)
         return true
     }
@@ -113,4 +109,20 @@ internal class DesktopInputPointer(
     }
 
     private fun midpoint(event: MotionEvent): Float = (event.getY(0) + event.getY(1)) / 2f
+}
+
+internal fun desktopMouseMask(action: Int, buttonState: Int, held: Int): Int {
+    // Some Android mice report a down/up pair without populating buttonState.
+    val state = when {
+        action == MotionEvent.ACTION_UP -> 0
+        buttonState != 0 -> buttonState
+        action == MotionEvent.ACTION_DOWN -> MotionEvent.BUTTON_PRIMARY
+        action == MotionEvent.ACTION_MOVE && held == 1 -> MotionEvent.BUTTON_PRIMARY
+        else -> 0
+    }
+    var mask = 0
+    if (state and MotionEvent.BUTTON_PRIMARY != 0) mask = mask or 1
+    if (state and MotionEvent.BUTTON_TERTIARY != 0) mask = mask or 2
+    if (state and MotionEvent.BUTTON_SECONDARY != 0) mask = mask or 4
+    return mask
 }

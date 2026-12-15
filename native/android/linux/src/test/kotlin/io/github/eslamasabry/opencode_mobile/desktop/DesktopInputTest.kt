@@ -1,10 +1,20 @@
 package io.github.eslamasabry.opencode_mobile.desktop
 
+import android.view.MotionEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DesktopInputTest {
+    @Test
+    fun `B-DESKTOP-015 mouse clicks without flags still press drag and release`() {
+        assertEquals(1, desktopMouseMask(MotionEvent.ACTION_DOWN, 0, 0))
+        assertEquals(1, desktopMouseMask(MotionEvent.ACTION_MOVE, 0, 1))
+        assertEquals(0, desktopMouseMask(MotionEvent.ACTION_UP, MotionEvent.BUTTON_PRIMARY, 1))
+        assertEquals(0, desktopMouseMask(MotionEvent.ACTION_HOVER_MOVE, 0, 0))
+        assertEquals(4, desktopMouseMask(MotionEvent.ACTION_DOWN, MotionEvent.BUTTON_SECONDARY, 0))
+    }
+
     @Test
     fun `B-DESKTOP-011 portrait bars ignore presses but drags release at the desktop edge`() {
         val image = DesktopImage.fit(400, 800, 1600, 900)

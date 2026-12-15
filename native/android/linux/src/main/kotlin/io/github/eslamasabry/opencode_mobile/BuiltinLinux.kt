@@ -515,7 +515,9 @@ class BuiltinLinux(private val context: Context) {
         ))
         return ProcessBuilder(args).apply {
             environment().clear()
-            environment().putAll(prootEnvironment(compat = true))
+            // Desktop needs the normal PRoot syscall translations for apt's rename operations.
+            // A compatibility marker from the independent phone agent must not alter this runtime.
+            environment().putAll(baseProotEnvironment())
             redirectErrorStream(true)
         }.start().also {
             processes.add(it)
@@ -2933,15 +2935,16 @@ class BuiltinLinux(private val context: Context) {
         ).apply { isDaemon = true }.start()
     }
 
+    private fun baseProotEnvironment() =
+        mapOf(
+            "PROOT_LOADER" to "$nativeDir/libproot-loader.so",
+            "PROOT_TMP_DIR" to prootTmpDir().absolutePath,
+            "LD_LIBRARY_PATH" to nativeDir,
+        )
+
     /** What proot itself needs in its environment, on top of the app's own. */
     fun prootEnvironment(compat: Boolean = false): Map<String, String> {
-        val tmp = prootTmpDir()
-        val base =
-            mapOf(
-                "PROOT_LOADER" to "$nativeDir/libproot-loader.so",
-                "PROOT_TMP_DIR" to tmp.absolutePath,
-                "LD_LIBRARY_PATH" to nativeDir,
-            )
+        val base = baseProotEnvironment()
         // Compatibility mode (issue #117/#151): no seccomp acceleration in proot when requested or marked.
         val effectiveCompat = SetupStepRetry.effectiveCompat(compat, serverCompat())
         return if (effectiveCompat) base + ("PROOT_NO_SECCOMP" to "1") else base
