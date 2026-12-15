@@ -21,6 +21,7 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.*
+import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
 import kotlin.io.encoding.Base64
 import kotlin.random.Random
@@ -1494,15 +1495,40 @@ internal class Oc2Gateway(
 
     /**
      * The body up to [byteLimit] bytes, read in 8 KiB pieces, or null when the body is longer: an over-limit
-     * body is never held whole, whatever its Content-Length says.
+     * body is never held whole, whatever its Content-Length says. MEM-01: a declared length within the limit is read
+     * straight into one array of that size, so the usual body is not held twice (pieces, then their join); only
+     * bytes past the declared length go through the pieces.
      */
     private suspend fun boundedBody(response: HttpResponse, byteLimit: Int): ByteArray? {
         val declared = response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0L
         val channel = response.bodyAsChannel()
-        val chunks = ArrayList<ByteArray>()
-        val buffer = ByteArray(8192)
+        if (declared > byteLimit) {
+            channel.cancel(null)
+            return null
+        }
+        val head = ByteArray(declared.coerceAtLeast(0L).toInt())
+        val read = readInto(channel, head)
+        return if (read < head.size) head.copyOf(read) else restOfBody(channel, head, byteLimit)
+    }
+
+    /** Fills [target] from [channel]; the count read, short of its size only when the body ended first. */
+    private suspend fun readInto(channel: ByteReadChannel, target: ByteArray): Int {
         var size = 0
-        var overflow = declared > byteLimit
+        while (size < target.size) {
+            val count = channel.readAvailable(target, size, target.size - size)
+            if (count < 0) break
+            size += count
+        }
+        return size
+    }
+
+    /** What follows a body's declared [head] (normally nothing), up to [byteLimit] bytes in all, or null past it. */
+    private suspend fun restOfBody(channel: ByteReadChannel, head: ByteArray, byteLimit: Int): ByteArray? {
+        val chunks = ArrayList<ByteArray>()
+        if (head.isNotEmpty()) chunks += head
+        val buffer = ByteArray(8192)
+        var size = head.size
+        var overflow = false
         while (!overflow) {
             val count = channel.readAvailable(buffer, 0, buffer.size)
             if (count < 0) break
@@ -1517,6 +1543,11 @@ internal class Oc2Gateway(
             channel.cancel(null)
             return null
         }
+        // One piece (the declared body, or a short one) is the whole body already.
+        return chunks.singleOrNull() ?: joined(chunks, size)
+    }
+
+    private fun joined(chunks: List<ByteArray>, size: Int): ByteArray {
         val bytes = ByteArray(size)
         var offset = 0
         for (chunk in chunks) {
