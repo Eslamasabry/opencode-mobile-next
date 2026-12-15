@@ -431,22 +431,9 @@ class NativePhoneSetup(
     private suspend fun reportStepFailed(progress: SetupProgress) {
         val failed = progress.components.firstOrNull { it.error != null } ?: progress.components.firstOrNull { it.state == ComponentState.Failed }
         val named = failed?.error ?: progress.error
-        // A start that names its kind is still reported under the word it had before the kind was kept.
-        val kind =
-            when (named) {
-                is SetupError.StartStepFailed -> "CannotStart"
-                else -> named?.let { it::class.simpleName } ?: "unknown"
-            }
         // Issue #138: when the phone closed the app, the closed kind (system_kill_other, low_memory, ...) goes with it.
         val kill = keepAlive.interruption()
-        reporting.reportFailure(
-            "setup_step_failed",
-            buildMap {
-                put("step", (failed?.id ?: "unknown").lowercase().replace(Regex("[^a-z0-9_]"), "_"))
-                put("error", kind.replace(Regex("([a-z0-9])([A-Z])"), "$1_$2").lowercase())
-                kill?.let { put("kill", it.kind) }
-            },
-        )
+        reporting.reportFailure("setup_step_failed", setupFailureKeys(failed?.id, named, kill))
     }
 
     /** The setup journey's choices (screens-3): every component, with the voice pack sized first. */
