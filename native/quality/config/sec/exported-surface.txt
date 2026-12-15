@@ -8,6 +8,7 @@ activity .WidgetRouteActivity exported=false
 # CR16-DESKTOP. Internal explicit launch only. No filters, no URI grants. See android/linux/DESKTOP.md.
 activity .desktop.DesktopActivity exported=false
 activity .graph.FactsBookConfirmActivity exported=false
+activity .graph.PhoneConfigActivity exported=false
 activity .graph.ScheduleOpenActivity exported=unset
 provider androidx.core.content.FileProvider exported=false grantUriPermissions=true
 receiver .CodingActionReceiver exported=false

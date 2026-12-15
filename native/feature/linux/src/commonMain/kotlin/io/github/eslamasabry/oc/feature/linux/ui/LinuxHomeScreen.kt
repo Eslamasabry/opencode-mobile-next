@@ -239,6 +239,12 @@ public fun LinuxHomeScreen(
                     PageRow(desktop.title, desktop.detail, KitIcons.computer) { desktop.open() }
                 }
             }
+            val config = toolsActions?.phoneConfig
+            if (config != null && state.ready) {
+                KitRowGroup(leadingTiles = true) {
+                    PageRow(config.title, config.detail, KitIcons.tools) { config.open() }
+                }
+            }
             val vitals = state.vitals
             if (state.ready && vitals != null) LinuxVitalsPanel(vitals) { actions.open(LinuxPage.Running) }
             LinuxJobPanel(state.job, actions::askStopJob, actions::dismissJob)

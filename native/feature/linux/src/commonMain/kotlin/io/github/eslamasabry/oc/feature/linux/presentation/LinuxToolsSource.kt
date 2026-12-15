@@ -16,7 +16,16 @@ public data class LinuxToolsUi(
     val details: Redacted? = null,
 )
 
+public interface PhoneConfigEntry {
+    public val title: String
+    public val detail: String
+    public fun open()
+}
+
 public interface LinuxToolsSource {
+    public val phoneConfig: PhoneConfigEntry?
+        get() = null
+
     public val desktop: LinuxDesktopEntry?
         get() = null
 

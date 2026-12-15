@@ -22,6 +22,9 @@ public data class LinuxToolsPanelUi(
 )
 
 public interface LinuxToolsActions {
+    public val phoneConfig: PhoneConfigEntry?
+        get() = null
+
     public val desktop: LinuxDesktopEntry?
         get() = null
 
@@ -83,6 +86,9 @@ public class LinuxToolsModel(
         ui.update { it.copy(confirming = false, bytes = null) }
     }
 
+    override val phoneConfig: PhoneConfigEntry?
+        get() = source.phoneConfig
+
     override val desktop: LinuxDesktopEntry?
         get() = source.desktop
 
@@ -105,6 +111,9 @@ public class LinuxToolsViewModel(source: LinuxToolsSource) : ViewModel(), LinuxT
     override fun confirmRemove(): Unit = model.confirmRemove()
 
     override fun dismiss(): Unit = model.dismiss()
+
+    override val phoneConfig: PhoneConfigEntry?
+        get() = model.phoneConfig
 
     override val desktop: LinuxDesktopEntry?
         get() = model.desktop

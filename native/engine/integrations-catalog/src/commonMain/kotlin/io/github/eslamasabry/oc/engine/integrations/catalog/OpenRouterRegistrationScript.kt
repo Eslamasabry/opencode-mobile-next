@@ -76,7 +76,7 @@ public object OpenRouterRegistrationScript {
      * "modelID": …, "requireExisting": bool}` and nothing else. `requireExisting` (the server already lists the
      * alias) accepts only the exact entry already in the file.
      */
-    public const val PROGRAM: String =
+    internal const val FILE_HELPERS: String =
         """import os, sys, json, stat, pathlib, tempfile, fcntl, re, copy
 class Stop(Exception):
     def __init__(self, code): self.code = code
@@ -251,7 +251,9 @@ def replace(folder, path, data, mode, raw, info):
         try: os.fsync(directory)
         finally: os.close(directory)
     except OSError: pass
-def register(folder, cards, payload):
+"""
+
+    public const val PROGRAM: String = FILE_HELPERS + """def register(folder, cards, payload):
     alias, model, need = payload.get("alias"), payload.get("modelID"), payload.get("requireExisting")
     if set(payload) != {"op", "alias", "modelID", "requireExisting"} or not isinstance(need, bool): fail(26)
     if not isinstance(alias, str) or not isinstance(model, str) or ":" not in model: fail(26)

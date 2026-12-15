@@ -1,0 +1,19 @@
+<resources>
+    <string name="config_edit">Edit OpenCode config</string>
+    <string name="config_detail">opencode.json or .jsonc on this phone</string>
+    <string name="config_warn">This phone’s OpenCode 2 settings may contain API keys. Only open them in private. Changes affect all projects using this phone server.</string>
+    <string name="config_show">Show file</string>
+    <string name="config_save">Save changes</string>
+    <string name="config_saved">Saved. Restart the phone server to apply changes.</string>
+    <string name="config_done">Done</string>
+    <string name="config_busy">Working…</string>
+    <string name="config_invalid">Enter one JSON object. Check the punctuation and remove duplicate keys.</string>
+    <string name="config_changed">Settings changed elsewhere. Reopen the file before saving.</string>
+    <string name="config_both">Both config files exist. Use the terminal to choose which to edit.</string>
+    <string name="config_large">Use the terminal for files over 40 KiB.</string>
+    <string name="config_locked">Another settings change is in progress. Try again.</string>
+    <string name="config_failed">Could not access settings safely. Check the phone server setup and try again.</string>
+    <string name="config_discard">Discard unsaved changes?</string>
+    <string name="config_leave">Discard</string>
+    <string name="config_keep">Keep editing</string>
+</resources>

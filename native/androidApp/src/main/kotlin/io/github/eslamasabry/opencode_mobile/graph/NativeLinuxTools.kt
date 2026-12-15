@@ -38,6 +38,14 @@ class NativeLinuxTools(
     private val redactor: Redactor,
     appScope: AppCoroutineScope,
 ) : LinuxToolsSource {
+    override val phoneConfig = object : io.github.eslamasabry.oc.feature.linux.presentation.PhoneConfigEntry {
+        override val title get() = app.getString(io.github.eslamasabry.opencode_mobile.R.string.config_edit)
+        override val detail get() = app.getString(io.github.eslamasabry.opencode_mobile.R.string.config_detail)
+        override fun open() {
+            app.startActivity(Intent(app, PhoneConfigActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
     override val desktop = NativeDesktopEntry.available(app)
 
     private val serial = dispatchers.serial("linux-tools")

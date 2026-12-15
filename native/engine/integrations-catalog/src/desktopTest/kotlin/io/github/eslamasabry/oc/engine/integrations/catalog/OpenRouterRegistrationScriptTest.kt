@@ -74,14 +74,14 @@ class OpenRouterRegistrationScriptTest {
     }
 
     /** The program exactly as the shipped script quotes it. */
-    private fun program(): String {
-        val script = OpenRouterRegistrationScript.script()
+    private fun program(editor: Boolean): String {
+        val script = if (editor) PhoneConfigScript.script() else OpenRouterRegistrationScript.script()
         val start = script.indexOf("-c '") + "-c '".length
         return script.substring(start, script.indexOf("' '", start))
     }
 
-    private fun harness(touch: String, failReplace: Boolean): String =
-        program()
+    private fun harness(touch: String, failReplace: Boolean, editor: Boolean): String =
+        program(editor)
             .replaceFirst(
                 "try: code = main()",
                 """
@@ -109,9 +109,9 @@ try: code = main()""",
             )
 
     /** One run; its exit status and everything it printed (which must be nothing). */
-    private fun run(input: String, touch: String = "", failReplace: Boolean = false): Pair<Int, String> {
+    private fun run(input: String, touch: String = "", failReplace: Boolean = false, editor: Boolean = false): Pair<Int, String> {
         val process =
-            ProcessBuilder("/usr/bin/python3", "-I", "-c", harness(touch, failReplace), config.path, cards.path, "0")
+            ProcessBuilder("/usr/bin/python3", "-I", "-c", harness(touch, failReplace, editor), config.path, cards.path, "0")
                 .directory(root)
                 .start()
         process.outputStream.use { it.write(input.encodeToByteArray()) }
@@ -317,5 +317,39 @@ try: code = main()""",
         assertFalse(root.walk().any { it.name.startsWith(".oc-route-") }, "no temporary file is left")
         // Input that is not one floor or nitro route of a safe id is refused before the file is read.
         for (text in badInputs) assertRefused(OpenRouterRouteWrite.Failed.code, touched) { run(text).first }
+    }
+
+    @Test
+    fun `B-ROUTE-02 phone editor keeps comments and refuses conflicts and bad JSON`() {
+        config.mkdirs()
+        val commented = File(config, "opencode.jsonc")
+        commented.writeText("// note\n{}")
+        val (code, output) = run("read", editor = true)
+        assertEquals(0, code)
+        val token = output.trim().split("|")[2]
+        fun save(text: String) = run("save|$token|$text", editor = true)
+        assertEquals(21 to "", save("{"))
+        assertEquals(21 to "", save("""{"a":1,"a":2}"""))
+        assertEquals("// note\n{}", commented.readText())
+        val edit = """// note
+{"providers":{},}"""
+        assertEquals(0 to "", save(edit))
+        assertEquals(28 to "", save("{}"))
+        assertEquals(edit, commented.readText())
+        assertFalse(file.exists())
+        file.writeText("{}")
+        assertEquals(25 to "", run("read", editor = true))
+    }
+
+    @Test
+    fun `B-ROUTE-02 phone editor creates privately and refuses links`() {
+        config.mkdirs()
+        val token = run("read", editor = true).second.split("|")[2]
+        assertFalse(file.exists())
+        assertEquals(0 to "", run("save|$token|{}", editor = true))
+        assertEquals("rw-------", mode(file))
+        val link = File(config, "opencode.jsonc")
+        Files.createSymbolicLink(link.toPath(), file.toPath())
+        assertEquals(22 to "", run("read", editor = true))
     }
 }
