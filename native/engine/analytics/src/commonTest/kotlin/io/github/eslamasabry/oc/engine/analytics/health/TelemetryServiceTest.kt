@@ -351,6 +351,26 @@ class TelemetryServiceTest {
     }
 
     @Test
+    fun `SETUP-01-003 the setup failure keeps step, cannot_start, the start kind and the kill together`() {
+        // The start kinds the phone setup sends with a failed start (SetupFailureKeys in the app).
+        val startKinds =
+            listOf(
+                "timed_out", "ownership", "exited", "refused", "sign_in", "withdrawn", "profile", "recovery",
+                "store", "prepare", "confirm", "save", "connect",
+            )
+        val kills = listOf("system_kill_other", "low_memory", "excessive_resources", "freezer", "signaled")
+        for (startKind in startKinds) {
+            for (kill in kills) {
+                val sent =
+                    mapOf("step" to "start", "error" to "cannot_start", "start_kind" to startKind, "kill" to kill)
+                assertEquals(sent, TelemetryService.cleanKeys(sent), "$startKind $kill")
+            }
+            val noKill = mapOf("step" to "start", "error" to "cannot_start", "start_kind" to startKind)
+            assertEquals(noKill, TelemetryService.cleanKeys(noKill), startKind)
+        }
+    }
+
+    @Test
     fun `B-190-010 the log ring keeps the newest lines, cut short, with the UTC time`() {
         val ring = AppLogRing(capacity = 3)
         for (i in 0 until 5) ring.add("line $i", kotlin.time.Instant.fromEpochSeconds(3_723))
