@@ -67,6 +67,7 @@ class Oc2PageMemoryTest {
             val gateway = gateway(server.engine)
             try {
                 decode(gateway, server)
+                server.arm()
                 val (decoded, allocated) = allocatedBy { decode(gateway, server) }
                 val retained = retainedBytes(decoded.items)
                 val parts = pieces(page.json)
@@ -91,6 +92,7 @@ class Oc2PageMemoryTest {
             val gateway = gateway(server.engine)
             try {
                 decode(gateway, server)
+                server.arm()
                 val (pair, allocated) = allocatedBy { decode(gateway, server) to page.json.copyOf() }
                 val decoded = pair.first
                 val outputs = decoded.items.flatMap { m -> m.parts.mapNotNull { it.tool?.output } }
@@ -139,7 +141,7 @@ class Oc2PageMemoryTest {
         )
 
     private suspend fun decode(gateway: Oc2Gateway, server: PageServer): ServerPage<MessageWithParts> {
-        server.arm()
+        server.armIfIdle()
         return assertIs<Outcome.Ok<ServerPage<MessageWithParts>>>(
             gateway.messagePage(SessionId(SESSION), null, GeneratedPage.MESSAGES)
         ).value
@@ -149,8 +151,13 @@ class Oc2PageMemoryTest {
     private class PageServer(private val json: ByteArray) {
         private var body: ByteReadChannel? = null
 
+        /** Makes the next body now, so a measured read does not count the test's own copy of the page. */
         fun arm() {
             body = ByteReadChannel(json)
+        }
+
+        fun armIfIdle() {
+            if (body == null) arm()
         }
 
         val engine: MockEngine = MockEngine {
@@ -428,11 +435,19 @@ class Oc2PageMemoryTest {
     private companion object {
         const val SESSION = "ses_mem"
 
-        /** Allocation budget per byte of page JSON for one decode (MEM-01, set from the measured numbers). */
-        const val ALLOCATED_PER_PAGE_BYTE = 3.5
+        /**
+         * Allocation budget per byte of page JSON for one decode. Measured at 54d5e2ba57 (before MEM-01): 6.97 per
+         * byte, of which the string is 1.0, the tree 1.04 and the history 2.16 (1.9 of it the joined tool outputs);
+         * the rest is the body read as pieces and then joined. One copy each of body, string and tree, plus the
+         * history's own objects, is about 3.3; a second page copy adds 1.0, so the budget sits between.
+         */
+        const val ALLOCATED_PER_PAGE_BYTE = 3.75
 
-        /** Retained budget per byte of page JSON for the decoded models (MEM-01, set from the measured numbers). */
-        const val RETAINED_PER_PAGE_BYTE = 1.4
+        /**
+         * Retained budget per byte of page JSON for the decoded models. Measured at 54d5e2ba57: 1.93 per byte (each
+         * tool output kept twice); one copy of the outputs is about 0.97, a second adds about 0.96.
+         */
+        const val RETAINED_PER_PAGE_BYTE = 1.45
 
         const val HEADER = 16L
         const val ARRAY_HEADER = 16L
