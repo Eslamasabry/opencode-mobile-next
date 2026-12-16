@@ -10,6 +10,7 @@ import io.github.eslamasabry.oc.core.common.LaunchMode
 import io.github.eslamasabry.oc.core.security.Redactor
 import io.github.eslamasabry.oc.engine.analytics.NoReporting
 import io.github.eslamasabry.opencode_mobile.graph.AndroidAppGraph
+import io.github.eslamasabry.opencode_mobile.graph.EnglishCopyResources
 import io.github.eslamasabry.opencode_mobile.graph.GraphOwner
 import io.github.eslamasabry.opencode_mobile.graph.replyWatch
 import kotlin.test.AfterTest
@@ -34,7 +35,12 @@ import org.robolectric.annotation.Config
  * same, so [stoppedAfter] counts only what Android would honour.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = BackgroundTimeoutStopTest.TestApplication::class)
+@Config(
+    sdk = [35],
+    application = BackgroundTimeoutStopTest.TestApplication::class,
+    // App unit tests run without Android resources; the graph's notification copy comes from the values XML.
+    shadows = [EnglishCopyResources::class],
+)
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class BackgroundTimeoutStopTest {
     class TestApplication : Application(), GraphOwner {
