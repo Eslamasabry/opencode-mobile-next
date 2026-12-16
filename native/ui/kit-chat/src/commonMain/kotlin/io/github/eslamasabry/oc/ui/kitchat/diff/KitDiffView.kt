@@ -586,38 +586,26 @@ private fun DiffLinesFrame(
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         KitClipboardScope(KitClipboardMode.Public) {
             SelectionContainer(state = selection, modifier = copyAndSelectAll) {
-                DiffLines(spec, ctx, g, frame, contentWidth, rowContent)
+                val sideways = if (wraps) {
+                    Modifier.fillMaxWidth()
+                } else {
+                    Modifier.horizontalScroll(rememberScrollState()).width(contentWidth)
+                }
+                if (spec.full) {
+                    val heightMod = if (spec.bounded) Modifier else Modifier.heightIn(max = UNBOUNDED_LINES_MAX)
+                    LazyColumn(
+                        frame.then(heightMod).then(sideways),
+                        state = ctx.state.list,
+                        contentPadding = PaddingValues(bottom = Space.S4.dp),
+                    ) {
+                        itemsIndexed(spec.display) { i, item -> rowContent(g, i, item) }
+                    }
+                } else {
+                    Column(frame.then(sideways)) {
+                        spec.display.forEachIndexed { i, item -> rowContent(g, i, item) }
+                    }
+                }
             }
-        }
-    }
-}
-
-@Composable
-private fun DiffLines(
-    spec: DiffLinesSpec,
-    ctx: DiffRenderContext,
-    g: Geometry,
-    frame: Modifier,
-    contentWidth: Dp,
-    rowContent: @Composable (Geometry, Int, DiffDisplay) -> Unit,
-) {
-    val sideways = if (g.wrap) {
-        Modifier.fillMaxWidth()
-    } else {
-        Modifier.horizontalScroll(rememberScrollState()).width(contentWidth)
-    }
-    if (spec.full) {
-        val heightMod = if (spec.bounded) Modifier else Modifier.heightIn(max = UNBOUNDED_LINES_MAX)
-        LazyColumn(
-            frame.then(heightMod).then(sideways),
-            state = ctx.state.list,
-            contentPadding = PaddingValues(bottom = Space.S4.dp),
-        ) {
-            itemsIndexed(spec.display) { i, item -> rowContent(g, i, item) }
-        }
-    } else {
-        Column(frame.then(sideways)) {
-            spec.display.forEachIndexed { i, item -> rowContent(g, i, item) }
         }
     }
 }
