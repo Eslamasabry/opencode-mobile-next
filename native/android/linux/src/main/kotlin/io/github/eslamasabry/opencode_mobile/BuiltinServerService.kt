@@ -141,8 +141,9 @@ class BuiltinServerService : Service() {
     override fun onTimeout(startId: Int, fgsType: Int) {
         // Android gives only a few seconds and then ends the whole app: leave the foreground and stop first. Revoking
         // the runtime takes its locks and writes to disk, so it runs on a worker and can never delay the stop.
+        // A plain stop (FGS-02): a stop bound to this start id does nothing once a later start arrived.
         releaseStatus()
-        try { stopSelf(startId) } catch (_: Throwable) { }
+        try { stopSelf() } catch (_: Throwable) { }
         try {
             Thread({
                 stopRuntime(startId, "systemTimeout", PhoneServerStopRecord.Cause.SystemTimeout)

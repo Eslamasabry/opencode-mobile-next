@@ -74,8 +74,9 @@ class SetupService : Service() {
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         // Stop first: Android ends the whole app when a timed-out service waits for a lock or a process.
+        // A plain stop (FGS-02): a stop bound to this start id does nothing once a later start arrived.
         try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) { }
-        try { stopSelf(startId) } catch (_: Throwable) { }
+        try { stopSelf() } catch (_: Throwable) { }
         Thread({
             try { BuiltinLinux.get(applicationContext).revokeSetupWork() } catch (_: Throwable) { }
             try { SetupRunner.get(applicationContext).cancel() } catch (_: Throwable) { }
