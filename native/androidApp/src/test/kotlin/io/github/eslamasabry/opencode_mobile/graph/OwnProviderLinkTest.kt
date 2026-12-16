@@ -206,7 +206,10 @@ class OwnProviderLinkTest {
         f.savedRecord(phoneB)
         val providers = providers(f)
 
-        assertEquals(emptyMap(), providers.state.value, "B's saved provider reads as in use while Claude runs A's")
+        // The same wait that reads the unlinked profile's provider (B-AUTH-04-004) must find nothing here.
+        val shown = withTimeoutOrNull(10_000) { providers.state.first { it.isNotEmpty() } }
+        assertNull(shown, "B's saved provider reads as in use while Claude runs A's")
+        assertEquals(emptyMap(), providers.state.value)
     }
 
     @Test
