@@ -618,4 +618,5 @@
     <string name="agentsPhoneConversationsNotLoaded">Не удалось загрузить чаты агентов на телефоне</string>
     <string name="agentsUnnamedComputer">Ваш компьютер</string>
     <string name="agentsOwnProviderLinked">Этот профиль использует агентов телефона вместе с другим профилем, поэтому его провайдер настраивается там.</string>
+    <string name="agentsOwnAgentLinked">Этот профиль использует агентов телефона вместе с другим профилем, поэтому его агенты добавляются там.</string>
 </resources>

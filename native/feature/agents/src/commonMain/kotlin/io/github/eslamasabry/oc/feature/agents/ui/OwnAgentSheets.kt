@@ -78,6 +78,7 @@ import io.github.eslamasabry.oc.ui.words.res.agentsOwnAgentInstallFailed
 import io.github.eslamasabry.oc.ui.words.res.agentsOwnAgentInstallHint
 import io.github.eslamasabry.oc.ui.words.res.agentsOwnAgentInstalled
 import io.github.eslamasabry.oc.ui.words.res.agentsOwnAgentInstalling
+import io.github.eslamasabry.oc.ui.words.res.agentsOwnAgentLinked
 import io.github.eslamasabry.oc.ui.words.res.agentsOwnAgentName
 import io.github.eslamasabry.oc.ui.words.res.agentsOwnAgentNoAnswer
 import io.github.eslamasabry.oc.ui.words.res.agentsOwnAgentNotAcp
@@ -94,6 +95,7 @@ import io.github.eslamasabry.oc.ui.words.res.agentsOwnAgentTitleNew
 import io.github.eslamasabry.oc.ui.words.res.agentsOwnAgentTooMany
 import io.github.eslamasabry.oc.ui.words.res.kitCopyDetails
 import io.github.eslamasabry.oc.ui.words.res.kitDetails
+import io.github.eslamasabry.oc.ui.words.res.kitSheetClose
 import io.github.eslamasabry.oc.ui.words.res.serversCancel
 import io.github.eslamasabry.oc.ui.words.res.serversWorking
 import org.jetbrains.compose.resources.stringResource
@@ -138,10 +140,16 @@ private class OwnAgentForm(agent: OwnAgentView?) {
 
 /**
  * "Your own agent": name, start command, install command and environment values; Save, then Check (starts it and asks
- * it to answer as an ACP agent) and Install when an install command is given. Kit parts only.
+ * it to answer as an ACP agent) and Install when an install command is given. Kit parts only. AUTH-05: on a profile
+ * that shares its phone agents with another profile, the sheet says so in one sentence with only Close (nothing added
+ * here would reach the helper).
  */
 @Composable
 internal fun OwnAgentSheet(state: OwnAgentsUi, actions: OwnAgentActions) {
+    if (state.linked || state.problem == OwnAgentProblem.Linked) {
+        LinkedOwnAgentSheet(state.sheetOpen, actions)
+        return
+    }
     val agent = state.editingId?.let { id -> state.agents.firstOrNull { it.id == id } }
     // A fresh form for each agent opened (and for "add"); the saved agent keeps the same form after its first save.
     val formKey = state.sheetOpen to (agent?.id ?: "new")
@@ -191,6 +199,20 @@ internal fun OwnAgentSheet(state: OwnAgentsUi, actions: OwnAgentActions) {
         tertiary = ownAgentTertiary(state, agent, actions, enabled),
     ) {
         OwnAgentSheetBody(state, form, formKey, agent?.name ?: title, enabled)
+    }
+}
+
+/** AUTH-05: own agents are added on the profile whose agents this one shares; only a way to close is offered. */
+@Composable
+private fun LinkedOwnAgentSheet(visible: Boolean, actions: OwnAgentActions) {
+    KitSheet(
+        visible = visible,
+        onDismissRequest = actions::closeOwnAgent,
+        title = stringResource(Res.string.agentsOwnAgentTitleNew),
+        icon = KitIcons.terminal,
+        secondary = KitAction(stringResource(Res.string.kitSheetClose), actions::closeOwnAgent),
+    ) {
+        KitText(stringResource(Res.string.agentsOwnAgentLinked))
     }
 }
 

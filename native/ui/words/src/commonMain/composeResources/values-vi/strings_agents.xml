@@ -593,4 +593,5 @@
     <string name="agentsPhoneConversationsNotLoaded">Không tải được các cuộc trò chuyện của tác nhân trên điện thoại</string>
     <string name="agentsUnnamedComputer">Máy tính của bạn</string>
     <string name="agentsOwnProviderLinked">Hồ sơ này dùng chung tác nhân trên điện thoại với một hồ sơ khác, nên nhà cung cấp riêng được đặt ở đó.</string>
+    <string name="agentsOwnAgentLinked">Hồ sơ này dùng chung tác nhân trên điện thoại với một hồ sơ khác, nên tác nhân riêng được thêm ở đó.</string>
 </resources>

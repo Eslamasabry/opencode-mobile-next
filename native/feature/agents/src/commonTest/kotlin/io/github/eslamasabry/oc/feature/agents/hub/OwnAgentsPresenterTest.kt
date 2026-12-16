@@ -139,7 +139,8 @@ class OwnAgentsPresenterTest {
             assertEquals(0, reads)
             assertEquals(OwnAgentPickup.None, presenter.state.value.pickup)
             assertFalse(presenter.state.value.working)
-            assertFalse(presenter.state.value.toString().contains("b-agent"))
+            assertFalse(presenter.state.value.toString().contains("b-agent --acp"), "B's saved start command shows")
+            assertFalse(presenter.state.value.toString().contains("npm i -g"), "B's saved install command shows")
             assertFalse(presenter.state.value.toString().contains(fakeKey))
 
             // The link goes away: the profile's own saved agents are listed again, as before.
