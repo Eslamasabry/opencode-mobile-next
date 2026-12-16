@@ -52,35 +52,36 @@ private class RecordingClipboard : Clipboard {
 
 /**
  * SEL-01 (Crashlytics 470dff39, 3.0.0 to 3.0.8): a code view is one SelectionContainer around a LazyColumn of lines.
- * Compose keeps a line in the list only while it holds chosen characters, so a selection that starts at the end of
- * line 1 leaves line 1 free to go when the list scrolls; the next drag of that selection looked line 1 up and threw
- * NoSuchElementException. On a desktop the selection is dragged with the mouse (there are no handles), through the
- * same SelectionManager drag and getSelectionLayout.
+ * Compose keeps a line in the list only while it holds chosen characters, so a selection anchored at the very start of
+ * a line it then left (dragged upward) lets that line go when the list scrolls; the next drag of the selection looked
+ * the gone line up (LongIntMap.get) and threw NoSuchElementException. On a desktop the selection is dragged with the
+ * mouse (there are no handles), through the same SelectionManager drag and getSelectionLayout.
  */
 class SelectionScrollCrashTest {
-    private val lines = (1..60).map { n -> if (n == 1) "fun one() {" else "    val v$n = \"line $n of the listing\"" }
+    private val lines = (1..60).map { n -> if (n == 1) "fun one() {" else "val v$n = $n" }
     private val code = lines.joinToString("\n")
 
     /**
-     * Presses past the end of [first] (a bare edge, no characters chosen on that line), drags onto [third], scrolls
-     * the list far away with the button still down, then drags on. Before SEL-01 the last drag threw.
+     * Presses at the start of [third] and drags up onto [first], so the selection's anchor sits at offset 0 of line 3
+     * and line 3 holds no chosen character (Compose does not keep such a line). With the button still down the list
+     * scrolls far away, then the drag goes on. Before SEL-01 that drag looked the gone line up and threw.
      */
     private fun ComposeUiTest.dragAcrossAScroll(first: SemanticsNodeInteraction, third: SemanticsNodeInteraction) {
         val list = onNode(hasScrollToIndexAction())
         val area = list.getBoundsInRoot()
         val one = first.getBoundsInRoot()
         val three = third.getBoundsInRoot()
-        val (start, onThird, middle) = with(density) {
+        val (anchor, onFirst, middle) = with(density) {
             Triple(
-                Offset((area.right - 4.dp).toPx(), ((one.top + one.bottom) / 2).toPx()),
-                Offset((three.right - 2.dp).toPx(), ((three.top + three.bottom) / 2).toPx()),
+                Offset((three.left + 1.dp).toPx(), ((three.top + three.bottom) / 2).toPx()),
+                Offset((one.right - 2.dp).toPx(), ((one.top + one.bottom) / 2).toPx()),
                 Offset(((area.left + area.right) / 2).toPx(), ((area.top + area.bottom) / 2).toPx()),
             )
         }
         onRoot().performMouseInput {
-            moveTo(start)
+            moveTo(anchor)
             press()
-            moveTo(onThird)
+            moveTo(onFirst)
         }
         list.performScrollToIndex(40)
         onRoot().performMouseInput {
@@ -100,7 +101,10 @@ class SelectionScrollCrashTest {
     fun `SEL-01-001 dragging a selection after its first line scrolled away does not crash the code fill`() =
         runComposeUiTest {
             setContent { Sized { KitCodeFill(code) } }
-            dragAcrossAScroll(onNodeWithTag("kit-code-line-1"), onNodeWithTag("kit-code-line-3"))
+            dragAcrossAScroll(
+                onNodeWithText(lines[0], useUnmergedTree = true),
+                onNodeWithText(lines[2], useUnmergedTree = true),
+            )
             onNodeWithTag("kit-code-line-41").assertExists()
         }
 
@@ -110,7 +114,7 @@ class SelectionScrollCrashTest {
             val clipboard = RecordingClipboard()
             setContent { CompositionLocalProvider(LocalClipboard provides clipboard) { Sized { KitCodeFill(code) } } }
             val area = onNode(hasScrollToIndexAction()).getBoundsInRoot()
-            val two = onNodeWithTag("kit-code-line-2").getBoundsInRoot()
+            val two = onNodeWithText(lines[1], useUnmergedTree = true).getBoundsInRoot()
             val four = onNodeWithTag("kit-code-line-4").getBoundsInRoot()
             val (from, to) = with(density) {
                 Offset((two.left + 1.dp).toPx(), ((two.top + two.bottom) / 2).toPx()) to
