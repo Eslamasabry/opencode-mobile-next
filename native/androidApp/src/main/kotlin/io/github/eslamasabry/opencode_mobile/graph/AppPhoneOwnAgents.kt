@@ -66,20 +66,29 @@ import kotlinx.coroutines.withContext
  * the values on stdin and no output kept.
  */
 @SingleIn(AppScope::class)
-@Inject
 @ContributesIntoSet(AppScope::class, binding = binding<PhoneOwnAgents>())
-class AppPhoneOwnAgents(
-    private val app: Application,
+class AppPhoneOwnAgents
+internal constructor(
     private val dispatchers: AppDispatchers,
     private val stores: PreviewStores,
     private val phone: PhoneAgents,
     private val redactor: Redactor,
-    private val helper: AppLocalAgentHostStarter,
-    private val runtime: BuiltinRuntime,
+    private val linux: OwnAgentLinux,
     private val appScope: AppCoroutineScope,
 ) : PhoneOwnAgents {
+    @Inject
+    constructor(
+        app: Application,
+        dispatchers: AppDispatchers,
+        stores: PreviewStores,
+        phone: PhoneAgents,
+        redactor: Redactor,
+        helper: AppLocalAgentHostStarter,
+        runtime: BuiltinRuntime,
+        appScope: AppCoroutineScope,
+    ) : this(dispatchers, stores, phone, redactor, PhoneOwnAgentLinux(app, dispatchers, helper, runtime), appScope)
+
     private val lane = Mutex()
-    private val linux by lazy { BuiltinLinux.get(app) }
 
     private val pickupState = MutableStateFlow(OwnAgentPickup.None)
     override val pickup: StateFlow<OwnAgentPickup> = pickupState.asStateFlow()
@@ -92,7 +101,7 @@ class AppPhoneOwnAgents(
      */
     private suspend fun pickUp(owner: ProfileId) {
         waiting?.cancel()
-        val reload = reload(owner)
+        val reload = linux.reload(owner)
         if (reload.tryNow()) {
             pickupState.value = OwnAgentPickup.Ready
             return
@@ -109,37 +118,6 @@ class AppPhoneOwnAgents(
                 }
             }
     }
-
-    private fun reload(owner: ProfileId): HelperReload =
-        HelperReload(
-            running = { helperRunning(owner) },
-            busy = { runtime.agentWorkBusy() },
-            stopGuarded = { stopGuarded(owner) },
-            // Started again the way any connect starts it, with the config that now carries the change.
-            start = { helper.checkHelper() },
-        )
-
-    private fun helperRunning(owner: ProfileId): Boolean =
-        try {
-            linux.agentHost.status(owner.raw)["running"] == true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            false
-        }
-
-    /** The guarded stop refuses while a turn or a permission reply runs: false then. */
-    private suspend fun stopGuarded(owner: ProfileId): Boolean =
-        withContext(dispatchers.io) {
-            try {
-                linux.agentHost.stop(owner.raw, guardedForUpdate = true)
-                true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                false
-            }
-        }
 
     private fun store(owner: ProfileId): OwnAgentStore = ownAgentStore(stores, owner, redactor::registerSecret)
 
@@ -204,7 +182,7 @@ class AppPhoneOwnAgents(
             val agent =
                 store(owner).read(owner).firstOrNull { it.id.raw == id }?.takeIf { it.install != null }
                     ?: return@withLock Outcome.Failed(Failure.Unexpected())
-            run(OwnAgentInstallScript.script(owner), OwnAgentInstallScript.TIMEOUT_SECONDS, agent.install + "\n")
+            linux.run(OwnAgentInstallScript.script(owner), OwnAgentInstallScript.TIMEOUT_SECONDS, agent.install + "\n")
                 .map { it == 0 }
         }
 
@@ -220,7 +198,7 @@ class AppPhoneOwnAgents(
                     is Outcome.Failed -> return@withLock values
                     is Outcome.Ok -> values.value[agent.id].orEmpty()
                 }
-            run(OwnAgentCheckScript.script(owner), 60, OwnAgentCheckScript.stdin(agent, env))
+            linux.run(OwnAgentCheckScript.script(owner), 60, OwnAgentCheckScript.stdin(agent, env))
                 .map(OwnAgentCheckResult::of)
         }
 
@@ -230,8 +208,58 @@ class AppPhoneOwnAgents(
             store(owner).remove(owner, AgentId(id)).also { if (it is Outcome.Ok) pickUp(owner) }
         }
 
+}
+
+/** What the own agents ask of the phone's Linux and its agent helper; one seam, so a test can count what was asked. */
+internal interface OwnAgentLinux {
     /** One script as the agent user; nothing it prints is kept or logged, the answer is its exit code. */
-    private suspend fun run(script: String, timeoutSeconds: Int, stdin: String): Outcome<Int> =
+    suspend fun run(script: String, timeoutSeconds: Int, stdin: String): Outcome<Int>
+
+    /** How [owner]'s helper takes the last own-agent change. */
+    fun reload(owner: ProfileId): HelperReload
+}
+
+/** The phone's own Linux, its agent helper and the runtime that knows whether the agents are busy. */
+private class PhoneOwnAgentLinux(
+    private val app: Application,
+    private val dispatchers: AppDispatchers,
+    private val helper: AppLocalAgentHostStarter,
+    private val runtime: BuiltinRuntime,
+) : OwnAgentLinux {
+    private val linux by lazy { BuiltinLinux.get(app) }
+
+    override fun reload(owner: ProfileId): HelperReload =
+        HelperReload(
+            running = { helperRunning(owner) },
+            busy = { runtime.agentWorkBusy() },
+            stopGuarded = { stopGuarded(owner) },
+            // Started again the way any connect starts it, with the config that now carries the change.
+            start = { helper.checkHelper() },
+        )
+
+    private fun helperRunning(owner: ProfileId): Boolean =
+        try {
+            linux.agentHost.status(owner.raw)["running"] == true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+
+    /** The guarded stop refuses while a turn or a permission reply runs: false then. */
+    private suspend fun stopGuarded(owner: ProfileId): Boolean =
+        withContext(dispatchers.io) {
+            try {
+                linux.agentHost.stop(owner.raw, guardedForUpdate = true)
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+    override suspend fun run(script: String, timeoutSeconds: Int, stdin: String): Outcome<Int> =
         withContext(dispatchers.io) {
             try {
                 Outcome.Ok(
