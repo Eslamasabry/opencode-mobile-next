@@ -71,23 +71,23 @@ class OwnProviderSheetsLinkedTest {
     private class Recorder : AgentsActions, OwnProviderActions {
         val calls = mutableListOf<String>()
 
-        override fun back() {}
-        override fun startAdding() {}
-        override fun cancelAdding() {}
-        override fun edited() {}
-        override fun check(address: String, password: String, folder: String) {}
-        override fun add(name: String, address: String, password: String, folder: String) {}
-        override fun readAgents(id: ProfileId) {}
-        override fun newConversation(id: ProfileId) {}
-        override fun refreshPhone() {}
-        override fun requestRemoval(id: String) {}
-        override fun cancelRemoval() {}
-        override fun confirmRemoval() {}
+        override fun back() = Unit
+        override fun startAdding() = Unit
+        override fun cancelAdding() = Unit
+        override fun edited() = Unit
+        override fun check(address: String, password: String, folder: String) = Unit
+        override fun add(name: String, address: String, password: String, folder: String) = Unit
+        override fun readAgents(id: ProfileId) = Unit
+        override fun newConversation(id: ProfileId) = Unit
+        override fun refreshPhone() = Unit
+        override fun requestRemoval(id: String) = Unit
+        override fun cancelRemoval() = Unit
+        override fun confirmRemoval() = Unit
         override fun closeAgent() { calls += "close-agent" }
 
         override fun openOwnProvider(agent: String) { calls += "own:$agent" }
         override fun closeOwnProvider() { calls += "own-close" }
-        override fun editedOwnProvider() {}
+        override fun editedOwnProvider() = Unit
         override fun saveOwnProvider(agent: String, endpoint: String, key: String, model: String) {
             calls += "save:$agent"
         }
