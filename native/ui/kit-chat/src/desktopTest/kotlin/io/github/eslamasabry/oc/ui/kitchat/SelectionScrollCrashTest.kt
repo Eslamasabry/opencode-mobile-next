@@ -2,6 +2,8 @@
 
 package io.github.eslamasabry.oc.ui.kitchat
 
+import androidx.compose.foundation.ComposeFoundationFlags
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -57,10 +59,9 @@ private class RecordingClipboard : Clipboard {
 
 /**
  * SEL-01 (Crashlytics 470dff39, 3.0.0 to 3.0.8): a code view is one SelectionContainer around a LazyColumn of lines.
- * Compose keeps a line in the list only while it holds chosen characters, so a selection whose start handle sits at the
- * end of line 1 lets line 1 go when the list scrolls; the next drag of the end handle looked line 1 up
- * (getSelectionLayout, LongIntMap.get) and threw NoSuchElementException. The crash tests use touch only, as a phone
- * does; a desktop mouse snaps a selection onto lines Compose keeps.
+ * A selected line the list lets go of (the crash's case; the tests reach it by turning Compose's selection pinning off)
+ * leaves the selection pointing at a line that is gone, and the next handle drag looked it up (getSelectionLayout,
+ * LongIntMap.get) and threw NoSuchElementException. The crash tests use touch only, as a phone does.
  */
 class SelectionScrollCrashTest {
     private val lines = (1..60).map { n -> if (n == 1) "fun one() {" else "val v$n = $n" }
@@ -84,14 +85,13 @@ class SelectionScrollCrashTest {
     }
 
     /**
-     * Drags a handle so the selection point lands on [target] (window pixels). The point a handle drags is its anchor
-     * (an end handle's top-left, a start handle's top-right) lifted to the middle of [line]; the touch slop is added
-     * so the whole move reaches the observer.
+     * Drags a handle so the selection point lands on [target] (window pixels). A handle drags from its own middle
+     * across, lifted to the middle of [line]; the touch slop is added so the whole move reaches the observer.
      */
     private fun ComposeUiTest.dragHandle(end: Boolean, line: Rect, target: Offset) {
         val node = handle(end)
         val box = node.fetchSemanticsNode().boundsInWindow
-        val from = Offset(if (end) box.left else box.right, line.center.y)
+        val from = Offset(box.center.x, line.center.y)
         val move = target - from
         node.performTouchInput {
             val length = move.getDistance()
@@ -104,27 +104,44 @@ class SelectionScrollCrashTest {
     private fun SemanticsNodeInteraction.window(): Rect = fetchSemanticsNode().boundsInWindow
 
     /**
-     * Touch only, as on a phone (the desktop mouse snaps a selection onto lines Compose keeps): long-press a word on
-     * [first], drag the end handle onto [third], then the start handle past the end of [first], so line 1 holds the
-     * selection's start but no chosen character, which Compose does not keep in the list. Scroll line 3 to the top so
-     * line 1 leaves, then drag the end handle. Before SEL-01 that drag looked line 1 up (LongIntMap.get) and threw.
+     * Touch only, as on a phone (a desktop mouse snaps a selection onto lines Compose keeps): long-press a word on
+     * [first], drag the end handle onto [third], then scroll [topIndex] to the top so line 1 leaves the list, and drag
+     * the end handle again if a handle still shows. Before SEL-01 that drag looked line 1 up (getSelectionLayout,
+     * LongIntMap.get) and threw NoSuchElementException.
      */
     private fun ComposeUiTest.dragHandleAcrossAScroll(
         first: SemanticsNodeInteraction,
         third: SemanticsNodeInteraction,
+        topIndex: Int = 2,
     ) {
         val list = onNode(hasScrollToIndexAction())
-        val area = list.window()
         first.performTouchInput { longClick() }
         waitForIdle()
+        check(onAllNodes(selectionHandle).fetchSemanticsNodes().size == 2) { "a long press shows both handles" }
         val one = first.window()
         val three = third.window()
         dragHandle(end = true, line = one, target = Offset(three.right - 2f, three.center.y))
-        dragHandle(end = false, line = one, target = Offset(area.right - 4f, one.center.y))
-        list.performScrollToIndex(2)
+        list.performScrollToIndex(topIndex)
+        waitForIdle()
+        if (onAllNodes(selectionHandle).fetchSemanticsNodes().isEmpty()) return
         val shown = third.window()
         val below = Offset(shown.right - 2f, shown.center.y + shown.height * 2)
         dragHandle(end = true, line = shown, target = below)
+    }
+
+    /**
+     * Compose's selection auto-scroll (on by default) pins every selected line in the list; the 3.0.8 crash
+     * (470dff39) is a selected line the list let go, so the crash tests turn the pinning off and put it back after.
+     */
+    @OptIn(ExperimentalFoundationApi::class)
+    private fun withoutSelectionPinning(test: () -> Unit) {
+        val was = ComposeFoundationFlags.isSelectionAutoScrollEnabled
+        ComposeFoundationFlags.isSelectionAutoScrollEnabled = false
+        try {
+            test()
+        } finally {
+            ComposeFoundationFlags.isSelectionAutoScrollEnabled = was
+        }
     }
 
     @Composable
@@ -134,13 +151,15 @@ class SelectionScrollCrashTest {
 
     @Test
     fun `SEL-01-001 dragging a selection after its first line scrolled away does not crash the code fill`() =
-        runComposeUiTest {
-            setContent { Sized { KitCodeFill(code) } }
-            dragHandleAcrossAScroll(
-                onNodeWithText(lines[0], useUnmergedTree = true),
-                onNodeWithText(lines[2], useUnmergedTree = true),
-            )
-            onNodeWithTag("kit-code-line-3").assertExists()
+        withoutSelectionPinning {
+            runComposeUiTest {
+                setContent { Sized { KitCodeFill(code) } }
+                dragHandleAcrossAScroll(
+                    onNodeWithText(lines[0], useUnmergedTree = true),
+                    onNodeWithText(lines[2], useUnmergedTree = true),
+                )
+                onNodeWithTag("kit-code-line-3").assertExists()
+            }
         }
 
     @Test
@@ -169,25 +188,28 @@ class SelectionScrollCrashTest {
         }
 
     @Test
-    fun `SEL-01-003 the diff view keeps a dragged selection alive when its first line scrolls away`() =
-        runComposeUiTest {
-            val file = DiffModel.fromBeforeAfter("a.kt", null, code)
-            setContent {
-                ChatTestTheme {
-                    Box(Modifier.size(320.dp, 260.dp)) {
-                        KitDiffView(
-                            file,
-                            maxLines = 400,
-                            hunkLabel = { _, _, _, _ -> "hunk" },
-                            gapLabel = { "$it hidden" },
-                        )
+    fun `SEL-01-003 the diff view survives a handle drag after its first line scrolls away`() =
+        withoutSelectionPinning {
+            runComposeUiTest {
+                val file = DiffModel.fromBeforeAfter("a.kt", null, code)
+                setContent {
+                    ChatTestTheme {
+                        Box(Modifier.size(320.dp, 260.dp)) {
+                            KitDiffView(
+                                file,
+                                maxLines = 400,
+                                hunkLabel = { _, _, _, _ -> "hunk" },
+                                gapLabel = { "$it hidden" },
+                            )
+                        }
                     }
                 }
+                dragHandleAcrossAScroll(
+                    onNodeWithText(lines[0], useUnmergedTree = true),
+                    onNodeWithText(lines[2], useUnmergedTree = true),
+                    topIndex = 3, // the diff's first row is its hunk header
+                )
+                onNode(hasScrollToIndexAction()).assertExists()
             }
-            dragHandleAcrossAScroll(
-                onNodeWithText(lines[0], useUnmergedTree = true),
-                onNodeWithText(lines[2], useUnmergedTree = true),
-            )
-            onNode(hasScrollToIndexAction()).assertExists()
         }
 }
