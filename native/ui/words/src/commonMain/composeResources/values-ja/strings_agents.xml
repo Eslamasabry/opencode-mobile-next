@@ -594,4 +594,5 @@
     <string name="agentsPhoneConversationsNotLoaded">スマートフォンのエージェントの会話を読み込めませんでした</string>
     <string name="agentsUnnamedComputer">お使いのパソコン</string>
     <string name="agentsOwnProviderLinked">このプロフィールはスマートフォンのエージェントを別のプロフィールと共有しているため、独自プロバイダーはそちらで設定します。</string>
+    <string name="agentsOwnAgentLinked">このプロフィールはスマートフォンのエージェントを別のプロフィールと共有しているため、独自のエージェントはそちらで追加します。</string>
 </resources>

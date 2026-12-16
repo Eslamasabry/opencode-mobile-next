@@ -39,7 +39,12 @@ public data class OwnAgent(
     override fun toString(): String = "OwnAgent(${id.raw})"
 }
 
-public enum class OwnAgentProblem { Name, Start, Install, EnvName, EnvValue, TooMany }
+/**
+ * Why an own-agent change was refused before anything was saved or run. [Linked] (AUTH-05): the profile shares its
+ * phone agents with another profile, whose helper reads only that profile's own agents, so save, install, check and
+ * remove are all refused before any write.
+ */
+public enum class OwnAgentProblem { Name, Start, Install, EnvName, EnvValue, TooMany, Linked }
 
 public object OwnAgentRules {
     public const val PREFIX: String = "own-"

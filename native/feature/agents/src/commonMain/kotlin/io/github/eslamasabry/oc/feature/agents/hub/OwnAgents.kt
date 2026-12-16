@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -22,7 +23,16 @@ import kotlinx.coroutines.launch
  * they go from the sheet's fields to [save] and on to the secure store.
  */
 public interface PhoneOwnAgents {
+    /** The saved own agents; empty while [linked]: none of them is one the helper runs. */
     public val state: StateFlow<ImmutableList<OwnAgentView>>
+
+    /**
+     * AUTH-05: true while this profile shares its phone agents with another profile (`oc.phoneAgentOwner.<profile>`
+     * names another one). The helper then reads only that profile's own agents, so here [save], [install], [check]
+     * and [remove] are refused with [OwnAgentProblem.Linked] before anything is written or run.
+     */
+    public val linked: StateFlow<Boolean>
+        get() = NotLinked
 
     /** Adds ([id] null) or changes an agent. An empty value for a name the agent already has keeps the saved value. */
     public suspend fun save(
@@ -34,12 +44,12 @@ public interface PhoneOwnAgents {
     ): Outcome<OwnAgentSave>
 
     /** Runs the agent's install command in the phone's Linux; true when it ended well. */
-    public suspend fun install(id: String): Outcome<Boolean>
+    public suspend fun install(id: String): Outcome<OwnAgentAnswer<Boolean>>
 
     /** Starts the command and asks it to answer as an ACP agent. */
-    public suspend fun check(id: String): Outcome<OwnAgentCheckResult>
+    public suspend fun check(id: String): Outcome<OwnAgentAnswer<OwnAgentCheckResult>>
 
-    public suspend fun remove(id: String): Outcome<Unit>
+    public suspend fun remove(id: String): Outcome<OwnAgentAnswer<Unit>>
 
     /** When the agent helper takes the last change (it reads its agents when it starts); [OwnAgentPickup.None] before any. */
     public val pickup: StateFlow<OwnAgentPickup> get() = NoPickup
@@ -58,6 +68,8 @@ public enum class OwnAgentPickup {
 
 private val NoPickup: StateFlow<OwnAgentPickup> = MutableStateFlow(OwnAgentPickup.None)
 
+private val NotLinked: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow()
+
 /** An own agent as the page shows it (names of the environment values, never the values). */
 public data class OwnAgentView(
     val id: String,
@@ -67,10 +79,17 @@ public data class OwnAgentView(
     val envNames: ImmutableList<String>,
 )
 
+/** The answer to a save: saved under its id, or refused before anything was written. */
 public sealed interface OwnAgentSave {
     public data class Saved(val id: String) : OwnAgentSave
 
-    public data class Refused(val problem: OwnAgentProblem) : OwnAgentSave
+    /** Refused before anything was written or run; also the refusal of install, check and remove (AUTH-05). */
+    public data class Refused(val problem: OwnAgentProblem) : OwnAgentSave, OwnAgentAnswer<Nothing>
+}
+
+/** The answer to install, check or remove: [Done] with what it found, or [OwnAgentSave.Refused] (AUTH-05). */
+public sealed interface OwnAgentAnswer<out T> {
+    public data class Done<out T>(val value: T) : OwnAgentAnswer<T>
 }
 
 @dev.zacsweers.metro.ContributesTo(dev.zacsweers.metro.AppScope::class)
@@ -97,6 +116,11 @@ public data class OwnAgentsUi(
     val installing: Boolean = false,
     /** After a save on this sheet: when the helper takes it ("Ready to use" / "Will be ready when the running task ends"). */
     val pickup: OwnAgentPickup = OwnAgentPickup.None,
+    /**
+     * AUTH-05: the profile shares its phone agents with another profile, where its own agents are added; the sheet
+     * says so instead of offering Save, Check, Install and Remove, and [agents] stays empty.
+     */
+    val linked: Boolean = false,
 )
 
 public interface OwnAgentActions {
@@ -130,11 +154,34 @@ public class OwnAgentsPresenter(
     private val savedOnSheet = MutableStateFlow(false)
 
     public val state: StateFlow<OwnAgentsUi> =
-        combine(local, port?.state ?: flowOf(persistentListOf()), port?.pickup ?: flowOf(OwnAgentPickup.None), savedOnSheet) {
-            own, agents, pickup, savedHere ->
-            own.copy(agents = agents, pickup = if (savedHere && own.sheetOpen) pickup else OwnAgentPickup.None)
+        combine(
+            local,
+            port?.state ?: flowOf(persistentListOf()),
+            port?.pickup ?: flowOf(OwnAgentPickup.None),
+            savedOnSheet,
+            port?.linked ?: flowOf(false),
+        ) { own, agents, pickup, savedHere, linked ->
+            shown(own, agents, if (savedHere && own.sheetOpen) pickup else OwnAgentPickup.None, linked)
         }
-            .stateIn(scope, SharingStarted.Eagerly, local.value.copy(agents = port?.state?.value ?: persistentListOf()))
+            .stateIn(
+                scope,
+                SharingStarted.Eagerly,
+                shown(
+                    local.value,
+                    port?.state?.value ?: persistentListOf(),
+                    OwnAgentPickup.None,
+                    port?.linked?.value ?: false,
+                ),
+            )
+
+    /** A linked profile's saved agents are not the ones its helper runs, so none is listed (AUTH-05). */
+    private fun shown(
+        own: OwnAgentsUi,
+        agents: ImmutableList<OwnAgentView>,
+        pickup: OwnAgentPickup,
+        linked: Boolean,
+    ): OwnAgentsUi =
+        own.copy(agents = if (linked) persistentListOf() else agents, pickup = pickup, linked = linked)
 
     override fun addOwnAgent() {
         if (port == null || local.value.working) return
@@ -199,7 +246,10 @@ public class OwnAgentsPresenter(
         step({ it.copy(checking = true, checked = null) }, { it.copy(checking = false) }) {
             when (val result = p.check(id)) {
                 is Outcome.Failed -> local.update { it.copy(failure = result.failure) }
-                is Outcome.Ok -> local.update { it.copy(checked = result.value) }
+                is Outcome.Ok -> when (val answer = result.value) {
+                    is OwnAgentSave.Refused -> local.update { it.copy(problem = answer.problem) }
+                    is OwnAgentAnswer.Done -> local.update { it.copy(checked = answer.value) }
+                }
             }
         }
     }
@@ -210,7 +260,10 @@ public class OwnAgentsPresenter(
         step({ it.copy(installing = true, installed = null) }, { it.copy(installing = false) }) {
             when (val result = p.install(id)) {
                 is Outcome.Failed -> local.update { it.copy(failure = result.failure) }
-                is Outcome.Ok -> local.update { it.copy(installed = result.value) }
+                is Outcome.Ok -> when (val answer = result.value) {
+                    is OwnAgentSave.Refused -> local.update { it.copy(problem = answer.problem) }
+                    is OwnAgentAnswer.Done -> local.update { it.copy(installed = answer.value) }
+                }
             }
         }
     }
@@ -221,9 +274,12 @@ public class OwnAgentsPresenter(
         step({ it }, { it }) {
             when (val result = p.remove(id)) {
                 is Outcome.Failed -> local.update { it.copy(failure = result.failure) }
-                is Outcome.Ok -> {
-                    local.update { OwnAgentsUi(available = true) }
-                    refreshPhone()
+                is Outcome.Ok -> when (val answer = result.value) {
+                    is OwnAgentSave.Refused -> local.update { it.copy(problem = answer.problem) }
+                    is OwnAgentAnswer.Done -> {
+                        local.update { OwnAgentsUi(available = true) }
+                        refreshPhone()
+                    }
                 }
             }
         }

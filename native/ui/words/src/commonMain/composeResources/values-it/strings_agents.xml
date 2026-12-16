@@ -609,4 +609,5 @@
     <string name="agentsPhoneConversationsNotLoaded">Impossibile caricare le conversazioni degli agenti del telefono</string>
     <string name="agentsUnnamedComputer">Il tuo computer</string>
     <string name="agentsOwnProviderLinked">Questo profilo condivide gli agenti del telefono con un altro profilo, quindi il suo provider si imposta lì.</string>
+    <string name="agentsOwnAgentLinked">Questo profilo condivide gli agenti del telefono con un altro profilo, quindi i suoi agenti si aggiungono lì.</string>
 </resources>

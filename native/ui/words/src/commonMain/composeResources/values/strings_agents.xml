@@ -567,6 +567,7 @@
     <string name="agentsOwnAgentAddBody">Any ACP agent that runs in this phone’s Linux</string>
     <string name="agentsOwnAgentRowBody">Your own agent · %1$s</string>
     <string name="agentsOwnAgentTitleNew">Your own agent</string>
+    <string name="agentsOwnAgentLinked">This profile shares its phone agents with another profile, so its own agents are added there.</string>
     <string name="agentsOwnAgentName">Name</string>
     <string name="agentsOwnAgentStart">Start command (ACP)</string>
     <string name="agentsOwnAgentStartHint">The command that starts it in ACP mode, for example my-agent --acp</string>

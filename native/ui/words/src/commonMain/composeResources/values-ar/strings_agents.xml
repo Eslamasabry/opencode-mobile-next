@@ -636,4 +636,5 @@
     <string name="agentsPhoneConversationsNotLoaded">تعذّر تحميل محادثات وكلاء الهاتف</string>
     <string name="agentsUnnamedComputer">حاسوبك</string>
     <string name="agentsOwnProviderLinked">يشارك هذا الملف الشخصي وكلاء الهاتف مع ملف شخصي آخر، لذا يُضبط مزوّده الخاص هناك.</string>
+    <string name="agentsOwnAgentLinked">يشارك هذا الملف الشخصي وكلاء الهاتف مع ملف شخصي آخر، لذا تُضاف وكلاؤه الخاصة هناك.</string>
 </resources>
