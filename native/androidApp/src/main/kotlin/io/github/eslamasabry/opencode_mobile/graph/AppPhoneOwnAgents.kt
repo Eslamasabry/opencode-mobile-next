@@ -85,6 +85,8 @@ internal constructor(
     private val linux: OwnAgentLinux,
     private val appScope: AppCoroutineScope,
 ) : PhoneOwnAgents {
+    // The same eight injected parts the class always took; the seam above only narrows what tests must build.
+    @Suppress("LongParameterList")
     @Inject
     constructor(
         app: Application,
@@ -295,6 +297,8 @@ private class PhoneOwnAgentLinux(
             }
         }
 
+    // Moved unchanged from AppPhoneOwnAgents.run: a script that cannot start or be read is a Failure, never a crash.
+    @Suppress("TooGenericExceptionCaught")
     override suspend fun run(script: String, timeoutSeconds: Int, stdin: String): Outcome<Int> =
         withContext(dispatchers.io) {
             try {
