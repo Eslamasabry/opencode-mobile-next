@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
@@ -19,6 +20,7 @@ import androidx.compose.ui.platform.NativeClipboard
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.longClick
@@ -37,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.ui.kitchat.code.KitCodeFill
 import io.github.eslamasabry.oc.ui.kitchat.diff.DiffModel
 import io.github.eslamasabry.oc.ui.kitchat.diff.KitDiffView
+import java.io.File
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -103,6 +107,12 @@ class SelectionScrollCrashTest {
 
     private fun SemanticsNodeInteraction.window(): Rect = fetchSemanticsNode().boundsInWindow
 
+    /** Pictures for the review (the render pull copies `build/renders`): the lines, without the handle popups. */
+    private fun render(list: SemanticsNodeInteraction, name: String) {
+        val out = File("build/renders/sel-01").also(File::mkdirs)
+        ImageIO.write(list.captureToImage().toAwtImage(), "png", File(out, "$name.png"))
+    }
+
     /**
      * Touch only, as on a phone (a desktop mouse snaps a selection onto lines Compose keeps): long-press a word on
      * [first], drag the end handle onto [third], then scroll [topIndex] to the top so line 1 leaves the list, and drag
@@ -112,6 +122,7 @@ class SelectionScrollCrashTest {
     private fun ComposeUiTest.dragHandleAcrossAScroll(
         first: SemanticsNodeInteraction,
         third: SemanticsNodeInteraction,
+        shot: String,
         topIndex: Int = 2,
     ) {
         val list = onNode(hasScrollToIndexAction())
@@ -121,8 +132,10 @@ class SelectionScrollCrashTest {
         val one = first.window()
         val three = third.window()
         dragHandle(end = true, line = one, target = Offset(three.right - 2f, three.center.y))
+        render(list, "$shot-1-selected")
         list.performScrollToIndex(topIndex)
         waitForIdle()
+        render(list, "$shot-2-scrolled")
         if (onAllNodes(selectionHandle).fetchSemanticsNodes().isEmpty()) return
         val shown = third.window()
         val below = Offset(shown.right - 2f, shown.center.y + shown.height * 2)
@@ -157,6 +170,7 @@ class SelectionScrollCrashTest {
                 dragHandleAcrossAScroll(
                     onNodeWithText(lines[0], useUnmergedTree = true),
                     onNodeWithText(lines[2], useUnmergedTree = true),
+                    shot = "kit-code-fill",
                 )
                 onNodeWithTag("kit-code-line-3").assertExists()
             }
@@ -207,6 +221,7 @@ class SelectionScrollCrashTest {
                 dragHandleAcrossAScroll(
                     onNodeWithText(lines[0], useUnmergedTree = true),
                     onNodeWithText(lines[2], useUnmergedTree = true),
+                    shot = "kit-diff-view",
                 )
                 onNode(hasScrollToIndexAction()).assertExists()
             }
