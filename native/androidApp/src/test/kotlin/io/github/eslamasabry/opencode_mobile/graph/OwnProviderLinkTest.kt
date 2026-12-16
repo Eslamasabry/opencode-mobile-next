@@ -142,7 +142,7 @@ class OwnProviderLinkTest {
 
     private fun prefsOf(f: Fixture) = f.stores.prefs.keys().associateWith { f.stores.prefs.get(it) }
 
-    private fun secretsOf(f: Fixture) = assertIs<Outcome.Ok<Set<String>>>(f.stores.secrets.names("")).value
+    private suspend fun secretsOf(f: Fixture) = assertIs<Outcome.Ok<Set<String>>>(f.stores.secrets.names("")).value
 
     private fun refusedFor(answer: Outcome<*>): String? =
         ((answer as? Outcome.Ok<*>)?.value as? OwnProviderSave.Refused)?.problem?.name
