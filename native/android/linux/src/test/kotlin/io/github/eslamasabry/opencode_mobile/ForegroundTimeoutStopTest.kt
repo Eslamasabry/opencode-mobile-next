@@ -52,7 +52,7 @@ class ForegroundTimeoutStopTest {
     @Test
     fun `B-633 the phone server leaves the foreground and stops before any teardown`() {
         val callback = timeout("BuiltinServerService")
-        assertOrder(callback, "releaseStatus()", "stopSelf(startId)", "Thread({", "stopRuntime(")
+        assertOrder(callback, "releaseStatus()", "stopSelf()", "Thread({", "stopRuntime(")
         val main = onMain(callback)
         for (slow in listOf("BuiltinLinux.get", "stopRuntime(", "cancelPendingRestore(", "requestServerStop(")) {
             assertFalse("$slow never runs on the main thread in the callback", slow in main)
@@ -68,13 +68,31 @@ class ForegroundTimeoutStopTest {
     @Test
     fun `B-633 setup leaves the foreground and stops before any teardown`() {
         val callback = timeout("SetupService")
-        assertOrder(callback, "stopForeground(STOP_FOREGROUND_REMOVE)", "stopSelf(startId)", "Thread({")
+        assertOrder(callback, "stopForeground(STOP_FOREGROUND_REMOVE)", "stopSelf()", "Thread({")
         val main = onMain(callback)
         for (slow in listOf("BuiltinLinux.get", "revokeSetupWork(", "SetupRunner.get")) {
             assertFalse("$slow never runs on the main thread in the callback", slow in main)
         }
         assertOrder(callback.substringAfter("Thread({"), "revokeSetupWork()", ".cancel()")
     }
+
+    /**
+     * FGS-02: Android ignores stopSelf(startId) once a later start arrived, so a timed-out service kept running and
+     * Android ended the app (ForegroundServiceDidNotStopInTime, 3.0.8 on Android 16). The timeout stop is plain.
+     */
+    private fun assertStopsUnconditionally(name: String) {
+        val callback = timeout(name)
+        assertTrue("$name stops with stopSelf() on the main thread", "stopSelf()" in onMain(callback))
+        assertFalse("$name never ties its timeout stop to a start id", "stopSelf(startId)" in callback)
+        assertFalse("$name never ties its timeout stop to a start id", "stopSelfResult(" in callback)
+    }
+
+    @Test
+    fun `FGS-02-001 the phone server's timeout stops even after a later start`() =
+        assertStopsUnconditionally("BuiltinServerService")
+
+    @Test
+    fun `FGS-02-002 setup's timeout stops even after a later start`() = assertStopsUnconditionally("SetupService")
 
     @Test
     fun `B-633 a timeout is never the person's Stop and the next open starts the phone server`() {
