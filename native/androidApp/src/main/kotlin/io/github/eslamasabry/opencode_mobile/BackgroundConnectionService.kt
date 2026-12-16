@@ -194,7 +194,7 @@ class BackgroundConnectionService : Service() {
             Build.VERSION.SDK_INT >= 34 &&
                 fgsType == ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
         ) {
-            expireWidget(startId)
+            expireWidget()
             return
         }
         // Android allows only a few seconds before it ends the app: whoever holds this service, give the promise back
@@ -216,15 +216,17 @@ class BackgroundConnectionService : Service() {
     }
 
     override fun onTimeout(startId: Int) {
-        expireWidget(startId)
+        expireWidget()
     }
 
-    private fun expireWidget(startId: Int) {
+    private fun expireWidget() {
         widgetJobs.toList().forEach { it.cancel() }
         // Only a promise this instance made outlives the widget's limit; the live signal alone holds nothing here.
         if (!holdsDataSync()) {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelfResult(startId)
+            // Unconditional (FGS-02): stopSelfResult(startId) does nothing once a later start arrived, and Android
+            // then ends the app for a short service that outlived its limit.
+            stopSelf()
         }
     }
 
