@@ -207,7 +207,6 @@ class SelectionScrollCrashTest {
                 dragHandleAcrossAScroll(
                     onNodeWithText(lines[0], useUnmergedTree = true),
                     onNodeWithText(lines[2], useUnmergedTree = true),
-                    topIndex = 3, // the diff's first row is its hunk header
                 )
                 onNode(hasScrollToIndexAction()).assertExists()
             }
