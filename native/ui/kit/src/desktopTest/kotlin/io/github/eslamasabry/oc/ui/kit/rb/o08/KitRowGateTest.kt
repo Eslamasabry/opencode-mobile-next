@@ -96,10 +96,13 @@ class KitRowGateTest {
         }
     }
 
-    /** kit_row_parts `_shot`: a ListView padded by the gutter holding one unlabelled group. */
+    /** kit_row_parts `_shot`: a ListView holding one unlabelled group; KitRow keeps the horizontal gutter itself. */
     private val menuRows: @Composable () -> Unit = {
-        // KitMaxWidth.list centres the capped group in the padded ListView.
-        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = androidx.compose.ui.Alignment.TopCenter) {
+        // KitMaxWidth.list centres the capped group in the ListView without doubling the horizontal gutter.
+        androidx.compose.foundation.layout.Box(
+            Modifier.fillMaxWidth().padding(vertical = 16.dp),
+            contentAlignment = androidx.compose.ui.Alignment.TopCenter,
+        ) {
         KitRowGroup {
             KitRow(
                 "Conversation", leading = glyph(KitIcons.chat),

@@ -383,6 +383,17 @@ class ChatHeaderPresenterTest {
     }
 
     @Test
+    fun `B-CHAT-019 details fills against the reported 1M window, never 200k`() {
+        port.facts.value = port.facts.value.copy(contextTokens = 500_000, contextLimit = 1_000_000)
+        p.choose(HeaderAction.Details)
+        val d = assertIs<HeaderSheet.Details>(p.current().sheet).facts
+        assertEquals(50, d.contextPercent)
+        assertEquals(ContextLevel.Calm, d.contextLevel)
+        assertEquals(25, HeaderRules.contextPercent(100_000, 400_000))
+        assertNull(HeaderRules.contextPercent(500_000, null))
+    }
+
+    @Test
     fun `B-CHAT-019 Go to Details closes the menu and opens reported facts before refresh completes`() {
         val pending = mutableListOf<suspend () -> Unit>()
         val presenter = ChatHeaderPresenter(world, port, nav, { pending += it })

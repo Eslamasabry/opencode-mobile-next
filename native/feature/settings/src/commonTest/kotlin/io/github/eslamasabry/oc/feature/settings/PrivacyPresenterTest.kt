@@ -1,13 +1,17 @@
 package io.github.eslamasabry.oc.feature.settings
 
 import io.github.eslamasabry.oc.core.common.Outcome
+import io.github.eslamasabry.oc.engine.analytics.AnalyticsSchema
 import io.github.eslamasabry.oc.engine.analytics.AnalyticsSink
+import io.github.eslamasabry.oc.engine.analytics.AnalyticsTier
 import io.github.eslamasabry.oc.engine.analytics.Delivery
 import io.github.eslamasabry.oc.engine.analytics.DetailedConsent
 import io.github.eslamasabry.oc.engine.analytics.SendingState
 import io.github.eslamasabry.oc.engine.analytics.SinkId
 import io.github.eslamasabry.oc.engine.analytics.SinkKind
 import io.github.eslamasabry.oc.engine.analytics.WireBatch
+import io.github.eslamasabry.oc.feature.settings.presentation.CollectGroup
+import io.github.eslamasabry.oc.feature.settings.presentation.HealthContract
 import io.github.eslamasabry.oc.feature.settings.presentation.SettingsNote
 import io.github.eslamasabry.oc.feature.settings.presentation.SettingsPage
 import io.github.eslamasabry.oc.feature.settings.presentation.SettingsPresenter
@@ -81,11 +85,23 @@ class PrivacyPresenterTest {
         }
 
     @Test
-    fun `plan 18 6 the page lists every event the schema can send, by tier`() =
+    fun `B-ANLY-011 the page lists every event the schema can send, by tier`() =
         runTest {
             val collect = presenter(FakeAnalytics()).state.value.privacy!!.collect!!
-            assertEquals(11, collect.basicEvents.size)
-            assertEquals(5, collect.detailedEvents.size)
+            val basic = collect.basicEvents.map { it.name }
+            val detailed = collect.detailedEvents.map { it.name }
+            assertEquals(AnalyticsSchema.tier(AnalyticsTier.Basic).map { it.name }, basic)
+            assertEquals(AnalyticsSchema.tier(AnalyticsTier.Detailed).map { it.name }, detailed)
+            assertEquals(AnalyticsSchema.events.map { it.name }.sorted(), (basic + detailed).sorted())
+            val alwaysOn = AnalyticsSchema.ownServer.map { it.name }.toSet()
+            val alwaysItems = HealthContract.items.getValue(CollectGroup.Always)
+            val alwaysTier = alwaysItems.flatMap { HealthContract.contractEvents.getValue(it) }.toSet()
+            assertEquals(alwaysOn, alwaysTier)
+            val added =
+                setOf("screen_smoothness", "agent_event_cost", "list_rebuilds", "work_stuck", "context_size_mismatch")
+            assertTrue(alwaysTier.containsAll(added), "always-on tier: $alwaysTier")
+            assertTrue(basic.containsAll(added), "basic tier: $basic")
+            assertTrue(collect.basicEvents.filter { it.name in added }.all { it.active })
             assertTrue(collect.never.isNotEmpty())
         }
 

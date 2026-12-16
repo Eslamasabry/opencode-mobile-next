@@ -94,6 +94,24 @@ public class ProviderLogoStore(
         }
     }
 
+    /**
+     * What this store already holds for [providerId], at once and from memory only (no file, no network): true = a
+     * mark, false = none (also for an id that can never have one), null = not asked yet in this run. An answer past
+     * its time (a failed download's backoff, the weekly refresh) keeps a mark it holds, which [svgFor] serves until
+     * a refresh replaces it, but no longer says "none": that is asked again.
+     */
+    public fun known(providerId: String): Boolean? {
+        val slug = providerLogoSlug(providerId)
+        val fresh = slug != null && nowMs() < (resolvedUntil[slug] ?: Long.MIN_VALUE)
+        return when {
+            slug == null -> false
+            slug !in resolved -> null
+            resolved[slug] != null -> true
+            fresh -> false
+            else -> null
+        }
+    }
+
     private suspend fun bundledOrFetched(slug: String): String? {
         val mark = (attempt({ Failure.Device() }) { loadBundled(slug) } as? Outcome.Ok)?.value
         if (

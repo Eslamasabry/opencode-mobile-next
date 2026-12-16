@@ -107,6 +107,53 @@ class EventStreamLoopTest {
         assertEquals(listOf(0L, 1_000, 3_000, 7_000, 39_000, 46_000), h.connector.opens.take(6))
     }
 
+    /** Streams that connect, send one event and then go silent: each ends as a stall 45 s after its event. */
+    private fun stalls(count: Int) = (1..count).map { Script.Body(listOf(0L to frame("e$it")), Script.End.Hang) }
+
+    /** The wait between each stall and the next dial; every try here stalls 45 s after it opened. */
+    private fun Harness.waitsAfterStall(): List<Long> =
+        connector.opens.zipWithNext { opened, next -> next - (opened + BackoffPolicy.OpenCode2.stallTimeoutMs) }
+
+    @Test
+    fun `RECON-01-001 repeated stalls while hidden climb to the 60-120 s hidden pace, not 1 s retries`() = runTest {
+        val h = harness(scripts = stalls(4))
+        h.visibility.value = Visibility.HiddenWatching
+        h.start()
+        advanceTimeBy(600_000)
+        assertEquals(listOf("e1", "e2", "e3"), h.frames.take(3))
+        val waits = h.waitsAfterStall()
+        // A stall is no proof of a stable stream: the hidden schedule goes on 1 s, 2 s, then 60-120 s.
+        assertEquals(listOf(1_000L, 2_000L), waits.take(2), "$waits")
+        assertTrue(waits.size >= 3 && waits[2] in 60_000L..120_000L, "$waits")
+    }
+
+    @Test
+    fun `RECON-01-002 a stream that sent events for 30 s and then closed cleanly retries after 1 s`() = runTest {
+        val h = harness(
+            scripts = listOf(
+                Script.Fail(), Script.Fail(), Script.Fail(), // 0, 1 s, 3 s → the next wait would be 8 s
+                Script.Body(
+                    listOf(0L to frame("a"), 15_000L to frame("b"), 15_000L to frame("c")),
+                    Script.End.Clean,
+                ), // up at 7 s, events until 37 s, closed by the server at 37 s
+            ),
+        )
+        h.start()
+        advanceTimeBy(40_000)
+        assertEquals(listOf("a", "b", "c"), h.frames)
+        // 30 s of events is real stability: the count resets and the next try is the quick first one.
+        assertEquals(listOf(0L, 1_000, 3_000, 7_000, 38_000), h.connector.opens.take(5))
+    }
+
+    @Test
+    fun `RECON-01-003 repeated stalls in the foreground back off 1 2 4 8 s`() = runTest {
+        val h = harness(scripts = stalls(4))
+        h.start()
+        advanceTimeBy(300_000)
+        val waits = h.waitsAfterStall()
+        assertEquals(listOf(1_000L, 2_000L, 4_000L, 8_000L), waits.take(4), "$waits")
+    }
+
     @Test
     fun `N4-D10 refetch after reconnect, a new generation is announced before its first frame`() = runTest {
         val h = harness(

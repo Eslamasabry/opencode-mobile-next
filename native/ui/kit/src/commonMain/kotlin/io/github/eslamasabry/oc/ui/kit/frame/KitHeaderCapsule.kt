@@ -10,9 +10,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.github.eslamasabry.oc.ui.kit.foundation.KitEdge
 import io.github.eslamasabry.oc.ui.kit.foundation.KitPaneColumn
 import io.github.eslamasabry.oc.ui.kit.foundation.LocalKitPaneColumn
 import io.github.eslamasabry.oc.ui.kit.foundation.kitDecorated
+import io.github.eslamasabry.oc.ui.kit.foundation.kitEdge
 import io.github.eslamasabry.oc.ui.kit.foundation.kitHairlineBorder
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTokens
@@ -97,6 +99,7 @@ public fun KitHeaderCapsule(modifier: Modifier = Modifier, content: @Composable 
             .then(shadow)
             .then(if (solid) Modifier.kitHairlineBorder(io.github.eslamasabry.oc.ui.kit.foundation.kitHairline(), colors.hairline, look.shape) else Modifier)
             .then(look.modifier)
+            .kitEdge(KitEdge.Chrome)
             .testTag("kit-header-capsule")
     ) {
         CompositionLocalProvider(LocalKitHeaderCapsule provides true, content = content)
@@ -129,6 +132,7 @@ internal fun Modifier.kitFloatingPartSurface(): Modifier {
         .padding(horizontal = HEADER_CAPSULE_SIDE_DP.dp, vertical = HEADER_CAPSULE_MARGIN_DP.dp)
         .then(if (solid) Modifier.kitHairlineBorder(io.github.eslamasabry.oc.ui.kit.foundation.kitHairline(), colors.hairline, look.shape) else Modifier)
         .then(look.modifier)
+        .kitEdge(KitEdge.Chrome)
 }
 
 /**

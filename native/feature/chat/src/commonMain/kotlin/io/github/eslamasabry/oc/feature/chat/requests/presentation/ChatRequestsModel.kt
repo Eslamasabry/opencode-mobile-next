@@ -2,6 +2,7 @@ package io.github.eslamasabry.oc.feature.chat.requests.presentation
 
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
+import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.core.common.ids.RequestId
 import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.core.domain.capabilities.ServerCapabilities
@@ -16,6 +17,7 @@ import io.github.eslamasabry.oc.engine.requests.ask.PermissionAsk
 import io.github.eslamasabry.oc.engine.requests.questions.PromptDraft
 import io.github.eslamasabry.oc.engine.requests.questions.QuestionPresentation
 import io.github.eslamasabry.oc.engine.requests.questions.QuestionSheet
+import io.github.eslamasabry.oc.feature.chat.header.approval.AutoApprovalHolds
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.PersistentMap
 import kotlinx.collections.immutable.persistentListOf
@@ -59,6 +61,8 @@ public class ChatRequestsModel(
     private val capabilities: StateFlow<ServerCapabilities>,
     private val place: StateFlow<RequestPlace>,
     private val scope: CoroutineScope,
+    /** The chat's server, so a card reads why Auto-approve held its ask ([AutoApprovalHolds]); null reads none. */
+    private val profile: ProfileId? = null,
 ) : ChatRequestActions {
     private data class Local(
         val confirm: PendingRequest.Permission? = null,
@@ -82,12 +86,13 @@ public class ChatRequestsModel(
     private val local = MutableStateFlow(Local())
 
     public val state: StateFlow<RequestSlotUi> =
-        combine(engine.pending, capabilities, place, local, engine.invitationOffers) {
-                all,
-                caps,
-                where,
-                mine,
-                _ ->
+        combine(
+                engine.pending,
+                capabilities,
+                place,
+                local,
+                combine(engine.invitationOffers, AutoApprovalHolds.revision) { _, held -> held },
+            ) { all, caps, where, mine, _ ->
                 slot(all, caps, where, mine)
             }
             .stateIn(scope, SharingStarted.Eagerly, current())
@@ -489,6 +494,10 @@ public class ChatRequestsModel(
                         invitationFailure =
                             mine.invitationFailure.takeIf { mine.invitationFailureFor == request.id },
                         change = PermissionChange.of(request.request, where.directory),
+                        hold =
+                            profile
+                                ?.let { AutoApprovalHolds.of(it, request.id) }
+                                ?.takeIf { state == CardState.Waiting },
                     )
                 is PendingRequest.Question -> {
                     val prompt = request.question.prompts.firstOrNull()

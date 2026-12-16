@@ -19,4 +19,6 @@
         <item quantity="many">%1$s messaggi sono in attesa di invio.</item>
         <item quantity="other">%1$s messaggi sono in attesa di invio.</item>
     </plurals>
+    <string name="nativeSendCancel">Annulla invio</string>
+    <string name="nativeSendStoppedWaiting">Attesa interrotta. Potrebbe ancora arrivare.</string>
 </resources>

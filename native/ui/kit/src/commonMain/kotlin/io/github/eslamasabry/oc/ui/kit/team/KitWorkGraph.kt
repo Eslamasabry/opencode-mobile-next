@@ -712,6 +712,9 @@ private fun RowNode(node: KitWorkGraphNode, inChain: Boolean, dependencyTitles: 
             }
         },
     ) {
+        val titleCenterPx = with(LocalDensity.current) {
+            (LocalKitTypography.current.style(TypeRole.RowTitle).lineHeight.toPx() / 2f).roundToInt()
+        }
         // No fill and no radius of its own: the row sits on the host's panel.
         KitTappable(
             onOpen,
@@ -723,9 +726,9 @@ private fun RowNode(node: KitWorkGraphNode, inChain: Boolean, dependencyTitles: 
         ) {
             Box(Modifier.fillMaxWidth().heightIn(min = tokens.rowHeightTwo.dp), contentAlignment = Alignment.CenterStart) {
                 Row(Modifier.padding(horizontal = Space.S3.dp, vertical = Space.S2.dp).clearAndSetSemantics {}) {
-                    KitWorkGraphTaskMark(node.mark, node.paused)
+                    KitWorkGraphTaskMark(node.mark, node.paused, Modifier.alignBy { it.measuredHeight / 2 })
                     Spacer(Modifier.width(Space.S2.dp))
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f).alignBy { titleCenterPx }) {
                         TitleText(node, inChain, maxLines = 2) // F: lib/ui/kit/kit_work_graph.dart:989
                         KitText(supporting, Modifier.kitMayTruncate("supporting"), role = TypeRole.Secondary, maxLines = 1)
                     }
@@ -819,7 +822,8 @@ private fun nodeSize(withWord: Boolean): Size {
     val dpr = kitPixelRatio()
     val tokens = LocalKitTokens.current
     fun line(role: TypeRole): Float = typography.style(role).lineHeight.value * scale
-    val text = line(TypeRole.RowTitle) + (if (withWord) line(TypeRole.Secondary) else 0f)
+    // Two title lines so chip titles wrap instead of ellipsizing in a control (ALIGN-RULES ellipsis-frame).
+    val text = 2f * line(TypeRole.RowTitle) + (if (withWord) line(TypeRole.Secondary) else 0f)
     val node = FlutterKitTokens.GRAPH_NODE_WIDTH.toFloat()
     return Size(
         ceilToPixel(max(node, node * scale), dpr),
@@ -873,14 +877,23 @@ private fun LayerChip(node: KitWorkGraphNode, inChain: Boolean, onOpen: () -> Un
     val edge = Modifier.teamEdge(kitHairline(), if (inChain) colors.text1 else colors.hairline, KitShapeId.Panel.shape(), over = true)
     KitSurface(modifier.then(edge), level = SurfaceLevel.Surface1, shape = KitShapeId.Panel, padding = KitSurfacePadding.None) {
         KitTappable(onOpen, Modifier.fillMaxSize().semantics { contentDescription = label }, shape = KitShapeId.Panel) {
+            val titleCenterPx = with(LocalDensity.current) {
+                (LocalKitTypography.current.style(TypeRole.RowTitle).lineHeight.toPx() / 2f).roundToInt()
+            }
             Row(
                 Modifier.fillMaxSize().padding(horizontal = Space.S3.dp, vertical = Space.S2.dp).clearAndSetSemantics {},
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                KitWorkGraphTaskMark(node.mark, node.paused)
+                KitWorkGraphTaskMark(
+                    node.mark,
+                    node.paused,
+                    if (node.stuck) Modifier.alignBy { it.measuredHeight / 2 } else Modifier,
+                )
                 Spacer(Modifier.width(Space.S2.dp))
-                Column(Modifier.weight(1f)) {
-                    TitleText(node, inChain, maxLines = 1)
+                Column(
+                    Modifier.weight(1f).then(if (node.stuck) Modifier.alignBy { titleCenterPx } else Modifier),
+                ) {
+                    TitleText(node, inChain, maxLines = 2)
                     if (node.stuck) KitText(word, Modifier.kitMayTruncate("word"), role = TypeRole.Secondary, maxLines = 1)
                 }
             }

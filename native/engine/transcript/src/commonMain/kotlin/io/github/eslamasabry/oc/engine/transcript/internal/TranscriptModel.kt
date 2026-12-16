@@ -131,6 +131,13 @@ internal class TranscriptModel(
     private var crossedDrop = false
 
     /**
+     * SHORTEN-05: the newest message when an idle transcript's run started, kept only if it proved its turn ended (a
+     * completed answer that stopped, no open tool). While it stays the newest turn's last message and nothing streams
+     * into it, that turn keeps its footer and draws no caret; any new message, new part or streamed word ends the hold.
+     */
+    private var heldAnswer: MsgEntry? = null
+
+    /**
      * Recent-history reads asked for (stale, reconnect, deferred overflow). The gateway read is
      * slice 2.
      */
@@ -168,7 +175,7 @@ internal class TranscriptModel(
                 if (run.connects > 1) refreshRequests++ // reconcile by refetch, never replay (R20)
                 false
             }
-            is GatewayEvent.RunStarted -> setRun(run.copy(busy = true))
+            is GatewayEvent.RunStarted -> runStarted()
             is GatewayEvent.RunEnded -> {
                 if (crossedDrop) refreshRequests++
                 crossedDrop = false
@@ -281,6 +288,37 @@ internal class TranscriptModel(
                     (it.part.type == PartType.File && !it.part.synthetic)
             }
 
+    /** The last message in order, without walking the history while the grouping is current. */
+    private fun newestMessage(): MsgEntry? =
+        if (regroupFrom == REGROUP_ALL || turns.isEmpty()) messages.values.lastOrNull()
+        else joined.lastOrNull() ?: turns.last().second.lastOrNull()
+
+    /** SHORTEN-05: an answer that proves its turn ended; a step that called tools or is still open does not. */
+    private fun endsItsTurn(m: MsgEntry): Boolean =
+        isFinalAnswer(m.info) && m.parts.values.none { isOpenTool(it.part) }
+
+    private fun isFinalAnswer(info: MessageInfo): Boolean =
+        info.role == Role.Assistant &&
+            (info.completedMs ?: 0L) > 0L &&
+            info.errorText == null &&
+            info.finish?.trim()?.lowercase()?.let { it in FINAL_FINISHES } == true
+
+    private fun isOpenTool(p: Part): Boolean =
+        p.type == PartType.Tool &&
+            (p.toolStatus == null || p.toolStatus == ToolStatus.Pending || p.toolStatus == ToolStatus.Running)
+
+    /** The newest turn is still the held answer's: it stays finished while the run waits for a different turn. */
+    private fun holdsFinished(members: List<MsgEntry>): Boolean {
+        val held = heldAnswer != null && members.lastOrNull() === heldAnswer
+        if (!held) heldAnswer = null
+        return held
+    }
+
+    private fun runStarted(): Boolean {
+        if (!run.busy) heldAnswer = newestMessage()?.takeIf(::endsItsTurn)
+        return setRun(run.copy(busy = true))
+    }
+
     private fun setRun(next: RunFacts): Boolean {
         val changed = next != run
         run = next
@@ -298,6 +336,7 @@ internal class TranscriptModel(
             entry.info = info
             entry.version = v
             touched(entry, promptMayChange = true)
+            if (entry === heldAnswer && !isFinalAnswer(info)) heldAnswer = null
         }
         if (info.completedMs != null) messages[info.id]?.let(::endParts)
         deferredParts.remove(info.id)?.forEach { upsertPart(it) }
@@ -317,6 +356,7 @@ internal class TranscriptModel(
         }
         msg.version = v
         val existing = msg.parts[part.id]
+        if (msg === heldAnswer && (existing == null || isOpenTool(part))) heldAnswer = null
         val entry = existing ?: PartEntry(part, v).also { msg.parts[part.id] = it }
         entry.part = part
         entry.version = v
@@ -361,6 +401,7 @@ internal class TranscriptModel(
         }
         msg.version = v
         entry.version = v
+        if (msg === heldAnswer) heldAnswer = null
         appendDelta(entry, e.field, e.delta)
         touched(msg, promptMayChange = false)
         // Streamed raw tool input is never parsed and draws nothing in P3 (§3.3).
@@ -469,7 +510,7 @@ internal class TranscriptModel(
         prefixSearch = search
         if (newestIndex >= 0) {
             val (turnId, members) = turns[newestIndex]
-            val finished = !run.busy
+            val finished = !run.busy || holdsFinished(members)
             val interrupted = run.lastOutcome is RunOutcome.Interrupted
             val existing = newestTurn
             val active =
@@ -1121,14 +1162,15 @@ internal class TranscriptModel(
         return made
     }
 
-    /** Find's join of a non-reasoning part's own text, made once per part version and counted once. */
+    /**
+     * Find's join of a non-reasoning part's own text, made once per part version and counted once. A part with one
+     * non-blank piece gets that String itself, not a joined copy (B-CHAT-096: a long chat keeps one copy of it).
+     */
     private fun searchJoinOf(pe: PartEntry): String {
         val cached = pe.searchJoin
         if (cached != null && pe.searchVersion == pe.version) return cached
-        val made =
-            listOf(pe.part.searchText, pe.raw?.toString().orEmpty())
-                .filter { it.isNotBlank() }
-                .joinToString("\n")
+        val pieces = listOf(pe.part.searchText, pe.raw?.toString().orEmpty()).filter { it.isNotBlank() }
+        val made = pieces.singleOrNull() ?: pieces.joinToString("\n")
         pe.searchJoin = made
         pe.searchVersion = pe.version
         counters.searchChars += made.length
@@ -1224,6 +1266,9 @@ internal class TranscriptModel(
         const val NOTHING_CHANGED = Int.MAX_VALUE
         const val MAX_DEFERRED_KEYS = 256
         const val MAX_DEFERRED_CHARS = 1 shl 20
+
+        /** The finish reasons that end a turn (RunResult's Completed); "tool-calls" and none do not. */
+        val FINAL_FINISHES = setOf("stop", "end_turn", "end-turn")
     }
 }
 

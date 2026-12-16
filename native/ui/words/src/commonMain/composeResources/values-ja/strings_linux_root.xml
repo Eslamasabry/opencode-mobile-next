@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated with native/tools/strings/translate; English is the source. -->
+<resources>
+    <string name="phoneSetupErrorLinuxNotRoot">このスマートフォンの内蔵Linuxは互換モードでもセットアップに管理者権限を与えなかったため、何もインストールする前にセットアップを停止しました。セットアップを続行してもう一度お試しください。「詳細」で見つかった内容を確認できます。</string>
+</resources>

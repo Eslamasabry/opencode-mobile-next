@@ -9,6 +9,7 @@ import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +33,11 @@ public data class OwnProviderUi(
     val failure: Failure? = null,
     /** "How this works" is open. */
     val helpOpen: Boolean = false,
+    /**
+     * AUTH-04: the profile shares its phone agents with another profile, where its provider is set; the sheet says so
+     * instead of offering Save and Stop, and [saved] stays empty.
+     */
+    val linked: Boolean = false,
 )
 
 public interface OwnProviderActions {
@@ -64,9 +70,25 @@ public class OwnProviderPresenter(
         OwnProviderUi(available = providers != null, supported = providers?.supported.orEmpty().toImmutableSet()),
     )
 
+    private val savedFlow: Flow<ImmutableMap<String, OwnProviderView>> = providers?.state ?: flowOf(persistentMapOf())
+
     public val state: StateFlow<OwnProviderUi> =
-        combine(local, providers?.state ?: flowOf(persistentMapOf())) { own, saved -> own.copy(saved = saved) }
-            .stateIn(scope, SharingStarted.Eagerly, local.value.copy(saved = providers?.state?.value ?: persistentMapOf()))
+        combine(local, savedFlow, providers?.linked ?: flowOf(false)) { own, saved, linked ->
+            shown(own, saved, linked)
+        }
+            .stateIn(
+                scope,
+                SharingStarted.Eagerly,
+                shown(local.value, providers?.state?.value ?: persistentMapOf(), providers?.linked?.value ?: false),
+            )
+
+    /** A linked profile's saved providers are not the ones its agent uses, so none is shown (AUTH-04). */
+    private fun shown(
+        own: OwnProviderUi,
+        saved: ImmutableMap<String, OwnProviderView>,
+        linked: Boolean,
+    ): OwnProviderUi =
+        own.copy(saved = if (linked) persistentMapOf() else saved, linked = linked)
 
     override fun openOwnProvider(agent: String) {
         if (providers == null || agent !in providers.supported) return
@@ -112,9 +134,12 @@ public class OwnProviderPresenter(
             try {
                 when (val removed = port.remove(agent)) {
                     is Outcome.Failed -> local.update { it.copy(failure = removed.failure) }
-                    is Outcome.Ok -> {
-                        local.update { it.copy(editing = null) }
-                        refreshPhone()
+                    is Outcome.Ok -> when (val answer = removed.value) {
+                        is OwnProviderSave.Refused -> local.update { it.copy(problem = answer.problem) }
+                        OwnProviderSave.Saved -> {
+                            local.update { it.copy(editing = null) }
+                            refreshPhone()
+                        }
                     }
                 }
             } finally {

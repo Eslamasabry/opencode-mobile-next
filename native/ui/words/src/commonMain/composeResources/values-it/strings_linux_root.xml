@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated with native/tools/strings/translate; English is the source. -->
+<resources>
+    <string name="phoneSetupErrorLinuxNotRoot">Il Linux integrato di questo telefono non ha dato alla configurazione i permessi di amministratore, nemmeno in modalità di compatibilità, quindi la configurazione si è fermata prima di installare nulla. Continua la configurazione per riprovare. Nei Dettagli vedi cosa ha trovato.</string>
+</resources>

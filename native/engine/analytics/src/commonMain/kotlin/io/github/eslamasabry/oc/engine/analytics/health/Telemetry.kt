@@ -1,5 +1,9 @@
 package io.github.eslamasabry.oc.engine.analytics.health
 
+import io.github.eslamasabry.oc.engine.analytics.AnalyticsEvent
+import io.github.eslamasabry.oc.engine.analytics.AnalyticsSchema
+import io.github.eslamasabry.oc.engine.analytics.BasicSignalSink
+import io.github.eslamasabry.oc.engine.analytics.BasicSignals
 import io.github.eslamasabry.oc.engine.analytics.LeakDetector
 import io.github.eslamasabry.oc.engine.analytics.ReportRedactor
 import io.github.eslamasabry.oc.engine.analytics.Reporting
@@ -70,6 +74,12 @@ public interface Telemetry : Reporting {
 
     /** A product or health event; only events and values listed in the schema are sent. Needs `usage`. */
     public fun track(event: ProductEvent, props: Map<String, Any?> = emptyMap())
+
+    /**
+     * An always-on signal (BasicSignals.kt: stutter, stuck work, wrong sizes). Needs no switch: it goes only to our own
+     * server, and only when it is one of [AnalyticsSchema.ownServer] with listed words ([BasicSignals.wire]).
+     */
+    public fun basic(event: AnalyticsEvent): Unit = Unit
 
     /** A finished custom Performance trace; only [PerfSchema] names and values. Needs `usage`. */
     public fun performanceTrace(name: String, elapsedMs: Long, attributes: Map<String, Any?> = emptyMap())
@@ -228,7 +238,10 @@ public class TelemetryService(
     override val ring: AppLogRing = AppLogRing(),
     private val reportIds: IdSource = SecureIdSource,
     private val wallClockMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    /** The always-on sender to our own server (the `basic` reports); none in a build without it. */
+    basic: BasicSignalSink = BasicSignalSink.None,
 ) : Telemetry {
+    private val basicSink = basic
     private val usageFlow = MutableStateFlow(early.usage)
     private val crashesFlow = MutableStateFlow(early.crashes)
     private val keys = LinkedHashMap<String, String>()
@@ -393,6 +406,12 @@ public class TelemetryService(
             visibleScreen.load()?.let { journey.observe(ProductEvent.ScreenView, mapOf("screen" to it)) }
             journey.publishStage()
         }
+    }
+
+    override fun basic(event: AnalyticsEvent) {
+        val words = BasicSignals.wire(event) ?: return
+        ring.add("signal ${event.spec.name}" + words.entries.joinToString("") { " ${it.key}=${it.value}" })
+        safely { basicSink.send(event.spec.name, words) }
     }
 
     override fun performanceTrace(name: String, elapsedMs: Long, attributes: Map<String, Any?>) {

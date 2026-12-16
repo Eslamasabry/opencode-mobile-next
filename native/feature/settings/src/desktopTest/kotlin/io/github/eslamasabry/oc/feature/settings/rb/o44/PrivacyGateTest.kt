@@ -125,7 +125,9 @@ class PrivacyGateTest {
         assertEquals("\u20661.5\u00a0KB\u2069", localBytes(1536))
         assertEquals("\u20660\u00a0B\u2069", localBytes(0))
         assertEquals("\u20661.1\u00a0KB\u2069", localBytes(1127))
-        assertEquals("\u206621.0\u00a0KB\u2069", localBytes(21 * 1024L))
+        // localBytes uses PhoneSizes.text (decimal KB = 1,000 bytes, matching Android Settings/Files).
+        assertEquals("\u206621.0\u00a0KB\u2069", localBytes(21 * 1000L))
+        assertEquals("\u206621.5\u00a0KB\u2069", localBytes(21 * 1024L))
         assertEquals("\u20661\u00a0MB\u2069", localBytes(1024 * 1024L))
     }
 }

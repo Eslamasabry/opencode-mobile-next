@@ -6,6 +6,7 @@ import io.github.eslamasabry.oc.core.model.PendingQuestion
 import io.github.eslamasabry.oc.engine.requests.PendingRequest
 import io.github.eslamasabry.oc.engine.requests.ask.AlwaysGrant
 import io.github.eslamasabry.oc.engine.requests.ask.AskView
+import io.github.eslamasabry.oc.engine.requests.consent.HoldReason
 import io.github.eslamasabry.oc.engine.requests.questions.PromptDraft
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -63,6 +64,8 @@ public sealed interface RequestCardUi {
         val invitationFailure: Failure? = null,
         /** The change a file ask would make, as the request states it; null for any other ask. */
         val change: PermissionChangeUi? = captured?.request?.let(PermissionChange::of),
+        /** Why Auto-approve left this ask for the person (the folder limits); null: the card is the usual one. */
+        val hold: HoldReason? = null,
     ) : RequestCardUi
 
     /**

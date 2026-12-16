@@ -44,6 +44,13 @@ public object PaseoPhoneScripts {
     // SHA256 of the sorted sha256sum manifest for every regular bin/dist file, paths relative to the npm prefix.
     public const val CODE_TREE_SHA256: String = "b07b287e2ce058586ea652c3b1759bad7c269bfbe612e7ee778cd2043aa7f5d5"
 
+    /**
+     * The install folder of the helper the app first shipped, the known working copy. A literal, never derived from
+     * [VERSION]: a later pin keeps it beside its own folder, so cleanup never removes it. It is kept, not trusted: the
+     * launcher and every check name only the current pin.
+     */
+    private const val SHIPPED_INSTALL_NAME = "0.18.2-fd95c1de6d26"
+
     private const val PACKAGE_JSON = """{
   "name": "oc-phone-agent-host",
   "version": "1.0.0",
@@ -94,7 +101,9 @@ umask 077
      * archive holds (`bin/{node,npm,npx,corepack}`, `lib/node_modules/{npm,corepack}`); anything else in it is
      * something a person installed with `npm install -g` into Node's own prefix, so it stays. `oc_no_old_node`: no
      * process runs on an older Node folder, which is how a helper started before the update shows itself; its tree
-     * stays until it restarts.
+     * stays until it restarts. `oc_paseo_prune` also waits while anything runs on the current Node: a helper started
+     * before the update on the same Node may show nothing of its own tree in `exe`, `cwd` or `maps` (Node reads its
+     * modules, it does not map them) and still load one late, so its tree stays until a check finds that Node idle.
      */
     private val NODE_GUARDS: String = """oc_node_stock() {
   for oc_s in ${D}(ls -1A "${D}1/bin" 2>/dev/null); do
@@ -113,11 +122,13 @@ oc_no_old_node() {
   done
   return 0
 }
+oc_paseo_not_shipped() { [ "${D}{1##*/}" != $SHIPPED_INSTALL_NAME ]; }
 oc_paseo_prune() {
-  # A helper started before the update still runs on the older Node and its older tree: nothing of it goes then.
-  if oc_no_old_node; then
+  # A helper started before the update may still run, on an older Node or on this one, and read its older tree late
+  # (a module it loads on demand): nothing of it goes then. The shipped helper is the known working copy: it stays.
+  if oc_no_old_node && ! oc_in_use "${D}(readlink -f /home/oc/.local/node)"; then
     oc_prune_versions /home/oc/.local/share/oc-paseo '${INSTALL_DIRECTORY.substringAfterLast('/')}' \
-      '^[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{12}${D}' /home/oc/.local/bin/paseo
+      '^[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{12}${D}' /home/oc/.local/bin/paseo oc_paseo_not_shipped
   fi
   oc_prune_one ${INSTALL_DIRECTORY}.oc-good
 }

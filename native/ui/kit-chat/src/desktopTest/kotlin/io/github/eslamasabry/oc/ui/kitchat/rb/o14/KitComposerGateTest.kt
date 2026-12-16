@@ -352,7 +352,7 @@ class KitComposerGateTest {
 
     @Test fun model_above() {
         shot("kit_composer_model_above") {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) { // F: test/goldens/kit/kit_composer_golden_test.dart:267
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.S1.dp)) {
                 KitComposerStatusStrip(hasChips = true, model = { KitComposerModelChip("build · Sonnet 4.5 · High", {}) }) {
                     KitChip("Auto-approving", icon = KitIcons.sparkle)
                 }

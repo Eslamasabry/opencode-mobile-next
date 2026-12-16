@@ -1,5 +1,6 @@
 package io.github.eslamasabry.oc.feature.settings.presentation
 
+import io.github.eslamasabry.oc.engine.analytics.AnalyticsSchema
 import io.github.eslamasabry.oc.engine.analytics.umami.UmamiField
 import io.github.eslamasabry.oc.engine.analytics.umami.UmamiFieldGroup
 
@@ -94,6 +95,9 @@ public enum class CollectItem {
     OwnLook,
     OwnUse,
     OwnInstall,
+
+    /** The always-on signals (stutter, stuck work, wrong sizes): no switch, our own server only. */
+    Signals,
 }
 
 /** The fields of our own server's envelope that a line names; null for every other line. */
@@ -116,6 +120,9 @@ public enum class CollectGroup {
 
     /** Sent to our own analytics server only, with Usage and app health on. */
     OwnServer,
+
+    /** Sent for everyone, with no switch, to our own analytics server only (owner 2026-12-09). */
+    Always,
 }
 
 /**
@@ -160,6 +167,7 @@ public object HealthContract {
                     CollectItem.OwnUse,
                     CollectItem.OwnInstall,
                 ),
+            CollectGroup.Always to listOf(CollectItem.Signals),
         )
 
     public val contractEvents: Map<CollectItem, List<String>> =
@@ -216,6 +224,8 @@ public object HealthContract {
                     "report_code",
                 ),
             CollectItem.Report to listOf("problem_report"),
+            // From the schema's own list: a signal added there is named here, so the notices must name it too.
+            CollectItem.Signals to AnalyticsSchema.ownServer.map { it.name },
         ) + UmamiFieldGroup.entries.associate { group ->
             // From the one field list: a field added there is named here, so the notices must name it too.
             ownItem(group) to UmamiField.entries.filter { it.group == group }.map { it.wire }

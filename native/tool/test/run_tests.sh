@@ -750,6 +750,66 @@ sed -i '/900058 | retired/d' native/BUILD_NUMBERS.md; printf '| 900058 | retired
 expect "B-MIGR-004 versions: the counter skips a retired number" 0 native/tool/version_code.sh next
 expect_out "B-MIGR-004 versions: 900059 not 900058" '^900059$'
 
+# Dynamic release-floor checks (disposable OC_NATIVE fixtures): current below highest release fails,
+# release equality and higher builds pass, and seen/retired rules remain enforced.
+F1="$TMP_ROOT/vc-floor-1"; mkdir -p "$F1"
+cat >"$F1/BUILD_NUMBERS.md" <<'EOF'
+# Build numbers
+
+## Ledger
+
+| versionCode | kind | date | for |
+|---|---|---|---|
+| 4610 | seen | 2026-11-06 | owner phone |
+| 900058 | retired | 2026-10-15 | wiped AVD |
+| 10186 | build | 2026-12-08 | 3.0.7 release candidate |
+| 10210 | release | 2026-12-10 | native release 3.0.8+10210 (public lineage) |
+EOF
+printf 'versionName=3.0.7\nversionCode=10186\n' >"$F1/version.properties"
+expect "B-MIGR-004 versions: allocated build below latest release fails check" \
+  1 env OC_NATIVE="$F1" native/tool/version_code.sh check
+expect_out "B-MIGR-004 versions: names the higher release 10210" 'below release 10210'
+printf 'versionName=3.0.8\nversionCode=10210\n' >"$F1/version.properties"
+expect "B-MIGR-004 versions: current equal to latest release passes check" \
+  0 env OC_NATIVE="$F1" native/tool/version_code.sh check
+printf '| 10211 | build | 2026-12-14 | 3.0.9 isolated upgrade proof |\n' >>"$F1/BUILD_NUMBERS.md"
+printf 'versionName=3.0.9\nversionCode=10211\n' >"$F1/version.properties"
+expect "B-MIGR-004 versions: allocated build above latest release passes check" \
+  0 env OC_NATIVE="$F1" native/tool/version_code.sh check
+printf '| 10212 | seen | 2026-12-14 | newer device build |\n' >>"$F1/BUILD_NUMBERS.md"
+expect "B-MIGR-004 versions: seen above current still fails after release floor" \
+  1 env OC_NATIVE="$F1" native/tool/version_code.sh check
+expect_out "B-MIGR-004 versions: seen failure still names 10212" 'not above 10212'
+
+F2="$TMP_ROOT/vc-floor-2"; mkdir -p "$F2"
+cat >"$F2/BUILD_NUMBERS.md" <<'EOF'
+# Build numbers
+
+## Ledger
+
+| versionCode | kind | date | for |
+|---|---|---|---|
+| 900058 | retired | 2026-10-15 | wiped AVD |
+| 10210 | release | 2026-12-10 | native release 3.0.8+10210 (public lineage) |
+| 10240 | build | 2026-12-15 | 3.0.9 test build |
+| 10250 | release | 2026-12-16 | native release 3.0.9+10250 (public lineage) |
+EOF
+printf 'versionName=3.0.9\nversionCode=10240\n' >"$F2/version.properties"
+expect "B-MIGR-004 versions: dynamic floor rejects build below future release" \
+  1 env OC_NATIVE="$F2" native/tool/version_code.sh check
+expect_out "B-MIGR-004 versions: names future release 10250" 'below release 10250'
+printf 'versionName=3.0.8\nversionCode=10210\n' >"$F2/version.properties"
+expect "B-MIGR-004 versions: older release below newer release fails check" \
+  1 env OC_NATIVE="$F2" native/tool/version_code.sh check
+expect_out "B-MIGR-004 versions: older release names 10250" 'below release 10250'
+printf 'versionName=3.0.9\nversionCode=10250\n' >"$F2/version.properties"
+expect "B-MIGR-004 versions: future release equality passes check" \
+  0 env OC_NATIVE="$F2" native/tool/version_code.sh check
+printf '| 10251 | build | 2026-12-16 | 3.0.10 test build |\n' >>"$F2/BUILD_NUMBERS.md"
+printf 'versionName=3.0.10\nversionCode=10251\n' >"$F2/version.properties"
+expect "B-MIGR-004 versions: build above future release passes check" \
+  0 env OC_NATIVE="$F2" native/tool/version_code.sh check
+
 # ---------------------------------------------------------------- qa/compile_desktop_tests.sh (scoreboard item 0.3)
 R="$(new_repo)"; cd "$R" || exit 1
 mkdir -p native/core/common/src/commonTest native/ui/kit/src/desktopTest native/ui/words

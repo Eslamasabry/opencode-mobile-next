@@ -348,7 +348,7 @@ private fun OptionCardBody(
                     Spacer(Modifier.height(Space.S2.dp))
                 }
                 fills -> {
-                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                    Box(Modifier.fillMaxWidth().weight(1f).kitEdge(KitEdge.Chrome)) {
                         media?.invoke()
                         PictureCheck(selected, Modifier.align(Alignment.TopStart))
                     }
@@ -666,7 +666,7 @@ private fun AccentCircle(
         val columnPad =
             caption?.let { Modifier.padding(start = Space.S1.dp, end = Space.S1.dp, bottom = Space.S1.dp) } ?: Modifier
         Column(columnPad.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(tokens.minTarget.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(tokens.minTarget.dp).kitEdge(KitEdge.Chrome), contentAlignment = Alignment.Center) {
                 val swatchBox =
                     if (selected) {
                         Modifier.size(circle).exactEdge(Space.S1.dp, swatch.color, CircleShape)

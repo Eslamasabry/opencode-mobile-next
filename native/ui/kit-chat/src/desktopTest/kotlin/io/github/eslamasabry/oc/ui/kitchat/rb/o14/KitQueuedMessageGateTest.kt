@@ -23,6 +23,7 @@ import io.github.eslamasabry.oc.ui.gate.FlutterGoldenGate
 import io.github.eslamasabry.oc.ui.kit.KitButton
 import io.github.eslamasabry.oc.ui.kit.KitButtonRole
 import io.github.eslamasabry.oc.ui.kit.KitText
+import io.github.eslamasabry.oc.ui.kit.foundation.kitMayTruncate
 import io.github.eslamasabry.oc.ui.kit.foundation.KitDivider
 import io.github.eslamasabry.oc.ui.kit.foundation.KitEnabled
 import io.github.eslamasabry.oc.ui.kit.state.KitDetailsFold
@@ -101,7 +102,15 @@ class KitQueuedMessageGateTest {
                 items.forEachIndexed { i, item ->
                     if (i > 0) KitDivider()
                     Column(Modifier.fillMaxWidth().padding(8.dp)) { // F: lib/ui/kit/chat/kit_queued_message.dart:322-324
-                        if (item.text.isNotEmpty()) KitText(item.text, role = TypeRole.Body, tone = TextTone.Primary, maxLines = 2)
+                        if (item.text.isNotEmpty()) {
+                            KitText(
+                                item.text,
+                                Modifier.kitMayTruncate("queued-item"),
+                                role = TypeRole.Body,
+                                tone = TextTone.Primary,
+                                maxLines = 2,
+                            )
+                        }
                         if (item.attachments > 0) KitText("${item.attachments} attachments", role = TypeRole.Secondary)
                         KitText(item.state, role = TypeRole.Secondary)
                     }

@@ -76,7 +76,6 @@ import io.github.eslamasabry.oc.feature.chat.presentation.FactsClock
 import io.github.eslamasabry.oc.feature.chat.presentation.LiveNoticeUi
 import io.github.eslamasabry.oc.feature.chat.presentation.TurnFactsUi
 import io.github.eslamasabry.oc.feature.chat.presentation.WorkEntryUi
-import io.github.eslamasabry.oc.feature.chat.presentation.lastBlockKeys
 import io.github.eslamasabry.oc.feature.chat.presentation.workOf
 import io.github.eslamasabry.oc.feature.chat.world.PendingSend
 import io.github.eslamasabry.oc.feature.chat.world.PendingState
@@ -89,6 +88,7 @@ import io.github.eslamasabry.oc.feature.chat.starprompt.ReplyAskUse
 import io.github.eslamasabry.oc.ui.kit.modal.KitConfirm
 import io.github.eslamasabry.oc.ui.kit.modal.KitConfirmKind
 import io.github.eslamasabry.oc.ui.kit.modal.KitConfirmSpec
+import io.github.eslamasabry.oc.ui.kit.icon.KitIcons
 import io.github.eslamasabry.oc.ui.kit.modal.KitMenu
 import io.github.eslamasabry.oc.ui.kit.modal.KitMenuDismissal
 import io.github.eslamasabry.oc.ui.kit.modal.KitMenuGroup
@@ -200,6 +200,8 @@ import io.github.eslamasabry.oc.ui.words.res.liveFailedStillWorking
 import io.github.eslamasabry.oc.ui.words.res.liveFailedStopped
 import io.github.eslamasabry.oc.ui.words.res.kitQueuedUncertain
 import io.github.eslamasabry.oc.ui.words.res.nativePendingReview
+import io.github.eslamasabry.oc.ui.words.res.nativeSendCancel
+import io.github.eslamasabry.oc.ui.words.res.nativeSendStoppedWaiting
 import io.github.eslamasabry.oc.ui.words.res.queuedKeepForReview
 import io.github.eslamasabry.oc.ui.words.res.queuedResendConfirm
 import io.github.eslamasabry.oc.ui.words.res.queuedResendMessage
@@ -514,6 +516,8 @@ internal fun ChatTranscriptList(
     onSendAgain: (() -> Unit)? = null,
     receiptChecks: ImmutableMap<Long, ReceiptCheckUi> = persistentMapOf(),
     onCheckReceipt: ((Long) -> Unit)? = null,
+    /** Cancel on a bubble still sending (its menu opens on a tap); null offers none. */
+    onCancelSend: ((Long) -> Unit)? = null,
     /** Set up at first use: opens the set-up of the agent (by id) a failed send needs; null hides it. */
     onSetUpAgent: ((String) -> Unit)? = null,
     /** Opens an agent's sign-in (by provider id); null where the app has no sign-in for this conversation's agent. */
@@ -567,7 +571,7 @@ internal fun ChatTranscriptList(
     val leaked = listFacts.leaked
     // B-CHAT-982: a leaked question answers with a tap only in the newest turn, with no reply running or send waiting.
     val leakedAnswerable = live == null && pending.isEmpty()
-    val lastBlocks = remember(unique) { lastBlockKeys(unique) }
+    val lastBlocks = remember(unique) { rowFacts.lastBlocks(unique) }
     val newestPrompt = unique.firstOrNull { it is PromptRow }?.key
     // B8: the newest turn's footer carries "Send again" when its reply was cut off before any words.
     val newestFooter =
@@ -725,7 +729,7 @@ internal fun ChatTranscriptList(
                 val nowMs = facts.clock.read()
                 if (liveStyled) {
                     val startedMs =
-                        facts.runStartedAtMs ?: unique.firstNotNullOfOrNull { (it as? PromptRow)?.createdMs }
+                        facts.runStartedAtMs ?: rowFacts.promptSentMs(unique)
                     val line =
                         liveLineWords(
                             live = live,
@@ -855,11 +859,15 @@ internal fun ChatTranscriptList(
                             work = unique.firstOrNull()?.turnId?.let { facts.work[it] },
                             writing = unique.firstOrNull().let { it is BlockRow && it.live },
                             elapsedMs =
-                                (facts.runStartedAtMs ?: unique.firstNotNullOfOrNull { (it as? PromptRow)?.createdMs })
+                                (facts.runStartedAtMs ?: rowFacts.promptSentMs(unique))
                                     ?.let { facts.clock.read() - it },
                         )
                     else null
-                CompositionLocalProvider(LocalPendingLiveStatus provides status) {
+                CompositionLocalProvider(
+                    LocalPendingLiveStatus provides status,
+                    LocalPendingCancel provides onCancelSend?.let { cancel -> { cancel(p.localId) } },
+                    LocalPendingStoppedWaiting provides p.stoppedWaiting,
+                ) {
                 PendingBubble(
                     p,
                     listWords,
@@ -1150,6 +1158,79 @@ internal class TranscriptRowFacts {
         return completedSettled
     }
 
+    /**
+     * B-CHAT-181: each text source's last block (highest start); the settled part is kept by identity, only the newest
+     * turn's rows are walked.
+     */
+    class LastBlocks(private val live: Map<String, BlockRow>, private val settled: Map<String, BlockRow>) {
+        operator fun get(source: String): String? {
+            val a = live[source]
+            val b = settled[source]
+            return when {
+                a == null -> b?.key
+                b == null || b.start <= a.start -> a.key
+                else -> b.key
+            }
+        }
+    }
+
+    private var blocksSource: List<TranscriptRow>? = null
+    private var blocksSettled: Map<String, BlockRow> = emptyMap()
+
+    fun lastBlocks(unique: List<TranscriptRow>): LastBlocks {
+        val source = unique.settledRows() ?: return LastBlocks(bestBlocks(unique, unique.size), emptyMap())
+        if (source !== blocksSource) {
+            blocksSource = source
+            blocksSettled = bestBlocks(source, source.size)
+        }
+        return LastBlocks(bestBlocks(unique, (unique.size - source.size).coerceAtLeast(0)), blocksSettled)
+    }
+
+    private var sentSource: List<TranscriptRow>? = null
+    private var sentSettled: Long? = null
+
+    /**
+     * B-CHAT-181: when the newest prompt that has a send time was sent (newest first, as a walk over [unique] finds
+     * it); the settled part's answer is kept by identity, only the newest turn's rows are walked.
+     */
+    fun promptSentMs(unique: List<TranscriptRow>): Long? {
+        val source = unique.settledRows()
+        val liveCount = if (source == null) unique.size else (unique.size - source.size).coerceAtLeast(0)
+        val live =
+            (0 until liveCount).firstNotNullOfOrNull { i ->
+                visits++
+                (unique[i] as? PromptRow)?.createdMs
+            }
+        return live ?: source?.let(::settledSentMs)
+    }
+
+    /** The settled part's newest prompt send time ([source] is oldest first), found again only for another list. */
+    private fun settledSentMs(source: List<TranscriptRow>): Long? {
+        if (source !== sentSource) {
+            sentSource = source
+            sentSettled =
+                source.indices.reversed().firstNotNullOfOrNull { i ->
+                    visits++
+                    (source[i] as? PromptRow)?.createdMs
+                }
+        }
+        return sentSettled
+    }
+
+    /** The block with the highest start per text source among [rows]' first [count] rows. */
+    private fun bestBlocks(rows: List<TranscriptRow>, count: Int): Map<String, BlockRow> {
+        val best = HashMap<String, BlockRow>()
+        for (i in 0 until count) {
+            visits++
+            val row = rows[i]
+            if (row !is BlockRow) continue
+            val source = row.key.removePrefix("b:").substringBeforeLast(':')
+            val prev = best[source]
+            if (prev == null || row.start > prev.start) best[source] = row
+        }
+        return best
+    }
+
     /** The list's item keys, newest first: [head], one per row, then [tail]; a view, not a copy of every key. */
     fun itemKeys(head: List<String>, unique: List<TranscriptRow>, tail: List<String>): List<String> =
         ItemKeys(head, unique, tail)
@@ -1168,6 +1249,25 @@ internal class TranscriptRowFacts {
                 index < head.size + rows.size -> rows[index - head.size].key
                 else -> tail[index - head.size - rows.size]
             }
+
+        /**
+         * B-CHAT-181: the list is handed on every publish and compared with the last one; two views over the same
+         * settled list hold the same settled keys, so only the newest turn's keys are compared. Same answer as a walk.
+         */
+        override fun equals(other: Any?): Boolean {
+            if (other !is ItemKeys) return super.equals(other)
+            val settled = rows.settledRows()
+            if (settled == null || settled !== other.rows.settledRows() || rows.size != other.rows.size) {
+                return super.equals(other)
+            }
+            if (head != other.head || tail != other.tail) return false
+            for (i in 0 until (rows.size - settled.size).coerceAtLeast(0)) {
+                if (rows[i].key != other.rows[i].key) return false
+            }
+            return true
+        }
+
+        override fun hashCode(): Int = super.hashCode()
     }
 }
 
@@ -1189,6 +1289,32 @@ internal fun ImmutableList<TranscriptRow>.distinctKeys(): ImmutableList<Transcri
 
 /** The live words a first send's bubble carries in its own status line (F28); null = the bubble says Sending. */
 private val LocalPendingLiveStatus = compositionLocalOf<LiveLineWords?> { null }
+
+/** Cancel for the bubble drawn here while it is still sending; null offers none. */
+private val LocalPendingCancel = compositionLocalOf<(() -> Unit)?> { null }
+
+/** The person's Cancel came after this bubble's request left: its notice says so and that it may still arrive. */
+private val LocalPendingStoppedWaiting = compositionLocalOf { false }
+
+/**
+ * The pending prompt itself, with the same thumbnails the echoed message will show (cached by address), so the swap
+ * does not flicker. While it is still sending and Cancel is offered, a tap opens its menu.
+ */
+@Composable
+private fun PendingPromptBubble(p: PendingSend, label: String) {
+    val sent =
+        rememberKitSentFiles(remember(p.files) { p.files.map { KitSentFile(it.name, it.mime, it.url) } })
+    val bubble: @Composable () -> Unit = {
+        KitPromptBubble(
+            p.text,
+            Modifier.kitPromptLift(p.localId, p.text),
+            photos = sent.photos,
+            attachments = sent.attachments,
+        )
+    }
+    val cancel = LocalPendingCancel.current?.takeIf { p.state == PendingState.Sending }
+    if (cancel != null) PendingCancelMenu(p, label, cancel, bubble) else bubble()
+}
 
 /** The bubble's one status line: "Sending", then the live words ("Thinking…") in the same place. */
 @Composable
@@ -1216,17 +1342,7 @@ private fun PendingBubble(
     onSignIn: ((String) -> Unit)? = null,
 ) {
     Column {
-        // The same thumbnails the echoed message will show (cached by address), so the swap does not flicker.
-        val sent =
-            rememberKitSentFiles(
-                remember(p.files) { p.files.map { KitSentFile(it.name, it.mime, it.url) } }
-            )
-        KitPromptBubble(
-            p.text,
-            Modifier.kitPromptLift(p.localId, p.text),
-            photos = sent.photos,
-            attachments = sent.attachments,
-        )
+        PendingPromptBubble(p, words.messageActions)
         val setUp = p.setUp?.takeIf { onSetUp != null && p.state != PendingState.Sending }
         val signInNeed = p.signIn?.takeIf { p.state != PendingState.Sending && words.signInAgainAction.isNotEmpty() }
         // Set up at first use: the agent was never set up, so the one way on is its set-up (the words stay above).
@@ -1285,6 +1401,38 @@ private fun PendingBubble(
     }
 }
 
+/**
+ * A bubble still sending: a tap opens its menu (the same kit parts as a sent message's), whose one item calls the
+ * send off. A send already on its way cannot be unsent; Cancel then stops waiting for it and the bubble says so.
+ */
+@Composable
+private fun PendingCancelMenu(
+    p: PendingSend,
+    label: String,
+    onCancel: () -> Unit,
+    bubble: @Composable () -> Unit,
+) {
+    var open by remember(p.localId) { mutableStateOf(false) }
+    KitMessageActions(label = label, onOpen = { open = true }, words = p.text) { bubble() }
+    KitMenu(
+        expanded = open,
+        items =
+            listOf(
+                KitMenuItem(
+                    label = stringResource(Res.string.nativeSendCancel),
+                    icon = KitIcons.close,
+                    onSelect = {
+                        open = false
+                        onCancel()
+                    },
+                )
+            ),
+        onDismissRequest = { open = false },
+        title = label,
+        modifier = Modifier.testTag("chat-pending-menu-${p.localId}"),
+    ) {}
+}
+
 /** A failed send's one way on, its label and its test handle. */
 @Immutable
 private class FailedSendAction(val label: String, val onAction: () -> Unit, val tag: String)
@@ -1315,6 +1463,7 @@ private fun ReceiptCheckLine(
     onSendAgain: (() -> Unit)? = null,
 ) {
     val checking = check?.checking == true
+    val stoppedWaiting = LocalPendingStoppedWaiting.current
     val words =
         when {
             checking -> stringResource(Res.string.chatReceiptChecking)
@@ -1322,6 +1471,7 @@ private fun ReceiptCheckLine(
                 stringResource(Res.string.queuedReceiptStorageProblem)
             check?.result == ReceiptCheckResult.StillUnknown ->
                 stringResource(Res.string.queuedReceiptStillUncertain)
+            stoppedWaiting -> stringResource(Res.string.nativeSendStoppedWaiting)
             else -> stringResource(Res.string.kitQueuedUncertain)
         }
     // One notice under the bubble, with Check again as its real action (owner 2026-11-06: the same problem was
@@ -1468,6 +1618,7 @@ private fun ChatRow(
                         label = listWords.messageActions,
                         onOpen = { onOpenMenu(row.key) },
                         words = remember(row.text) { CardAnswerDisplay.text(row.text) },
+                        bubble = true,
                     ) {
                         SentPromptBubble(row)
                     }
@@ -1977,11 +2128,13 @@ private fun replyAskUseItems(useGroup: KitMenuGroup, actions: ChatActions): List
  * The extra gap above [row] that makes its turn read as Flutter's `KitTurn` column (kit_turn.dart:484-516): 16 dp
  * from the prompt to the turn's body (`add(blocks, tokens.space4)`), and its blocks 12 dp apart (`space3`, C-025).
  * Each row already brings its own inset (a reply block 4 dp above and below, the work line's own line box), so this
- * adds only the rest. [older] is the row just above it in reading order; another turn adds nothing.
+ * adds only the rest. [older] is the row just above it in reading order; another turn adds [Space.S4] (16 dp + 4 + 4).
  */
-internal fun turnGap(row: TranscriptRow, older: TranscriptRow?): Int {
-    if (older == null || older.turnId != row.turnId) return 0
-    return when {
+internal fun turnGap(row: TranscriptRow, older: TranscriptRow?): Int =
+    when {
+        older == null -> 0
+        // F: kit_turn.dart:587 sectionGap (24 dp) between turns; each row brings space1 (4 dp) on its own edge.
+        older.turnId != row.turnId -> Space.S4
         // F: kit_turn.dart:516 space4 between the prompt and the body; the rows' own insets give space1.
         older is PromptRow && (row is WorkLineRow || row is BlockRow) -> Space.S3
         // F: kit_turn.dart:498 space3 between blocks; the work line and the reply block bring space1.
@@ -1990,7 +2143,6 @@ internal fun turnGap(row: TranscriptRow, older: TranscriptRow?): Int {
         older is BlockRow && row is BlockRow && !row.continued -> Space.S1
         else -> 0
     }
-}
 
 /** NV: LAYOUT-RULES.md edge-tap: a target keeps 4 dp from the window edge. */
 private const val FOOTER_EDGE_INSET_DP = 4 // NV: LAYOUT-RULES.md edge-tap minimum

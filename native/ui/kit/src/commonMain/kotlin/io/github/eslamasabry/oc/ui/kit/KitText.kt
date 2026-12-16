@@ -183,18 +183,42 @@ public fun KitMonoText(
         )
     // A value cut on purpose may end in "…" (native/docs/kit/LAYOUT-RULES.md §6).
     val cutMark = if (cut != KitMonoCut.Wrap) Modifier.kitMayTruncate("mono-cut") else Modifier
-    val box = modifier.kitMaxWidth(CapRole.Reading, CapAlign.Start).then(cutMark)
+    val box = modifier.kitMaxWidth(CapRole.Reading, CapAlign.Start)
     when (cut) {
-        KitMonoCut.Wrap -> BasicText(text, box, style = style, maxLines = maxLines, overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis)
-        KitMonoCut.End -> BasicText(text, box, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        KitMonoCut.Wrap -> BasicText(
+            text,
+            box,
+            style = style,
+            maxLines = maxLines,
+            overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
+        )
+        KitMonoCut.End -> BasicText(
+            text,
+            box.then(cutMark),
+            style = style,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         KitMonoCut.Middle -> {
             val measurer = rememberTextMeasurer()
             BoxWithConstraints(box) {
                 val display =
                     if (constraints.hasBoundedWidth) {
-                        kitMonoTruncate(text, { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width.toFloat() }, constraints.maxWidth.toFloat(), keepTail = true)
+                        kitMonoTruncate(
+                            text,
+                            { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width.toFloat() },
+                            constraints.maxWidth.toFloat(),
+                            keepTail = true,
+                        )
                     } else text
-                BasicText(display, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                BasicText(
+                    display,
+                    cutMark,
+                    style = style,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

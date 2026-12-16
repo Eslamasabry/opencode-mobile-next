@@ -243,7 +243,13 @@ public fun KitSearchField(
                     tone = TextTone.Primary,
                 )
             } else {
-                KitGlyph(KitIcons.search, colors.text3, tokens.smallIcon.dp * minOf(kitTextScale(), tokens.maxIconScale), Modifier.padding(start = Space.S4.dp, end = Space.S3.dp))
+                // Space.S3 (12) + smallIcon (20) + Space.S2 (8) = 40 dp (LEAD_COLUMN), aligning words on textEdges.
+                KitGlyph(
+                    KitIcons.search,
+                    colors.text3,
+                    tokens.smallIcon.dp * minOf(kitTextScale(), tokens.maxIconScale),
+                    Modifier.padding(start = Space.S3.dp, end = Space.S2.dp),
+                )
             }
             Box(Modifier.weight(1f).padding(end = Space.S2.dp, top = vertical, bottom = vertical).heightIn(min = lineBox), contentAlignment = Alignment.CenterStart) {
                 BasicTextField(

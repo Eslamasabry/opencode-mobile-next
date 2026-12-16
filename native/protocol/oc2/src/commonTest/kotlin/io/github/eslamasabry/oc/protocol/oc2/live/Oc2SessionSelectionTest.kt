@@ -250,6 +250,35 @@ class Oc2SessionSelectionTest {
         }
 
     @Test
+    fun `B-NAV-034 catalog keeps a 400k, 1M and 2M context window as the server reports it`() =
+        runTest {
+            val engine = MockEngine { request ->
+                respond(
+                    when (request.url.encodedPath) {
+                        "/api/provider" -> """{"data":[{"id":"p","name":"P"}]}"""
+                        "/api/model" ->
+                            """{"data":[
+                                {"id":"p/a","providerID":"p","enabled":true,"limit":{"context":400000}},
+                                {"id":"p/b","providerID":"p","enabled":true,"limit":{"context":1000000}},
+                                {"id":"p/c","providerID":"p","enabled":true,"limit":{"context":2000000}},
+                                {"id":"p/d","providerID":"p","enabled":true}
+                            ]}""".replace("\n", "")
+                        "/api/agent" -> """{"data":[]}"""
+                        else -> error("Unexpected catalog route")
+                    },
+                    HttpStatusCode.OK,
+                )
+            }
+            val gateway = gateway(engine)
+            val models = (gateway.catalog() as Outcome.Ok).value.models.associateBy { it.id }
+            assertEquals(400_000, models.getValue("a").contextLimit)
+            assertEquals(1_000_000, models.getValue("b").contextLimit)
+            assertEquals(2_000_000, models.getValue("c").contextLimit)
+            assertEquals(0, models.getValue("d").contextLimit)
+            gateway.close()
+        }
+
+    @Test
     fun `B-NAV-034 chat defaults read only the confirmed default model endpoint`() = runTest {
         val present =
             MockEngine { request ->

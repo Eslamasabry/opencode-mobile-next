@@ -33,6 +33,7 @@ private class Item(val node: SemanticsNode, val ancestors: List<SemanticsNode>) 
     val config = node.config
     val bounds: Rect = node.boundsInWindow
     val text: Boolean = SemanticsProperties.Text in config && SemanticsProperties.EditableText !in config
+    val iconGlyph: Boolean = isIconGlyph(node)
     val tap: Boolean = SemanticsActions.OnClick in config
     val control: Boolean = tap || SemanticsProperties.EditableText in config || SemanticsActions.SetText in config
     val bleed: Boolean = config.getOrNull(KitLayoutMarks.Edge) == KitEdge.Bleed
@@ -41,6 +42,13 @@ private class Item(val node: SemanticsNode, val ancestors: List<SemanticsNode>) 
     val visible: Boolean = bounds.width > SLACK && bounds.height > SLACK
     val button: Boolean = config.getOrNull(SemanticsProperties.Role) == Role.Button
     val pageRules: Boolean = !chrome && !sideScroll
+
+    /**
+     * NIGHT-01: the link Compose lays over a run of its parent's words (a LinkAnnotation): marked with Compose's
+     * [SemanticsProperties.LinkTestMarker] and drawn exactly over one link of those words. Its height is the line's,
+     * like the words around it, so it is held to every rule but the 48 dp target. A marker alone proves nothing.
+     */
+    val inlineLink: Boolean = isComposeInlineLink(node, ancestors.lastOrNull())
 
     /** Inside a sideways scroller that carries the kit's cue: a partial word at its edge is the cue, not a fault. */
     val cued: Boolean = ancestors.any { SemanticsProperties.HorizontalScrollAxisRange in it.config } &&
@@ -126,7 +134,7 @@ internal class LayoutWalk(private val window: Window, roots: List<SemanticsNode>
 
     private fun targets(n: Item) {
         val size = n.node.size
-        if (n.tap && minOf(size.width, size.height) < TARGET - SLACK) {
+        if (n.tap && !n.inlineLink && minOf(size.width, size.height) < TARGET - SLACK) {
             add(n, "small-target", "${size.width} x ${size.height} dp, needs 48")
         }
     }
@@ -202,11 +210,23 @@ internal class LayoutWalk(private val window: Window, roots: List<SemanticsNode>
             for (i in sorted.indices) {
                 val a = sorted[i]
                 val below = sorted.subList(i + 1, sorted.size).firstOrNull {
-                    sharesColumns(a.bounds, it.bounds) && stacked(a.bounds, it.bounds) && !nested(a.bounds, it.bounds)
+                    sharesColumns(a.bounds, it.bounds) && stacked(a.bounds, it.bounds) &&
+                        !nested(a.bounds, it.bounds) && !besideInWords(a, it)
                 }
                 if (below != null) pair(a, below)
             }
         }
+    }
+
+    /**
+     * NIGHT-04: two proven inline links of one paragraph whose words are apart on every line they share sit beside
+     * each other in the words, not one under the other: their boxes overlap only by those shared lines
+     * ([inlineLinksBeside]).
+     */
+    private fun besideInWords(a: Item, b: Item): Boolean {
+        val text = a.ancestors.lastOrNull() ?: return false
+        val sameWords = b.ancestors.lastOrNull()?.id == text.id
+        return a.inlineLink && b.inlineLink && sameWords && inlineLinksBeside(a.node, b.node, text)
     }
 
     private fun pair(a: Item, c: Item) {
@@ -262,13 +282,19 @@ internal class LayoutWalk(private val window: Window, roots: List<SemanticsNode>
 
     /** The start (left, LTR) of the first line of words inside a row: the top-most text node, then the start-most. */
     private fun titleStart(row: Item): Float? =
-        items.filter { it.text && it.visible && it.ancestors.any { a -> a.id == row.node.id } }
+        items.filter { it.text && it.visible && !it.iconGlyph && it.ancestors.any { a -> a.id == row.node.id } }
             .minWithOrNull(compareBy({ round(it.bounds.top) }, { it.bounds.left }))?.bounds?.left
 }
 
 private fun isList(n: SemanticsNode): Boolean =
     KitLayoutMarks.List in n.config || SemanticsProperties.CollectionInfo in n.config ||
         SemanticsProperties.VerticalScrollAxisRange in n.config
+
+/** A Private Use Area icon glyph (e.g. a Phosphor font char from KitIcon), not readable words. */
+private fun isIconGlyph(node: SemanticsNode): Boolean {
+    val raw = node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }.orEmpty()
+    return raw.isNotEmpty() && raw.all { it in '\uE000'..'\uF8FF' }
+}
 
 private fun sharesColumns(a: Rect, b: Rect): Boolean = minOf(a.right, b.right) - maxOf(a.left, b.left) > SLACK
 

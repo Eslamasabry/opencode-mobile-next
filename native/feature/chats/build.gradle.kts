@@ -10,6 +10,7 @@ kotlin {
         implementation(project(":engine:attention"))
         implementation(project(":engine:settings"))
         implementation(project(":engine:diagnostics")) // the developer recorder's recomposition counter
+        implementation(project(":engine:analytics")) // the always-on `list_rebuilds` signal (owner 2026-12-09)
     }
 }
 

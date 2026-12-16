@@ -239,6 +239,14 @@ public interface ChatWorld {
     public suspend fun selectModel(choice: ComposerModel?, variant: String = ""): Outcome<Unit> =
         Outcome.Failed(Failure.Unavailable(FeatureId("sessionModelProviderSwitching")))
 
+    /**
+     * ROUTE-07: after the person's explicit yes ([consent]), registers the missing OpenRouter route on this phone's own
+     * OpenCode 2, restarts it only when the write needs loading and nothing runs, waits a bounded time for a fresh
+     * list to show the exact route, and only then selects it at the consented level. One at a time; sends wait.
+     */
+    public suspend fun registerOpenRouterRoute(consent: PhoneRouteConsent): PhoneRouteStatus =
+        PhoneRouteStatus.Failed(PhoneRouteProblem.Unavailable)
+
     /** Changes only the personal shortcut; never the conversation's model. */
     public suspend fun toggleModelFavorite(choice: ComposerModel): Outcome<Unit> =
         Outcome.Failed(Failure.Unavailable(FeatureId("modelFavorites")))
@@ -319,6 +327,13 @@ public interface ChatWorld {
 
     /** The person's own Try again on a failed bubble: one new dispatch of the same words. */
     public suspend fun retrySend(localId: Long): Outcome<Unit>
+
+    /**
+     * The person's Cancel on a bubble still sending: one still waiting is called off and its words go back to the box;
+     * one already on its way cannot be unsent, so it stops being waited for and turns unconfirmed.
+     */
+    public suspend fun cancelSend(localId: Long): Outcome<Unit> =
+        Outcome.Failed(Failure.Unavailable(io.github.eslamasabry.oc.core.common.FeatureId("cancelSend")))
 
     /** Asks the server to stop the running reply. */
     public suspend fun stop(): Outcome<Unit>
@@ -526,6 +541,11 @@ public data class PendingSend(
      * it settles, so its state and the draft's protection keep telling the truth.
      */
     val serverRowKey: String? = null,
+    /**
+     * The person's Cancel came after the request left: it cannot be unsent, so the bubble says it stopped waiting and
+     * that the message may still arrive.
+     */
+    val stoppedWaiting: Boolean = false,
 )
 
 /** The agent whose sign-in ran out: its provider id (the sign-in terminal's) and display name. */

@@ -6,7 +6,9 @@ OpenCode for Android is a client for OpenCode servers. It does not provide a
 developer-operated account or advertising. It can send crash and error reports
 and counts of which parts of the app are used and whether they work to the
 developer, but only if you turn that on (see "Optional crash reports, usage
-and app health" below). The app does not sell personal data.
+and app health" below). For everyone, it also sends a few anonymous app health
+signals, fixed words and ranges only, to our own server (see "Always-on app
+health signals" below). The app does not sell personal data.
 
 ## Where your data goes
 
@@ -45,6 +47,32 @@ merge approval and merge). Each action carries a random idempotency key
 and is identified on the host by your Tailscale login; the app keeps a
 record of each action and its receipt under the same server-scoped keys.
 The front never receives a password from the app.
+
+## Always-on app health signals
+
+For everyone, with no switch, the app sends a few app health signals so we can find
+stutter, stuck work and wrong sizes. They go only to our own analytics server (**Umami,
+hosted with Railway**), never to Google. Each signal is exactly one of the events below, and
+every value is one of the fixed words or ranges listed in its row; the "What we collect" page
+lists them under "Always sent, with no switch", and a test fails the build when the code, that
+page, the in-app policy and this table stop agreeing.
+
+| Event | What it carries |
+| --- | --- |
+| `screen_smoothness` | once per screen visit: `screen`: the kind of page, as `screen_view` (conversations, chat, new_chat, servers, this_phone, setup, privacy, appearance, integrations, settings, files, git, review, team, usage, agents, about or other); `slow_pct_range`: the share of slow frames, under_1, 1_to_5, 5_to_15, 15_to_30 or over_30 percent; `frozen_range`: frames that took 700 ms or more, none, 1_to_2, 3_to_10 or over_10 |
+| `agent_event_cost` | once per screen visit with updates from an agent: `screen`: the kind of page (conversations, chat, new_chat, servers, this_phone, setup, privacy, appearance, integrations, settings, files, git, review, team, usage, agents, about or other); `typical_ms_range` and `worst_ms_range`: the usual and the longest time the app's main thread took for one update, under_1, 1_to_4, 4_to_8, 8_to_16 or over_16 milliseconds |
+| `list_rebuilds` | once per screen visit: `list`: home or chat; `per_change_range`: the most times one change redrew the list, 1, 2, 3_to_5 or over_5 |
+| `work_stuck` | something the app started is still not done: `work`: send (a message still sending), connection (a server still connecting), setup_step (a setup step still running) or reply_turn (a reply not ended); `after`: 2_min or 5_min, each counted once |
+| `context_size_mismatch` | at most once per screen visit, when the context size the app shows differs from the one the server reports: `shown`: smaller or larger; `gap_pct_range`: under_10, 10_to_50 or over_50 percent |
+
+With each signal go only its own timestamp, the app's version name and build number (`version`,
+`build`), the Android main version (`os_major`), phone or tablet (`device_class`), the app
+language and a fixed page address (/app-health). No install ID, phone model, other device fact,
+text, name, file name, path, address, server or model name, error text or ID is sent with them;
+before a request leaves the phone the app checks its real body and drops any key or value not
+listed here. Umami stores no IP address, and its anonymous visitor hash changes every month.
+Unsent signals wait on the phone in their own queue for at most three days and are then
+discarded.
 
 ## Optional crash reports, usage and app health
 

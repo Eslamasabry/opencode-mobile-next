@@ -55,12 +55,11 @@ internal fun ServersBrandBar(name: String, moreLabel: String, menu: List<KitMenu
     val window = LocalKitWindow.current
     // On PC the bar is the pane's toolbar, flat with a hairline below (kit_top_bar.dart:407-409, :511-519).
     val toolbar = window.cls == WindowClass.Large || (window.cls == WindowClass.Expanded && window.finePointer)
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().testTag("servers-brand-bar")) {
         Row(
             Modifier.fillMaxWidth()
                 .heightIn(min = (tokens.minTarget + 2 * Space.S1).dp) // F: lib/ui/kit/kit_top_bar.dart:335
-                .padding(vertical = Space.S1.dp) // F: lib/ui/kit/kit_top_bar.dart:504
-                .testTag("servers-brand-bar"),
+                .padding(vertical = Space.S1.dp), // F: lib/ui/kit/kit_top_bar.dart:504
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(tokens.gutter.dp)) // F: lib/ui/kit/kit_top_bar.dart:456-460 (no exit: the gutter)

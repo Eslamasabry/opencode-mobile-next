@@ -17,4 +17,6 @@
     <plurals name="nativePendingCount">
         <item quantity="other">%1$s件のメッセージが送信待ちです。</item>
     </plurals>
+    <string name="nativeSendCancel">送信をキャンセル</string>
+    <string name="nativeSendStoppedWaiting">待つのをやめました。まだ届く可能性があります。</string>
 </resources>

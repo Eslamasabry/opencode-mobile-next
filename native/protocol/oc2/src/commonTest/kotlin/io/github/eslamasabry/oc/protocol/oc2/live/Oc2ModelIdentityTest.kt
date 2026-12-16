@@ -3,6 +3,7 @@ package io.github.eslamasabry.oc.protocol.oc2.live
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.core.domain.ConnectionCredentials
+import io.github.eslamasabry.oc.core.model.CatalogSnapshot
 import io.github.eslamasabry.oc.core.model.ModelRef
 import io.github.eslamasabry.oc.core.model.ProvidersResponse
 import io.github.eslamasabry.oc.core.model.ServerOrigin
@@ -44,6 +45,7 @@ class Oc2ModelIdentityTest {
                         when (request.url.encodedPath) {
                             "/api/provider" -> respond("""{"data":[{"id":"anthropic","name":"Anthropic"}]}""", HttpStatusCode.OK)
                             "/api/model" -> respond("""{"data":[$plain,$fast]}""", HttpStatusCode.OK)
+                            "/api/agent" -> respond("""{"data":[]}""", HttpStatusCode.OK)
                             "/api/model/default" -> respond("""{"data":$defaultRow}""", HttpStatusCode.OK)
                             "/api/session/s1/model" -> {
                                 bodies += (request.body as TextContent).text
@@ -116,5 +118,20 @@ class Oc2ModelIdentityTest {
     fun `an entry reference carries the catalog id`() {
         val info = Oc2ModelInfo.fromJson(Json.parseToJsonElement(fast) as JsonObject)!!
         assertEquals("claude-fable-5-2-fast", info.ref().id)
+    }
+
+    @Test
+    fun `B-ROUTE-03-01 catalog carries upstream modelID alongside distinct catalog ids`() = runTest {
+        val g = gateway(fast)
+        try {
+            val catalog = assertIs<Outcome.Ok<CatalogSnapshot>>(g.catalog()).value
+            assertEquals(listOf("claude-fable-5-2", "claude-fable-5-2-fast"), catalog.models.map { it.id })
+            assertEquals(
+                listOf("claude-fable-5-2", "claude-fable-5-2"),
+                catalog.models.map { it.upstreamModelId },
+            )
+        } finally {
+            g.close()
+        }
     }
 }

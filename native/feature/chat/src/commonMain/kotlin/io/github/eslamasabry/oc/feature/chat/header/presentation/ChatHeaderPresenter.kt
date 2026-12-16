@@ -7,6 +7,7 @@ import io.github.eslamasabry.oc.core.common.ids.ConversationRef
 import io.github.eslamasabry.oc.core.domain.capabilities.ServerCapabilities
 import io.github.eslamasabry.oc.core.model.transcript.Role
 import io.github.eslamasabry.oc.engine.agents.resume.SessionResumeCli
+import io.github.eslamasabry.oc.engine.analytics.health.AppTelemetry
 import io.github.eslamasabry.oc.engine.agents.resume.SessionResumeCommand
 import io.github.eslamasabry.oc.engine.transcript.state.PromptRow
 import io.github.eslamasabry.oc.engine.transcript.state.TranscriptState
@@ -230,6 +231,7 @@ public class ChatHeaderPresenter(
                             facts.contextTokens ?: reading?.tokens,
                             facts.contextLimit ?: reading?.limit,
                         )
+                    reportContextSizes(facts.contextLimit, feed)
                     val loadedCost =
                         feed
                             ?.ledger
@@ -876,4 +878,16 @@ public class ChatHeaderPresenter(
     private companion object {
         const val MAX_CONTINUE = 8
     }
+}
+
+/**
+ * Always-on `context_size_mismatch` (owner 2026-12-09): the context size the conversation ring shows (its model's
+ * window from the catalog) against the size the server reports for this conversation. Only which one is smaller and a
+ * gap range leave the phone, at most once per screen visit; never a number, a model or a provider.
+ */
+private fun reportContextSizes(reported: Long?, feed: TurnFeed?) {
+    if (reported == null || feed == null) return
+    val shown =
+        contextReading(feed.ledger.messages) { p, m -> feed.windows[TurnFeed.windowKey(p, m)] }?.limit ?: return
+    AppTelemetry.visits.contextSizes(shown = shown, reported = reported)
 }

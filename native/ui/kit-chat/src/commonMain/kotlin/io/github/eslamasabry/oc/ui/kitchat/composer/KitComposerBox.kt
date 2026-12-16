@@ -9,6 +9,8 @@ import io.github.eslamasabry.oc.ui.kit.effects.rememberKitLiquidJoinBody
 import io.github.eslamasabry.oc.ui.kit.effects.kitLiquidTouchLight
 import io.github.eslamasabry.oc.ui.kit.effects.kitLiquidTouchWatch
 import androidx.compose.foundation.layout.widthIn
+import io.github.eslamasabry.oc.ui.kit.foundation.KitEdge
+import io.github.eslamasabry.oc.ui.kit.foundation.kitEdge
 import io.github.eslamasabry.oc.ui.kit.foundation.kitShadowRoom
 import io.github.eslamasabry.oc.ui.kit.foundation.kitMayTruncate
 import androidx.compose.ui.layout.Layout
@@ -233,6 +235,7 @@ public fun KitComposerBox(
                 .clip(look.shape)
                 // Glass keeps its pane inset inside the box (owner 2026-11-09): room for the rim, sheen and lens.
                 .padding(Space.S1.dp + io.github.eslamasabry.oc.ui.kit.foundation.kitPaneInset())
+                .kitEdge(KitEdge.Chrome)
                 .testTag("kit-composer-box")
         ) {
             // Whatever rides above the field (a note, the attachments, the suggestions) keeps a Space.S1 gap from it

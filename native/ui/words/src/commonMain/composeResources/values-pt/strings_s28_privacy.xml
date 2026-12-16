@@ -80,4 +80,7 @@
     <string name="collectOwnLookLead">Aparência</string>
     <string name="collectOwnUseLead">Resumo de uso</string>
     <string name="collectOwnInstallLead">ID de instalação</string>
+    <string name="collectAlwaysLabel">Sempre enviado, sem chave</string>
+    <string name="collectSignalsLead">Travadas e trabalho parado</string>
+    <string name="collectSignals">Só ao nosso próprio servidor Umami, em faixas: fluidez das telas, tempo das atualizações do agente, redesenhos de listas, tamanhos de contexto errados e trabalho não terminado após 2 ou 5 minutos. Sem palavras, nomes, IDs ou modelo do celular.</string>
 </resources>

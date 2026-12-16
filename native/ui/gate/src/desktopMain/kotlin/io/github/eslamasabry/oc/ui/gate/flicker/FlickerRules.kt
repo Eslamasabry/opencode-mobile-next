@@ -8,7 +8,8 @@ import kotlin.math.min
  * The rules over a run of frames. Pure: frames in, findings out, so the planted cases can feed it pictures directly.
  * Motion is told apart from a fault by what surrounds it: a node that moves on the frames before or after a big step is
  * in motion (an animation), a node whose scroll container scrolled is being scrolled; neither is a jump, a blink or a
- * return. A button's label swapped in place (same control, same line, short words) is neither a jump nor a return.
+ * return. A node its own panel carries off the window (the panel took its step and moves on) is no jump either. A
+ * button's label swapped in place (same control, same line, short words) is neither a jump nor a return.
  * Findings of one rule that start on the same frame are one finding (a block of lines that leaves together).
  */
 public class FlickerRules(private val limits: FlickerLimits = FlickerLimits()) {
@@ -198,7 +199,10 @@ private object LabelSwap {
     }
 }
 
-/** A step over the jump distance between k-1 and k, the node still on the frames around it, nothing scrolled. */
+/**
+ * A step over the jump distance between k-1 and k, the node still on the frames around it, nothing scrolled, and the
+ * node not carried off by its own panel ([Carried]).
+ */
 private fun isJump(
     frames: List<RecordedFrame>,
     k: Int,
@@ -209,7 +213,45 @@ private fun isJump(
     now.box.placeMove(was.box) > limits.jumpDp &&
         still(frames, k - 2, k - 1, now.id, limits) &&
         still(frames, k, k + 1, now.id, limits) &&
-        !scrolled(frames, k - 2, k + 1, now.scrollers)
+        !scrolled(frames, k - 2, k + 1, now.scrollers) &&
+        !Carried.off(frames, k, was, now, limits)
+
+/**
+ * STORAGE-04: a closing sheet's lower row steps once with its panel and is then clipped off the window, so it reads as
+ * still after its step. It is carried, not jumping, only on positive evidence: the row is gone on the next frame, and
+ * a node it lies in on both frames of the step (its own panel, never a peer) took the same step and is seen moving on,
+ * the same way, on the next frame. A row gone at the end of the recording has no next frame, so no evidence.
+ */
+private object Carried {
+    fun off(frames: List<RecordedFrame>, k: Int, was: FrameNode, now: FrameNode, limits: FlickerLimits): Boolean {
+        val next = frames.getOrNull(k + 1)?.picture ?: return false
+        val step = Step(was.box, now.box)
+        val own = now.containers.filter { it in was.containers }
+        val pictures = listOf(frames[k - 1].picture, frames[k].picture, next)
+        return now.id !in next.byId && own.any { c -> carries(pictures, c, step, limits) }
+    }
+
+    /** Container [c] is in all three [pictures], took [step] between the first two and moves on the same way after. */
+    private fun carries(pictures: List<Picture>, c: Int, step: Step, limits: FlickerLimits): Boolean {
+        val (from, at, on) = pictures.map { it.byId[c]?.box }
+        if (from == null || at == null || on == null) return false
+        val taken = Step(from, at)
+        return taken.sameAs(step, limits.stillDp) && Step(at, on).goesOn(taken, limits.stillDp)
+    }
+}
+
+/** How a box's place (its top-left corner) moved from [a] to [b]. */
+private class Step(a: DpBox, b: DpBox) {
+    private val dx = b.left - a.left
+    private val dy = b.top - a.top
+
+    /** The same move as [other], within [still] on each axis. */
+    fun sameAs(other: Step, still: Float): Boolean = abs(dx - other.dx) <= still && abs(dy - other.dy) <= still
+
+    /** A move of more than [still] that keeps [before]'s direction (no stop, no turn back). */
+    fun goesOn(before: Step, still: Float): Boolean =
+        max(abs(dx), abs(dy)) > still && dx * before.dx + dy * before.dy > 0f
+}
 
 private fun still(frames: List<RecordedFrame>, a: Int, b: Int, id: Int, limits: FlickerLimits): Boolean {
     val x = frames.getOrNull(a)?.picture?.byId?.get(id)

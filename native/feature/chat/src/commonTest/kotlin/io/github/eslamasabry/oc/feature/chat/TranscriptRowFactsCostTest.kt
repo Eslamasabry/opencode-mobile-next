@@ -11,6 +11,7 @@ import io.github.eslamasabry.oc.engine.transcript.state.TranscriptRow
 import io.github.eslamasabry.oc.engine.transcript.state.WorkLineRow
 import io.github.eslamasabry.oc.engine.transcript.state.WorkState
 import io.github.eslamasabry.oc.feature.chat.presentation.LongTable
+import io.github.eslamasabry.oc.feature.chat.presentation.lastBlockKeys
 import io.github.eslamasabry.oc.feature.chat.ui.ScrollPlaceRules
 import io.github.eslamasabry.oc.feature.chat.ui.TranscriptRowFacts
 import io.github.eslamasabry.oc.feature.chat.ui.distinctKeys
@@ -123,5 +124,86 @@ class TranscriptRowFactsCostTest {
         val clash = rowsOf(settled, listOf(PromptRow("prompt:u3", "live", "again")))
         val expected = settled.addAll(listOf(PromptRow("prompt:u3", "live", "again"))).asReversed().toPersistentList().distinctKeys()
         assertEquals(expected, facts.of(clash).unique)
+    }
+
+    @Test
+    fun `B-CHAT-181 the kept last blocks give what a walk over every row gives`() {
+        val facts = TranscriptRowFacts()
+        val settled = (0 until 40).flatMap(::settledTurn).toPersistentList()
+        val lives =
+            listOf(0, 1, 2, 7, 8, 30).map(::liveTurn) +
+                // A source in both parts: the live block starts later, then earlier, than the settled one.
+                listOf(listOf(block("u5", "text-0", 999, "x", live = true))) +
+                listOf(listOf(block("u3", "text-0", 10, "y", live = true)))
+        val lists = lives.map { facts.of(rowsOf(settled, it)).unique } + listOf(settled.asReversed())
+        for (u in lists) {
+            val walked = lastBlockKeys(u)
+            val kept = facts.lastBlocks(u)
+            for (r in u.filterIsInstance<BlockRow>()) {
+                val s = r.key.removePrefix("b:").substringBeforeLast(':')
+                assertEquals(walked[s], kept[s], "source $s")
+            }
+        }
+    }
+
+    @Test
+    fun `B-CHAT-181 the kept prompt time gives what a walk over every row gives`() {
+        val facts = TranscriptRowFacts()
+        val none = (0 until 40).flatMap(::settledTurn).toPersistentList()
+        // Every seventh settled prompt carries its send time.
+        val timed =
+            none.map {
+                val turn = it.turnId.drop(1).toInt()
+                if (it is PromptRow && turn % 7 == 0) it.copy(createdMs = 1_000L + turn) else it
+            }.toPersistentList()
+        val lives =
+            listOf(
+                liveTurn(3),
+                listOf(PromptRow("prompt:live", "live", "Sent.", createdMs = 42L)) + liveTurn(5).drop(1),
+                emptyList(),
+            )
+        val lists =
+            listOf(none, timed).flatMap { s -> lives.map { facts.of(rowsOf(s, it)).unique } } +
+                listOf(none.asReversed(), timed.asReversed())
+        for ((i, u) in lists.withIndex()) {
+            val walked = u.firstNotNullOfOrNull { (it as? PromptRow)?.createdMs }
+            assertEquals(walked, facts.promptSentMs(u), "list $i")
+            assertEquals(walked, facts.promptSentMs(u), "list $i, asked again")
+        }
+    }
+
+    @Test
+    fun `B-CHAT-181 the item keys compare as their full key lists compare`() {
+        val facts = TranscriptRowFacts()
+        val settled = (0 until 40).flatMap(::settledTurn).toPersistentList()
+        val again = (0 until 40).flatMap(::settledTurn).toPersistentList()
+        val other = settled.removeAt(0).add(0, PromptRow("prompt:other", "u0", "Question 0"))
+        fun keys(
+            s: PersistentList<TranscriptRow>,
+            live: List<TranscriptRow>,
+            head: List<String> = listOf("live-line"),
+        ) = facts.itemKeys(head, facts.of(rowsOf(s, live)).unique, listOf("earlier"))
+        val at0 = listOf(block("live", "text-0", 0, "a", live = true))
+        val at5 = listOf(block("live", "text-0", 5, "a", live = true))
+        val pairs =
+            listOf(
+                // The same settled list, the live words grew under the same keys.
+                keys(settled, liveTurn(1)) to keys(settled, liveTurn(2)),
+                // The same settled list, a live key changed (same size, then another size).
+                keys(settled, at0) to keys(settled, at5),
+                keys(settled, liveTurn(3)) to keys(settled, liveTurn(4)),
+                // Another head.
+                keys(settled, liveTurn(1)) to keys(settled, liveTurn(1), head = emptyList()),
+                // A new settled instance: the same rows, then a changed settled key.
+                keys(settled, liveTurn(1)) to keys(again, liveTurn(1)),
+                keys(settled, liveTurn(1)) to keys(other, liveTurn(1)),
+            )
+        val expected = listOf(true, false, false, false, true, false)
+        for ((i, pair) in pairs.withIndex()) {
+            val (a, b) = pair
+            assertEquals(expected[i], a.toList() == b.toList(), "case $i: the full lists")
+            assertEquals(a.toList() == b.toList(), a == b, "case $i")
+            assertEquals(a.toList() == b.toList(), b == a, "case $i, the other way")
+        }
     }
 }

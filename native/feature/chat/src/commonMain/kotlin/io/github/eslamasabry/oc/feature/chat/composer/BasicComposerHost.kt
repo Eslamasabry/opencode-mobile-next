@@ -64,7 +64,9 @@ import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposer
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerUi
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.BasicComposerViewModel
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.ComposerQuery
+import io.github.eslamasabry.oc.feature.chat.composer.presentation.ComposerSendOutcome
 import io.github.eslamasabry.oc.feature.chat.composer.presentation.SendFieldRules
+import io.github.eslamasabry.oc.feature.chat.composer.presentation.TypedCompact
 import io.github.eslamasabry.oc.feature.chat.presentation.RunTailRules
 import io.github.eslamasabry.oc.feature.chat.presentation.QuoteRules
 import io.github.eslamasabry.oc.feature.chat.presentation.formatQuotedReply
@@ -187,6 +189,7 @@ import io.github.eslamasabry.oc.ui.words.res.tipSendLaterTitle
 import io.github.eslamasabry.oc.ui.words.res.upgradeComposerAsk
 import io.github.eslamasabry.oc.ui.words.res.workspaceDismissNotice
 import kotlinx.coroutines.launch
+import io.github.eslamasabry.oc.ui.words.modelEffortWords
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -233,6 +236,21 @@ public class BasicComposerHost(
         )
     }
 }
+
+/**
+ * SHORTEN-01: chat-owned confirmation hook for typed `/compact`, provided by `ChatScreen` beside
+ * `LocalReplyHint`. Keeps the confirmation modal, its cancel/confirm lifecycle and its single
+ * compact dispatch in `ChatPresenter` with no new UI.
+ */
+internal class ComposerCompactBridge(
+    val supported: () -> Boolean,
+    val request: () -> Unit,
+    val confirmedId: () -> Long?,
+    val confirmedHandled: (Long) -> Unit,
+)
+
+internal val LocalComposerCompact =
+    androidx.compose.runtime.compositionLocalOf<ComposerCompactBridge?> { null }
 
 /** Platform file pickers into the composer graph; desktop's empty set disables the action. */
 @ContributesTo(AppScope::class)
@@ -308,7 +326,9 @@ public fun BasicComposer(
         }
         return
     }
-    val field = remember(state.targetKey) { TextFieldState() }
+    // SHORTEN-03: a box that mounts on a draft already read starts with its words, so the empty hint never shows for
+    // the one frame before the restore below runs (a remount after read-only, a return to the chat).
+    val field = remember(state.targetKey) { TextFieldState(if (state.draft.ready) state.draft.text else "") }
     val focus = remember(state.targetKey) { FocusRequester() }
     var editorReady by remember(state.targetKey) { mutableStateOf(false) }
     val editor = remember(state.targetKey) { DraftEditorState() }
@@ -436,6 +456,20 @@ public fun BasicComposer(
     val busy = chrome.busy()
     val scope = rememberCoroutineScope()
     val lift = LocalKitPromptLift.current
+    val focusManager = LocalFocusManager.current
+    val compactBridge = LocalComposerCompact.current
+    val compactConfirmed = compactBridge?.confirmedId?.invoke()
+    LaunchedEffect(compactConfirmed) {
+        if (compactConfirmed != null) {
+            if (TypedCompact.matches(field.text.toString()) && state.draft.attachments.isEmpty()) {
+                field.edit { replace(0, length, "") }
+                editor.userEditSerial += 1
+                editor.lastReported = ""
+                actions.draftChanged("")
+            }
+            compactBridge.confirmedHandled(compactConfirmed)
+        }
+    }
     var followed by remember(state.targetKey) { mutableStateOf<FollowedSend?>(null) }
     // Issue 165: the quote a Send later schedule took, dropped once the schedule is saved.
     var laterQuote by remember(state.targetKey) { mutableStateOf<Long?>(null) }
@@ -449,34 +483,63 @@ public fun BasicComposer(
         val typedWords = field.text.toString()
         val held = quoteFor(typedWords)
         val text = withQuote(typedWords)
-        val liftId = lift?.offer(text)
-        // P-003: the words leave the box at the tap (they are on their bubble now). The draft owner
-        // keeps them until the server acknowledges the send, so this clear is not reported; its
-        // clear revision empties the field for good. A send that does not go puts them back.
-        val serial = editor.userEditSerial
-        field.edit { replace(0, length, "") }
-        editor.adopted("")
-        editor.sentWords = text
-        editor.sentSerial = editor.userEditSerial
-        scope.launch {
-            if (actions.send(text)) {
-                // A local admission is not a server acknowledgement. The draft owner publishes its
-                // clear revision.
-                followed = FollowedSend(text, serial)
-                // A later restore of this send (P-003) puts the whole message back, the quote in its words.
-                held?.let { chrome.clearQuote(it.id) }
-                chrome.onSent()
-            } else {
-                if (liftId != null) lift?.cancel(liftId)
-                // A send that may already have gone keeps its exact words (the repeat guard is keyed to them); any
-                // other refusal gives back the words as typed, and the quote stays on its chip.
-                val back = if (held != null && !draftNow.sendBlocked) typedWords else text
-                if (SendFieldRules.restoreAfterFailedSend(field.text.toString(), serial, editor.userEditSerial)) {
-                    field.edit { replace(0, length, back) }
-                    editor.adopted(back)
-                    if (back != text) actions.draftChanged(back)
-                    // The quote is in the words put back: the chip would repeat it.
-                    if (held != null && back == text) chrome.clearQuote(held.id)
+        val bridge = compactBridge?.takeIf { it.supported() && state.draft.attachments.isEmpty() }
+        if (bridge != null && TypedCompact.matches(typedWords)) {
+            val serial = editor.userEditSerial
+            scope.launch {
+                when (actions.submit(text)) {
+                    ComposerSendOutcome.ConfirmCompact -> {
+                        if (editor.userEditSerial == serial) actions.dismissCompactSuggestions()
+                        focusManager.clearFocus()
+                        bridge.request()
+                    }
+                    ComposerSendOutcome.Sent -> {
+                        if (
+                            SendFieldRules.restoreAfterFailedSend("", serial, editor.userEditSerial) &&
+                                field.text.toString() == typedWords
+                        ) {
+                            field.edit { replace(0, length, "") }
+                            editor.adopted("")
+                            editor.sentWords = text
+                            editor.sentSerial = editor.userEditSerial
+                        }
+                        followed = FollowedSend(text, serial)
+                        held?.let { chrome.clearQuote(it.id) }
+                        chrome.onSent()
+                    }
+                    ComposerSendOutcome.Refused -> Unit
+                }
+            }
+        } else {
+            val liftId = lift?.offer(text)
+            // P-003: the words leave the box at the tap (they are on their bubble now). The draft owner
+            // keeps them until the server acknowledges the send, so this clear is not reported; its
+            // clear revision empties the field for good. A send that does not go puts them back.
+            val serial = editor.userEditSerial
+            field.edit { replace(0, length, "") }
+            editor.adopted("")
+            editor.sentWords = text
+            editor.sentSerial = editor.userEditSerial
+            scope.launch {
+                if (actions.send(text)) {
+                    // A local admission is not a server acknowledgement. The draft owner publishes its
+                    // clear revision.
+                    followed = FollowedSend(text, serial)
+                    // A later restore of this send (P-003) puts the whole message back, the quote in its words.
+                    held?.let { chrome.clearQuote(it.id) }
+                    chrome.onSent()
+                } else {
+                    if (liftId != null) lift?.cancel(liftId)
+                    // A send that may already have gone keeps its exact words (the repeat guard is keyed to them);
+                    // any other refusal gives back the words as typed, and the quote stays on its chip.
+                    val back = if (held != null && !draftNow.sendBlocked) typedWords else text
+                    if (SendFieldRules.restoreAfterFailedSend(field.text.toString(), serial, editor.userEditSerial)) {
+                        field.edit { replace(0, length, back) }
+                        editor.adopted(back)
+                        if (back != text) actions.draftChanged(back)
+                        // The quote is in the words put back: the chip would repeat it.
+                        if (held != null && back == text) chrome.clearQuote(held.id)
+                    }
                 }
             }
         }
@@ -545,7 +608,6 @@ public fun BasicComposer(
     // Leaving this conversation (a switch, Files, Back) ends any dictation into its box.
     voice?.StopWhenLeft(voiceField)
     var modelsOpen by remember(state.targetKey) { mutableStateOf(false) }
-    val focusManager = LocalFocusManager.current
     // Error card -> "Choose another model": open the list once, then acknowledge.
     val pickerId = chrome.modelPickerRequest()
     LaunchedEffect(pickerId) {
@@ -925,11 +987,14 @@ public fun BasicComposer(
         }
         val queryNow by remember(field) { derivedStateOf { ComposerQuery.of(field.text.toString()) } }
         val query = queryNow
+        val compactDismissed = state.compactSuggestionsDismissed && TypedCompact.matches(query)
         // S30 story 2 (Flutter `composer.dart` `_suggestions`): a `/word` lists the app's own actions and the
         // server's commands together, best match first, five at most, then "Show all" opens the grouped,
         // searchable Commands sheet. A server command fills the box with `/name `; an app action leaves it and runs.
         val slashShown =
-            if (query is ComposerQuery.Command) SlashMenu.rank(chrome.slashCommands(), query.query) else emptyList()
+            if (query is ComposerQuery.Command && !compactDismissed)
+                SlashMenu.rank(chrome.slashCommands(), query.query)
+            else emptyList()
         if (slashShown.isNotEmpty()) {
             KitRowGroup(Modifier.fillMaxWidth().testTag("chat-slash-menu")) {
                 slashShown.take(SlashMenu.VISIBLE).forEach { command ->
@@ -957,7 +1022,7 @@ public fun BasicComposer(
                     role = KitButtonRole.Tertiary,
                     modifier = Modifier.testTag("chat-slash-show-all"),
                 )
-        } else if (state.commandMatches.isNotEmpty() && query is ComposerQuery.Command) {
+        } else if (state.commandMatches.isNotEmpty() && query is ComposerQuery.Command && !compactDismissed) {
             KitChipWrap(Modifier.fillMaxWidth().testTag("chat-command-suggestions")) {
                 state.commandMatches.forEach { command ->
                     KitChip(
@@ -1406,13 +1471,16 @@ public fun BasicComposer(
         }
         }
     }
-    ModelSheet(
-        visible = modelsOpen,
-        targetKey = state.targetKey,
-        models = state.models,
-        actions = actions,
-        onDismiss = { modelsOpen = false },
-    )
+    // ROUTE-08: the conversation a route added on this phone is agreed for.
+    androidx.compose.runtime.CompositionLocalProvider(LocalPhoneRouteRef provides conversationRef) {
+        ModelSheet(
+            visible = modelsOpen,
+            targetKey = state.targetKey,
+            models = state.models,
+            actions = actions,
+            onDismiss = { modelsOpen = false },
+        )
+    }
     ComposerHistorySheet(
         visible = historyOpen,
         state = history,
@@ -1479,6 +1547,8 @@ private fun modelWords(state: BasicComposerUi, chrome: ComposerChrome): String {
                 ),
             state.models.variant,
             state.models.agent,
+            // ASTRA-08: the level in the thinking panel's own words ("Ultra", "فائق"); the id stays the variant.
+            levelShown = modelEffortWords(state.models.variant),
         )
     // One rule (audit 1, f2/x1): the chip says the model's name and nothing else, as the list and the home do. A free
     // model is marked by the list's own quiet "Free" tag; a suffix here appeared only once the free list had loaded.

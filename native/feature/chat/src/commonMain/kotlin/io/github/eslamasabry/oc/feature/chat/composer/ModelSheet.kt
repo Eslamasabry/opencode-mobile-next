@@ -24,6 +24,7 @@ import io.github.eslamasabry.oc.ui.kit.modal.KitModelSheet
 import io.github.eslamasabry.oc.ui.kit.row.KitRowGroup
 import io.github.eslamasabry.oc.ui.kit.row.KitSectionLabel
 import io.github.eslamasabry.oc.ui.kit.state.KitNotice
+import io.github.eslamasabry.oc.ui.words.modelEffortWords
 import io.github.eslamasabry.oc.ui.words.res.Res
 import io.github.eslamasabry.oc.ui.words.res.chatCycleNext
 import io.github.eslamasabry.oc.ui.words.res.chatCyclePrevious
@@ -35,13 +36,6 @@ import io.github.eslamasabry.oc.ui.words.res.composerPreviewModelsEmpty
 import io.github.eslamasabry.oc.ui.words.res.composerPreviewModelsFailed
 import io.github.eslamasabry.oc.ui.words.res.composerPreviewModelsLoading
 import io.github.eslamasabry.oc.ui.words.res.composerPreviewModelsRetry
-import io.github.eslamasabry.oc.ui.words.res.modelEffortExtraHigh
-import io.github.eslamasabry.oc.ui.words.res.modelEffortHigh
-import io.github.eslamasabry.oc.ui.words.res.modelEffortLow
-import io.github.eslamasabry.oc.ui.words.res.modelEffortMax
-import io.github.eslamasabry.oc.ui.words.res.modelEffortMedium
-import io.github.eslamasabry.oc.ui.words.res.modelEffortMinimal
-import io.github.eslamasabry.oc.ui.words.res.modelEffortNone
 import io.github.eslamasabry.oc.ui.words.res.modelPickerAgentBuild
 import io.github.eslamasabry.oc.ui.words.res.modelPickerAgentBuildName
 import io.github.eslamasabry.oc.ui.words.res.modelPickerModeAutoName
@@ -51,7 +45,7 @@ import io.github.eslamasabry.oc.ui.words.res.modelPickerAgentPlanName
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
-/** "Choose a model": the conversation's model, its thinking level and its agent, from kit parts. */
+/** "Choose a model": the conversation's model, its thinking level, its routing and its agent, from kit parts. */
 @Composable
 internal fun ModelSheet(
     visible: Boolean,
@@ -61,6 +55,9 @@ internal fun ModelSheet(
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    // ROUTE-08: the conversation a route added on this phone is agreed for, and the sheet's one registration.
+    val conversationRef = LocalPhoneRouteRef.current
+    val phone = rememberPhoneRouteFlow(scope, visible, targetKey, models)
     val selectAndClose: (ComposerModel?) -> Unit = { choice ->
         scope.launch { if (actions.selectModel(choice)) onDismiss() }
     }
@@ -160,7 +157,8 @@ internal fun ModelSheet(
         header = {
             val selected = models.selected
             val levels = ModelPicker.thinkingLevels(models)
-            if (models.choices.isNotEmpty() && selected != null && levels.isNotEmpty()) {
+            val hasThinking = models.choices.isNotEmpty() && selected != null && levels.isNotEmpty()
+            if (hasThinking) {
                 KitThinkingLevels(
                     title = stringResource(Res.string.composerFullThinking),
                     labels =
@@ -168,13 +166,19 @@ internal fun ModelSheet(
                             if (it.isEmpty()) {
                                 stringResource(Res.string.composerFullThinkingDefault)
                             } else {
-                                effortWords(it)
+                                modelEffortWords(it)
                             }
                         },
                     selected = levels.indexOf(models.variant),
                     onSelect = { scope.launch { actions.selectModel(selected, levels[it]) } },
                     modifier = Modifier.fillMaxWidth().testTag("chat-thinking-choices"),
                 )
+            }
+            // ROUTE-01: a chosen OpenRouter model's Routing, under Thinking; each route is a model this server lists,
+            // chosen through the same model choice as a row, and the sheet closes as after a row: the list would
+            // otherwise reorder under the person (the chosen model leads its page).
+            OpenRouterRouting(models, hasThinking, phone, conversationRef) { model, variant ->
+                scope.launch { if (actions.selectModel(model, variant)) onDismiss() }
             }
         },
         below = {
@@ -200,24 +204,16 @@ internal fun ModelSheet(
             }
         },
     )
+    // ROUTE-08: the explicit yes; only it sends the consent, and only a verified selection closes the sheet.
+    if (visible) {
+        PhoneRouteQuestion(phone, models, conversationRef) {
+            phone.confirm(models, conversationRef, { actions.registerOpenRouterRoute(it) }, onDismiss)
+        }
+    }
 }
 
 private fun kitOption(model: ComposerModel): KitModelOption =
     KitModelOption(model.providerId, model.modelId, model.label, model.providerName)
-
-/** A thinking level as people read it (Flutter `presentedEffort`): "Extra high" for `xhigh`; unknown ids as they are. */
-@Composable
-private fun effortWords(id: String): String =
-    when (id.trim().lowercase()) {
-        "none" -> stringResource(Res.string.modelEffortNone)
-        "minimal" -> stringResource(Res.string.modelEffortMinimal)
-        "low" -> stringResource(Res.string.modelEffortLow)
-        "medium" -> stringResource(Res.string.modelEffortMedium)
-        "high" -> stringResource(Res.string.modelEffortHigh)
-        "xhigh" -> stringResource(Res.string.modelEffortExtraHigh)
-        "max" -> stringResource(Res.string.modelEffortMax)
-        else -> id
-    }
 
 /** The built-in agents by name ("Build", "Plan"); any other agent by the name its server gave it (Flutter). */
 @Composable

@@ -30,6 +30,7 @@ public data class ComposerModel(
     val fast: Boolean = false,
     val variantLabels: Map<String, String> = emptyMap(),
     val variantEfforts: Map<String, String> = emptyMap(),
+    val upstreamModelId: String? = null,
 )
 
 /**
@@ -171,7 +172,90 @@ public data class ComposerModels(
     val displayOnly: Boolean = false,
     /** Non-null when loadModels replaced a gone choice with a listed fallback before sending. */
     val replaced: ReplacedModel? = null,
+    /**
+     * ROUTE-07: a missing OpenRouter route (`:floor` or `:nitro`) may be registered for this conversation: its server
+     * is this phone's own app-managed OpenCode 2 with a route writer now. False everywhere else (remote, desktop,
+     * the agents' helper). Running work is checked again when the person asks.
+     */
+    val canRegisterOpenRouterRoute: Boolean = false,
+    /** ROUTE-07: changes with every verified or remote selection; a consent names the one the person saw. */
+    val selectionRevision: Long = 0,
+    /** ROUTE-07: where the last route registration of this conversation stands. */
+    val routeStatus: PhoneRouteStatus = PhoneRouteStatus.Idle,
 )
+
+/**
+ * ROUTE-07: the person's explicit yes to one OpenRouter route for one conversation, bound to what they saw: the
+ * conversation (session and server), the listed model it extends, its upstream id, the route, the thinking level to
+ * keep and the selection revision. [confirmed] false is no consent; nothing is ever assumed.
+ */
+public data class PhoneRouteConsent(
+    val ref: io.github.eslamasabry.oc.core.common.ids.ConversationRef,
+    val baseCatalogId: String,
+    val upstream: String,
+    val route: io.github.eslamasabry.oc.engine.integrations.catalog.OpenRouterRoute,
+    val variant: String,
+    val selectionRevision: Long,
+    val confirmed: Boolean,
+)
+
+/** ROUTE-07: the step a route registration is on. */
+public enum class PhoneRouteStage {
+    Checking,
+    Registering,
+    Restarting,
+    Verifying,
+    Selecting,
+}
+
+/** ROUTE-07: why a route registration stopped before the route was selected. */
+public enum class PhoneRouteProblem {
+    NoConsent,
+    /** Not this phone's own app-managed OpenCode 2 now (remote, desktop, the helper, another owner). */
+    Unavailable,
+    Offline,
+    /** Work runs in this conversation, or a message is on its way: nothing is interrupted. */
+    Busy,
+    /** Another registration of this conversation runs: the tap did nothing. */
+    AlreadyRunning,
+    /** The conversation, its connection, its server's owner or its selection changed since the person agreed. */
+    Stale,
+    CatalogUnavailable,
+    /** The list has no OpenRouter models yet: nothing can be verified. */
+    CatalogCold,
+    BaseMissing,
+    UpstreamMismatch,
+    /** The model does not offer the thinking level to keep. */
+    VariantUnsupported,
+    /** The route id is another entry, listed twice, switched off, or routes another model. */
+    Conflict,
+    /** The route writer refused ([PhoneRouteStatus.Failed.refusal] says why); nothing was written. */
+    Refused,
+    RestartFailed,
+    /** The bounded wait ended before the server listed the route. */
+    NotListed,
+    SelectFailed,
+    Cancelled,
+}
+
+/** ROUTE-07: a route registration's state, as the picker reads it. */
+public sealed interface PhoneRouteStatus {
+    public data object Idle : PhoneRouteStatus
+
+    public data class Working(val stage: PhoneRouteStage) : PhoneRouteStatus
+
+    /** The route is listed, verified and now the conversation's model at [variant]. */
+    public data class Selected(val catalogId: String, val variant: String) : PhoneRouteStatus
+
+    /** Written on this phone but not selected: the choice the conversation had stays. */
+    public data class Pending(val catalogId: String, val problem: PhoneRouteProblem) : PhoneRouteStatus
+
+    /** Nothing was written and nothing was selected. */
+    public data class Failed(
+        val problem: PhoneRouteProblem,
+        val refusal: io.github.eslamasabry.oc.engine.integrations.catalog.OpenRouterRouteRefusal? = null,
+    ) : PhoneRouteStatus
+}
 
 /** One server slash command, safe for display. */
 public data class ComposerCommand(val name: String, val description: String? = null)

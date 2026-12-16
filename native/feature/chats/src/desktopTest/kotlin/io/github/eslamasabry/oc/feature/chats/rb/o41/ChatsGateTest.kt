@@ -2,6 +2,7 @@ package io.github.eslamasabry.oc.feature.chats.rb.o41
 
 import io.github.eslamasabry.oc.core.common.ids.*
 import io.github.eslamasabry.oc.engine.agents.feed.ProjectSummary
+import io.github.eslamasabry.oc.feature.chats.ChatEnvironment
 import io.github.eslamasabry.oc.feature.chats.RecordingChatsActions
 import io.github.eslamasabry.oc.feature.chats.presentation.*
 import io.github.eslamasabry.oc.feature.chats.ui.ChatsScreen
@@ -81,7 +82,9 @@ class ChatsGateTest {
 
     private fun shot(name: String, state: ChatsUi, status: (@Composable () -> KitStatus)? = null) =
         FlutterGoldenGate.check(name, frame = FlutterGoldenGate.Frame.Screen) {
-            ChatsScreen(state, actions, appStatus = status?.invoke(), shellBar = false)
+            ChatEnvironment {
+                ChatsScreen(state, actions, appStatus = status?.invoke(), shellBar = false)
+            }
         }
 
     // Flutter's scene (chats_home_golden_test.dart:140-153): helper node, project beta, busy for 12 min.

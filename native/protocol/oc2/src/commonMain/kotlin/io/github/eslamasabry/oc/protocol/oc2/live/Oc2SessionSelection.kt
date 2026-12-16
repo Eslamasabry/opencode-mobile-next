@@ -6,19 +6,110 @@ import io.github.eslamasabry.oc.core.model.CatalogProvider
 import io.github.eslamasabry.oc.core.model.CatalogVariant
 import io.github.eslamasabry.oc.core.model.ModelCost
 import io.github.eslamasabry.oc.core.model.ModelRef
+import io.github.eslamasabry.oc.core.model.ServerLocation
 import io.github.eslamasabry.oc.core.model.SessionSelection
 import io.github.eslamasabry.oc.protocol.oc2.wire.EmptyObject
 import io.github.eslamasabry.oc.protocol.oc2.wire.Oc2AgentInfo
 import io.github.eslamasabry.oc.protocol.oc2.wire.Oc2ModelInfo
 import io.github.eslamasabry.oc.protocol.oc2.wire.Oc2ModelRef
 import io.github.eslamasabry.oc.protocol.oc2.wire.Oc2ProviderInfo
+import io.github.eslamasabry.oc.protocol.oc2.wire.nonBlank
 import io.github.eslamasabry.oc.protocol.oc2.wire.obj
 import io.github.eslamasabry.oc.protocol.oc2.wire.str
+import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableSet
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+
+/**
+ * Immutable canonical catalog IDs observed for one gateway scope revision, split by enabled state.
+ * Only canonical `(providerId, catalogId)` pairs are recorded — never upstream `modelID`, labels,
+ * or suffixes.
+ */
+internal data class CatalogModelEvidence(
+    val enabled: ImmutableSet<ModelRef>,
+    val disabled: ImmutableSet<ModelRef>,
+) {
+    fun containsExact(model: ModelRef): Boolean = model in enabled || model in disabled
+}
+
+/**
+ * Per-gateway holder for [CatalogModelEvidence], scoped to a gateway's `scopeRevision` and
+ * location, and guarded against stale or out-of-order catalog completions.
+ */
+internal class CatalogModelEvidenceStore {
+    private data class State(
+        val nextSeq: Long = 0L,
+        val activeSeq: Long = 0L,
+        val scopeRevision: Long? = null,
+        val location: ServerLocation? = null,
+        val evidence: CatalogModelEvidence? = null,
+    )
+
+    private val state = MutableStateFlow(State())
+
+    /** Starts a catalog load, immediately invalidating prior evidence and advancing the active seq. */
+    fun beginLoad(scopeRevision: Long, location: ServerLocation): Long =
+        state
+            .updateAndGet { current ->
+                val seq = current.nextSeq + 1
+                State(
+                    nextSeq = seq,
+                    activeSeq = seq,
+                    scopeRevision = scopeRevision,
+                    location = location,
+                    evidence = null,
+                )
+            }
+            .activeSeq
+
+    /** Publishes [models] only when [loadSeq] is still active for the same open scope and location. */
+    fun publish(
+        loadSeq: Long,
+        models: List<CatalogModel>,
+        scopeRevision: Long,
+        location: ServerLocation,
+        closed: Boolean,
+    ) {
+        if (closed) return
+        val evidence = Oc2SessionSelection.catalogModelEvidence(models)
+        state.update { current ->
+            val matches =
+                current.activeSeq == loadSeq &&
+                    current.scopeRevision == scopeRevision &&
+                    current.location == location
+            if (matches) current.copy(evidence = evidence) else current
+        }
+    }
+
+    /** Invalidates cached evidence and supersedes any in-flight load. */
+    fun invalidate() {
+        state.update { current ->
+            val seq = current.nextSeq + 1
+            State(nextSeq = seq, activeSeq = seq)
+        }
+    }
+
+    /** Current evidence for [scopeRevision] and [location], or null when closed, cold, or mismatched. */
+    fun current(
+        scopeRevision: Long,
+        location: ServerLocation,
+        closed: Boolean,
+    ): CatalogModelEvidence? =
+        if (closed) {
+            null
+        } else {
+            val snapshot = state.value
+            val matches = snapshot.scopeRevision == scopeRevision && snapshot.location == location
+            if (matches) snapshot.evidence else null
+        }
+}
 
 /**
  * Session selection and catalog mapping for the stable 2.2.5 contract (ports of the Flutter api2
@@ -51,19 +142,52 @@ internal object Oc2SessionSelection {
             agentKnown = true,
         )
 
+    /** Builds immutable canonical ID evidence from mapped catalog models. */
+    fun catalogModelEvidence(models: List<CatalogModel>): CatalogModelEvidence {
+        val enabled = mutableSetOf<ModelRef>()
+        val all = mutableSetOf<ModelRef>()
+        for (model in models) {
+            val ref = ModelRef(model.providerId, model.id)
+            all += ref
+            if (model.enabled) enabled += ref
+        }
+        return CatalogModelEvidence(
+            enabled = enabled.toImmutableSet(),
+            disabled = (all - enabled).toImmutableSet(),
+        )
+    }
+
+    /**
+     * Resolves the wire `model.id` for `POST /session/{id}/model`: an exact canonical
+     * `(providerId, id)` present in [catalogEvidence] (enabled or disabled) is sent verbatim even
+     * when self-prefixed; otherwise a single leading `providerId/` prefix is stripped for legacy
+     * compatibility.
+     */
+    fun resolveWireModelId(model: ModelRef, catalogEvidence: CatalogModelEvidence? = null): String {
+        val provider = model.providerId
+        val id = model.modelId
+        val hasOwnPrefix =
+            provider.isNotEmpty() && id.startsWith("$provider/") && id.length > provider.length + 1
+        return when {
+            !hasOwnPrefix -> id
+            catalogEvidence != null && catalogEvidence.containsExact(model) -> id
+            else -> id.substring(provider.length + 1)
+        }
+    }
+
     /**
      * `POST /session/{id}/model` body: `{model:{id, providerID, variant?}}`, variant omitted when
      * empty.
      */
-    fun modelBody(model: ModelRef, variant: String): JsonObject = buildJsonObject {
+    fun modelBody(
+        model: ModelRef,
+        variant: String,
+        catalogEvidence: CatalogModelEvidence? = null,
+    ): JsonObject = buildJsonObject {
         put(
             "model",
             buildJsonObject {
-                put(
-                    "id",
-                    model.modelId.removePrefix("${model.providerId}/").takeIf { it.isNotEmpty() }
-                        ?: model.modelId,
-                )
+                put("id", resolveWireModelId(model, catalogEvidence))
                 put("providerID", model.providerId)
                 sendableVariant(variant)?.let { put("variant", it) }
             },
@@ -120,6 +244,10 @@ internal object Oc2SessionSelection {
                     ModelCost(it.input, it.output, it.cacheRead, it.cacheWrite)
                 },
             releasedAtMs = model.released?.takeIf { it > 0 },
+            upstreamModelId =
+                (if (model.raw.isNotEmpty()) model.raw.nonBlank("modelID") else model.modelID)
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() },
         )
 
     private fun catalogVariants(model: Oc2ModelInfo): List<CatalogVariant> =

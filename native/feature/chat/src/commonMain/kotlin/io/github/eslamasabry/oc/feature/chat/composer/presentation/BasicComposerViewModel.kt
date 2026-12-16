@@ -34,6 +34,9 @@ import io.github.eslamasabry.oc.feature.chat.world.ComposerModel
 import io.github.eslamasabry.oc.feature.chat.world.ComposerModels
 import io.github.eslamasabry.oc.feature.chat.world.DraftFacts
 import io.github.eslamasabry.oc.feature.chat.world.PendingState
+import io.github.eslamasabry.oc.feature.chat.world.PhoneRouteConsent
+import io.github.eslamasabry.oc.feature.chat.world.PhoneRouteProblem
+import io.github.eslamasabry.oc.feature.chat.world.PhoneRouteStatus
 import io.github.eslamasabry.oc.feature.chat.world.TurnFeed
 import io.github.eslamasabry.oc.feature.chat.world.TurnFeedSource
 import kotlinx.coroutines.async
@@ -85,9 +88,14 @@ public data class BasicComposerUi(
     val imagesOnly: Boolean = false,
     /**
      * C6: a reply runs on an agent that stops and starts again from a new message (Flutter `MidTurnPrompt.restartsTurn`):
-     * Send reads "Stop and send". Last, so positional constructor calls keep their order.
+     * Send reads "Stop and send".
      */
     val restarts: Boolean = false,
+    /**
+     * SHORTEN-06: deliberate Send on supported typed `/compact` entering confirmation dismisses
+     * slash suggestions until the user edits. Last, so positional constructor calls keep order.
+     */
+    val compactSuggestionsDismissed: Boolean = false,
 ) {
     override fun toString(): String =
         "BasicComposerUi(available=$available, sending=$sending, steers=$steers, draft=$draft, " +
@@ -101,6 +109,13 @@ public interface BasicComposerActions {
 
     /** True = accepted: the bubble shows at once and the field clears. False = nothing was sent. */
     public suspend fun send(text: String): Boolean
+
+    /**
+     * Submits [text] from the composer's Send path, distinguishing normal dispatch from a supported
+     * plain `/compact` that must open the chat's existing confirmation first.
+     */
+    public suspend fun submit(text: String): ComposerSendOutcome =
+        if (send(text)) ComposerSendOutcome.Sent else ComposerSendOutcome.Refused
 
     public fun retrySave() {}
 
@@ -129,6 +144,15 @@ public interface BasicComposerActions {
     /** True = the world verified the conversation now runs as [agent]. */
     public suspend fun selectAgent(agent: String): Boolean = false
 
+    /**
+     * ROUTE-07: the picker's action after the person said yes to one OpenRouter route ([consent], built from
+     * [ComposerModels.selectionRevision] and a model with [ComposerModels.canRegisterOpenRouterRoute]). Refused while
+     * anything else of the composer runs; Send waits while it runs. The answer is also published as
+     * [ComposerModels.routeStatus].
+     */
+    public suspend fun registerOpenRouterRoute(consent: PhoneRouteConsent): PhoneRouteStatus =
+        PhoneRouteStatus.Failed(PhoneRouteProblem.Unavailable)
+
     /** Opens the platform picker; a cancelled pick changes nothing. */
     public fun attachFile() {}
 
@@ -139,6 +163,9 @@ public interface BasicComposerActions {
     public suspend fun restoreAttachments(files: List<PromptAttachment>, stillCurrent: () -> Boolean = { true }): Boolean = false
 
     public fun dismissAttachmentFailure() {}
+
+    /** SHORTEN-06: dismisses inline `/compact` suggestions on deliberate Send entering confirmation. */
+    public fun dismissCompactSuggestions() {}
 
     /** Stages the project file picked from the `@` list (the field inserts its `@path`). */
     public fun mentionFile(path: String) {}
@@ -204,6 +231,7 @@ private data class Suggestions(
     val commands: List<ComposerCommand> = emptyList(),
     val agents: List<io.github.eslamasabry.oc.feature.chat.world.ComposerAgent> = emptyList(),
     val files: List<String> = emptyList(),
+    val compactDismissed: Boolean = false,
 )
 
 /** E04-S01: the sub-agents an `@word` matches, ranked as Flutter ranks them. */
@@ -214,6 +242,31 @@ private fun mentionAgents(
     val byId = subagents.associateBy { it.id }
     return AgentSuggestions.rank(query, subagents.map { MentionAgent(it.id, it.description) })
         .mapNotNull { byId[it.id] }
+}
+
+/**
+ * SHORTEN-01: plain `/compact` (outer whitespace allowed) with no files attached asks the chat's
+ * existing "Shorten conversation" confirmation instead of sending a generic slash command.
+ */
+public object TypedCompact {
+    /** True only for bare `/compact` (outer whitespace allowed; arguments and other commands are false). */
+    public fun matches(text: String): Boolean = text.trim().equals("/compact", ignoreCase = true)
+
+    /** Equivalent check on an already-parsed [ComposerQuery], avoiding extra field reads in composition. */
+    internal fun matches(query: ComposerQuery?): Boolean =
+        query is ComposerQuery.Command && query.query.equals("compact", ignoreCase = true)
+}
+
+/** Result of submitting typed words from the composer's Send path. */
+public enum class ComposerSendOutcome {
+    /** Admitted as a normal send or app command (field clears and follows delivery). */
+    Sent,
+
+    /** Blocked by a gate or refused by the world (nothing dispatched; field keeps its words). */
+    Refused,
+
+    /** Supported plain `/compact` on an idle online chat: open the existing confirmation. */
+    ConfirmCompact,
 }
 
 /** Pure send gate, so the never-twice rule is table-tested without a ViewModel. */
@@ -256,7 +309,9 @@ public class BasicComposerViewModel(
     private val pickingFile = MutableStateFlow(false)
     private val committingFiles = MutableStateFlow(false)
     private val selectingModel = MutableStateFlow(false)
+    private val registeringRoute = MutableStateFlow(false)
     private val attachmentFailure = MutableStateFlow<Failure?>(null)
+    private val compactSuggestionsDismissed = MutableStateFlow(false)
     private val targetKey = "${target.profileId}/${target.sessionId}"
     private val conversation: ConversationRef? =
         target.sessionId?.let { ConversationRef(ProfileId(target.profileId), SessionId(it)) }
@@ -368,28 +423,42 @@ public class BasicComposerViewModel(
                                 picking to committing
                             }
                         val suggestions =
-                            combine(query, world.commands, fileMatches, world.models) {
-                                q,
-                                commands,
-                                files,
-                                models ->
+                            combine(
+                                query,
+                                world.commands,
+                                fileMatches,
+                                world.models,
+                                compactSuggestionsDismissed,
+                            ) { q, commands, files, models, compactDismissed ->
                                 when (q) {
                                     is ComposerQuery.Command ->
-                                        commands
-                                            .filter {
-                                                it.name.startsWith(q.query, ignoreCase = true)
-                                            }
-                                            .plus(
-                                                commands.filter {
-                                                    !it.name.startsWith(
-                                                        q.query,
-                                                        ignoreCase = true,
-                                                    ) &&
-                                                        it.name.contains(q.query, ignoreCase = true)
+                                        if (compactDismissed && TypedCompact.matches(q)) {
+                                            Suggestions(compactDismissed = true)
+                                        } else {
+                                            commands
+                                                .filter {
+                                                    it.name.startsWith(q.query, ignoreCase = true)
                                                 }
-                                            )
-                                            .take(MAX_COMMANDS)
-                                            .let { Suggestions(commands = it) }
+                                                .plus(
+                                                    commands.filter {
+                                                        !it.name.startsWith(
+                                                            q.query,
+                                                            ignoreCase = true,
+                                                        ) &&
+                                                            it.name.contains(
+                                                                q.query,
+                                                                ignoreCase = true,
+                                                            )
+                                                    }
+                                                )
+                                                .take(MAX_COMMANDS)
+                                                .let {
+                                                    Suggestions(
+                                                        commands = it,
+                                                        compactDismissed = compactDismissed,
+                                                    )
+                                                }
+                                        }
                                     is ComposerQuery.File -> {
                                         val agents = mentionAgents(q.query, models.subagents)
                                         Suggestions(
@@ -397,9 +466,10 @@ public class BasicComposerViewModel(
                                             files =
                                                 if (q.query.isEmpty()) emptyList()
                                                 else files.take(AgentSuggestions.fileRoom(agents.size)),
+                                            compactDismissed = compactDismissed,
                                         )
                                     }
-                                    null -> Suggestions()
+                                    null -> Suggestions(compactDismissed = compactDismissed)
                                 }
                             }
                         combine(
@@ -408,11 +478,13 @@ public class BasicComposerViewModel(
                                     commandMatches = s.commands,
                                     fileMatches = s.files,
                                     agentMatches = s.agents,
+                                    compactSuggestionsDismissed = s.compactDismissed,
                                 )
                             },
                             world.models,
                             filesBusy,
-                            selectingModel,
+                            // ROUTE-07: Send waits while a route is registered, as it does for a model change.
+                            combine(selectingModel, registeringRoute) { model, route -> model || route },
                             attachmentFailure,
                         ) { ui, models, busy, selecting, failure ->
                             val (picking, committing) = busy
@@ -498,6 +570,7 @@ public class BasicComposerViewModel(
     }
 
     override fun draftChanged(text: String) {
+        if (compactSuggestionsDismissed.value) compactSuggestionsDismissed.value = false
         world?.draftChanged(text)
         suggest(text)
     }
@@ -618,7 +691,7 @@ public class BasicComposerViewModel(
 
     /** Read directly, never through [state]: StateFlow publishes later than a tap can arrive. */
     private fun busy(): Boolean =
-        sending.value || pickingFile.value || committingFiles.value || selectingModel.value
+        sending.value || pickingFile.value || committingFiles.value || selectingModel.value || registeringRoute.value
 
     override fun openParent() {
         world?.readOnly?.value?.parent?.let { navigator?.openChat(it) }
@@ -645,19 +718,25 @@ public class BasicComposerViewModel(
         )
     }
 
-    override suspend fun send(text: String): Boolean {
-        if (world?.readOnly?.value != null) return false
-        val w = world ?: return false
-        if (busy()) return false
-        if (!SendGate.accepts(state.value.copy(sending = sending.value), text)) return false
-        // Codex composer #5: the app's own commands run here and leave the box; nothing goes to the
-        // server.
-        AppCommands.of(text)?.let { command ->
-            val runner = appCommands.firstOrNull() ?: return@let
-            w.draftChanged("")
-            runner.run(command, profileId)
-            return true
+    private fun typedCompactOutcome(w: ChatWorld, text: String): ComposerSendOutcome? =
+        when {
+            !TypedCompact.matches(text) -> null
+            w.draft.value.attachments.isNotEmpty() -> null
+            !w.capabilities.value.sessionCompact -> null
+            w.load.value !is io.github.eslamasabry.oc.feature.chat.world.ChatLoad.Live ->
+                ComposerSendOutcome.Refused
+            w.transcript.value.run.busy -> ComposerSendOutcome.Refused
+            w.link.value != io.github.eslamasabry.oc.feature.chat.world.ChatLink.Live ->
+                ComposerSendOutcome.Refused
+            else -> ComposerSendOutcome.ConfirmCompact
         }
+
+    private fun canSubmitNow(w: ChatWorld, text: String): Boolean {
+        val open = w.readOnly.value == null && !busy()
+        return open && SendGate.accepts(state.value.copy(sending = sending.value), text)
+    }
+
+    private suspend fun dispatchPrompt(w: ChatWorld, text: String): ComposerSendOutcome {
         w.draftChanged(
             text
         ) // capture exact editor whitespace before the dispatch text is normalized
@@ -665,16 +744,38 @@ public class BasicComposerViewModel(
         // Admission belongs to the entry's ViewModel, not the composable that received the tap.
         // Moving the composer between the empty/chat frames must not cancel its send halfway
         // through preflight and leave an optimistic bubble with no dispatch or terminal outcome.
-        return viewModelScope
-            .async {
-                try {
-                    w.send(text.trim()) is Outcome.Ok
-                } finally {
-                    sending.value = false
+        val accepted =
+            viewModelScope
+                .async {
+                    try {
+                        w.send(text.trim()) is Outcome.Ok
+                    } finally {
+                        sending.value = false
+                    }
                 }
-            }
-            .await()
+                .await()
+        return if (accepted) ComposerSendOutcome.Sent else ComposerSendOutcome.Refused
     }
+
+    override suspend fun submit(text: String): ComposerSendOutcome {
+        val w = world?.takeIf { canSubmitNow(it, text) } ?: return ComposerSendOutcome.Refused
+        val intercepted = typedCompactOutcome(w, text)
+        val appCommand = if (intercepted == null) AppCommands.of(text) else null
+        val runner = if (appCommand != null) appCommands.firstOrNull() else null
+        return when {
+            intercepted != null -> intercepted
+            appCommand != null && runner != null -> {
+                // Codex composer #5: the app's own commands run here and leave the box; nothing
+                // goes to the server.
+                w.draftChanged("")
+                runner.run(appCommand, profileId)
+                ComposerSendOutcome.Sent
+            }
+            else -> dispatchPrompt(w, text)
+        }
+    }
+
+    override suspend fun send(text: String): Boolean = submit(text) == ComposerSendOutcome.Sent
 
     override suspend fun sendAgain(text: String, expectedRevision: Long): Boolean {
         val w = world ?: return false
@@ -708,6 +809,24 @@ public class BasicComposerViewModel(
         } finally {
             selectingModel.value = false
         }
+    }
+
+    override suspend fun registerOpenRouterRoute(consent: PhoneRouteConsent): PhoneRouteStatus {
+        val w = world
+        val refusal =
+            when {
+                w == null -> PhoneRouteProblem.Unavailable
+                busy() -> PhoneRouteProblem.Busy
+                else -> null
+            }
+        return if (refusal != null || w == null) PhoneRouteStatus.Failed(refusal ?: PhoneRouteProblem.Unavailable)
+        else
+            try {
+                registeringRoute.value = true
+                w.registerOpenRouterRoute(consent)
+            } finally {
+                registeringRoute.value = false
+            }
     }
 
     override suspend fun cycleModel(reverse: Boolean): Boolean {
@@ -808,6 +927,10 @@ public class BasicComposerViewModel(
 
     override fun dismissAttachmentFailure() {
         attachmentFailure.value = null
+    }
+
+    override fun dismissCompactSuggestions() {
+        compactSuggestionsDismissed.value = true
     }
 
     private suspend fun commit(w: ChatWorld, files: List<PromptAttachment>) {

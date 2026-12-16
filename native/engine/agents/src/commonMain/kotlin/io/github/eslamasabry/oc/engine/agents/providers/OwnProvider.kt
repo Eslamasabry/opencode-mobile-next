@@ -34,8 +34,12 @@ public object OwnProviderAgents {
 /** What a person gave, without the key (the key lives only in the secure store). */
 public data class OwnProvider(val endpoint: String, val model: String?)
 
-/** Why a typed value was refused before anything was saved; each has one plain sentence in the screen. */
-public enum class OwnProviderProblem { Unsupported, Endpoint, Key, Model }
+/**
+ * Why a typed value was refused before anything was saved; each has one plain sentence in the screen. [Linked]
+ * (AUTH-04): the profile shares its phone agents with another profile, whose settings the agent reads, so nothing set
+ * here would reach it; save and remove are both refused before any write.
+ */
+public enum class OwnProviderProblem { Unsupported, Endpoint, Key, Model, Linked }
 
 /**
  * The storage names. Preferences hold endpoint and model per agent (`oc.agentOwnProviders.<owner>`); the keys are one

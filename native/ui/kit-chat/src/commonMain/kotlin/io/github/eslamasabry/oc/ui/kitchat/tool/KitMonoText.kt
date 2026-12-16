@@ -12,6 +12,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import io.github.eslamasabry.oc.ui.design.type.TextTone
 import io.github.eslamasabry.oc.ui.design.type.TypeRole
+import io.github.eslamasabry.oc.ui.kit.foundation.kitMayTruncate
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitColors
 import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTypography
 import io.github.eslamasabry.oc.ui.kitchat.LocalKitRedactor
@@ -41,7 +42,14 @@ internal fun KitMonoLtr(
             textDirection = TextDirection.Ltr,
             textAlign = TextAlign.Left,
         )
+    val cut = if (maxLines != Int.MAX_VALUE) Modifier.kitMayTruncate("mono-ltr") else Modifier
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        BasicText(redacted(source), modifier, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        BasicText(
+            redacted(source),
+            modifier.then(cut),
+            style = style,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

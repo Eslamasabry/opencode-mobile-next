@@ -80,4 +80,7 @@
     <string name="collectOwnLookLead">外観設定</string>
     <string name="collectOwnUseLead">利用概要</string>
     <string name="collectOwnInstallLead">インストールID</string>
+    <string name="collectAlwaysLabel">常に送信（スイッチなし）</string>
+    <string name="collectSignalsLead">カクつきと止まった処理</string>
+    <string name="collectSignals">私たち自身のUmamiサーバーにだけ、範囲で送ります：画面の滑らかさ、エージェントの更新時間、一覧の描き直し、誤ったコンテキストサイズ、2分または5分たっても終わらない処理。言葉、名前、ID、スマートフォンのモデル名は送りません。</string>
 </resources>

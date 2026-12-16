@@ -55,8 +55,15 @@ public sealed interface Oc2ToolState {
     /** The result items (completed and error states); empty otherwise. */
     public val content: List<Oc2ToolResultItem> get() = emptyList()
 
-    /** The text items joined with newlines (Dart `textOutput`). */
-    public val textOutput: String get() = content.filterIsInstance<Oc2ToolResultItem.Text>().joinToString("\n") { it.text }
+    /**
+     * The text items joined with newlines (Dart `textOutput`). MEM-01: a single text item is the output itself, so the
+     * decoded page keeps one copy of a large tool output instead of the item plus a joined duplicate.
+     */
+    public val textOutput: String
+        get() {
+            val texts = content.filterIsInstance<Oc2ToolResultItem.Text>()
+            return texts.singleOrNull()?.text ?: texts.joinToString("\n") { it.text }
+        }
 
     /** Arguments still streaming in: [rawInput] is the partial JSON text. */
     @Serializable

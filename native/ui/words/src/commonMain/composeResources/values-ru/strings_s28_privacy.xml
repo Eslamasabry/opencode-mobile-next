@@ -80,4 +80,7 @@
     <string name="collectOwnLookLead">Оформление</string>
     <string name="collectOwnUseLead">Сводка использования</string>
     <string name="collectOwnInstallLead">Идентификатор установки</string>
+    <string name="collectAlwaysLabel">Отправляется всегда, без переключателя</string>
+    <string name="collectSignalsLead">Подтормаживания и зависшая работа</string>
+    <string name="collectSignals">Только на наш собственный сервер Umami, в диапазонах: плавность экранов, время обновлений от агента, перерисовки списков, неверные размеры контекста и работа, не завершённая через 2 или 5 минут. Без слов, имён, ID и модели телефона.</string>
 </resources>

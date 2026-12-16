@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -99,8 +100,10 @@ public fun KitViewerCodeBody(
     val numberWidth = remember(lines.size) { lines.size.toString().length }
     val wash = LocalKitColors.current.accent.copy(alpha = LINE_MARK_ALPHA)
     val partial = if (cut.truncated) stringResource(Res.string.kitViewerPartial) else null
+    val selection = remember { SelectionState() }
+    ClearSelectionWhenLinesLeave(selection, listState)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        SelectionContainer(modifier.fillMaxSize()) {
+        SelectionContainer(state = selection, modifier = modifier.fillMaxSize()) {
             LazyColumn(
                 Modifier.fillMaxSize().testTag(KIT_VIEWER_LINES_TAG)
                     .then(if (wrap) Modifier else Modifier.horizontalScroll(rememberScrollState())),

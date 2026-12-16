@@ -78,4 +78,7 @@
     <string name="collectOwnLookLead">المظهر</string>
     <string name="collectOwnUseLead">ملخص الاستخدام</string>
     <string name="collectOwnInstallLead">معرّف التثبيت</string>
+    <string name="collectAlwaysLabel">تُرسل دائمًا، بلا مفتاح</string>
+    <string name="collectSignalsLead">التقطّع والأعمال العالقة</string>
+    <string name="collectSignals">إلى خادم Umami الخاص بنا فقط، على شكل نطاقات: سلاسة الشاشات، ومدة تحديثات الوكيل، وإعادة رسم القوائم، وأحجام السياق الخاطئة، والأعمال التي لم تنتهِ بعد دقيقتين أو 5 دقائق. بلا كلمات أو أسماء أو معرّفات أو طراز الهاتف.</string>
 </resources>

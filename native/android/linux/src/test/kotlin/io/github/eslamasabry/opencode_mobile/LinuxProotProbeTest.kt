@@ -203,9 +203,12 @@ class LinuxProotProbeTest {
         val process = ProcessBuilder("/bin/sh", "-c", LinuxProotProbe.COMMAND).redirectErrorStream(true).start()
         val output = process.inputStream.bufferedReader().readText()
         val code = process.waitFor()
+        // The build server's shell is not root: the command must print the token and a numeric uid line.
+        assertEquals("probe command must exit 0, got out=$output", 0, code)
+        assertTrue("token line missing: $output", output.lineSequence().any { it.trim() == LinuxProotProbe.TOKEN })
         assertTrue(
-            "probe command must print token, got code=$code out=$output",
-            LinuxProotProbe.matchedOutput(code, output),
+            "uid line missing: $output",
+            output.lineSequence().any { Regex("OC-PROOT-UID=[0-9]+").matches(it.trim()) },
         )
         assertFalse(LinuxProotProbe.matchedOutput(1, output))
         assertFalse(LinuxProotProbe.matchedOutput(0, "something else"))
@@ -215,5 +218,88 @@ class LinuxProotProbeTest {
         Files.createSymbolicLink(state.toPath(), target.toPath())
         assertFalse(NodeCompatState.writeProotCompat(rootfs))
         assertEquals("keep", target.readText())
+    }
+
+    @Test
+    fun `B-SETUP-044 a probe answered by a non-root shell is NotRoot, not answered`() {
+        assertEquals(
+            LinuxProotProbe.Attempt.NotRoot(10123),
+            LinuxProotProbe.attemptOf(0, "OC-PROOT-OK\nOC-PROOT-UID=10123\n"),
+        )
+        assertEquals(LinuxProotProbe.Attempt.Answered, LinuxProotProbe.attemptOf(0, "OC-PROOT-OK\nOC-PROOT-UID=0\n"))
+        assertEquals(LinuxProotProbe.Attempt.Answered, LinuxProotProbe.attemptOf(0, "OC-PROOT-OK\n"))
+        assertEquals(LinuxProotProbe.Attempt.Answered, LinuxProotProbe.attemptOf(0, "OC-PROOT-OK\nOC-PROOT-UID=\n"))
+        assertEquals(LinuxProotProbe.Attempt.Exited(1), LinuxProotProbe.attemptOf(1, "OC-PROOT-OK\nOC-PROOT-UID=0\n"))
+        assertEquals(LinuxProotProbe.Attempt.Exited(0), LinuxProotProbe.attemptOf(0, "other\n"))
+        assertFalse(LinuxProotProbe.matchedOutput(0, "OC-PROOT-OK\nOC-PROOT-UID=10123\n"))
+    }
+
+    @Test
+    fun `B-SETUP-045 a shell that is not root in normal mode switches to compatibility mode and keeps it`() =
+        withRootfs { rootfs ->
+            val stages = mutableListOf<Boolean>()
+            val runner = FakeProbeRunner(rootfs) { mode, _, _ ->
+                if (mode == LinuxProotProbe.Mode.NORMAL) {
+                    LinuxProotProbe.Attempt.NotRoot(10123)
+                } else {
+                    // Marker must already be on disk when the compat probe runs.
+                    assertTrue(NodeCompatState.prootCompat(rootfs))
+                    LinuxProotProbe.Attempt.Answered
+                }
+            }
+
+            val result = LinuxProotProbe.run(runner = runner, onStage = { stages += it })
+
+            assertTrue("expected Ready, got $result", result is LinuxProotProbe.Result.Ready)
+            val ready = result as LinuxProotProbe.Result.Ready
+            assertEquals(LinuxProotProbe.Mode.COMPAT, ready.mode)
+            assertTrue(ready.switchedToCompat)
+            assertFalse(ready.skippedNormal)
+            assertTrue(ready.detailLine, ready.detailLine.contains("after normal uid 10123"))
+            assertEquals(listOf(LinuxProotProbe.Mode.NORMAL, LinuxProotProbe.Mode.COMPAT), runner.modesTried)
+            assertEquals(listOf(false, true), stages)
+            assertTrue(NodeCompatState.prootCompat(rootfs))
+            assertTrue(
+                SetupStepRetry.effectiveCompat(
+                    requestedCompat = false,
+                    markerPresent = NodeCompatState.prootCompat(rootfs),
+                ),
+            )
+        }
+
+    @Test
+    fun `B-SETUP-046 a shell that is not root in both modes stops with one plain failure`() {
+        withRootfs { rootfs ->
+            val runner = FakeProbeRunner(rootfs) { _, _, _ -> LinuxProotProbe.Attempt.NotRoot(10123) }
+
+            val result = LinuxProotProbe.run(runner = runner)
+
+            assertTrue("expected Failed, got $result", result is LinuxProotProbe.Result.Failed)
+            val failed = result as LinuxProotProbe.Result.Failed
+            assertEquals(LinuxProotProbe.NOT_ROOT_FAILURE, failed.failure)
+            assertTrue(failed.detailLine, failed.detailLine.contains("normal=uid 10123"))
+            assertTrue(failed.detailLine, failed.detailLine.contains("compat=uid 10123"))
+            assertEquals(listOf(LinuxProotProbe.Mode.NORMAL, LinuxProotProbe.Mode.COMPAT), runner.modesTried)
+            assertFalse(NodeCompatState.prootCompat(rootfs))
+            assertFalse(SetupStepRetry.interrupted(failed.failure))
+        }
+        withRootfs { rootfs ->
+            val state = File(rootfs, NodeCompatState.STATE_PATH).apply { parentFile.mkdirs() }
+            state.writeText("single\nproot-compat\n")
+            val runner = FakeProbeRunner(rootfs) { mode, _, _ ->
+                check(mode == LinuxProotProbe.Mode.COMPAT) { "normal probe must be skipped when marker exists" }
+                LinuxProotProbe.Attempt.NotRoot(10123)
+            }
+
+            val result = LinuxProotProbe.run(runner = runner)
+
+            assertTrue("expected Failed, got $result", result is LinuxProotProbe.Result.Failed)
+            val failed = result as LinuxProotProbe.Result.Failed
+            assertEquals(LinuxProotProbe.NOT_ROOT_FAILURE, failed.failure)
+            assertTrue(failed.detailLine, failed.detailLine.contains("marker present"))
+            assertTrue(failed.detailLine, failed.detailLine.contains("compat=uid 10123"))
+            assertEquals(listOf(LinuxProotProbe.Mode.COMPAT), runner.modesTried)
+            assertEquals("single\nproot-compat\n", state.readText())
+        }
     }
 }

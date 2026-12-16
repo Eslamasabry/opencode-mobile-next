@@ -17,6 +17,7 @@ import io.github.eslamasabry.oc.engine.connection.ConnectionRegistry
 import io.github.eslamasabry.oc.core.data.kv.PrefValue
 import io.github.eslamasabry.oc.core.common.AppCoroutineScope
 import io.github.eslamasabry.oc.engine.agents.install.AgentUpdateStep
+import io.github.eslamasabry.oc.engine.integrations.catalog.OpenRouterRouteHost
 import io.github.eslamasabry.oc.feature.chat.world.ChatConnectionOpener
 import io.github.eslamasabry.oc.feature.chat.world.ChatPhoneServer
 import io.github.eslamasabry.oc.feature.chat.world.PhoneServerWait
@@ -44,7 +45,8 @@ import java.util.concurrent.ConcurrentHashMap
 @ContributesIntoSet(AppScope::class, binding = binding<ChatPhoneServer>())
 @SingleIn(AppScope::class)
 @Inject
-class AndroidChatPhoneServer(
+// One injected part per thing it reaches; ROUTE-06 added the route deps to this existing 10-param graph constructor.
+class AndroidChatPhoneServer @Suppress("LongParameterList") constructor(
     private val stores: PreviewStores,
     private val server: PhoneServerSource,
     private val agentHost: Lazy<AppLocalAgentHostStarter>,
@@ -57,7 +59,13 @@ class AndroidChatPhoneServer(
     private val runtime: Lazy<PreviewRuntime>,
     /** The one stage source (what the start is really doing now). */
     private val stages: LaunchStages,
+    application: android.app.Application,
+    builtin: Lazy<BuiltinRuntime>,
+    dispatchers: io.github.eslamasabry.oc.core.common.AppDispatchers,
 ) : ChatPhoneServer {
+    /** ROUTE-06: the OpenRouter route writer and its owner-fenced restart ([PhoneRouteHost]); runs nothing itself. */
+    private val routes = PhoneRouteHost(AndroidPhoneRoutePort(application, stores, builtin), dispatchers.io)
+
     override fun runsHere(profile: ProfileId): Boolean =
         (stores.prefs.get("oc.builtinServerOwner") as? PrefValue.Str)?.value == profile.raw
 
@@ -155,6 +163,10 @@ class AndroidChatPhoneServer(
     override suspend fun restart(profile: ProfileId): Outcome<Unit> =
         if (runsHere(profile)) server.restart()
         else Outcome.Failed(Failure.Unavailable(FeatureId("restartPhoneServer")))
+
+    override fun openRouterRouteHost(profile: ProfileId): OpenRouterRouteHost? = routes.host(profile)
+
+    override suspend fun restartForRoute(profile: ProfileId): Outcome<Unit> = routes.restart(profile)
 }
 
 /**

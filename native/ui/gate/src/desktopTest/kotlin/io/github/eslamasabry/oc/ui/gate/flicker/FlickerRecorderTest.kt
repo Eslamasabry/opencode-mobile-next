@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
@@ -38,10 +39,11 @@ class FlickerRecorderTest {
     private fun found(
         options: KitUiOptions = strict,
         allow: Set<Allow> = emptySet(),
+        size: Pair<Int, Int> = W to H,
         content: @Composable () -> Unit,
     ): List<Finding> =
         try {
-            kitUiTest(W, H, allow, options) {
+            kitUiTest(size.first, size.second, allow, options) {
                 setContent(content)
                 waitForIdle()
             }
@@ -142,6 +144,30 @@ class FlickerRecorderTest {
         assertTrue(bare.of(FlickerRule.ABA, "Update").isNotEmpty(), "the bare line's return was missed: $bare")
     }
 
+    @Test
+    fun `B-STORAGE-04-01 a row clipped off a Full or Half sheet that keeps sliding out is no jump`() {
+        // Row 4 [20,710,418,766]dp steps to [20,845,418,901]dp at 16 ms with its panel (+135 dp), then the panel's
+        // +245.6 dp at 32 ms puts it past the window's foot: clipped, as a closing sheet's lower row is.
+        val half = found(size = PHONE) { SheetScene(top = HALF_TOP, slide = exit(HALF_TOP)) }
+        assertTrue(half.isEmpty(), "a Half sheet's row clipped while its panel slides out was reported: $half")
+        val full = found(size = PHONE) { SheetScene(top = FULL_TOP, slide = exit(FULL_TOP)) }
+        assertTrue(full.isEmpty(), "a Full sheet's row clipped while its panel slides out was reported: $full")
+    }
+
+    @Test
+    fun `B-STORAGE-04-02 a step then gone without its own panel moving on with it is still a jump`() {
+        val isolated =
+            found(size = PHONE) { SheetScene(top = HALF_TOP, slide = { 0f }, row = once(STEP)) }
+        assertTrue(isolated.of(FlickerRule.JUMP, "Row 4").isNotEmpty(), "a jump then gone was missed: $isolated")
+        val bare = found(size = PHONE) { SheetScene(top = HALF_TOP, slide = exit(HALF_TOP), tag = null) }
+        assertTrue(bare.of(FlickerRule.JUMP, "Row 4").isNotEmpty(), "a row with no panel seen was excused: $bare")
+        val beside = found(size = PHONE) { BesideSheet(slide = exit(HALF_TOP)) }
+        assertTrue(beside.of(FlickerRule.JUMP, "Row 4").isNotEmpty(), "a peer's slide excused the row: $beside")
+        val inside =
+            found(size = PHONE) { SheetScene(top = HALF_TOP, slide = exit(HALF_TOP), row = once(-RELATIVE)) }
+        assertTrue(inside.of(FlickerRule.JUMP, "Row 4").isNotEmpty(), "a jump inside the moving panel: $inside")
+    }
+
     private fun steps(
         options: KitUiOptions,
         n: androidx.compose.runtime.MutableIntState,
@@ -172,6 +198,23 @@ class FlickerRecorderTest {
         const val H = 640
         const val LAST = 20
         const val FRAME = 16L
+        val PHONE = SHEET_W to SHEET_H
+        const val STEP = 135f
+        const val RELATIVE = 60f
+
+        /** A sheet's exit: still until frame 5, then +135, +245.6, +340, +410 dp, then its whole height (gone). */
+        fun exit(top: Float): (Int) -> Float = { f ->
+            listOf(0f, STEP, 245.6f, 340f, 410f, SHEET_H - top)[(f - 4).coerceIn(0, 5)]
+        }
+
+        /** Row 4 [by] dp off its place on frame 5 only, gone from frame 6 on. */
+        fun once(by: Float): (Int) -> Float? = { f ->
+            when {
+                f < 5 -> 0f
+                f == 5 -> by
+                else -> null
+            }
+        }
     }
 }
 
@@ -241,3 +284,51 @@ private fun Room(known: Boolean) {
 }
 
 private const val ROOM = 200
+
+/** STORAGE-04: the phone window the sheet case was seen in, and where a Half and a Full sheet's panel starts. */
+private const val SHEET_W = 438
+private const val SHEET_H = 920
+private const val HALF_TOP = 460f
+private const val FULL_TOP = 48f
+private const val PANEL = "kit-sheet"
+private const val ROW_FIRST = 524f
+private const val ROW_STEP = 62f
+private const val ROW_LEFT = 20
+private const val ROW_W = 398
+private const val ROW_H = 56
+
+/**
+ * STORAGE-04 in small: a sheet's panel from [top] dp to the window's foot ([tag]ged, else bare), [slide] dp below its
+ * place on each frame, holding Rows 1 to 4 (Row 4 at [20,710,418,766] dp); Row 4 sits [row] dp off its place in the
+ * panel, and is gone where [row] is null.
+ */
+@Composable
+private fun SheetScene(top: Float, slide: (Int) -> Float, row: (Int) -> Float? = { 0f }, tag: String? = PANEL) {
+    val frame = frameCount()
+    val placed = Modifier.offset(y = (top + slide(frame)).dp)
+    val panel = if (tag != null) placed.testTag(tag) else placed
+    Box(Modifier.fillMaxSize()) {
+        Box(panel.size(SHEET_W.dp, (SHEET_H - top).dp)) {
+            (1..3).forEach { SheetRow(it, ROW_FIRST + (it - 1) * ROW_STEP - top) }
+            row(frame)?.let { SheetRow(4, ROW_FIRST + 3 * ROW_STEP - top + it) }
+        }
+    }
+}
+
+/** A Half sheet's panel slides out by [slide] while Row 4, beside it and not in it, moves the same way by itself. */
+@Composable
+private fun BesideSheet(slide: (Int) -> Float) {
+    val frame = frameCount()
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.offset(y = (HALF_TOP + slide(frame)).dp).testTag(PANEL).size(SHEET_W.dp, HALF_TOP.dp)) {
+            (1..3).forEach { SheetRow(it, ROW_FIRST + (it - 1) * ROW_STEP - HALF_TOP) }
+        }
+        SheetRow(4, ROW_FIRST + 3 * ROW_STEP + slide(frame))
+    }
+}
+
+/** Row [n], [y] dp down in its parent. */
+@Composable
+private fun SheetRow(n: Int, y: Float) {
+    BasicText("Row $n", Modifier.offset(x = ROW_LEFT.dp, y = y.dp).size(ROW_W.dp, ROW_H.dp))
+}

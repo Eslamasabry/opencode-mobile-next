@@ -300,4 +300,22 @@ class Oc2EventAdapterTest {
         assertEquals(stale, adapter().v2("session.compaction.failed", failed))
         assertTrue(adapter().v2("session.compaction.delta", """{"text":"Summ"}""").isEmpty())
     }
+
+    @Test
+    fun `MEM-01-002 a read tool's output is its one text item, and several text items still join in order`() {
+        val one = """{"type":"text","text":"line 1\nline 2"}"""
+        val several =
+            """{"type":"text","text":"head"},{"type":"file","uri":"file:///a.png"},{"type":"text","text":"tail"}"""
+        fun tool(id: String, items: String) =
+            """{"type":"tool","id":"$id","name":"read","state":{"status":"completed","input":{},"content":[$items]}}"""
+        val out = adapter().v2(
+            "session.message.content.updated",
+            """{"messageID":"msg_a1","content":[${tool("call_1", one)},${tool("call_2", several)}]}""",
+        )
+        val tools = out.filterIsInstance<Oc2Adapted.PartUpserted>().map { it.part.tool!! }
+        assertEquals(listOf("call_1", "call_2"), tools.map { it.callId })
+        assertEquals(listOf("line 1\nline 2", "head\ntail"), tools.map { it.output })
+        assertEquals(listOf(1, 3), tools.map { it.content.size })
+        assertEquals(listOf("file:///a.png"), tools[1].attachments.map { it.url })
+    }
 }

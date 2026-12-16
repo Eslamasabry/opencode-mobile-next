@@ -10,6 +10,17 @@ public fun serverModelLabel(
     model: ModelRef,
     variant: String,
     choices: List<ServerModelChoice>,
+): String = serverModelLabel(model, variant, choices, variant)
+
+/**
+ * The same label with the level said in [variantShown], the words the thinking panel uses for [variant] ("Ultra" for
+ * `ultra`); [variant] stays the id that decides whether a name that carries its level says it once.
+ */
+internal fun serverModelLabel(
+    model: ModelRef,
+    variant: String,
+    choices: List<ServerModelChoice>,
+    variantShown: String,
 ): String {
     val choice = choices.firstOrNull { it.model == model }
     val name = choice?.name?.trim()?.takeIf { it.isNotEmpty() } ?: tidyModelId(model.modelId)
@@ -17,7 +28,8 @@ public fun serverModelLabel(
         choice?.provider?.trim()?.takeIf { it.isNotEmpty() }
             ?: KNOWN_PROVIDERS[model.providerId.lowercase()]
             ?: model.providerId.replaceFirstChar { it.uppercaseChar() }
-    val named = io.github.eslamasabry.oc.core.model.ModelEffort.label(name, variant.takeIf { it.isNotBlank() })
+    val named =
+        io.github.eslamasabry.oc.core.model.ModelEffort.label(name, variant.takeIf { it.isNotBlank() }, variantShown)
     return if (provider.isBlank()) named else "$named · $provider"
 }
 

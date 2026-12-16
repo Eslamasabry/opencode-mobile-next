@@ -32,6 +32,7 @@ import io.github.eslamasabry.oc.ui.kit.modal.KitSheet
 import io.github.eslamasabry.oc.feature.settings.presentation.ModelDefaultsMode
 import io.github.eslamasabry.oc.ui.kit.state.KitErrorNotice
 import io.github.eslamasabry.oc.ui.kit.state.KitSkeletonRows
+import io.github.eslamasabry.oc.ui.words.modelEffortWords
 import io.github.eslamasabry.oc.ui.words.res.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -94,7 +95,7 @@ public fun ModelDefaultsScreen(state: ModelDefaultsUi, actions: ModelDefaultsAct
                         title = stringResource(Res.string.composerFullThinking),
                         supporting =
                             if (state.variant.isEmpty()) stringResource(Res.string.composerFullThinkingDefault)
-                            else effortWords(state.variant),
+                            else modelEffortWords(state.variant),
                         enabled = !state.saving && !state.loading,
                         disabledReason = busyReason(state),
                         onClick = { picking = true },
@@ -181,7 +182,7 @@ public fun ModelDefaultsScreen(state: ModelDefaultsUi, actions: ModelDefaultsAct
                             if (it.isEmpty()) {
                                 stringResource(Res.string.composerFullThinkingDefault)
                             } else {
-                                effortWords(it)
+                                modelEffortWords(it)
                             }
                         },
                     selected = levels.indexOf(state.variant),
@@ -215,20 +216,6 @@ private fun modeWords(mode: ModelDefaultsMode): String {
         else -> ""
     }
 }
-
-/** A thinking level as people read it: "Extra high" for `xhigh`; unknown ids as they are. */
-@Composable
-private fun effortWords(id: String): String =
-    when (id.trim().lowercase()) {
-        "none" -> stringResource(Res.string.modelEffortNone)
-        "minimal" -> stringResource(Res.string.modelEffortMinimal)
-        "low" -> stringResource(Res.string.modelEffortLow)
-        "medium" -> stringResource(Res.string.modelEffortMedium)
-        "high" -> stringResource(Res.string.modelEffortHigh)
-        "xhigh" -> stringResource(Res.string.modelEffortExtraHigh)
-        "max" -> stringResource(Res.string.modelEffortMax)
-        else -> id
-    }
 
 /** Why a choice is not open yet: saving, or the kept rows are being checked against the server. */
 @Composable

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated with native/tools/strings/translate; English is the source. -->
+<resources>
+    <string name="phoneSetupErrorLinuxNotRoot">Linux tích hợp trên điện thoại này không cấp quyền quản trị cho quá trình thiết lập, kể cả ở chế độ tương thích, nên thiết lập đã dừng trước khi cài đặt bất cứ thứ gì. Hãy tiếp tục thiết lập để thử lại. Mục Chi tiết cho biết những gì đã tìm thấy.</string>
+</resources>

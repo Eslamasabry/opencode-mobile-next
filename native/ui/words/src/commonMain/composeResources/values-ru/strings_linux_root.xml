@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated with native/tools/strings/translate; English is the source. -->
+<resources>
+    <string name="phoneSetupErrorLinuxNotRoot">Встроенный Linux на этом телефоне не дал настройке прав администратора, даже в режиме совместимости, поэтому настройка остановилась, ничего не установив. Продолжите настройку, чтобы повторить. В подробностях видно, что она обнаружила.</string>
+</resources>

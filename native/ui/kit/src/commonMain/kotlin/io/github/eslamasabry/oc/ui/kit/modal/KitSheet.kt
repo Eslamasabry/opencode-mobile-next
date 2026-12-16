@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import io.github.eslamasabry.oc.ui.kit.foundation.kitPaneInset
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.VectorConverter
@@ -49,6 +50,7 @@ import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,8 +59,9 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -248,23 +251,36 @@ public class KitSheetHostState internal constructor() {
     }
 
     /**
-     * Where the page's top chrome ends (root px; NaN: no page has said), so a tall sheet rests below the bar's words and
-     * never through them (audit 2, 2026-11-14). The page that said it last holds it until it leaves.
+     * Where the page's top chrome ends in this host's own coordinates (host-local px; NaN: no page has said), so a
+     * tall sheet rests below the bar's words and never through them (audit 2, 2026-11-14). The page that said it last
+     * holds it until it leaves.
      */
     internal var chromeBottom: Float by mutableFloatStateOf(Float.NaN)
         private set
 
-    private var chromeOwner: Any? = null
+    private val chrome = HostChromeTracker { local -> if (chromeBottom != local) chromeBottom = local }
 
-    internal fun holdChrome(owner: Any, bottom: Float) {
-        chromeOwner = owner
-        if (chromeBottom != bottom) chromeBottom = bottom
+    internal val effectiveChromeBottom: Float
+        get() {
+            val positioned = chromeBottom
+            val measured = chrome.measuredLocal
+            return if (!measured.isNaN()) measured else positioned
+        }
+
+    internal fun setHostCoords(coords: LayoutCoordinates?) {
+        chrome.setHostCoords(coords)
+    }
+
+    internal fun holdChromeMeasured(owner: Any, chromeHeight: Float) {
+        chrome.holdMeasured(owner, chromeHeight)
+    }
+
+    internal fun holdChrome(owner: Any, coords: LayoutCoordinates, extraY: Float) {
+        chrome.holdPositioned(owner, coords, extraY)
     }
 
     internal fun releaseChrome(owner: Any) {
-        if (chromeOwner !== owner) return
-        chromeOwner = null
-        chromeBottom = Float.NaN
+        chrome.release(owner)
     }
 
     internal fun releaseDialog(d: DialogEntry) {
@@ -278,6 +294,65 @@ public class KitSheetHostState internal constructor() {
     /** True while a dialog is up or animating. */
     public val isDialogShowing: Boolean
         get() = dialogShown.currentState || dialogShown.targetState
+}
+
+/** Tracks the owning page's top-chrome bottom in the sheet host's local coordinates across measure and placement. */
+private class HostChromeTracker(private val onLocalBottom: (Float) -> Unit) {
+    private var owner: Any? = null
+    private var hostCoords: LayoutCoordinates? = null
+    private var chromeCoords: LayoutCoordinates? = null
+    private var chromeExtraY: Float = 0f
+    private var measuredHeight: Float = Float.NaN
+    private var ownerOffsetInHost: Float = 0f
+    var measuredLocal: Float = Float.NaN
+        private set
+
+    fun setHostCoords(coords: LayoutCoordinates?) {
+        hostCoords = coords
+        reconcile()
+    }
+
+    fun holdMeasured(chromeOwner: Any, chromeHeight: Float) {
+        if (owner !== chromeOwner) {
+            owner = chromeOwner
+            chromeCoords = null
+            chromeExtraY = 0f
+            ownerOffsetInHost = 0f
+        }
+        measuredHeight = chromeHeight
+        measuredLocal = ownerOffsetInHost + chromeHeight
+    }
+
+    fun holdPositioned(chromeOwner: Any, coords: LayoutCoordinates, extraY: Float) {
+        if (owner !== chromeOwner) {
+            owner = chromeOwner
+            measuredHeight = Float.NaN
+            ownerOffsetInHost = 0f
+        }
+        chromeCoords = coords
+        chromeExtraY = extraY
+        reconcile()
+    }
+
+    fun release(chromeOwner: Any) {
+        if (owner !== chromeOwner) return
+        owner = null
+        chromeCoords = null
+        chromeExtraY = 0f
+        measuredHeight = Float.NaN
+        ownerOffsetInHost = 0f
+        measuredLocal = Float.NaN
+        onLocalBottom(Float.NaN)
+    }
+
+    private fun reconcile() {
+        val host = hostCoords?.takeIf { it.isAttached } ?: return
+        val chrome = chromeCoords?.takeIf { it.isAttached } ?: return
+        val local = host.localPositionOf(chrome, Offset(0f, chromeExtraY)).y
+        if (!measuredHeight.isNaN()) ownerOffsetInHost = local - measuredHeight
+        measuredLocal = local
+        onLocalBottom(local)
+    }
 }
 
 internal class SheetEntry {
@@ -352,6 +427,7 @@ private fun PageKeyboard(held: PageFocus) {
 public fun KitSheetHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val state = remember { KitSheetHostState() }
     SideEffect { state.composedOnce = true }
+    DisposableEffect(state) { onDispose { state.setHostCoords(null) } }
     // Any sheet or dialog of this host dims the page: the kit says so to whatever floats above it.
     KitReportsModal(state.isShowing || state.isDialogShowing)
     // Liquid glass: the page as the sheets and menus over it see it, recorded only while one of them is liquid.
@@ -362,7 +438,7 @@ public fun KitSheetHost(modifier: Modifier = Modifier, content: @Composable () -
     val menus = remember { KitMenuLayerState() }
     // The page's live picture, for the sheets' and menus' liquid faces (they follow its every frame).
     val livePicture = remember { io.github.eslamasabry.oc.ui.kit.foundation.KitLivePicture() }
-    Box(modifier) {
+    Box(modifier.onGloballyPositioned { state.setHostCoords(it) }) {
         CompositionLocalProvider(
             LocalKitSheetHost provides state,
             LocalKitLiquidPage provides page,
@@ -463,7 +539,8 @@ public fun KitSheetHost(modifier: Modifier = Modifier, content: @Composable () -
  *
  * States: closed, open, asking (discard), predictive back, grown Text: frame (header), reading
  * (body) Cap: Sheet (640 / 560 / 440) Motion: rises on the spatial spring, scrim fades STANDARD;
- * Half → Full grows on the spatial spring; back gesture shrinks it; Off = instant Replaces:
+ * Half → Full grows on the spatial spring; a separate Full sheet replacing a shown bottom Half one travels up from
+ * the Half's height on the spatial spring; back gesture shrinks it; Off = instant Replaces:
  * showKitSheet, KitSheet, KitSheetHeight, showKitFramedSheet (lib/ui/kit/kit_sheet*.dart)
  */
 @Composable
@@ -579,8 +656,7 @@ private fun SheetLayer(state: KitSheetHostState) {
                 .then(if (state.shown.targetState) Modifier.pointerInput(entry) { detectTapGestures { entry.requestDismiss() } } else Modifier)
         )
     }
-    val hostTop = remember { floatArrayOf(0f) }
-    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { hostTop[0] = it.positionInRoot().y }) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         // A growing sheet keeps one place for both of its heights.
         val placement =
             SheetLayout.placement(
@@ -590,14 +666,20 @@ private fun SheetLayer(state: KitSheetHostState) {
         // Audit 2 (2026-11-14: the tall model sheet's top edge sliced the bar's subtitle): a sheet's resting top lies
         // clearly below the page's top chrome, never through a line of its words (SheetLayout.tallHeight).
         val density = LocalDensity.current
-        val chromeDp = with(density) { (state.chromeBottom - hostTop[0]).toDp() }
-        val maxSheet = SheetLayout.tallHeight(maxHeight, if (state.chromeBottom.isNaN()) null else chromeDp)
+        val chromeLocal = state.effectiveChromeBottom
+        val maxSheet =
+            SheetLayout.tallHeight(
+                maxHeight,
+                if (chromeLocal.isNaN()) null else with(density) { chromeLocal.toDp() },
+            )
         val centredMax = maxHeight * SheetLayout.CONTENT_MAX_SHARE
         val half = maxHeight * 0.5f
         val growth = sheetGrowth(entry, half, maxSheet)
         when (placement) {
             KitSheetPlacement.Bottom ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    val lastPanel = remember { ShownPanel() }
+                    val ease = panelEase(state, entry, lastPanel, maxSheet)
                     // A sheet that grows out of its card (kitMorphSource) lets the morph carry it; it only fades. With no
                     // grow host (the shell composes pages outside a shared-transition layout) there is no morph: slide.
                     val morphs = entry.morph != null && KitMotion.state.travels && LocalKitGrowHost.current != null
@@ -614,28 +696,16 @@ private fun SheetLayer(state: KitSheetHostState) {
                                 else slideOutVertically(specs.exit<IntOffset>()) { it }
                             },
                     ) {
-                        val sized =
-                            when {
-                                entry.grows && entry.height != KitSheetHeight.Content ->
-                                    Modifier.grownHeight(growth)
-                                entry.height == KitSheetHeight.Content ->
-                                    Modifier.heightIn(max = maxSheet)
-                                // Finding 16 (cut audit 2): a Half sheet is at least half the window and grows to
-                                // show its whole body up to the content cap, so no section is cut under the pinned
-                                // actions (the agent sheet's Mode heading showed above Done with its control hidden
-                                // in Solid, and the whole section hid below the fold in Glass's taller panel). Only a
-                                // body taller than the cap scrolls. A body that fills keeps the exact half.
-                                entry.height == KitSheetHeight.Half && !entry.fills -> Modifier.heightIn(min = half, max = maxSheet)
-                                entry.height == KitSheetHeight.Half -> Modifier.height(half)
-                                else -> Modifier.height(maxSheet)
-                            }
                         SheetPanel(
                             entry,
                             Modifier.widthIn(max = SheetLayout.BOTTOM_MAX_DP.dp)
                                 .fillMaxWidth()
-                                .then(sized)
+                                .then(bottomSize(entry, ease, growth, half, maxSheet))
                                 .kitMorphTarget(entry.morph, state.shown.targetState, KitGrowMotion.ROW_CORNER)
-                                .onSizeChanged { drag.height = it.height }
+                                .onSizeChanged {
+                                    drag.height = it.height
+                                    lastPanel.height = it.height
+                                }
                                 .graphicsLayer { translationY = drag.offset.value }
                                 .predictiveShrink(back, TransformOrigin(0.5f, 1f))
                                 .clip(KitShapeId.Sheet.shape()),
@@ -723,6 +793,85 @@ private fun sheetGrowth(entry: SheetEntry, half: Dp, full: Dp): Animatable<Dp, A
         } else grow.snapTo(target)
     }
     return grow
+}
+
+/** A bottom panel's height: travelling up from the sheet it replaced, growing in place, or resting at its detent. */
+private fun bottomSize(
+    entry: SheetEntry,
+    ease: PanelEase,
+    growth: Animatable<Dp, AnimationVector1D>,
+    half: Dp,
+    full: Dp,
+): Modifier =
+    when {
+        ease.travelling -> Modifier.grownHeight(ease.height)
+        entry.grows && entry.height != KitSheetHeight.Content -> Modifier.grownHeight(growth)
+        entry.height == KitSheetHeight.Content -> Modifier.heightIn(max = full)
+        // Finding 16 (cut audit 2): a Half sheet is at least half the window and grows to show its whole body up to
+        // the content cap, so no section is cut under the pinned actions (the agent sheet's Mode heading showed above
+        // Done with its control hidden in Solid, and the whole section hid below the fold in Glass's taller panel).
+        // Only a body taller than the cap scrolls. A body that fills keeps the exact half.
+        entry.height == KitSheetHeight.Half && !entry.fills -> Modifier.heightIn(min = half, max = full)
+        entry.height == KitSheetHeight.Half -> Modifier.height(half)
+        else -> Modifier.height(full)
+    }
+
+/** The bottom panel as last drawn: which sheet it showed, whether at Half, and its measured height (px). */
+private class ShownPanel {
+    var entry: SheetEntry? = null
+    var half: Boolean = false
+    var height: Int = 0
+
+    /** True when [next], a separate Full sheet, takes the place of this shown and settled Half panel. */
+    fun replacedBy(next: SheetEntry, shown: MutableTransitionState<Boolean>): Boolean {
+        val other = entry.let { it != null && it !== next }
+        val toFull = next.height == KitSheetHeight.Full && !next.grows
+        return other && half && height > 0 && toFull && shown.isIdle && shown.currentState
+    }
+}
+
+/** A Full sheet's height on its way up from the panel it replaced; not [travelling] once it rests (or never moved). */
+@Stable
+private class PanelEase(from: Dp?) {
+    val height: Animatable<Dp, AnimationVector1D> = Animatable(from ?: 0.dp, Dp.VectorConverter)
+    var travelling: Boolean by mutableStateOf(from != null)
+    private var started: Boolean = false
+
+    /** Travels once to [full]; a second call (the window changed mid-way) ends the travel, so the panel snaps. */
+    suspend fun travel(full: Dp, spec: AnimationSpec<Dp>) {
+        if (!travelling) return
+        if (started) {
+            travelling = false
+            return
+        }
+        started = true
+        height.animateTo(full, spec)
+        travelling = false
+    }
+}
+
+/**
+ * ASTRA-06: a shown, settled bottom Half sheet replaced by a separate Full sheet on the same host (New conversation's
+ * Agents sheet, then its Model sheet) travels from the height the person saw to the Full detent on the spatial spring,
+ * its bottom edge staying put; the jump was the whole difference in one frame. Only at Full motion: under Calm and Off
+ * the new sheet takes its height at once. The height is read in the layout phase. A window change mid-way snaps.
+ */
+@Composable
+private fun panelEase(state: KitSheetHostState, entry: SheetEntry, last: ShownPanel, full: Dp): PanelEase {
+    val specs = KitMotion.specs
+    val travels = KitMotion.state.travels
+    val density = LocalDensity.current
+    val ease =
+        remember(entry) {
+            val eases = travels && last.replacedBy(entry, state.shown)
+            PanelEase(if (eases) with(density) { last.height.toDp() } else null)
+        }
+    LaunchedEffect(ease, full) { ease.travel(full, specs.spatial()) }
+    SideEffect {
+        last.entry = entry
+        last.half = entry.height == KitSheetHeight.Half
+    }
+    return ease
 }
 
 /** Reads the growing height in the layout phase: the spring never recomposes the sheet's body. */
@@ -880,12 +1029,14 @@ private fun SheetPanel(
             Column {
                 // A body that fills keeps the header in place at any size: there is no one scroll for it to join.
                 if (!scrollHeader || entry.fills) {
-                    SheetHeader(entry, handle)
-                    KitLoadingBar(entry.loading, stringResource(Res.string.kitSheetLoading))
+                    OwnSheetHeader(entry, handle)
                 }
                 if (entry.fills)
-                    Column(Modifier.weight(1f).fillMaxWidth().padding(top = Space.S2.dp).testTag("kit-sheet-fill")) {
-                        androidx.compose.runtime.CompositionLocalProvider(io.github.eslamasabry.oc.ui.kit.row.LocalKitOnRail provides true) { entry.body(this) }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        Column(Modifier.fillMaxSize().padding(top = Space.S2.dp).testTag("kit-sheet-fill")) {
+                            androidx.compose.runtime.CompositionLocalProvider(io.github.eslamasabry.oc.ui.kit.row.LocalKitOnRail provides true) { entry.body(this) }
+                        }
+                        KitLoadingBar(entry.loading, stringResource(Res.string.kitSheetLoading))
                     }
                 else {
                 val scroll = rememberScrollState()
@@ -894,10 +1045,10 @@ private fun SheetPanel(
                 val pinned = entry.primary != null || entry.secondary != null || entry.tertiary.isNotEmpty()
                 // A field in the body comes to rest above the fade, and again when the keyboard resizes the body.
                 val intoView = rememberSheetBodyIntoView { if (pinned) fadePx else 0f }
+                Box(Modifier.weight(1f, fill = false).fillMaxWidth()) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalKitSheetTyping provides intoView) {
                 Column(
-                    Modifier.weight(1f, fill = false)
-                        .fillMaxWidth()
+                    Modifier.fillMaxWidth()
                         // A body that runs on below the pinned buttons fades out above them (nothing is hidden: no fade).
                         .kitScrollEdges(
                             clearAbove = null,
@@ -912,7 +1063,7 @@ private fun SheetPanel(
                     verticalArrangement = Arrangement.spacedBy(tokens.labelGap.dp),
                 ) {
                     if (scrollHeader) {
-                        SheetHeader(entry, handle)
+                        OwnSheetHeader(entry, handle)
                         KitLoadingBar(entry.loading, stringResource(Res.string.kitSheetLoading))
                     }
                     val hasActions =
@@ -940,6 +1091,10 @@ private fun SheetPanel(
                     }
                 }
                 }
+                if (!scrollHeader) {
+                    KitLoadingBar(entry.loading, stringResource(Res.string.kitSheetLoading))
+                }
+                }
                 }
                 if (
                     entry.primary != null || entry.secondary != null || entry.tertiary.isNotEmpty()
@@ -962,6 +1117,16 @@ private fun SheetPanel(
             }
         }
     }
+}
+
+/**
+ * STORAGE-03: the header belongs to its own sheet. When a second sheet replaces the shown one on the same host, its
+ * header is new nodes, laid out before they are first placed; reusing the outgoing header's nodes gave the incoming
+ * title (and Back) the outgoing geometry for one frame (the 20 dp start beside no Back, then 56 dp beside it).
+ */
+@Composable
+private fun OwnSheetHeader(entry: SheetEntry, handle: Boolean) {
+    key(entry) { SheetHeader(entry, handle) }
 }
 
 @Composable
@@ -988,6 +1153,7 @@ private fun SheetHeader(entry: SheetEntry, handle: Boolean) {
                 start = if (lead != null) Space.S1.dp else FlutterKitTokens.RAIL.dp,
                 top = if (handle) 0.dp else Space.S3.dp,
                 end = closeEnd,
+                // Keep header bottom at Space.S1 (4 dp) so both loading and idle bodies start on the 4 dp grid.
                 bottom = Space.S1.dp,
             )
     ) {

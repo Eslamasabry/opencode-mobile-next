@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -991,7 +992,32 @@ public fun KitTerminalOutput(
     // The frame's fill is `detailsSurface`: surface1 in the dark, the ground in the light.
     val fill = if (colors.dark) colors.surface1 else colors.ground // F: lib/ui/kit/kit_tokens.dart:805
     val look = kitSurfaceLook(KitSurfaceInput(SurfaceRole.Code, KitShapeId.Code, ownFill = fill, color = fill))
-    Box(modifier.testTag(KitTerminalViewTags.VIEW).fillMaxWidth().then(look.modifier).padding(Space.S2.dp)) { body() }
+    Box(
+        modifier
+            .testTag(KitTerminalViewTags.VIEW)
+            .fillMaxWidth()
+            .bleedHorizontal(Space.S2.dp)
+            .then(look.modifier)
+            .padding(Space.S2.dp),
+    ) {
+        body()
+    }
+}
+
+private fun Modifier.bleedHorizontal(amount: Dp): Modifier = layout { measurable, constraints ->
+    val extra = amount.roundToPx()
+    val wide =
+        if (constraints.hasBoundedWidth) {
+            constraints.copy(
+                minWidth = (constraints.minWidth + 2 * extra).coerceAtLeast(0),
+                maxWidth = (constraints.maxWidth + 2 * extra).coerceAtLeast(0),
+            )
+        } else {
+            constraints
+        }
+    val placeable = measurable.measure(wide)
+    val width = (placeable.width - 2 * extra).coerceAtLeast(0)
+    layout(width, placeable.height) { placeable.placeRelative(-extra, 0) }
 }
 
 /** The output form's text (Dart `_KitTerminalOutputState.build` spans): the command, a blank line, then each line. */

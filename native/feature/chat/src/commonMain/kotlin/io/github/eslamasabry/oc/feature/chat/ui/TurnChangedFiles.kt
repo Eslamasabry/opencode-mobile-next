@@ -58,9 +58,9 @@ internal fun TurnChangedFiles(
         if (files.size > shown.size)
             pluralStringResource(Res.plurals.chatTurnAllFilesMore, files.size - shown.size, files.size - shown.size)
         else stringResource(Res.string.chatTurnAllFiles)
-    // The reply column (plan 09 R13): 700 dp cap, on the transcript's gutter.
+    // The reply column (plan 09 R13): 700 dp cap; KitRowGroup bleeds to the edge while non-row parts keep Space.S4.
     Column(
-        modifier.fillMaxWidth().widthIn(max = REPLY_COLUMN_DP.dp).padding(horizontal = Space.S4.dp).testTag("chat-turn-files")
+        modifier.fillMaxWidth().widthIn(max = REPLY_COLUMN_DP.dp).testTag("chat-turn-files")
     ) {
         // F: kit_turn.dart:498 space3 from the reply's last block, plus chat_files.dart:356 `margin: top space2`; the
         // reply block above already brings space1.
@@ -86,7 +86,11 @@ internal fun TurnChangedFiles(
         if (onAllFiles != null)
             // A quiet link under the rows (concept 9): the folder glyph and the words in the secondary tone, one
             // 48 dp target whose glyph starts on the rows' own edge (chat_files.dart:411-454).
-            KitTappable(onClick = onAllFiles, onClickLabel = allFiles, modifier = Modifier.testTag("chat-turn-all-files")) {
+            KitTappable(
+                onClick = onAllFiles,
+                onClickLabel = allFiles,
+                modifier = Modifier.padding(horizontal = Space.S4.dp).testTag("chat-turn-all-files"),
+            ) {
                 Row(
                     Modifier.heightIn(min = LocalKitTokens.current.minTarget.dp).padding(end = Space.S2.dp),
                     verticalAlignment = Alignment.CenterVertically,

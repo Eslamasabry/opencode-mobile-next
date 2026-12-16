@@ -55,6 +55,8 @@ object AlignRules {
         val lines: Int = 1,
         val ellipsized: Boolean = false,
         val glyph: Float? = null,
+        /** A link Compose lays over a run of words ([isComposeInlineLink]): as tall as its line, no 48 dp target. */
+        val inlineLink: Boolean = false,
     ) {
         /** A list row: a tappable whose box bleeds to the window's edges. */
         val row: Boolean get() = tap && bleed

@@ -101,7 +101,75 @@ class FlickerRulesTest {
         assertEquals(listOf(FlickerRule.ABA), away(short, emptyList()))
     }
 
+    @Test
+    fun `B-STORAGE-04-03 a one-frame header shift between still frames and a step on the last frame stay jumps`() {
+        val header = node(1, "Archive", 40f)
+        val shifted = header.copy(box = DpBox(0f, 80f, 100f, 100f))
+        val shift = rulesOf(listOf(header), listOf(header), listOf(shifted), listOf(shifted), listOf(shifted))
+        assertEquals(listOf(FlickerRule.JUMP), shift, "a one-frame header shift between still frames was missed")
+        val none = emptyMap<Int, Float>()
+        val last = frames(listOf(header) to none, listOf(header) to none, listOf(shifted) to none)
+        assertEquals(listOf(FlickerRule.JUMP), rules.run(last).map { it.rule }, "the step on the last frame")
+        val goesOn = rules.run(last, final = false)
+        assertEquals(emptyList<Finding>(), goesOn, "a step on the last frame of a run that goes on")
+        val list = 7
+        val row = node(2, "Row 4", 710f, listOf(list))
+        val scrolledAway =
+            frames(
+                listOf(row) to mapOf(list to 0f),
+                listOf(row) to mapOf(list to 0f),
+                listOf(row.copy(box = DpBox(0f, 845f, 100f, 865f))) to mapOf(list to 135f),
+                emptyList<FrameNode>() to mapOf(list to 245f),
+            )
+        assertEquals(emptyList<Finding>(), rules.run(scrolledAway), "a row its list scrolled away read as a jump")
+        val glide = (0..5).map { listOf(node(3, "Glide", minOf(it, 4) * 30f)) }
+        assertEquals(emptyList<FlickerRule>(), rulesOf(*glide.toTypedArray()), "a steady glide read as a fault")
+    }
+
+    /** STORAGE-04: Row 4 of a sheet at 438 x 920 dp, [top] dp down, inside [containers] (innermost first). */
+    private fun row4(top: Float, containers: List<Int> = listOf(PANEL)) =
+        FrameNode(4, "Row 4", null, true, DpBox(20f, top, 418f, top + 56f), emptyList(), containers = containers)
+
+    /** The sheet's panel (or another one, [id]), [top] dp down to the window's foot. */
+    private fun panel(top: Float, id: Int = PANEL) =
+        FrameNode(id, "#kit-sheet", "kit-sheet", isText = false, DpBox(0f, top, 438f, 920f), emptyList())
+
+    /** Frames 16 ms apart of the panel at [tops] and Row 4 at [rows] (null: clipped off, not in the picture). */
+    private fun exit(tops: List<Float>, rows: List<FrameNode?>, extra: List<FrameNode> = emptyList()) =
+        tops.zip(rows).map { (top, row) -> listOf(panel(top)) + extra + listOfNotNull(row) }
+
+    private fun jumpsOf(shown: List<List<FrameNode>>, final: Boolean = true): List<Finding> {
+        val run = shown.mapIndexed { i, nodes -> RecordedFrame(i, i * 16L, Picture(nodes, emptyMap())) }
+        return rules.run(run, final).filter { it.rule == FlickerRule.JUMP && "Row 4" in it.detail }
+    }
+
+    @Test
+    fun `B-STORAGE-04-04 the clipped row of a sheet exit is no jump, a row its own panel did not carry still is`() {
+        val half = listOf(460f, 460f, 595f, 705.6f, 800f)
+        val full = listOf(48f, 48f, 183f, 293.6f, 400f)
+        val carried = listOf(row4(710f), row4(710f), row4(845f), null, null)
+        assertEquals(emptyList<FlickerRule>(), rulesOf(*exit(half, carried).toTypedArray()), "Half sheet exit")
+        assertEquals(emptyList<FlickerRule>(), rulesOf(*exit(full, carried).toTypedArray()), "Full sheet exit")
+        val still = listOf(460f, 460f, 460f, 460f, 460f)
+        assertEquals(1, jumpsOf(exit(still, carried)).size, "an isolated jump, then gone")
+        val unseen = listOf(710f, 710f, 845f).map { row4(it, emptyList()) } + listOf(null, null)
+        assertEquals(1, jumpsOf(exit(half, unseen)).size, "no container seen: no evidence")
+        val peer = listOf(710f, 710f, 845f).map { row4(it, listOf(OTHER)) } + listOf(null, null)
+        assertEquals(1, jumpsOf(exit(half, peer, listOf(panel(300f, OTHER)))).size, "a peer's slide is unrelated")
+        val relative = listOf(row4(710f), row4(710f), row4(785f), null, null)
+        assertEquals(1, jumpsOf(exit(half, relative)).size, "a row jumping 60 dp against its moving panel")
+        val stops = listOf(460f, 460f, 595f, 595f, 595f)
+        assertEquals(1, jumpsOf(exit(stops, carried)).size, "a panel that stops after the step carries nothing on")
+        val back = listOf(460f, 460f, 595f, 484.4f, 460f)
+        assertEquals(1, jumpsOf(exit(back, carried)).size, "a panel that turns back is no continuing exit")
+        val ends = exit(half.take(3), carried.take(3))
+        assertEquals(1, jumpsOf(ends).size, "the step on the last frame of the recording")
+        assertEquals(0, jumpsOf(ends, final = false).size, "a run that goes on reads the last step later")
+    }
+
     private companion object {
         const val BUTTON = 10
+        const val PANEL = 30
+        const val OTHER = 31
     }
 }

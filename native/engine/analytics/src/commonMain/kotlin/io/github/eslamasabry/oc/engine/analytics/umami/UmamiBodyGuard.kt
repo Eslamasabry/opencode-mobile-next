@@ -1,5 +1,7 @@
 package io.github.eslamasabry.oc.engine.analytics.umami
 
+import io.github.eslamasabry.oc.engine.analytics.AnalyticsSchema
+import io.github.eslamasabry.oc.engine.analytics.EventSpec
 import io.github.eslamasabry.oc.engine.analytics.product.ProductEvent
 import io.github.eslamasabry.oc.engine.analytics.product.productSchema
 import io.github.eslamasabry.oc.engine.analytics.product.productValueIsSafe
@@ -38,8 +40,13 @@ public object UmamiBodyGuard {
     private val payloadKeys =
         setOf("website", "hostname", "language", "url", "title", "tag", "timestamp", "data", "name", "salt")
     private val required = setOf("website", "language", "url", "title", "tag", "timestamp", "data")
-    private val addresses = umamiPages.values.map { it.url }.toSet()
-    private val titles = umamiPages.values.map { it.title }.toSet()
+    private val addresses = umamiPages.values.map { it.url }.toSet() + umamiSignalPage.url
+    private val titles = umamiPages.values.map { it.title }.toSet() + umamiSignalPage.title
+
+    /** The always-on signals, by name: each with its own listed words ([AnalyticsSchema.ownServer]). */
+    private val signals: Map<String, EventSpec> = AnalyticsSchema.ownServer.associateBy { it.name }
+
+    private fun listedName(name: String): Boolean = name in signals || ProductEvent.entries.any { it.wire == name }
 
     public fun check(events: List<UmamiEvent>): Result {
         val dropped = linkedSetOf<String>()
@@ -68,7 +75,7 @@ public object UmamiBodyGuard {
         event.keys.filter { it != "type" && it != "payload" }.forEach { dropped += "event.${safe(it)}" }
         val payload = event["payload"] as? JsonObject
         val name = text(payload?.get("name"))
-        val known = name == null || ProductEvent.entries.any { it.wire == name }
+        val known = name == null || listedName(name)
         val cleaned =
             if (text(event["type"]) == "event" && payload != null && known) {
                 cleanPayload(payload, name ?: ProductEvent.ScreenView.wire, dropped)
@@ -107,7 +114,7 @@ public object UmamiBodyGuard {
             "url" to { word -> word in addresses },
             "title" to { word -> word in titles },
             "tag" to { word -> tag.matches(word) },
-            "name" to { word -> ProductEvent.entries.any { it.wire == word } },
+            "name" to { word -> listedName(word) },
             "salt" to { word -> word == HASH_PERIOD },
         )
 
@@ -121,17 +128,34 @@ public object UmamiBodyGuard {
     private fun cleanData(value: JsonElement, event: String, dropped: MutableSet<String>): JsonObject? {
         val data = value as? JsonObject ?: return null
         val own = productSchema[event].orEmpty()
+        val signal = signals[event]
         val out = LinkedHashMap<String, JsonElement>()
         for ((key, raw) in data) {
             val word = text(raw)
-            val field = UmamiField.ofWire(key)
             val allowed =
-                word != null &&
-                    if (field != null) field.accepts(word)
-                    else own[key]?.contains(word) == true && productValueIsSafe(word)
+                word != null && if (signal != null) signalAllows(signal, key, word) else usageAllows(own, key, word)
             if (allowed) out[key] = raw else dropped += "data.${safe(key)}"
         }
         return JsonObject(out)
+    }
+
+    /** A usage event: an [UmamiField] with a listed word, or one of the event's own keys with a listed, safe word. */
+    private fun usageAllows(own: Map<String, Set<String>>, key: String, word: String): Boolean {
+        val field = UmamiField.ofWire(key)
+        return if (field != null) field.accepts(word) else own[key]?.contains(word) == true && productValueIsSafe(word)
+    }
+
+    /**
+     * An always-on signal: one of its own keys with a listed, safe word, or one of the four build and phone-kind
+     * fields ([umamiBasicEnvelope]). Never the install id, the phone model or another envelope fact.
+     */
+    private fun signalAllows(spec: EventSpec, key: String, word: String): Boolean {
+        val prop = spec.prop(key)
+        return if (prop != null) {
+            prop.permits(word) && productValueIsSafe(word)
+        } else {
+            key in umamiBasicEnvelope && UmamiField.ofWire(key)?.accepts(word) == true
+        }
     }
 
     /** A string value, or null for a number, a flag, a null or anything nested. */

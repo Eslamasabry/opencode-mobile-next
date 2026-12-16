@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated with native/tools/strings/translate; English is the source. -->
+<resources>
+    <string name="phoneSetupErrorLinuxNotRoot">这部手机上的内置 Linux 没有给设置管理员权限，兼容模式下也没有，因此设置在安装任何内容之前就停止了。继续设置以重试。详情会显示发现的情况。</string>
+</resources>

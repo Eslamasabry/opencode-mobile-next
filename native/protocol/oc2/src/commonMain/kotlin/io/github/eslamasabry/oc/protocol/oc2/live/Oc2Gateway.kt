@@ -21,6 +21,7 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.*
+import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
 import kotlin.io.encoding.Base64
 import kotlin.random.Random
@@ -474,13 +475,18 @@ internal class Oc2Gateway(
         while (runRevisions.size > 512) runRevisions.remove(runRevisions.keys.first())
     }
 
-    private var locationRevision = 0L
+    @kotlin.concurrent.Volatile private var locationRevision = 0L
+    private val catalogEvidence = CatalogModelEvidenceStore()
     override val scopeRevision: Long
         get() = (locationRevision shl 32) + connects.value
 
     override fun setLocation(location: ServerLocation) {
-        if (this.location.value != location) locationRevision++
+        val changed = this.location.value != location
         this.location.value = location
+        if (changed) {
+            locationRevision++
+            catalogEvidence.invalidate()
+        }
     }
 
     internal fun start(
@@ -551,6 +557,7 @@ internal class Oc2Gateway(
         lastConnectedAtMs = clock.now().toEpochMilliseconds()
         val reconnected = connects.value > 0
         connects.value += 1
+        catalogEvidence.invalidate()
         if (!reconnected || !automationsDisabled) return
         automationsDisabled = false
         if (
@@ -1089,7 +1096,11 @@ internal class Oc2Gateway(
         unit(
             "/session/${sid(session)}/model",
             HttpMethod.Post,
-            Oc2SessionSelection.modelBody(model, variant),
+            Oc2SessionSelection.modelBody(
+                model,
+                variant,
+                catalogEvidence.current(scopeRevision, location.value, closed),
+            ),
         )
 
     override suspend fun setSessionAgent(session: SessionId, agent: String): Outcome<Unit> =
@@ -1484,15 +1495,40 @@ internal class Oc2Gateway(
 
     /**
      * The body up to [byteLimit] bytes, read in 8 KiB pieces, or null when the body is longer: an over-limit
-     * body is never held whole, whatever its Content-Length says.
+     * body is never held whole, whatever its Content-Length says. MEM-01: a declared length within the limit is read
+     * straight into one array of that size, so the usual body is not held twice (pieces, then their join); only
+     * bytes past the declared length go through the pieces.
      */
     private suspend fun boundedBody(response: HttpResponse, byteLimit: Int): ByteArray? {
         val declared = response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0L
         val channel = response.bodyAsChannel()
-        val chunks = ArrayList<ByteArray>()
-        val buffer = ByteArray(8192)
+        if (declared > byteLimit) {
+            channel.cancel(null)
+            return null
+        }
+        val head = ByteArray(declared.coerceAtLeast(0L).toInt())
+        val read = readInto(channel, head)
+        return if (read < head.size) head.copyOf(read) else restOfBody(channel, head, byteLimit)
+    }
+
+    /** Fills [target] from [channel]; the count read, short of its size only when the body ended first. */
+    private suspend fun readInto(channel: ByteReadChannel, target: ByteArray): Int {
         var size = 0
-        var overflow = declared > byteLimit
+        while (size < target.size) {
+            val count = channel.readAvailable(target, size, target.size - size)
+            if (count < 0) break
+            size += count
+        }
+        return size
+    }
+
+    /** What follows a body's declared [head] (normally nothing), up to [byteLimit] bytes in all, or null past it. */
+    private suspend fun restOfBody(channel: ByteReadChannel, head: ByteArray, byteLimit: Int): ByteArray? {
+        val chunks = ArrayList<ByteArray>()
+        if (head.isNotEmpty()) chunks += head
+        val buffer = ByteArray(8192)
+        var size = head.size
+        var overflow = false
         while (!overflow) {
             val count = channel.readAvailable(buffer, 0, buffer.size)
             if (count < 0) break
@@ -1507,6 +1543,11 @@ internal class Oc2Gateway(
             channel.cancel(null)
             return null
         }
+        // One piece (the declared body, or a short one) is the whole body already.
+        return chunks.singleOrNull() ?: joined(chunks, size)
+    }
+
+    private fun joined(chunks: List<ByteArray>, size: Int): ByteArray {
         val bytes = ByteArray(size)
         var offset = 0
         for (chunk in chunks) {
@@ -2076,9 +2117,13 @@ internal class Oc2Gateway(
     /**
      * B-PROTO-179: `POST /session/{id}/compact` in the active location with an empty body (the server picks the
      * model and steers the compaction in by default). A 2xx means accepted, not finished: the compaction events
-     * make the chat read the conversation again.
+     * make the chat read the conversation again. The compact body has no model field, so a chosen [model] and none
+     * ([compactSessionWithServerModel]) send the same request.
      */
     override suspend fun compactSession(id: SessionId, model: ModelRef): Outcome<Unit> =
+        compactSessionWithServerModel(id)
+
+    override suspend fun compactSessionWithServerModel(id: SessionId): Outcome<Unit> =
         json("/session/${sid(id)}/compact", HttpMethod.Post, JsonObject(emptyMap()), locationQuery()).map {}
 
     override suspend fun startManagedShell(
@@ -2235,7 +2280,10 @@ internal class Oc2Gateway(
      * config is kept.
      */
     override suspend fun catalog(): Outcome<CatalogSnapshot> {
-        val scope = locationQuery()
+        val atScope = scopeRevision
+        val atLocation = location.value
+        val loadSeq = catalogEvidence.beginLoad(atScope, atLocation)
+        val scope = locationQuery(atLocation)
         val providerReply = json("/provider", query = scope)
         if (providerReply is Outcome.Failed) return providerReply
         val modelReply = json("/model", query = scope)
@@ -2273,6 +2321,7 @@ internal class Oc2Gateway(
                     ?: return Failure.UnreadableReply().failed()
             agents += Oc2SessionSelection.catalogAgent(agent)
         }
+        catalogEvidence.publish(loadSeq, models, scopeRevision, location.value, closed)
         return CatalogSnapshot(
                 providers.values.toImmutableList(),
                 models.toImmutableList(),
@@ -2565,6 +2614,7 @@ internal class Oc2Gateway(
 
     override suspend fun close() {
         closed = true
+        catalogEvidence.invalidate()
         val channels = terminalLane.withLock {
             terminalScope = null
             terminalDispatchers = null

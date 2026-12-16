@@ -55,4 +55,52 @@ class ModelEffortTest {
         assertEquals("High", ModelEffort.carried("Gemini 3.8 Flash (High)"))
         assertNull(ModelEffort.carried("Gemini 4"))
     }
+
+    @Test
+    fun `B-CHAT-EFFORT-15 a name that ends with the chosen level says it once, even in translated words`() {
+        assertEquals("Sol (Extra high)", ModelEffort.label("Sol (Extra high)", "xhigh", "مرتفع جدًا"))
+        assertEquals("Sol (Ultra)", ModelEffort.label("Sol (Ultra)", "ultra", "Ultra"))
+        assertEquals("Astra (Persistent)", ModelEffort.label("Astra (Persistent)", "persistent", "متواصل"))
+    }
+
+    @Test
+    fun `B-CHAT-EFFORT-16 mixed case, every delimiter and the xhigh alias say the level once`() {
+        assertEquals("SOL (ULTRA)", ModelEffort.label("SOL (ULTRA)", "ultra", "فائق"))
+        assertEquals("astra (persistent)", ModelEffort.label("astra (persistent)", "Persistent", "Persistent"))
+        assertEquals("sol-ultra", ModelEffort.label("sol-ultra", "ultra", "فائق"))
+        assertEquals("astra_persistent", ModelEffort.label("astra_persistent", "persistent", "متواصل"))
+        assertEquals("Neon Ultra", ModelEffort.label("Neon Ultra", "ultra", "Ultra"))
+        assertEquals("Sol (extra-high)", ModelEffort.label("Sol (extra-high)", "xhigh", "مرتفع جدًا"))
+        assertEquals("sol-extra-high", ModelEffort.label("sol-extra-high", "xhigh", "Très élevé"))
+        assertEquals("Sol Extra High", ModelEffort.label("Sol Extra High", "XHIGH", "مرتفع جدًا"))
+        assertEquals("Sol (XHigh)", ModelEffort.label("Sol (XHigh)", null, "Extra high"))
+    }
+
+    @Test
+    fun `B-CHAT-EFFORT-17 a different level, an unknown word or a partial word keeps its old display`() {
+        assertEquals("Sol (Ultra) · High", ModelEffort.label("Sol (Ultra)", "high", "High"))
+        assertEquals("Astra (Persistent) · مرتفع جدًا", ModelEffort.label("Astra (Persistent)", "xhigh", "مرتفع جدًا"))
+        assertEquals("Sol (Extra high) · مرتفع", ModelEffort.label("Sol (Extra high)", "high", "مرتفع"))
+        assertEquals("Sol (Ultra) · متواصل", ModelEffort.label("Sol (Ultra)", "persistent", "متواصل"))
+        assertEquals("Sol (Turbo) · Turbo", ModelEffort.label("Sol (Turbo)", "turbo", "Turbo"))
+        assertEquals("Sol (Ultrafast) · Ultra", ModelEffort.label("Sol (Ultrafast)", "ultra", "Ultra"))
+        assertEquals("Neon Ultraviolet · Ultra", ModelEffort.label("Neon Ultraviolet", "ultra", "Ultra"))
+        assertEquals("Persistently Astra · متواصل", ModelEffort.label("Persistently Astra", "persistent", "متواصل"))
+        assertEquals("Sol (Ultra)", ModelEffort.label("Sol (Ultra)", null))
+        assertEquals("Astra (Persistent)", ModelEffort.label("Astra (Persistent)", " ", " "))
+    }
+
+    @Test
+    fun `B-CHAT-EFFORT-18 names that end with Ultra or Persistent still offer the effort choice`() {
+        assertTrue(ModelEffort.offersChoice("Neon Ultra"))
+        assertTrue(ModelEffort.offersChoice("Codex (Ultra)"))
+        assertTrue(ModelEffort.offersChoice("Astra (Persistent)"))
+        assertNull(ModelEffort.carried("Neon Ultra"))
+        assertNull(ModelEffort.carried("Codex (Ultra)"))
+        assertNull(ModelEffort.carried("Astra (Persistent)"))
+        assertFalse(ModelEffort.offersChoice("Sol (Extra high)"))
+        assertFalse(ModelEffort.offersChoice("gemini-3.8-flash-high"))
+        assertEquals("Extra high", ModelEffort.carried("Sol (Extra high)"))
+        assertEquals("low", ModelEffort.carried("gemini-3.8-flash-low"))
+    }
 }

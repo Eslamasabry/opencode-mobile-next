@@ -87,6 +87,10 @@ import io.github.eslamasabry.oc.ui.words.res.approvalCopied
 import io.github.eslamasabry.oc.ui.words.res.approvalCopyAsk
 import io.github.eslamasabry.oc.ui.words.res.approvalDeny
 import io.github.eslamasabry.oc.ui.words.res.chatRequestIfIgnored
+import io.github.eslamasabry.oc.ui.words.res.approvalsHoldOutside
+import io.github.eslamasabry.oc.ui.words.res.approvalsHoldTool
+import io.github.eslamasabry.oc.ui.words.res.approvalsHoldUnreadable
+import io.github.eslamasabry.oc.engine.requests.consent.HoldReason
 import io.github.eslamasabry.oc.ui.words.res.chatRequestCardLabel
 import io.github.eslamasabry.oc.ui.words.res.chatRequestNoLongerNeeded
 import io.github.eslamasabry.oc.ui.words.res.chatRequestNoLongerNeededEnding
@@ -419,7 +423,7 @@ private fun PermissionWaiting(
         toolLabel = if (RequestCardRules.showsToolLine(card.ask)) askToolLine(card.ask) else null,
         copyLabel = if (copies) stringResource(Res.string.approvalCopyAsk) else null,
         copiedLabel = if (copies) stringResource(Res.string.approvalCopied) else null,
-        summary = stringResource(Res.string.chatRequestIfIgnored),
+        summary = holdLine(card.hold) ?: stringResource(Res.string.chatRequestIfIgnored),
         subject = null,
         targets =
             card.ask.targets.map { target ->
@@ -449,6 +453,21 @@ private fun PermissionWaiting(
         change = card.change?.let { changeOnCard(it, card.ask, onDetails) },
         look = look,
     )
+}
+
+/**
+ * Why Auto-approve left this ask for the person, in place of the usual line: the outside path in full (masked, read
+ * left to right, never shortened), that the app cannot tell which files it touches, or the tool the person listed.
+ */
+@Composable
+private fun holdLine(hold: HoldReason?): String? {
+    val mask = rememberKitMask()
+    return when (hold) {
+        null -> null
+        is HoldReason.Outside -> stringResource(Res.string.approvalsHoldOutside, KitBidi.ltr(mask(hold.path)))
+        HoldReason.Unreadable -> stringResource(Res.string.approvalsHoldUnreadable)
+        is HoldReason.ListedTool -> stringResource(Res.string.approvalsHoldTool, KitBidi.ltr(hold.name))
+    }
 }
 
 /**

@@ -2,8 +2,10 @@ package io.github.eslamasabry.oc.engine.analytics.health
 
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.NetworkWhy
+import io.github.eslamasabry.oc.engine.analytics.AnalyticsEvent
 import io.github.eslamasabry.oc.engine.analytics.product.ProductEvent
 import kotlin.concurrent.Volatile
+import kotlin.time.TimeSource
 
 /**
  * The process-wide [Telemetry] for code that has no injected one (start-up hooks, engines whose constructors predate
@@ -32,6 +34,19 @@ public object AppTelemetry {
     public fun track(event: ProductEvent, props: Map<String, Any?> = emptyMap()) {
         installed.track(event, props)
     }
+
+    /** An always-on signal (BasicSignals.kt): no switch, our own server only, listed words only. */
+    public fun basic(event: AnalyticsEvent) {
+        installed.basic(event)
+    }
+
+    private val origin = TimeSource.Monotonic.markNow()
+
+    /** The screen visit the always-on smoothness, agent-event, rebuild and context-size signals belong to. */
+    public val visits: VisitSignals = VisitSignals(::basic)
+
+    /** Work the app started (connections) that may stay unsettled; checked on the journey tick. */
+    public val stuck: StuckWatch = StuckWatch({ origin.elapsedNow().inWholeMilliseconds }, ::basic)
 }
 
 /** What kind of failure [failure] is, in the contract's fixed words. Only the word leaves; the failure is dropped. */

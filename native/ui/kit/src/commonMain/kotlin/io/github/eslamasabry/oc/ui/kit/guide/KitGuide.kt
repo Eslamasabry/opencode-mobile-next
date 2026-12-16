@@ -240,8 +240,7 @@ public fun KitGuideNextBar(
             onDispose { frame.suppressBottomFade = false }
         }
     }
-    Column(Modifier.fillMaxWidth()) {
-        KitDivider()
+    Box(Modifier.fillMaxWidth()) {
         val inset =
             Modifier.fillMaxWidth()
                 .padding(horizontal = tokens.gutter.dp, vertical = Space.S2.dp)
@@ -277,6 +276,7 @@ public fun KitGuideNextBar(
                     }
                 }
             }
+        KitDivider(Modifier.align(Alignment.TopCenter))
     }
 }
 

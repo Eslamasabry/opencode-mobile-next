@@ -17,4 +17,6 @@
     <plurals name="nativePendingCount">
         <item quantity="other">%1$s tin nhắn đang chờ gửi.</item>
     </plurals>
+    <string name="nativeSendCancel">Hủy gửi</string>
+    <string name="nativeSendStoppedWaiting">Đã ngừng chờ. Tin nhắn vẫn có thể đến.</string>
 </resources>

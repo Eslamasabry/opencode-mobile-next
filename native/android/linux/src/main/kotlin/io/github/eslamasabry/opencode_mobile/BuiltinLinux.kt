@@ -1171,6 +1171,7 @@ class BuiltinLinux(private val context: Context) {
         recoverColdComponentUpdates()
         // After the recovery above, which may rewrite the guest's files.
         AndroidGroupNames.apply(rootfs)
+        GuestSystemGroups.apply(rootfs)
         projectStorage.prepare()
         // New Git objects as plain files, never link2symlink links (see
         // BuiltinGitConfig). Best effort: a failure never blocks a launch.
@@ -2995,8 +2996,7 @@ class BuiltinLinux(private val context: Context) {
                 reader.join(PROOT_PROBE_STOP_GRACE_MS)
                 val text = synchronized(output) { output.toString() }
                 val code = process.exitValue()
-                if (LinuxProotProbe.matchedOutput(code, text)) LinuxProotProbe.Attempt.Answered
-                else LinuxProotProbe.Attempt.Exited(code)
+                LinuxProotProbe.attemptOf(code, text)
             } else {
                 stopProbeProcess(process, pid, identity, killPid)
                 reader.join(PROOT_PROBE_STOP_GRACE_MS)
@@ -4126,34 +4126,16 @@ class BuiltinLinux(private val context: Context) {
         return next
     }
 
-    private fun componentRecoveryPending(): Boolean {
-        val targets =
-            listOf(
-                "opt/opencode",
-                "opt/opencode2",
-                "opt/oc-claude/claude",
-                "home/oc/.local/share/oc-paseo/0.9.2-82d16f9c432d",
-                "home/oc/.local/share/oc-agents/claude/2.1.283",
-            )
-        val paths =
-            targets.map { "$it.oc-pending" } +
-                listOf(
-                    "usr/local/bin/opencode.oc-pending",
-                    "usr/local/bin/opencode2.oc-pending",
-                    "usr/local/bin/claude.oc-pending",
-                    "home/oc/.local/bin/paseo.oc-pending",
-                    "home/oc/.local/bin/claude.oc-pending",
-                    "home/oc/.local/share/oc-agents/.lock-claude",
-                )
-        return paths.any { path ->
+    // The exact journals NativeComponentUpdateRecovery restores; an lstat that cannot answer holds the start back.
+    private fun componentRecoveryPending(): Boolean =
+        NativeComponentUpdateRecovery.journalPresent(rootfs) { file ->
             try {
-                Os.lstat(File(rootfs, path).absolutePath)
+                Os.lstat(file.absolutePath)
                 true
             } catch (e: ErrnoException) {
                 e.errno != OsConstants.ENOENT
             }
         }
-    }
 
     private data class ServiceLaunch(
         val expectedGeneration: Long? = null,
@@ -7586,16 +7568,16 @@ internal object PhoneEngineGate {
             ?.toIntOrNull()
 
     /**
-     * Asks [blocker] until it names nothing, pausing [stepMs] between asks, for at most [timeoutMs]. Returns null
-     * once nothing blocks, or the blocker still named when the wait is over.
-     */
-    /**
      * Issue #184: the app's own children that keep the protected phone engine away: alive and not recorded as
      * confined (started before the protection was in place). Only these are stopped before the engine starts.
      */
     fun <T> unconfinedToStop(children: List<T>, alive: (T) -> Boolean, confined: (T) -> Boolean?): List<T> =
         children.filter { alive(it) && confined(it) != true }
 
+    /**
+     * Asks [blocker] until it names nothing, pausing [stepMs] between asks, for at most [timeoutMs]. Returns null
+     * once nothing blocks, or the blocker still named when the wait is over.
+     */
     fun awaitNoBlocker(
         timeoutMs: Long,
         stepMs: Long,

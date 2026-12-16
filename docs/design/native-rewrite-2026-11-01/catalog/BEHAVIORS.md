@@ -177,7 +177,7 @@ The conversation itself: how events become transcript rows, tool and step displa
 | B-CHAT-016 | The retry banner calls a retry a rate limit only when it is one, names the attempt and counts down to the next; a prompt that got no answer and assistant error cards show plain-language states. | screenshot | - |
 | B-CHAT-017 | Starter suggestions: an empty folder offers ways to make something, a folder with files offers ways to work on them, 'what changed recently' needs Git history, unknown listing is treated as having files, none while the folder is loading or for no project/projects root; unfinished sentences end with a space not an ellipsis; Arabic starters are Arabic. | unit | E2E-05 |
 | B-CHAT-018 | Project name derives from a path ignoring trailing slashes and Windows separators. | unit | - |
-| B-CHAT-019 | Context ring: fraction is tokens over window, unknown if either is missing; reading uses the newest reply against its own model; no tokens, no catalog or unknown model shows no ring; a compaction after a reply marks the drop; Paseo agents use used/max from usage reports, unknown when partial. | unit | - |
+| B-CHAT-019 | Context ring: fraction is tokens over window, unknown if either is missing; reading uses the newest reply against its own model; no tokens, no catalog or unknown model shows no ring; a compaction after a reply marks the drop; Paseo agents use used/max from usage reports, unknown when partial; a later catalog read replaces the windows, a failed one keeps them. | unit | - |
 | B-CHAT-020 | The conversation menu offers 'Continue with…'; link lines name the agent on the source and the title on the new conversation. | e2e | E2E-21 |
 | B-CHAT-021 | CSV files parse correctly with quoted separators, quotes, multi-line fields and trailing empty cells. | unit | - |
 | B-CHAT-022 | TSV files keep ragged rows, and formulas or markup are shown as literal text. | unit | - |
@@ -292,10 +292,31 @@ The conversation itself: how events become transcript rows, tool and step displa
 | B-CHAT-123 | The approval ask appears correctly in the chat. | screenshot | E2E-06 |
 | B-CHAT-124 | Web search never runs on discovery: results need review and explicit confirmation, sources stage as immutable snapshots rejecting overflow, multiple providers require a choice, and scope switch or provider invalidation discards pending state without a new query. | integration | - |
 | B-CHAT-179 | Shorten asks first, runs once, failure in plain words: opening the confirm sends nothing, confirming shortens once (a second confirm does not send again), a server without the ability offers no confirm, a running shortening shows "Shortening conversation…", and a failure shows the plain action-failed line. | unit | - |
+| B-SHORTEN-04-01 | A reply that starts or ends in a populated chat (with the Shorten question open or not) moves no row in one frame: the live line never steps once drawn, the previous turn steps once at most. | ui | - |
+| B-SHORTEN-04-02 | Confirm while a reply runs keeps the box's words and the stored draft and neither sends nor shortens; after the reply ends Cancel and Confirm work as before. | ui | - |
+| B-SHORTEN-04-03 | With motion Off and Full the chat keeps its newest row on the box while following, and a reader scrolled up sees nothing move when a reply starts or ends. | ui | - |
+| B-SHORTEN-05-01 | A completed answer keeps its footer and shows no caret while a run that brings no new message starts and ends, and the run status still says busy, then idle with its outcome, also when the empty run is stopped. | unit | - |
+| B-SHORTEN-05-02 | A new turn, a continuation of the same turn, words streamed into the answer, a step that ended in tool calls, a pending answer, a retry and a stopped reply keep streaming and finish as before. | unit | - |
+| B-SHORTEN-05-03 | A run that brings no message rewrites no row, rebuilds no message and walks no history, and the finished turn's rows keep their instances when a new turn arrives. | unit | - |
+| B-CHAT-180 | With four agents streaming at once the Conversations home builds its list once per change of the list, a streamed word changes no home state and redraws nothing, and the edge light does not change on a streamed word. | unit | - |
+| B-CHAT-181 | While a reply streams, each publish costs the chat screen the newest turn's rows and the rows in view, the same with 1,000 settled turns as with 100: no walk over the whole history per streamed word. | unit | - |
 | B-CHAT-981 | A settled reply holding a leaked question call (an `invoke` tag, a `questions` parameter tag, a JSON array) shows its prose, each question's header and question, and every option with its description; no markup or JSON shows. | screenshot | - |
 | B-CHAT-982 | Tapping an option of a leaked question in the newest finished turn sends its label alone as the reply, once; in an older turn, or while a reply runs or a send is pending, the options only list. | screenshot | - |
 | B-CHAT-983 | A leaked question whose payload is broken or cut (or has 1 or 5 options, or misses a field) stays the reply's text exactly as before, without a crash. | screenshot | - |
 | B-CHAT-984 | An ordinary reply with angle brackets or JSON in it (no invoke and questions tags) is drawn unchanged, with no question card. | screenshot | - |
+| B-CHAT-985 | OpenCode: a send after the stream drops waits as one queued entry, goes out once on reconnect. | unit | - |
+| B-CHAT-986 | OpenCode: a send in a chat opened offline waits in `oc.offlineQueue`, goes out once on connect. | unit | - |
+| B-CHAT-987 | OpenCode: a send to a server never reached is refused as before; its words stay in the box. | unit | - |
+| B-CHAT-988 | One offline queue for the app: each connection sends only its server's prompts, once. | unit | - |
+| B-CHAT-989 | OpenCode: a send that cannot reach a server still shown connected waits as one queued entry, goes out once on reconnect; a server's error is not queued. | unit | - |
+| B-CHAT-ACT-001 | Activity: each tool step of a turn is one row, oldest first, with its verb from the step's kind, its time, and a file chip (name, +N -N) for a read, edit or write or a command chip (first line) for a shell step. | unit | - |
+| B-CHAT-ACT-002 | Activity: a helper hand-off opens a lane on the main line; the helper's own steps sit on that lane under its name, its final words fold into a note, and a "finished" row joins the lane back. | unit | - |
+| B-CHAT-ACT-003 | Activity: a step that failed (error, or a command with a non-zero exit) shows a "Failed" or "Failed, exit N" chip in the app's amber failure tone (lead 12-08: the theme has no red), after its file or command chip, never the server's error text. | unit | - |
+| B-CHAT-ACT-004 | Activity: one group per person's message, headed by the whole first line of their words (it wraps, never cut); a turn with no step gives no group. | unit | - |
+| B-CHAT-ACT-005 | Activity: a helper sent to the background stays open after its launch step ends, until its conversation is known finished or its end notice arrives; a running step never joins. | unit | - |
+| B-CHAT-ACT-006 | Activity: a plan or to-do update is one "updated the plan" row. | unit | - |
+| B-CHAT-ACT-007 | Activity panel: shows "Activity", the conversation's title, the event count, each group heading and each row's words; a hand-off reads 'handed “task” to helper'; a command is one code chip and a failure chip follows it; time and chip stay inside the panel and nothing but the folded note is cut at 360 dp and text 1.3; a chip's words never end a line inside a word that fits a line. | screenshot | - |
+| B-CHAT-ACT-008 | Activity panel: a helper's note folds to two lines. | screenshot | - |
 
 ## AGENT: Agents and backends: Paseo, Codex, ACP, AI Team, memory node, handoff
 

@@ -1,5 +1,6 @@
 package io.github.eslamasabry.oc.feature.settings
 
+import io.github.eslamasabry.oc.engine.analytics.AnalyticsSchema
 import io.github.eslamasabry.oc.engine.analytics.health.healthKeyPatterns
 import io.github.eslamasabry.oc.engine.analytics.health.healthKeyWords
 import io.github.eslamasabry.oc.engine.analytics.health.healthPropertyPatterns
@@ -115,7 +116,9 @@ class S28HealthConsentTest {
                 healthPropertyWords.keys + healthPropertyPatterns.keys +
                 healthKeyWords.keys + healthKeyPatterns.keys +
                 // The fields only our own server gets, from the code's one field list (umami-rich-301).
-                UmamiField.wires
+                UmamiField.wires +
+                // The always-on signals (owner 2026-12-09), from the schema's own list.
+                AnalyticsSchema.ownServer.map { it.name }
         val listed = HealthContract.contractEvents.values.flatten().toSet()
         assertEquals(emptySet(), sendable - listed)
         // And nothing listed that the code cannot send (the three crash-side lines are not events).

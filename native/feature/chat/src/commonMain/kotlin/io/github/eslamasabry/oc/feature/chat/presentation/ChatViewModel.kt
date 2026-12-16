@@ -318,6 +318,8 @@ public class ChatViewModel(
 
     override fun confirmCompact(): Unit = presenter.confirmCompact()
 
+    override fun confirmCompactStarted(): Boolean = presenter.confirmCompactStarted()
+
     override fun tryLinkNow(): Unit = presenter.tryLinkNow()
 
     override fun stopAfterStep(note: String): Unit = presenter.stopAfterStep(note)
@@ -382,6 +384,8 @@ public class ChatViewModel(
     override fun checkReceipt(localId: Long): Unit = presenter.checkReceipt(localId)
 
     override fun retrySend(localId: Long): Unit = presenter.retrySend(localId)
+
+    override fun cancelSend(localId: Long): Unit = presenter.cancelSend(localId)
 
     override fun dismissStatus(id: String): Unit = presenter.dismissStatus(id)
 

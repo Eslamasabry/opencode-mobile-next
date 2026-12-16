@@ -54,6 +54,7 @@ import io.github.eslamasabry.oc.protocol.codex.CodexCapabilities
 import io.github.eslamasabry.oc.protocol.codex.CodexException
 import io.github.eslamasabry.oc.protocol.codex.CodexFailureKind
 import io.github.eslamasabry.oc.protocol.codex.account.CodexAccountSession
+import io.github.eslamasabry.oc.protocol.codex.boolOrNull
 import io.github.eslamasabry.oc.protocol.codex.codexAttempt
 import io.github.eslamasabry.oc.protocol.codex.codexFail
 import io.github.eslamasabry.oc.protocol.codex.codexKind
@@ -73,7 +74,6 @@ import kotlin.time.Clock
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentListOf
-import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.coroutines.CoroutineScope
@@ -862,9 +862,13 @@ public class CodexGateway(
 
     // ---- catalogs
 
+    /**
+     * Every visible `model/list` model once (first page wins), with its safe catalog data ([codexModelData]): the
+     * exact wire id, a name, its advertised efforts and defaults. The default model is the first visible one the
+     * server marks; a hidden one never is.
+     */
     override suspend fun providers(): Outcome<ProvidersResponse> = onLane {
-        val models = mutableListOf<String>()
-        var defaultModel: String? = null
+        val models = LinkedHashMap<String, JsonObject>()
         var cursor: String? = null
         val seen = HashSet<String>()
         for (page in 0 until 10) {
@@ -874,10 +878,9 @@ public class CodexGateway(
             val result = transport.request("model/list", params)
             for (raw in codexList(result["data"], max = 100)) {
                 val model = codexObject(raw)
-                if (model["hidden"]?.toString() == "true") continue
+                if (model["hidden"].boolOrNull() == true) continue
                 val id = codexString(model["model"], max = 256)
-                if (id !in models) models += id
-                if (model["isDefault"]?.toString() == "true") defaultModel = id
+                if (id !in models) models[id] = codexModelData(id, model)
             }
             val next =
                 result["nextCursor"]?.takeUnless { it is kotlinx.serialization.json.JsonNull }
@@ -886,17 +889,18 @@ public class CodexGateway(
             if (!seen.add(nextCursor) || page == 9) codexFail(CodexFailureKind.InvalidResponse)
             cursor = nextCursor
         }
+        val defaultModel = models.entries.firstOrNull { it.value["isDefault"].boolOrNull() == true }?.key
         val provider =
             ProviderInfo(
-                "codex",
+                CODEX_PROVIDER,
                 "Codex server models",
-                models.toImmutableList(),
-                persistentMapOf(),
+                models.keys.toImmutableList(),
+                models.toImmutableMap(),
             )
         ProvidersResponse(
             persistentListOf(provider),
             persistentListOf(provider),
-            "codex",
+            CODEX_PROVIDER,
             defaultModel,
         )
     }
@@ -1098,14 +1102,21 @@ public class CodexGateway(
                 return
             }
             permission = "patch"
-            patterns = changes.map { codexString(codexObject(it)["path"]) }
+            // A move names its destination too (kind.move_path), so the folder limits see both places.
+            patterns =
+                changes.flatMap { raw ->
+                    val change = codexObject(raw)
+                    val kind = change["kind"] as? JsonObject
+                    val move = kind?.get("move_path").stringOrNull()?.takeIf { it.isNotBlank() }
+                    listOfNotNull(codexString(change["path"]), move?.let { codexString(it) })
+                }
             val diff =
                 changes.joinToString("\n") { raw ->
                     val change = codexObject(raw)
                     "${codexString(change["path"])}\n${codexString(change["diff"], max = 1024 * 1024, empty = true)}"
                 }
             metadata =
-                if (patterns.size == 1) jsonOf("filePath" to patterns.single(), "diff" to diff)
+                if (changes.size == 1) jsonOf("filePath" to patterns.first(), "diff" to diff)
                 else jsonOf("diff" to diff)
         } else if (network != null) {
             permission = "network"

@@ -26,6 +26,7 @@ import io.github.eslamasabry.oc.ui.words.res.linuxSetupStart
 import io.github.eslamasabry.oc.ui.words.res.linuxSetupStop
 import io.github.eslamasabry.oc.ui.words.res.linuxSetupWorking
 import io.github.eslamasabry.oc.ui.words.res.phoneServerPortBusy
+import io.github.eslamasabry.oc.ui.words.res.phoneSetupErrorLinuxNotRoot
 import kotlin.time.Duration.Companion.seconds
 import org.jetbrains.compose.resources.stringResource
 
@@ -188,6 +189,7 @@ private fun SetupError.words(): String =
         SetupError.OpenCodeWontRun -> stringResource(Res.string.phoneSetupErrorOpenCodeWontRun)
         SetupError.OpenCodeNoStart -> stringResource(Res.string.phoneSetupErrorOpenCodeNoStart)
         SetupError.NodeCannotRun -> stringResource(Res.string.phoneSetupErrorNodeCannotRun)
+        SetupError.LinuxNotRoot -> stringResource(Res.string.phoneSetupErrorLinuxNotRoot)
         SetupError.Interrupted -> stringResource(Res.string.phoneSetupErrorInterrupted)
         is SetupError.StepTimedOut -> stringResource(Res.string.setupStepTimedOut, title)
         SetupError.NoInternet -> stringResource(Res.string.phoneSetupErrorNoInternet)

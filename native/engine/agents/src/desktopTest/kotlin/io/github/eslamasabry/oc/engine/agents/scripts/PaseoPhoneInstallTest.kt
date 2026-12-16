@@ -1,5 +1,6 @@
 package io.github.eslamasabry.oc.engine.agents.scripts
 
+import io.github.eslamasabry.oc.engine.agents.catalog.AgentPins
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -10,6 +11,7 @@ import java.nio.file.Files
 import java.nio.file.Paths
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -62,11 +64,54 @@ class PaseoPhoneInstallTest {
     private val parent get() = File(directory).parent
     private val launcher get() = "${temp.path}/oc/.local/bin/paseo"
     private val launcherParent get() = File(launcher).parent
+    private val executions get() = "${temp.path}/cli-executed"
 
-    /** Accept only the install's exact sync paths and record each receipt (GNU sync -f would flush the host disk). */
-    private fun fixtureSync(): String = """
+    // The copy every phone got first. The order names it exactly; it must not move when a later app bumps the pin.
+    private val shippedName = "0.18.2-fd95c1de6d26"
+    private val newerVersion = "0.19.0"
+    private val newerName = "$newerVersion-0123456789ab"
+    private val newerDirectory get() = "$parent/$newerName"
+    private val paseoRoot = PaseoPhoneScripts.INSTALL_DIRECTORY.substringBeforeLast('/')
+
+    /**
+     * A later app's recipe, built only here: a pin bump moves every place the script names the CURRENT pin (its
+     * folder, that folder's quoted name in the prune lists, the version it expects). Nothing else in it changes.
+     */
+    private fun newerRecipe(script: String) = recipeOf(script, newerName, newerVersion)
+
+    private fun recipeOf(script: String, name: String, version: String) = script
+        .replace(PaseoPhoneScripts.INSTALL_DIRECTORY, "$paseoRoot/$name")
+        .replace("'$shippedName'", "'$name'")
+        .replace("'${PaseoPhoneScripts.VERSION}'", "'$version'")
+
+    // A third app's pin, after the newer one: shipped, then the newer pin (B), then this one (C).
+    private val thirdVersion = "0.20.0"
+    private val thirdName = "$thirdVersion-fedcba987654"
+    private val thirdDirectory get() = "$parent/$thirdName"
+
+    private fun pinRecipe(script: String, newer: Boolean, third: Boolean) =
+        if (third) recipeOf(script, thirdName, thirdVersion) else if (newer) newerRecipe(script) else script
+
+    private fun pinDirectory(newer: Boolean, third: Boolean) =
+        if (third) thirdDirectory else if (newer) newerDirectory else directory
+
+    /** One synthetic helper for every pin: it answers the version of the folder it was started from. */
+    private val versionByPlace get() = "case \"\$(readlink -f \"\$0\")\" in " +
+        "*/$newerName/*|*/$newerName.new/*) echo $newerVersion ;; " +
+        "*/$thirdName/*|*/$thirdName.new/*) echo $thirdVersion ;; *) echo ${PaseoPhoneScripts.VERSION} ;; esac"
+
+    // A synthetic sign-in the helper's own home holds; no script may touch it. Not a real credential.
+    private val auth get() = "${temp.path}/oc/.paseo/oc-synthetic-auth"
+    private val authText = "synthetic-auth-marker\n"
+
+    /**
+     * Accept only the install's exact sync paths and record each receipt (GNU sync -f would flush the host disk).
+     * [killAt]: the sync of that path kills the whole script first, as a phone that dies at that instant would.
+     */
+    private fun fixtureSync(directory: String = this.directory, killAt: String? = null): String = """
 sync() {
   [ "${'$'}#" = 2 ] && [ "${'$'}1" = -f ] || return 90
+  ${if (killAt == null) ":" else "if [ \"${'$'}2\" = '$killAt' ]; then kill -KILL ${'$'}${'$'}; exit 137; fi"}
   case "${'$'}2" in
     '$directory.oc-pending.new'|'$launcher.oc-pending.new')
       [ -f "${'$'}2" ] && [ ! -L "${'$'}2" ] || return 91
@@ -107,25 +152,31 @@ sync() {
         "$launcherParent\tnone",
     )
 
-    private fun runInstall(
-        failNpm: Boolean = false,
-        tamperCli: Boolean = false,
-        tamperPayload: Boolean = false,
-        wrongLink: Boolean = false,
-        failLaunch: Boolean = false,
-        wrongVersion: Boolean = false,
-        activeFails: Boolean = false,
-    ): ShResult {
+    /** What a fixture install does differently; [newer] runs the later pin's recipe, [killAt] dies at that sync. */
+    private data class Install(
+        val failNpm: Boolean = false,
+        val tamperCli: Boolean = false,
+        val tamperPayload: Boolean = false,
+        val wrongLink: Boolean = false,
+        val failLaunch: Boolean = false,
+        val wrongVersion: Boolean = false,
+        val activeFails: Boolean = false,
+        val newer: Boolean = false,
+        val third: Boolean = false,
+        val killAt: String? = null,
+    )
+
+    private fun runInstall(install: Install = Install()): ShResult = with(install) {
         val bin = File("${temp.path}/oc/.local/node/bin").also { it.mkdirs() }
         val node = File("${bin.path}/node")
         node.writeText("#!/bin/sh\nif [ \"\$1\" = --version ]; then echo ${PaseoPhoneScripts.NODE_VERSION}; fi\n")
         val active = if (activeFails) "case \"\$0\" in\n  *.new/*) ;;\n  *) exit 44 ;;\nesac" else ""
         val fixtureCli = "#!/bin/sh\n" +
             "$active\n" +
-            "printf executed >> '${temp.path}/cli-executed'\n" +
+            "printf '%s\\n' \"\$(readlink -f \"\$0\")\" >> '$executions'\n" +
             "[ -z \"\${BC3_PRIVATE_TOKEN:-}\" ] || exit 91\n" +
             "case \"\$*\" in\n" +
-            "  --version) echo ${if (wrongVersion) "0.0.0" else PaseoPhoneScripts.VERSION} ;;\n" +
+            "  --version) ${if (wrongVersion) "echo 0.0.0" else versionByPlace} ;;\n" +
             "  'daemon run --help')\n" +
             "    ${if (failLaunch) "echo private-cli-output >&2; exit 42" else "echo \"--home Local daemon home\""} ;;\n" +
             "  *) exit 92 ;;\n" +
@@ -150,7 +201,8 @@ sync() {
                 "ln -s '$link' \"\$1/node_modules/.bin/paseo\"\n",
         )
         run(listOf("chmod", "755", node.path, npm.path))
-        return run(
+        val recipe = pinRecipe(PaseoPhoneScripts.install(lock, JvmPaseoLockCodec), newer, third)
+        run(
             listOf(
                 "/bin/sh",
                 "-c",
@@ -158,15 +210,19 @@ sync() {
                     "uname() { echo aarch64; }\n" +
                     "oc_stage() { printf '::oc stage %s\\n' \"\$1\"; }\n" +
                     "oc_version() { printf '%s\\n' \"\$1\"; }\n" +
-                    "${fixtureSync()}\n" +
-                    "${fixtureScript(PaseoPhoneScripts.install(lock, JvmPaseoLockCodec))}\n",
+                    "${fixtureSync(pinDirectory(newer, third), killAt)}\n" +
+                    "${fixtureScript(recipe)}\n",
             ),
             environment = mapOf("HOME" to "${temp.path}/oc", "BC3_PRIVATE_TOKEN" to "private-environment-sentinel"),
             timeoutSeconds = 120,
         )
     }
 
-    private fun runCheck() = run(listOf("/bin/sh", "-c", "${fixtureSync()}\n${fixtureScript(PaseoPhoneScripts.check)}"))
+    private fun runCheck(newer: Boolean = false, third: Boolean = false): ShResult {
+        val script = pinRecipe(PaseoPhoneScripts.check, newer, third)
+        val sync = fixtureSync(pinDirectory(newer, third))
+        return run(listOf("/bin/sh", "-c", "$sync\n${fixtureScript(script)}"))
+    }
 
     private val packages: JsonObject get() = Json.parseToJsonElement(lock).jsonObject.getValue("packages").jsonObject
 
@@ -240,14 +296,16 @@ sync() {
     private fun changedFails(failure: String) {
         val old = File("$directory/previous").also { it.parentFile.mkdirs(); it.writeText("previous") }
         val result = runInstall(
-            tamperCli = failure == "entrypoint",
-            tamperPayload = failure == "payload",
-            wrongLink = failure == "launcher",
+            Install(
+                tamperCli = failure == "entrypoint",
+                tamperPayload = failure == "payload",
+                wrongLink = failure == "launcher",
+            ),
         )
         assertNotEquals(0, result.exitCode)
         assertTrue("::oc stage Checking Paseo checksum" in result.stdout)
         assertTrue("checksum check. Run setup again." in result.stderr, result.stderr)
-        assertFalse(exists("${temp.path}/cli-executed"))
+        assertFalse(exists(executions))
         assertEquals("previous", old.readText())
     }
 
@@ -262,7 +320,7 @@ sync() {
 
     @Test
     fun `B-LINUX-114 launch command failure names its step and hides private output`() {
-        val result = runInstall(failLaunch = true)
+        val result = runInstall(Install(failLaunch = true))
         assertNotEquals(0, result.exitCode)
         assertTrue("::oc stage Checking Paseo launch command" in result.stdout)
         assertTrue("launch command check. Run setup again." in result.stderr)
@@ -272,7 +330,7 @@ sync() {
 
     @Test
     fun `B-LINUX-114 version failure names its step before replacing the tree`() {
-        val result = runInstall(wrongVersion = true)
+        val result = runInstall(Install(wrongVersion = true))
         assertNotEquals(0, result.exitCode)
         assertTrue("::oc stage Checking Paseo version" in result.stdout)
         assertTrue("version check. Run setup again." in result.stderr)
@@ -282,7 +340,7 @@ sync() {
     @Test
     fun `B-LINUX-114 installed marker cannot hide modified CLI implementation`() {
         assertEquals(0, runInstall().exitCode)
-        val execution = File("${temp.path}/cli-executed").also { assertTrue(it.delete()) }
+        val execution = File(executions).also { assertTrue(it.delete()) }
         File("$directory/node_modules/@getpaseo/cli/dist/daemon.js").writeText("throw new Error(\"changed\");")
         assertNotEquals(0, runCheck().exitCode)
         assertFalse(execution.exists())
@@ -291,7 +349,7 @@ sync() {
     @Test
     fun `B-LINUX-114 installed marker cannot hide a changed outer launcher`() {
         assertEquals(0, runInstall().exitCode)
-        val execution = File("${temp.path}/cli-executed").also { assertTrue(it.delete()) }
+        val execution = File(executions).also { assertTrue(it.delete()) }
         Files.delete(Paths.get(launcher))
         link(launcher, "$directory/${PaseoPhoneScripts.CLI_RELATIVE_PATH}")
         assertNotEquals(0, runCheck().exitCode)
@@ -301,7 +359,7 @@ sync() {
     @Test
     fun `B-LINUX-114 failed npm retains previous install and hides npm output`() {
         val old = File("$directory/previous").also { it.parentFile.mkdirs(); it.writeText("previous") }
-        val result = runInstall(failNpm = true)
+        val result = runInstall(Install(failNpm = true))
         assertNotEquals(0, result.exitCode)
         assertTrue("Check the connection and retry" in result.stderr)
         assertFalse("private-npm-output" in result.stdout + result.stderr)
@@ -315,7 +373,7 @@ sync() {
         val previousCode = cli.readText()
         val previousLink = linkTarget(launcher)
         assertTrue(File("${temp.path}/sync-calls").delete())
-        val result = runInstall(activeFails = activeFails)
+        val result = runInstall(Install(activeFails = activeFails))
         if (activeFails) {
             assertNotEquals(0, result.exitCode)
             assertTrue("Paseo could not finish updating. Run setup again." in result.stderr, result.stderr)
@@ -411,7 +469,8 @@ sync() {
     @Test
     fun `B-LINUX-311 the Paseo read sweeps old leftovers while install size stays unchanged`() {
         val installScript = PaseoPhoneScripts.install(lock, JvmPaseoLockCodec)
-        assertEquals(64633, installScript.toByteArray().size, "install size changed from base")
+        // AGENTS-10 added 88 bytes: oc_paseo_prune also waits while the current Node is in use.
+        assertEquals(64892, installScript.toByteArray().size, "install size changed from base")
         assertEquals(1783, ScriptPrune.FUNCTION.toByteArray().size)
         for (moved in listOf("oc_prune_stale", "oc_prune_downloads", "oc_prune_probes", "oc_prune_node_parts")) {
             assertFalse(moved in installScript, moved)
@@ -475,5 +534,249 @@ sync() {
         val second = run(listOf("/bin/sh", "-c", isolated(PaseoPhoneScripts.nodeCheck)), environment = env)
         assertEquals(0, second.exitCode, second.stderr)
         assertEquals(listing, File(local).list()!!.sorted())
+    }
+
+    /** Every file of a tree by its path inside it, with the target of each link: what a working copy is. */
+    private fun tree(root: String): Map<String, String> = File(root).walk().filter { it.isFile }.associate { file ->
+        val path = file.relativeTo(File(root)).path
+        path to (if (isLink(file.path)) "-> ${linkTarget(file.path)}" else file.readText())
+    }
+
+    /** The shipped pin installed and working, with a synthetic sign-in in the helper's home. */
+    private fun installShipped(): Map<String, String> {
+        assertEquals(shippedName, File(directory).name)
+        write(auth, authText)
+        val installed = runInstall()
+        assertEquals(0, installed.exitCode, installed.stderr)
+        return tree(directory).also { assertTrue(it.isNotEmpty()) }
+    }
+
+    private fun assertShippedKept(shipped: Map<String, String>, step: String) {
+        assertTrue(File(directory).isDirectory, "the shipped copy is gone after $step")
+        assertEquals(shipped, tree(directory), "the shipped copy changed after $step")
+        assertEquals(authText, File(auth).readText(), "the synthetic sign-in changed after $step")
+    }
+
+    private fun cliOf(root: String) = File("$root/${PaseoPhoneScripts.CLI_RELATIVE_PATH}").canonicalPath
+
+    /** A cold start of whatever the launcher names, from a clean environment with the helper's own home. */
+    private fun assertRelaunches(version: String, root: String) {
+        File(executions).delete()
+        val started = run(listOf("env", "-i", "HOME=${temp.path}/oc", "PATH=$TEST_PATH", launcher, "--version"))
+        assertEquals(0, started.exitCode, started.stderr)
+        assertEquals("$version\n", started.stdout)
+        assertEquals(listOf(cliOf(root)), File(executions).readLines())
+        assertEquals(authText, File(auth).readText())
+    }
+
+    @Test
+    fun `B-LINUX-114 shipped Paseo copy survives a newer pin's update and the cleanups after it`() {
+        val shipped = installShipped()
+        val updated = runInstall(Install(newer = true))
+        assertEquals(0, updated.exitCode, updated.stderr)
+        assertTrue(updated.stdout.endsWith("$newerVersion\n"), updated.stdout)
+        assertEquals("$newerDirectory/node_modules/.bin/paseo", linkTarget(launcher))
+        assertShippedKept(shipped, "the update")
+        for (round in 1..2) {
+            val checked = runCheck(newer = true)
+            assertEquals(0, checked.exitCode, checked.stderr)
+            assertShippedKept(shipped, "cleanup $round")
+        }
+    }
+
+    @Test
+    fun `B-LINUX-114 an interrupted Paseo switch relaunches the working copy with its sign-in unchanged`() {
+        val shipped = installShipped()
+        // The phone dies after the newer helper took the launcher, before the switch was committed.
+        val interrupted = runInstall(Install(newer = true, killAt = newerDirectory))
+        assertEquals(137, interrupted.exitCode, interrupted.stderr)
+        assertTrue(exists("$launcher.oc-pending"))
+        // The newer app's next check finds the journal and puts the working copy back; setup then runs again.
+        assertNotEquals(0, runCheck(newer = true).exitCode)
+        assertFalse(exists("$launcher.oc-pending"))
+        assertFalse(exists("$newerDirectory.oc-pending"))
+        assertFalse(exists(newerDirectory))
+        assertEquals("$directory/node_modules/.bin/paseo", linkTarget(launcher))
+        assertRelaunches(PaseoPhoneScripts.VERSION, directory)
+        // A retry whose replacement fails its probe through the launcher keeps it too.
+        val failed = runInstall(Install(newer = true, activeFails = true))
+        assertNotEquals(0, failed.exitCode)
+        assertTrue("Paseo could not finish updating. Run setup again." in failed.stderr, failed.stderr)
+        assertRelaunches(PaseoPhoneScripts.VERSION, directory)
+        // The retry that completes, and the cleanups after it, keep the copy the recovery relaunched.
+        val retried = runInstall(Install(newer = true))
+        assertEquals(0, retried.exitCode, retried.stderr)
+        assertRelaunches(newerVersion, newerDirectory)
+        for (round in 1..2) assertEquals(0, runCheck(newer = true).exitCode, "cleanup $round")
+        assertShippedKept(shipped, "the completed retry and its cleanups")
+    }
+
+    @Test
+    fun `B-LINUX-114 the kept shipped copy earns no trust and is never switched back to`() {
+        val shipped = installShipped()
+        assertEquals(0, runInstall(Install(newer = true)).exitCode)
+        assertShippedKept(shipped, "the update")
+        // Later checks start only the newer helper and leave the launcher on it: no automatic downgrade.
+        File(executions).delete()
+        for (round in 1..2) assertEquals(0, runCheck(newer = true).exitCode, "cleanup $round")
+        assertEquals("$newerDirectory/node_modules/.bin/paseo", linkTarget(launcher))
+        assertEquals(setOf(cliOf(newerDirectory)), File(executions).readLines().toSet())
+        // A newer install that cannot finish keeps the newer helper, not the older copy.
+        assertNotEquals(0, runInstall(Install(newer = true, failNpm = true)).exitCode)
+        assertEquals("$newerDirectory/node_modules/.bin/paseo", linkTarget(launcher))
+        // A launcher pointed at the kept copy is refused by the newer check before anything of it runs.
+        File(executions).delete()
+        Files.delete(Paths.get(launcher))
+        link(launcher, "$directory/node_modules/.bin/paseo")
+        assertNotEquals(0, runCheck(newer = true).exitCode)
+        assertFalse(exists(executions))
+        assertShippedKept(shipped, "the refused launcher")
+    }
+
+    @Test
+    fun `B-LINUX-114 keeping the shipped copy changes no pin, catalog, shared prelude or prune helper`() {
+        // The pins, the catalog and certification read stay as shipped.
+        assertEquals("0.18.2", PaseoPhoneScripts.VERSION)
+        assertEquals("/home/oc/.local/share/oc-paseo/$shippedName", PaseoPhoneScripts.INSTALL_DIRECTORY)
+        assertEquals(PaseoPhoneScripts.INSTALL_DIRECTORY, AgentPins.builtIn.paseo.installDirectory)
+        assertTrue(PaseoPhoneScripts.VERSION in AgentPins.builtIn.paseoTestedVersions)
+        val shared = listOf(SetupPrelude.COMPONENT_UPDATE_PRELUDE, ScriptPrune.FUNCTION, ScriptPrune.LEFTOVERS)
+        for (part in shared) assertFalse(shippedName in part, "a shared part names the shipped copy")
+        val install = newerRecipe(PaseoPhoneScripts.install(lock, JvmPaseoLockCodec))
+        val check = newerRecipe(PaseoPhoneScripts.check)
+        for (script in listOf(install, check)) {
+            assertTrue(SetupPrelude.COMPONENT_UPDATE_PRELUDE in script)
+            assertTrue(ScriptPrune.FUNCTION in script)
+            // The shipped copy is named by Paseo's own scripts, exactly, after the pin moved.
+            assertTrue(shippedName in script, "a newer pin's script no longer names the shipped copy")
+        }
+        assertTrue(ScriptPrune.LEFTOVERS in check)
+    }
+
+    private val local get() = "${temp.path}/oc/.local"
+    private val nodeHome get() = "$local/node-${PaseoPhoneScripts.NODE_VERSION}"
+    private val outside get() = "${temp.path}/outside"
+    private val newerPayload get() = "$newerDirectory/${PaseoPhoneScripts.PAYLOAD_RELATIVE_PATH}"
+
+    private fun assertOk(result: ShResult, step: String) = assertEquals(0, result.exitCode, "$step: ${result.stderr}")
+
+    private fun helper(binDir: String?, cwd: String, late: String) =
+        LiveNodeHelper(binDir, cwd, late, File("${temp.path}/late-read-${System.nanoTime()}"))
+
+    /** Shipped, then pin B, installed and working on a versioned current Node (`node` links `node-<version>`). */
+    private fun shippedThenNewer(): Map<String, String> {
+        mkdirs(nodeHome)
+        link("$local/node", "node-${PaseoPhoneScripts.NODE_VERSION}")
+        val shipped = installShipped()
+        assertOk(runInstall(Install(newer = true)), "the update to B")
+        assertEquals("$newerDirectory/node_modules/.bin/paseo", linkTarget(launcher))
+        return shipped
+    }
+
+    /** While a helper on the current Node runs outside B, C installs and two cleanups run; B stays and reads late. */
+    private fun updateWhileHelperRuns(shipped: Map<String, String>) {
+        helper("$nodeHome/bin", outside, newerPayload).use { helper ->
+            assertOk(runInstall(Install(third = true)), "the update to C")
+            assertEquals("$thirdDirectory/node_modules/.bin/paseo", linkTarget(launcher))
+            for (round in 1..2) assertOk(runCheck(third = true), "cleanup $round")
+            assertTrue(File(newerDirectory).isDirectory, "the running helper's tree was removed")
+            assertShippedKept(shipped, "the update and cleanups while the helper runs")
+            assertEquals(0, helper.readLate(), "the helper's late read failed")
+            assertEquals(fixturePayload, helper.read.readText())
+        }
+    }
+
+    @Test
+    fun `B-AGENTS-10-01 a helper on the current Node keeps its tree through update and cleanup and reads it late`() =
+        updateWhileHelperRuns(shippedThenNewer())
+
+    @Test
+    fun `B-AGENTS-10-02 once the helper exits its tree goes while older Node and live tree guards still hold`() {
+        val shipped = shippedThenNewer()
+        updateWhileHelperRuns(shipped)
+        // Nothing runs on any Node now: the next check reclaims B and keeps the shipped and current copies.
+        assertOk(runCheck(third = true), "the idle cleanup")
+        assertFalse(exists(newerDirectory), "the obsolete tree was kept after its helper exited")
+        assertShippedKept(shipped, "the idle cleanup")
+        assertRelaunches(thirdVersion, thirdDirectory)
+        // An older Node in use still keeps an obsolete tree; so does a program working inside the tree itself.
+        val obsolete = "$parent/0.17.0-aaaaaaaaaaaa"
+        val module = "$obsolete/node_modules/kept.js".also { write(it, "kept\n") }
+        helper("$local/node-v22.0.0/bin", outside, module).use { older ->
+            assertOk(runCheck(third = true), "cleanup with an older Node in use")
+            assertTrue(exists(obsolete), "an older Node in use no longer keeps old trees")
+            assertEquals(0, older.readLate())
+        }
+        helper(null, obsolete, module).use { inside ->
+            assertOk(runCheck(third = true), "cleanup with a program inside the tree")
+            assertTrue(exists(obsolete), "a program working inside a tree no longer keeps it")
+            assertEquals(0, inside.readLate())
+        }
+        assertOk(runCheck(third = true), "the last idle cleanup")
+        assertFalse(exists(obsolete), "an unused obsolete tree was kept")
+        assertShippedKept(shipped, "the last idle cleanup")
+    }
+
+    @Test
+    fun `B-AGENTS-10-03 a running helper leaves installs, sign-in, launcher and rollback intact, unread`() {
+        val read = Regex("/(cmdline|environ)")
+        for (script in listOf(PaseoPhoneScripts.install(lock, JvmPaseoLockCodec), PaseoPhoneScripts.check)) {
+            assertFalse(read.containsMatchIn(script), "a script reads a command line or an environment")
+        }
+        val shipped = shippedThenNewer()
+        val outputs = StringBuilder()
+        fun step(result: ShResult) = result.also { outputs.append(it.stdout).append(it.stderr) }
+        helper("$nodeHome/bin", outside, newerPayload).use { helper ->
+            // The phone dies after C took the launcher, before the switch was committed; the next check puts B back.
+            assertEquals(137, step(runInstall(Install(third = true, killAt = thirdDirectory))).exitCode)
+            assertNotEquals(0, step(runCheck(third = true)).exitCode)
+            for (gone in listOf("$launcher.oc-pending", thirdDirectory)) assertFalse(exists(gone), gone)
+            assertRelaunches(newerVersion, newerDirectory)
+            // The retry that completes, and the cleanups after it, keep every copy, the launcher and the sign-in.
+            assertOk(step(runInstall(Install(third = true))), "the completed retry")
+            for (round in 1..2) assertOk(step(runCheck(third = true)), "cleanup $round")
+            assertRelaunches(thirdVersion, thirdDirectory)
+            assertShippedKept(shipped, "the completed retry and its cleanups")
+            assertTrue(File(newerDirectory).isDirectory, "the running helper's tree was removed")
+            assertEquals(0, helper.readLate(), "the helper's late read failed")
+            assertEquals(fixturePayload, helper.read.readText())
+        }
+        assertFalse(HELPER_SENTINEL in outputs, "a script echoed the helper's command line or environment")
+    }
+}
+
+private const val HELPER_SENTINEL = "synthetic-helper-sentinel"
+
+/**
+ * A synthetic long-running helper. Its program is a copy of the system shell in [binDir] (a Node folder's `bin`,
+ * standing in for Node itself), or the system shell when [binDir] is null; it starts in [cwd] and maps nothing of
+ * any helper tree. It waits for one line on its input, then reads [late] once, as a helper loads a module on
+ * demand. Its input closes with the test and [close] kills it, so it never outlives the test.
+ * Its command line and environment carry [HELPER_SENTINEL], which no script output may echo.
+ */
+private class LiveNodeHelper(binDir: String?, cwd: String, late: String, val read: File) : AutoCloseable {
+    private val process: Process = kotlin.run {
+        val shell = if (binDir == null) "/bin/sh" else "$binDir/sh"
+        if (binDir != null) {
+            mkdirs(binDir)
+            if (!exists(shell)) Files.copy(Paths.get("/bin/sh").toRealPath(), Paths.get(shell))
+            assertTrue(File(shell).setExecutable(true, true))
+        }
+        mkdirs(cwd)
+        val script = "IFS= read -r go || exit 70\ncat '$late' > '${read.path}' || exit 71\nexit 0\n"
+        ProcessBuilder(shell, "-c", script, HELPER_SENTINEL).directory(File(cwd))
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD)
+            .also { it.environment()["OC_HELPER_SENTINEL"] = HELPER_SENTINEL }.start()
+    }
+
+    /** Lets the helper make its late read; its exit code, 0 when the read succeeded. */
+    fun readLate(): Int {
+        process.outputStream.use { it.write("go\n".toByteArray()) }
+        assertTrue(process.waitFor(30, TimeUnit.SECONDS), "the helper did not finish")
+        return process.exitValue()
+    }
+
+    override fun close() {
+        process.destroyForcibly().waitFor(10, TimeUnit.SECONDS)
     }
 }

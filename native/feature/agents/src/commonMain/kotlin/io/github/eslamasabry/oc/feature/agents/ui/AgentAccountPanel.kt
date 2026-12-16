@@ -139,14 +139,15 @@ internal fun AgentAccountPanel(
                         KitAction(stringResource(Res.string.commonRetry), refresh)
                     else null,
             )
-        } else
+        } else {
+            val gutter = Modifier.padding(horizontal = LocalKitTokens.current.gutter.dp)
             Column(
                 Modifier.fillMaxSize()
                     .verticalScroll(kitPageScrollState())
-                    .padding(horizontal = LocalKitTokens.current.gutter.dp, vertical = Space.S3.dp)
+                    .padding(vertical = Space.S3.dp)
             ) {
                 if (state.accountFailed)
-                    KitNotice(stringResource(Res.string.agentAccountReadFailed))
+                    KitNotice(stringResource(Res.string.agentAccountReadFailed), modifier = gutter)
                 if (panel != null) {
                     val headline =
                         stringResource(
@@ -211,6 +212,7 @@ internal fun AgentAccountPanel(
                     } else if (panel.status == AccountPanelStatus.Error) {
                         io.github.eslamasabry.oc.ui.kit.state.KitErrorNotice(
                             message = headline,
+                            modifier = gutter,
                             retry =
                                 KitLineAction(
                                     stringResource(Res.string.commonRetry),
@@ -226,6 +228,7 @@ internal fun AgentAccountPanel(
                                     AccountPanelStatus.Disconnected -> KitIcons.cloudOff
                                     else -> KitIcons.account
                                 },
+                            modifier = gutter,
                             body =
                                 when (panel.status) {
                                     AccountPanelStatus.Unavailable ->
@@ -266,10 +269,12 @@ internal fun AgentAccountPanel(
                         )
                     if (panel.loginStatus == AccountLoginStatus.Failed) {
                         io.github.eslamasabry.oc.ui.kit.state.KitErrorNotice(
-                            stringResource(Res.string.agentAccountLoginFailed)
+                            stringResource(Res.string.agentAccountLoginFailed),
+                            modifier = gutter,
                         )
                     } else if (code != null && panel.loginStatus != AccountLoginStatus.Idle) {
                         KitSurfacePanel(
+                            modifier = gutter,
                             title = loginWords?.let { stringResource(it) },
                             icon = KitIcons.login,
                         ) {
@@ -328,11 +333,13 @@ internal fun AgentAccountPanel(
                         loginWords?.let { words ->
                             if (panel.loginStatus == AccountLoginStatus.Failed)
                                 io.github.eslamasabry.oc.ui.kit.state.KitErrorNotice(
-                                    stringResource(words)
+                                    stringResource(words),
+                                    modifier = gutter,
                                 )
                             else
                                 KitNotice(
                                     stringResource(words),
+                                    modifier = gutter,
                                     icon =
                                         when (panel.loginStatus) {
                                             AccountLoginStatus.Completed -> KitIcons.checkCircle
@@ -350,6 +357,7 @@ internal fun AgentAccountPanel(
                             KitButton(
                                 stringResource(Res.string.agentAccountCancel),
                                 actions::cancelAccountSignIn,
+                                modifier = gutter,
                                 role = KitButtonRole.Tertiary,
                                 icon = KitIcons.close,
                                 enabled = cancelEnabled,
@@ -363,7 +371,7 @@ internal fun AgentAccountPanel(
                             buckets.orEmpty().flatMap { bucket ->
                                 listOfNotNull(bucket.primary, bucket.secondary).map { bucket to it }
                             }
-                        KitSectionLabel(stringResource(Res.string.agentAccountLimits), margin = 0.dp, gapBefore = 0.dp)
+                        KitSectionLabel(stringResource(Res.string.agentAccountLimits), gapBefore = 0.dp)
                         KitRowGroup {
                             if (panel.metricsLoading && buckets == null)
                                 KitProgressRow(
@@ -442,12 +450,13 @@ internal fun AgentAccountPanel(
                                     Res.string.agentAccountLimitReached,
                                     accountReset(it.resetsAtEpochMillis, now, withDate = true),
                                 ),
+                                modifier = gutter,
                                 icon = KitIcons.blocked,
                             )
                         }
                         Spacer(Modifier.height(LocalKitTokens.current.sectionGap.dp))
                         val usage = panel.usage
-                        KitSectionLabel(stringResource(Res.string.agentAccountUsage), margin = 0.dp, gapBefore = 0.dp)
+                        KitSectionLabel(stringResource(Res.string.agentAccountUsage), gapBefore = 0.dp)
                         KitRowGroup {
                             if (
                                 panel.metricsLoading &&
@@ -488,6 +497,7 @@ internal fun AgentAccountPanel(
                             Spacer(Modifier.height(LocalKitTokens.current.sectionGap.dp))
                             KitText(
                                 stringResource(Res.string.agentAccountUpdated, time),
+                                modifier = gutter,
                                 role = io.github.eslamasabry.oc.ui.design.type.TypeRole.Caption,
                             )
                         }
@@ -497,6 +507,7 @@ internal fun AgentAccountPanel(
                 KitDetailsFold(
                     label = stringResource(Res.string.kitDetails),
                     copyLabel = stringResource(Res.string.kitCopyDetails),
+                    modifier = gutter,
                     notes =
                         listOfNotNull(
                             stringResource(Res.string.agentAccountHostNote),
@@ -505,6 +516,7 @@ internal fun AgentAccountPanel(
                         ),
                 )
             }
+        }
     }
 }
 

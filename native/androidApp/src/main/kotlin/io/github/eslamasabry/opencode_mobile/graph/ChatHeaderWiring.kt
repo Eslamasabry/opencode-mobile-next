@@ -12,11 +12,13 @@ import io.github.eslamasabry.oc.core.common.RefusalReason
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.core.data.kv.PrefValue
 import io.github.eslamasabry.oc.engine.connection.ConnectionRegistry
+import io.github.eslamasabry.oc.engine.requests.consent.FolderLimits
 import io.github.eslamasabry.oc.engine.requests.consent.PermissionInvitationAuthority
 import io.github.eslamasabry.oc.engine.requests.consent.SessionApproval
 import io.github.eslamasabry.oc.feature.chat.header.approval.ApprovalCodec
 import io.github.eslamasabry.oc.feature.chat.header.approval.ApprovalStore
 import io.github.eslamasabry.oc.feature.chat.header.approval.ConnectionAutoApprovals
+import io.github.eslamasabry.oc.feature.chat.header.approval.FolderLimitsCodec
 import io.github.eslamasabry.oc.feature.chat.header.freemodel.FreeModel
 import io.github.eslamasabry.oc.feature.chat.header.freemodel.FreeNoteStore
 import kotlin.time.Clock
@@ -62,6 +64,30 @@ internal class PrefsApprovalStore(private val stores: PreviewStores) : ApprovalS
         val result =
             stores.prefs.commit(stores.lanes.forProfile(profile)) {
                 if (next.isEmpty()) remove(key) else putString(key, ApprovalCodec.encode(next))
+            }
+        if (result is Outcome.Ok) revisions.value += 1
+        result
+    }
+
+    override fun limits(profile: ProfileId): FolderLimits {
+        val stored =
+            try {
+                stores.requirePrepared()
+                stores.prefs.get(FolderLimitsCodec.key(profile))
+            } catch (_: IllegalStateException) {
+                null // storage not ready yet: Ask me, the safe default
+            }
+        return FolderLimitsCodec.decode((stored as? PrefValue.Str)?.value)
+    }
+
+    /** `oc.autoApproveLimits.<profileId>`, swept with the profile by `ProfileKeyRule` like `oc.autoApprove.<id>`. */
+    override suspend fun setLimits(profile: ProfileId, limits: FolderLimits): Outcome<Unit> = writes.withLock {
+        if (stores.profiles.profile(profile) == null)
+            return@withLock Outcome.Failed(Failure.Refused(RefusalReason.ProfileDeleted))
+        val key = FolderLimitsCodec.key(profile)
+        val result =
+            stores.prefs.commit(stores.lanes.forProfile(profile)) {
+                if (limits == FolderLimits()) remove(key) else putString(key, FolderLimitsCodec.encode(limits))
             }
         if (result is Outcome.Ok) revisions.value += 1
         result

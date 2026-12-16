@@ -91,8 +91,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -109,7 +107,8 @@ import org.json.JSONObject
 @Inject
 @ContributesBinding(AppScope::class, binding = binding<PhoneAgents>())
 @ContributesIntoSet(AppScope::class, binding = binding<ProfileCloser>())
-class AppPhoneAgents(
+// One injected part per thing it reaches; only the graph builds it (AUTH-01 added the sign-in refresh).
+class AppPhoneAgents @Suppress("LongParameterList") constructor(
     private val app: Application,
     private val dispatchers: AppDispatchers,
     private val stores: PreviewStores,
@@ -117,6 +116,8 @@ class AppPhoneAgents(
     private val registry: ConnectionRegistry,
     private val redactor: Redactor,
     private val payloads: PhonePayloadGuard,
+    // One per app from the graph, shared with AppPhoneOwnProviders; a test that builds this class alone gets its own.
+    private val providerAuth: ProviderAuthRefresh = ProviderAuthRefresh(),
 ) : PhoneAgents, ProfileCloser {
     override val owner: String = ":engine:agents:auth"
     private val admission = Any()
@@ -295,13 +296,18 @@ class AppPhoneAgents(
      * offers them. Their state is set up at first use, already seen set up (they have no sign-in the app can read; their
      * first answer tells), or Stopped while the helper is down as for every agent; never installable or removable here
      * (the Agents page's own-agent sheet removes them).
+     *
+     * AUTH-03: the helper runs with its owner's config ([phoneHelperConfig] for [agentOwner]). A profile linked to
+     * another agent home (`oc.phoneAgentOwner.<profile>`) adds no own agent: its own are not in that helper, and the
+     * other home's are never shown under it. Nothing is changed or removed; an unreadable link adds none (in memory).
      */
     private fun withOwnAgents(state: PhoneAgentsState): PhoneAgentsState {
         val owner = state.owner ?: return state
         if (!state.available || state.needsRestart) return state
         val own =
             try {
-                ownAgentStore(stores, owner, redactor::registerSecret).read(owner)
+                if (agentOwner(owner) != owner) emptyList()
+                else ownAgentStore(stores, owner, redactor::registerSecret).read(owner)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -983,12 +989,22 @@ class AppPhoneAgents(
                 !AgentAuthScripts.checksSignIn(agent.id)
         )
             return AgentSignInPhase.Failed
-        return synchronized(admission) {
-            if (owner in denied) return AgentSignInPhase.Failed
-            accounts[owner to agent.id]
-        }
-            ?.let(::phaseOf) ?: PhoneAgentFacts.signIn(kept)?.let(::phaseOf)
+        val key = owner to agent.id
+        val live =
+            synchronized(admission) {
+                if (owner in denied) return AgentSignInPhase.Failed
+                liveAnswer(key)
+            }
+        val answer = live ?: factsLane.signIn(owner, agent.id, kept)
+        return answer?.let(::phaseOf)
     }
+
+    /**
+     * [key]'s kept sign-in answer, unless its own provider's settings changed after it was asked
+     * ([ProviderAuthRefresh.current]): then nothing is known until the agent answers again. Under [admission].
+     */
+    private fun liveAnswer(key: Pair<ProfileId, AgentId>): AuthProjection? =
+        accounts[key]?.takeIf { providerAuth.current(key) }
 
     /**
      * When (wall clock) the newest sign-in check of [agent] that answered was asked: this run's own answer, else the
@@ -998,10 +1014,11 @@ class AppPhoneAgents(
         val key = owner to agent
         val live =
             synchronized(admission) {
-                accounts[key]?.takeIf { it.state != AuthState.Error }?.let { askedAt[key] ?: Long.MIN_VALUE }
+                liveAnswer(key)?.takeIf { it.state != AuthState.Error }?.let { askedAt[key] ?: Long.MIN_VALUE }
             }
         if (live != null && live != Long.MIN_VALUE) return wallOf(live)
-        return record?.signedInAt?.takeIf { record.signedIn != null }
+        // AUTH-01: the registry's time from before an own-provider change is no evidence about the settings now.
+        return record?.signedInAt?.takeIf { record.signedIn != null && providerAuth.registryCurrent(key) }
     }
 
     /**
@@ -1011,7 +1028,13 @@ class AppPhoneAgents(
      */
     private fun evidenceOf(owner: ProfileId, agent: AgentDescriptor, record: PhoneAgentFacts.Fact?): Redacted {
         val key = owner to agent.id
-        val (live, asked) = synchronized(admission) { accounts[key] to askedAt[key] }
+        val (live, asked) =
+            synchronized(admission) {
+                val answer = liveAnswer(key)
+                answer to askedAt[key]?.takeIf { answer != null }
+            }
+        // AUTH-01: the registry's answer from before an own-provider change is not shown as the agent's.
+        val keptSignIn = record?.signedIn?.takeIf { providerAuth.registryCurrent(key) }
         val noAnswer = synchronized(admission) { lastNoAnswer[key] }
         val lines = buildList {
             when (noAnswer) {
@@ -1020,10 +1043,10 @@ class AppPhoneAgents(
                 else -> add("newest check: no answer (${noAnswer.name})")
             }
             when {
-                live != null && asked == null && record?.signedIn != null ->
+                live != null && asked == null && keptSignIn != null ->
                     add(
-                        "sign-in check (kept): ${if (record.signedIn) "signed in" else "signed out"}" +
-                            (record.signedInAt?.let { ", asked ${stamp(it)}" } ?: "")
+                        "sign-in check (kept): ${if (keptSignIn) "signed in" else "signed out"}" +
+                            (record?.signedInAt?.let { ", asked ${stamp(it)}" } ?: "")
                     )
                 live != null ->
                     add(
@@ -1034,10 +1057,10 @@ class AppPhoneAgents(
                                 AuthState.Error -> "no answer (${live.error?.name ?: "error"})"
                             } + (asked?.let { ", asked ${stamp(wallOf(it))}" } ?: "")
                     )
-                record?.signedIn != null ->
+                keptSignIn != null ->
                     add(
-                        "sign-in check (kept): ${if (record.signedIn) "signed in" else "signed out"}" +
-                            (record.signedInAt?.let { ", asked ${stamp(it)}" } ?: "")
+                        "sign-in check (kept): ${if (keptSignIn) "signed in" else "signed out"}" +
+                            (record?.signedInAt?.let { ", asked ${stamp(it)}" } ?: "")
                     )
                 else -> add("sign-in check: no answer yet")
             }
@@ -1113,19 +1136,25 @@ class AppPhoneAgents(
         val record = keptFacts(owner)
         val wallNow = System.currentTimeMillis()
         val bootNow = SystemClock.elapsedRealtime()
+        // AUTH-01: the real answers this write keeps, with the change count each was asked at ([ProviderAuthRefresh]).
+        val real = HashMap<AgentId, Long>()
         val facts =
             synchronized(admission) {
                 if (owner in denied) return
                 agents.associate { agent ->
                     val key = owner to agent.id
+                    // An answer from before an own-provider change is not kept again: the registry drops its sign-in.
+                    val at = providerAuth.currentAt(key)
+                    val live = accounts[key]?.takeIf { at != null }
+                    if (at != null && live != null && live.state != AuthState.Error) real[agent.id] = at
                     val fact =
                         PhoneAgentFacts.of(
                             versions[key]?.second,
-                            accounts[key],
+                            live,
                             helperPin,
                             appBuild,
                             // When the check was asked, not when it answered: a failure reported meanwhile is newer.
-                            signedInAt = askedAt[key]?.let { wallNow - (bootNow - it) },
+                            signedInAt = askedAt[key]?.takeIf { live != null }?.let { wallNow - (bootNow - it) },
                         )
                     val row = shown[agent.id.raw]
                     val runs = row?.installedVersion
@@ -1141,7 +1170,8 @@ class AppPhoneAgents(
                         else fact
                 }
             }
-        keepFacts(owner) { PhoneAgentFacts.merge(it, facts) }
+        // AUTH-02: an answer whose settings changed (or began to) since it was asked is not written back.
+        factsLane.keepAnswers(owner, facts, real)
     }
 
     /**
@@ -1152,21 +1182,28 @@ class AppPhoneAgents(
     private suspend fun keepFacts(
         owner: ProfileId,
         change: (Map<String, PhoneAgentFacts.Fact>) -> Map<String, PhoneAgentFacts.Fact>,
-    ): Map<String, PhoneAgentFacts.Fact> =
-        // A conversation's first answer writes here from outside the read lane ([noteSetUp]): one change at a time.
-        factsWrite.withLock {
-            val kept = keptFacts(owner)
-            val next = change(kept)
-            if (next != kept)
-                gatePrefs(owner).commit {
-                    putString(PhoneAgentFacts.key(owner.raw), PhoneAgentFacts.encode(next))
-                    // The earlier builds' own set-up list is in the record now ([keptFacts]).
-                    remove(AgentKeys.agentSetUp(owner))
-                }
-            next
+    ): Map<String, PhoneAgentFacts.Fact> = factsLane.keep(owner, change)
+
+    /**
+     * The registry's one lane: a conversation's first answer writes here from outside the read lane ([noteSetUp]), and
+     * an own provider's settings change too ([settingsChanging]): one change at a time.
+     */
+    private val factsLane =
+        PhoneAgentRecord(providerAuth, ::keptFacts) { owner, next ->
+            gatePrefs(owner).commit {
+                putString(PhoneAgentFacts.key(owner.raw), PhoneAgentFacts.encode(next))
+                // The earlier builds' own set-up list is in the record now ([keptFacts]).
+                remove(AgentKeys.agentSetUp(owner))
+            }
         }
 
-    private val factsWrite = Mutex()
+    /**
+     * AUTH-02: [owner]'s [agent] own-provider settings are about to be written ([AppPhoneOwnProviders]): its kept
+     * sign-in is forgotten here and across app starts before the file can change ([PhoneAgentRecord.settingsChanging]).
+     * Failed when that could not be written down; the settings must then stay as they are.
+     */
+    internal suspend fun settingsChanging(owner: ProfileId, agent: AgentId): Outcome<Unit> =
+        factsLane.settingsChanging(owner, agent)
 
     /**
      * The app has seen [agent] set up: its set-up terminal ended and the person came back (`NativePhoneSignIn`), or a
@@ -1227,7 +1264,7 @@ class AppPhoneAgents(
         val asked =
             synchronized(admission) {
                 val key = owner to descriptor.id
-                accounts[key]?.takeIf { it.state != AuthState.Error }?.let { askedAt[key] }
+                liveAnswer(key)?.takeIf { it.state != AuthState.Error }?.let { askedAt[key] }
             }
         if (asked != null && wallOf(asked) >= atMs) return
         val now =
@@ -1326,19 +1363,24 @@ class AppPhoneAgents(
         if (needsRestart || ownerId() != phone) return
         val owner = agentOwner(phone) ?: return
         if (synchronized(admission) { owner in denied || phone in denied }) return
+        val settings = providerAuth.ask(owner to agent)
         try {
-            keepFacts(owner) { PhoneAgentFacts.signedInAgain(it, agent.raw, System.currentTimeMillis()) }
+            // AUTH-02: kept only while no own-provider change came since its check was asked.
+            factsLane.signedInAgain(owner, agent, System.currentTimeMillis(), settings)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             // Not kept this time: the next completed sign-in says it again.
         }
         synchronized(admission) {
-            if (owner in denied) return
             val key = owner to agent
+            // AUTH-02: a sign-in checked before an own-provider change that came since, or one landing while such a
+            // write runs, speaks for settings that may be gone: it changes nothing here, and the next check answers.
+            if (owner in denied || !providerAuth.holds(key, settings)) return
             val now = SystemClock.elapsedRealtime()
             // The page's answer carries no account name: a "signed in" already known keeps its own.
-            if (accounts[key]?.state != AuthState.SignedIn) accounts[key] = AuthProjection(AuthState.SignedIn)
+            if (liveAnswer(key)?.state != AuthState.SignedIn) accounts[key] = AuthProjection(AuthState.SignedIn)
+            providerAuth.stored(key, settings)
             answeredAt[key] = now
             askedAt[key] = now
             lastNoAnswer.remove(key)
@@ -1762,15 +1804,17 @@ class AppPhoneAgents(
         // A probe starts a process, and Android stops an app's child processes past a limit: none while an install
         // runs. The last answer stands in, or none (the row says it is checking).
         if (!PhoneAgentRules.mayProbeSignIn(installing))
-            return synchronized(admission) { accounts[key] }?.let(::phaseOf)
+            return synchronized(admission) { liveAnswer(key) }?.let(::phaseOf)
         if (stop != null) {
             val now = android.os.SystemClock.elapsedRealtime()
             synchronized(admission) {
                 val last = accounts[key]
-                if (last != null && PhoneAgentRules.reuseSignIn(last, answeredAt[key]?.let { now - it }))
+                if (last != null && providerAuth.mayReuse(key, last, answeredAt[key]?.let { now - it }))
                     return phaseOf(last)
             }
         }
+        // AUTH-01: the own provider's settings this check reads; a change before it answers makes the answer old news.
+        val settings = providerAuth.ask(key)
         val asked = android.os.SystemClock.elapsedRealtime()
         val response =
             linux.agentAuthProbe(
@@ -1784,7 +1828,7 @@ class AppPhoneAgents(
                 stop,
             )
         // Ended by a person's step: not news about the account.
-        if (stop?.isStopped == true) return synchronized(admission) { accounts[key] }?.let(::phaseOf)
+        if (stop?.isStopped == true) return synchronized(admission) { liveAnswer(key) }?.let(::phaseOf)
         val probed =
             AuthProjectionJson.decode(
                 JsonObject(
@@ -1814,21 +1858,24 @@ class AppPhoneAgents(
             } else probed
         // signin-truth-2: a check that gave no answer is no evidence: the last answer stands, this run's or else the
         // registry's (after an app start), with its own time; only with neither is the sign-in "not confirmed".
-        val kept =
-            if (fresh.error in PhoneAgentRules.NO_ANSWER) PhoneAgentFacts.signIn(keptFacts(owner)[agent.id.raw])
-            else null
+        val kept = if (fresh.error in PhoneAgentRules.NO_ANSWER) keptFacts(owner)[agent.id.raw] else null
         val answer =
             synchronized(admission) {
                 // Deletion can revoke while the native reader drains. A late read never repopulates
                 // it.
                 if (owner in denied) return AgentSignInPhase.Failed
-                val previous = accounts[key]
+                // Asked before the own provider changed: it never overwrites what a check asked after says.
+                if (!providerAuth.holds(key, settings)) return liveAnswer(key)?.let(::phaseOf)
+                // An answer from before such a change stands in for nothing, nor does the registry's.
+                val previous = liveAnswer(key)
                 lastNoAnswer[key] = fresh.error?.takeIf { it in PhoneAgentRules.NO_ANSWER }
-                val standIn = PhoneAgentRules.standIn(fresh, previous, kept)
+                val standIn =
+                    PhoneAgentRules.standIn(fresh, previous, factsLane.signIn(owner, agent.id, kept))
                 when {
                     standIn == null ->
                         fresh.also {
                             accounts[key] = it
+                            providerAuth.stored(key, settings)
                             answeredAt[key] = android.os.SystemClock.elapsedRealtime()
                             askedAt[key] = asked
                         }
@@ -1837,6 +1884,7 @@ class AppPhoneAgents(
                     else ->
                         standIn.also {
                             accounts[key] = it
+                            providerAuth.stored(key, settings)
                             answeredAt.remove(key)
                             askedAt.remove(key)
                         }

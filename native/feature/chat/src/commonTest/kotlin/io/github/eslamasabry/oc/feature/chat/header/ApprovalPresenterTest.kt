@@ -10,7 +10,9 @@ import io.github.eslamasabry.oc.core.model.PermissionRequest
 import io.github.eslamasabry.oc.core.testing.TestClock
 import io.github.eslamasabry.oc.engine.requests.consent.ApprovalMode
 import io.github.eslamasabry.oc.engine.requests.consent.ApprovalModes
+import io.github.eslamasabry.oc.engine.requests.consent.FolderLimits
 import io.github.eslamasabry.oc.engine.requests.consent.SessionApproval
+import io.github.eslamasabry.oc.feature.chat.header.approval.FolderLimitsCodec
 import io.github.eslamasabry.oc.feature.chat.Immediate
 import io.github.eslamasabry.oc.feature.chat.Ref
 import io.github.eslamasabry.oc.feature.chat.header.approval.ApprovalChoice
@@ -47,6 +49,16 @@ class MemoryApprovalStore : ApprovalStore {
         revision.value += 1
         return Outcome.Ok(Unit)
     }
+
+    override fun limits(profile: ProfileId): FolderLimits =
+        FolderLimitsCodec.decode(raw[FolderLimitsCodec.key(profile)])
+
+    override suspend fun setLimits(profile: ProfileId, limits: FolderLimits): Outcome<Unit> {
+        if (refuse) return Outcome.Failed(Failure.StorageRefused())
+        raw[FolderLimitsCodec.key(profile)] = FolderLimitsCodec.encode(limits)
+        revision.value += 1
+        return Outcome.Ok(Unit)
+    }
 }
 
 class FakeApprovalPort : ApprovalPort {
@@ -61,10 +73,16 @@ class FakeApprovalPort : ApprovalPort {
     }
 
     override fun parentOf(session: SessionId): SessionId? = parents[session]
+
+    // Every conversation here works in one folder; the asks below edit a file inside it (the folder limits pass).
+    override fun folderOf(session: SessionId): String? = "/work/app"
 }
 
 fun ask(id: String, session: String = Ref.sessionId.raw): PermissionRequest =
-    PermissionRequest(RequestId(id), SessionId(session), "bash", persistentListOf("ls"), JsonObject(emptyMap()), persistentListOf(), null, false, null)
+    PermissionRequest(
+        RequestId(id), SessionId(session), "edit", persistentListOf("src/main.kt"), JsonObject(emptyMap()),
+        persistentListOf(), null, false, null,
+    )
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ApprovalPresenterTest {

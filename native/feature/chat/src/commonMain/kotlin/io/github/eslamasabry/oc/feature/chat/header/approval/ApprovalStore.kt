@@ -1,5 +1,6 @@
 package io.github.eslamasabry.oc.feature.chat.header.approval
 
+import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.core.common.ids.RequestId
@@ -7,14 +8,17 @@ import io.github.eslamasabry.oc.core.common.ids.SessionId
 import io.github.eslamasabry.oc.core.model.PermissionRequest
 import io.github.eslamasabry.oc.engine.requests.consent.ApprovalMode
 import io.github.eslamasabry.oc.engine.requests.consent.ApprovalModes
+import io.github.eslamasabry.oc.engine.requests.consent.FolderLimits
 import io.github.eslamasabry.oc.engine.requests.consent.SessionApproval
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 
 /**
@@ -38,6 +42,45 @@ public interface ApprovalStore {
         session: String,
         setting: SessionApproval?,
     ): Outcome<Unit>
+
+    /** The server's folder limits on automatic approval (`oc.autoApproveLimits.<profileId>`); Ask me by default. */
+    public fun limits(profile: ProfileId): FolderLimits = FolderLimits()
+
+    /** Saves [limits] for the server; +1 [revision] on success. A host without durable preferences refuses. */
+    public suspend fun setLimits(profile: ProfileId, limits: FolderLimits): Outcome<Unit> =
+        Outcome.Failed(Failure.StorageRefused())
+}
+
+/**
+ * The folder limits' stored form, `{"version":1,"outside":"ask"|"approve","tools":[...]}`, under its own key beside
+ * the unchanged `oc.autoApprove.<profileId>`. Text that cannot be read reads as Ask me with no tools.
+ */
+public object FolderLimitsCodec {
+    private const val VERSION: Int = 1
+
+    public fun key(profile: ProfileId): String = "oc.autoApproveLimits.${profile.raw}"
+
+    public fun encode(limits: FolderLimits): String = buildJsonObject {
+        put("version", VERSION)
+        put("outside", if (limits.approveOutside) "approve" else "ask")
+        put("tools", JsonArray(limits.tools.map { JsonPrimitive(it) }))
+    }
+        .toString()
+
+    public fun decode(text: String?): FolderLimits {
+        val root = text?.takeIf { it.isNotBlank() }?.let(ApprovalCodec::parse) as? JsonObject
+        val current = root?.takeIf { (it["version"] as? JsonPrimitive)?.intOrNull == VERSION }
+        return current?.let(::limitsOf) ?: FolderLimits()
+    }
+
+    private fun limitsOf(root: JsonObject): FolderLimits {
+        val tools = (root["tools"] as? JsonArray).orEmpty()
+        val start = FolderLimits(approveOutside = (root["outside"] as? JsonPrimitive)?.contentOrNull == "approve")
+        return tools.fold(start) { limits, tool ->
+            val name = (tool as? JsonPrimitive)?.takeIf { it.isString }?.content
+            name?.let(limits::withTool) ?: limits
+        }
+    }
 }
 
 /**
@@ -49,7 +92,7 @@ public object ApprovalCodec {
 
     public fun decode(text: String?): Map<String, SessionApproval> {
         if (text.isNullOrBlank()) return emptyMap()
-        val root = runCatchingParse(text) as? JsonObject ?: return emptyMap()
+        val root = parse(text) as? JsonObject ?: return emptyMap()
         return buildMap {
             for ((session, value) in root) {
                 if (session.isEmpty() || value !is JsonObject) continue
@@ -88,7 +131,7 @@ public object ApprovalCodec {
      * catches the same).
      */
     @Suppress("TooGenericExceptionCaught")
-    private fun runCatchingParse(text: String) =
+    internal fun parse(text: String) =
         try {
             Json.parseToJsonElement(text)
         } catch (_: IllegalArgumentException) {
@@ -118,6 +161,9 @@ public interface ApprovalPort {
 
     /** The session's parent, when the connection knows it (sub-agent inheritance). */
     public fun parentOf(session: SessionId): SessionId? = null
+
+    /** The folder of [session]'s top conversation (`Session.directory`); null while a parent or it is unknown. */
+    public fun folderOf(session: SessionId): String? = null
 }
 
 /**

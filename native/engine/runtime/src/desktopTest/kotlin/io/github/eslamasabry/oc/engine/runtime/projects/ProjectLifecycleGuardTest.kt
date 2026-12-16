@@ -2,6 +2,8 @@ package io.github.eslamasabry.oc.engine.runtime.projects
 
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** The repository checkout this test runs in (Gradle runs tests in the module folder), or null outside one. */
@@ -120,6 +122,22 @@ class ProjectLifecycleGuardTest {
         assertTrue("else linux.drainRevokedRuntimeChildren()" in worker)
         assertTrue("linux.stopAllServices()" !in worker)
         assertTrue("finally { try { stopSelf(startId) } catch (_: Throwable) { } }" in worker)
+    }
+
+    @Test
+    fun `B-LINUX-621 the checked phone engine start stops the app's own unconfined children before the blocker wait`() {
+        // Issue #184 (3.0.8, 94472bc8ab): wiring only; the selector's behaviour is proven in NativeProcessTreeTest.
+        val linux = assertNotNull(source("BuiltinLinux.kt"), "BuiltinLinux.kt must be readable from the checkout")
+        val call = "stopOwnUnconfinedChildren()"
+        val code = { body: String -> body.lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n") }
+        val start = code(method(linux, "private fun startPhoneEngineChecked("))
+        assertEquals(1, Regex(Regex.escape(call)).findAll(start).count(), "the checked start calls $call exactly once")
+        assertBefore(start, "phoneEngine.prepareFreshStart(profile)", call)
+        assertBefore(start, call, "PhoneEngineGate.awaitNoBlocker(")
+        assertBefore(start, "PhoneEngineGate.awaitNoBlocker(", "throw PhoneEngineNative.Failure(\"restart_required\")")
+        // A plain status request and the repeated blocker ask stop nothing.
+        assertTrue(call !in code(method(linux, "fun phoneEngineStatus(profile: String)")), "status must not stop")
+        assertTrue(call !in code(method(linux, "private fun phoneEngineBlocker(")), "the blocker ask must not stop")
     }
 
     @Test

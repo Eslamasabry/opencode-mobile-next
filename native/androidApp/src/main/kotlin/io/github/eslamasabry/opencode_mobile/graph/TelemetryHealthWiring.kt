@@ -26,6 +26,7 @@ import dev.zacsweers.metro.SingleIn
 import io.github.eslamasabry.oc.core.common.AppBuildInfo
 import io.github.eslamasabry.oc.core.common.AppCoroutineScope
 import io.github.eslamasabry.oc.engine.analytics.health.AppJourneys
+import io.github.eslamasabry.oc.engine.analytics.health.AppTelemetry
 import io.github.eslamasabry.oc.engine.analytics.health.ApprovalMeter
 import io.github.eslamasabry.oc.engine.analytics.health.ChatInteraction
 import io.github.eslamasabry.oc.engine.analytics.health.ChatJourney
@@ -161,13 +162,14 @@ class AppTelemetryHealth(
         PaseoGateway.agentStartObserver = { provider, failure, elapsedMs ->
             HealthFlow().agentStart(provider, ok = failure == null, failKind = agentFailKind(failure), elapsedMs = elapsedMs)
         }
-        // The jank meter runs only while `usage` is on, the developer recorder only while `oc.dev.perfDebug` is: frame
-        // metrics are attached to the resumed window while either is, and detached after (PerfDebugWiring sets it).
+        // The jank meter runs only while `usage` is on, the developer recorder only while `oc.dev.perfDebug` is. Frame
+        // metrics are attached to the resumed window for everyone: the always-on `screen_smoothness` (owner
+        // 2026-12-09) counts each screen visit's slow and frozen frames whatever the switches say.
         // The recorder reads the chat's interaction word whenever it keeps a frame, a hiccup or a burst.
         PerfDebug.recorder.interactionWord = interactionWord
         scope.launch {
             combine(telemetry.usage, PerfDebug.recorder.switch.state, resumed.asFlow()) { usage, perf, activity ->
-                    FramesWanted(activity.takeIf { usage || perf }, usage, usage || perf)
+                    FramesWanted(activity, usage, usage || perf)
                 }
                 .distinctUntilChanged()
                 .collect { wanted ->
@@ -220,6 +222,9 @@ class AppTelemetryHealth(
             while (true) {
                 kotlinx.coroutines.delay(JOURNEY_TICK_MS)
                 chat.checkStalls()
+                // Always-on `work_stuck`: a setup step or a connection still unsettled at 2 and 5 minutes.
+                AppJourneys.setupOrNull?.checkStuck()
+                AppTelemetry.stuck.check()
             }
         }
         // Each live connection's pending approvals and questions.
@@ -261,6 +266,9 @@ class AppTelemetryHealth(
             if (choseToConnectComputer(route)) HealthFlow().connectComputerChosen()
             telemetry.breadcrumb("nav.open:${screen.wire}")
             health.jank.screen(screen)
+            // The flush first: frames drawn before this page belong to the visit that ends here.
+            flushFrames.run()
+            AppTelemetry.visits.enter(screen)
             PerfDebug.recorder.tags.route = screen.wire
             // Opening the review page is the review_open feature (a page change, not a recomposition).
             ProductFeature.openedBy(screen)?.let(telemetry::feature)
@@ -334,6 +342,7 @@ class AppTelemetryHealth(
                     onNextFrame(activity) { health?.warmStart(SystemClock.uptimeMillis() - since) }
                     lifecycle.onForeground()
                     AppJourneys.setupOrNull?.onForeground()
+                    AppTelemetry.visits.resume()
                 }
             }
 
@@ -359,6 +368,7 @@ class AppTelemetryHealth(
                     flushFrames.run()
                     lifecycle.onBackground(health?.jank)
                     AppJourneys.setupOrNull?.onBackground()
+                    AppTelemetry.visits.end()
                 }
             }
 
@@ -399,8 +409,12 @@ class AppTelemetryHealth(
     /** Frames judged on [frameLane]; the main thread adds them to the meter a few at a time. */
     private val frameTally = FrameTally()
 
+    /** The same frames for the always-on screen visit (counted whatever the switches say). */
+    private val visitTally = FrameTally()
+
     private val flushFrames = Runnable {
         frameTally.drain()?.let { health?.jank?.onFrames(it.total, it.slow, it.frozen, it.judged, it.late, it.hz) }
+        visitTally.drain()?.let { AppTelemetry.visits.frames(it.total, it.slow, it.frozen) }
     }
 
     private fun attachFrames(activity: Activity?) {
@@ -431,16 +445,15 @@ class AppTelemetryHealth(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) metrics.getMetric(FrameMetrics.DEADLINE)
                     else null
                 val periodNs = (NANOS_PER_SECOND / hz).toLong()
-                if (jankOn) {
-                    val frame =
-                        FrameJudge.of(
-                            totalNs = totalNs,
-                            deadlineNs = deadlineNs,
-                            periodNs = periodNs,
-                            firstDraw = metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L,
-                        )
-                    if (frameTally.add(frame)) main.post(flushFrames)
-                }
+                val frame =
+                    FrameJudge.of(
+                        totalNs = totalNs,
+                        deadlineNs = deadlineNs,
+                        periodNs = periodNs,
+                        firstDraw = metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L,
+                    )
+                val jankFull = jankOn && frameTally.add(frame)
+                if (visitTally.add(frame) || jankFull) main.post(flushFrames)
                 recordFrameStages(PerfDebug.recorder, metrics, totalNs, frameDeadlineNs(deadlineNs, periodNs))
             }
         runCatching { window.addOnFrameMetricsAvailableListener(listener, Handler(frameLane.take().looper)) }

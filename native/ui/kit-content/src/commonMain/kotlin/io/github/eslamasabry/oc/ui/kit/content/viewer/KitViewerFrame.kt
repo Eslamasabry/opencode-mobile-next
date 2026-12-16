@@ -545,7 +545,15 @@ public fun KitViewer(
                         // A hairline is a third of a pixel: its box lays out at no height, so at the very end of the
                         // scrolling top the scroll's clip would hide it. With no notice under it, it is drawn just
                         // below the scrolling top instead (the same place).
-                        if (notice != null) KitDivider()
+                        if (notice != null) {
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .height(0.dp)
+                                    .wrapContentHeight(Alignment.Top, unbounded = true),
+                            ) {
+                                KitDivider()
+                            }
+                        }
                     }
                     if (notice != null) {
                         val tokens = LocalKitTokens.current

@@ -11,10 +11,13 @@ import io.github.eslamasabry.oc.engine.analytics.umami.UmamiFacts
 import io.github.eslamasabry.oc.engine.analytics.umami.UmamiField
 import io.github.eslamasabry.oc.engine.analytics.umami.UmamiHttp
 import io.github.eslamasabry.oc.engine.analytics.umami.UmamiInstallId
+import io.github.eslamasabry.oc.engine.analytics.BasicSignalSink
+import io.github.eslamasabry.oc.engine.analytics.umami.UmamiList
 import io.github.eslamasabry.oc.engine.analytics.umami.UmamiSender
 import io.github.eslamasabry.oc.engine.analytics.umami.UsageTelemetryVendor
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.Executors
 import io.github.eslamasabry.oc.engine.analytics.health.AppTelemetry
 import io.github.eslamasabry.oc.engine.analytics.health.NoOpTelemetryVendor
 import io.github.eslamasabry.oc.engine.analytics.health.TelemetryConsent
@@ -31,7 +34,8 @@ import kotlinx.coroutines.launch
  * The process-wide [TelemetryService], built first thing in `OcApplication.onCreate` so even the earliest crash of a
  * person who agreed can be reported. The vendor is chosen here: a Google-configured build uses deferred Firebase,
  * paired with the plain-HTTP Umami sender when its public build settings are configured. Builds without the private
- * Google config (including ordinary forks and F-Droid) send nothing and offer no switches.
+ * Google config (including ordinary forks and F-Droid) send no usage or crash reports and offer no switches. The
+ * always-on signals ([signalSender]) go to our own Umami server whenever its public build settings are configured.
  *
  * Consent is off until the person turns it on, in every flavour. The answers live under Flutter 2.1.5's keys in the
  * adopted preferences (`HealthConsentStore`, read once the migration gate opens); this file keeps only an early copy
@@ -96,12 +100,14 @@ internal object Telemetry {
             } else null
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val early = TelemetryConsent(prefs.getBoolean(EARLY_USAGE, false), prefs.getBoolean(EARLY_CRASHES, false))
+        val signals = signalSender(app)
         val service =
             TelemetryService(
                 vendor = vendor ?: NoOpTelemetryVendor,
                 available = vendor != null,
                 early = early,
                 scope = scope,
+                basic = BasicSignalSink { name, props -> signals?.event(name, props) },
             )
         // The early copy follows every later answer.
         scope.launch {
@@ -127,6 +133,39 @@ internal object TelemetryRingSink : io.github.eslamasabry.oc.core.common.LogSink
         ring.add("$level ${entry.tag}: ${entry.message}" + (entry.error?.let { " (${it.type})" } ?: ""))
     }
 }
+
+/**
+ * The always-on signals (owner 2026-12-09: stutter, stuck work, wrong sizes) for every person, with no switch: a
+ * second sender to the same Umami server, with its own outbox. It knows only the build, the Android MAJOR version,
+ * phone or tablet and the language: no install id, no phone model and no other envelope fact (its device carries
+ * none, and the body guard drops them for these events). Null when the build has no Umami settings.
+ */
+private fun signalSender(app: Context): UmamiSender? {
+    if (!UmamiHttp.configured(BuildConfig.UMAMI_URL, BuildConfig.UMAMI_WEBSITE)) return null
+    val kind = {
+        val major = Build.VERSION.RELEASE.substringBefore('.').toIntOrNull() ?: 0
+        val tablet = app.resources.configuration.smallestScreenWidthDp >= TABLET_MIN_DP
+        val agent = "Mozilla/5.0 (Linux; Android $major; ${if (tablet) "Android Tablet" else "Android Phone"}) " +
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0${if (tablet) "" else " Mobile"} Safari/537.36"
+        val deviceClass = if (tablet) DeviceClass.Tablet else DeviceClass.Phone
+        UmamiDevice(Locale.getDefault().toLanguageTag(), agent, major, deviceClass)
+    }
+    return UmamiSender(
+        website = BuildConfig.UMAMI_WEBSITE,
+        build = UmamiBuild(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toString()),
+        device = kind,
+        now = System::currentTimeMillis,
+        store = FileUmamiStore(File(app.filesDir, "native/usage/signals-outbox.json")),
+        transport = UmamiHttp(BuildConfig.UMAMI_URL) { kind().userAgent },
+        executor = Executors.newSingleThreadExecutor { r -> Thread(r, "oc-signals").apply { isDaemon = true } },
+    ).apply {
+        list = UmamiList.Basic
+        // Always on: no switch governs this list (owner 2026-12-09).
+        setUsage(true)
+    }
+}
+
+private const val TABLET_MIN_DP = 600
 
 /** The install id as an envelope fact, or nothing while usage reports are off. */
 private fun installFacts(id: String?): Map<String, String> =

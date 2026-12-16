@@ -794,11 +794,19 @@ public data class NewConversationUi(
         get() = if (phoneAgent != null) phoneModels else setup?.models.orEmpty()
 
     /**
-     * Whether the Model row is a control: a person can name at least two models, or the phone agent's list is
-     * still being read. With one model or none there is nothing to choose, so the row only states the model.
+     * Whether the Model row is a control: a person can name at least two models, the one model offers thinking
+     * efforts to choose between, or the phone agent's list is still being read. With one model that offers no effort,
+     * or none, there is nothing to choose, so the row only states the model.
      */
     val modelChoosable: Boolean
-        get() = (phoneAgent != null && phoneModelsBusy) || filterNewConversationModels(shownModels, "").size >= 2
+        get() {
+            if (phoneAgent != null && phoneModelsBusy) return true
+            val named = filterNewConversationModels(shownModels, "")
+            return named.size >= 2 ||
+                named.singleOrNull()?.let {
+                    it.variants.isNotEmpty() && io.github.eslamasabry.oc.core.model.ModelEffort.offersChoice(it.name)
+                } == true
+        }
 
     /** The efforts the shown model offers (none when it offers none, or no model is named). */
     val shownVariants: List<String>
@@ -860,6 +868,18 @@ public data class NewConversationUi(
     public fun isChosen(project: NewConversationProject): Boolean =
         directory != null && projectPathKey(project.directory) == projectPathKey(directory)
 }
+
+/**
+ * [next] after a list was read again, keeping the effort chosen in [before] only for the same agent and model and only
+ * while that model still offers it (never handed to another model, never left stale).
+ */
+private fun keptEffort(before: NewConversationUi, next: NewConversationUi): NewConversationUi =
+    next.copy(
+        variant =
+            before.variant?.takeIf {
+                next.phoneAgent == before.phoneAgent && next.shownModel == before.shownModel && it in next.shownVariants
+            },
+    )
 
 /** One spelling per folder: no trailing "/" (the root stays "/"). */
 internal fun projectPathKey(path: String): String = path.trim().trimEnd('/').ifEmpty { if (path.isBlank()) "" else "/" }
@@ -952,6 +972,11 @@ public interface NewConversationActions {
     public fun browsePhoneStorage() {}
 
     public fun enterStorageFolder(path: String) {}
+
+    /** Leaves phone storage back to Projects when opened from it, or closes cleanly if standalone. */
+    public fun backFromStorageFolders() {
+        closeStorageFolders()
+    }
 
     public fun closeStorageFolders() {}
 
@@ -1073,11 +1098,14 @@ public class NewConversationViewModel(
                     val kept =
                         it.phoneAgent?.takeIf { id -> loaded.value.phone?.choices?.any { c -> c.id == id } == true }
                     reread = kept
-                    it.copy(
-                        setup = loaded.value,
-                        phoneAgent = kept,
-                        phoneModels = if (kept == null) emptyList() else it.phoneModels,
-                        phoneModel = if (kept == null) null else it.phoneModel,
+                    keptEffort(
+                        it,
+                        it.copy(
+                            setup = loaded.value,
+                            phoneAgent = kept,
+                            phoneModels = if (kept == null) emptyList() else it.phoneModels,
+                            phoneModel = if (kept == null) null else it.phoneModel,
+                        ),
                     )
                 } else it
             }
@@ -1240,7 +1268,9 @@ public class NewConversationViewModel(
                         if (cached != null) {
                             // Behind a page already showing the remembered setup: the fresh lists replace the old in place;
                             // the person's words, folder, model and agent stay as they are.
-                            mutable.update { it.copy(setup = loaded.value, favorites = loaded.value.favorites) }
+                            mutable.update {
+                                keptEffort(it, it.copy(setup = loaded.value, favorites = loaded.value.favorites))
+                            }
                         } else applySetup(profile, ticket, loaded.value)
                     }
             }
@@ -1598,12 +1628,15 @@ public class NewConversationViewModel(
         val shown = mutable.value
         val phone = shown.phoneAgent
         val profile = shown.profile
+        // Tapping the model already shown keeps its effort while the model still offers it; another model starts
+        // from its own default.
+        val variant = shown.variant?.takeIf { model != null && model == shown.shownModel && it in shown.shownVariants }
         if (phone != null && profile != null) {
-            mutable.update { it.copy(phoneModel = model, variant = null, sheet = null) }
+            mutable.update { it.copy(phoneModel = model, variant = variant, sheet = null) }
             viewModelScope.launch { host.savePhoneAgentModel(profile, phone, model) }
             return
         }
-        mutable.update { it.copy(model = model, variant = null, sheet = null) }
+        mutable.update { it.copy(model = model, variant = variant, sheet = null) }
         saveChoices()
     }
 
@@ -1734,10 +1767,14 @@ public class NewConversationViewModel(
                 else
                     when (answer) {
                         is Outcome.Ok ->
-                            it.copy(
-                                phoneModels = answer.value.models,
-                                phoneModel = answer.value.model,
-                                phoneModelsBusy = false,
+                            // A read that names another model, or no longer offers the effort, drops it.
+                            keptEffort(
+                                it,
+                                it.copy(
+                                    phoneModels = answer.value.models,
+                                    phoneModel = answer.value.model,
+                                    phoneModelsBusy = false,
+                                ),
                             )
                         is Outcome.Failed -> it.copy(phoneModelsBusy = false)
                     }
@@ -1765,9 +1802,16 @@ public class NewConversationViewModel(
         // The model sheet never opens with nothing to choose.
         if (sheet == NewConversationSheet.Models && !mutable.value.modelChoosable) return
         val profile = mutable.value.profile
+        if (mutable.value.storagePath != null) storageRun++
         mutable.update {
+            val clearStorage = it.storagePath != null
             it.copy(
                 sheet = sheet,
+                storagePath = if (clearStorage) null else it.storagePath,
+                storageFolders = if (clearStorage) emptyList() else it.storageFolders,
+                storageLoading = if (clearStorage) false else it.storageLoading,
+                storageFailure = if (clearStorage) null else it.storageFailure,
+                askingProjectName = if (clearStorage) false else it.askingProjectName,
                 canCreateProject =
                     if (sheet == NewConversationSheet.Projects && profile != null) host.canCreateProject(profile)
                     else it.canCreateProject,
@@ -1828,10 +1872,32 @@ public class NewConversationViewModel(
         }
     }
 
-    override fun closeStorageFolders() {
+    override fun backFromStorageFolders() {
+        if (mutable.value.storagePath == null) return
         storageRun++
         mutable.update {
-            it.copy(storagePath = null, storageFolders = emptyList(), storageLoading = false, storageFailure = null, askingProjectName = false)
+            it.copy(
+                storagePath = null,
+                storageFolders = emptyList(),
+                storageLoading = false,
+                storageFailure = null,
+                askingProjectName = false,
+            )
+        }
+    }
+
+    override fun closeStorageFolders() {
+        if (mutable.value.storagePath == null) return
+        storageRun++
+        mutable.update {
+            it.copy(
+                sheet = if (it.sheet == NewConversationSheet.Projects) null else it.sheet,
+                storagePath = null,
+                storageFolders = emptyList(),
+                storageLoading = false,
+                storageFailure = null,
+                askingProjectName = false,
+            )
         }
     }
 

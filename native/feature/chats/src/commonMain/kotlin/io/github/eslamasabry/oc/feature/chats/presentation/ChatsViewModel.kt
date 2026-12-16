@@ -2,6 +2,8 @@ package io.github.eslamasabry.oc.feature.chats.presentation
 
 import kotlinx.collections.immutable.toImmutableMap
 import androidx.lifecycle.ViewModel
+import io.github.eslamasabry.oc.engine.analytics.SignalList
+import io.github.eslamasabry.oc.engine.analytics.health.AppTelemetry
 import androidx.lifecycle.viewModelScope
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -206,6 +208,9 @@ public class ChatsViewModel(
     private val shownFeed =
         combine(feed.snapshot, home.snapshot, pinTick) { snapshot, extra, _ -> HomeCachedRows.merge(snapshot, extra.opening) }
 
+    /** The branch places and the rows the list just built shows, made where the list is made (B-CHAT-180). */
+    private val onShow = MutableStateFlow<Pair<Set<BranchPlace>, List<ChatFeedItem>>?>(null)
+
     /** How many times a row was actually opened (tests: one tap opens once). */
     internal var openAttempts: Int = 0
         private set
@@ -227,7 +232,12 @@ public class ChatsViewModel(
                                         .filter { it.identity !in archived.hidden }
                                         .toImmutableList()
                             )
-                    build(shown, brief, chosen)
+                    val ui = build(shown, brief, chosen)
+                    // Always-on `list_rebuilds`: how many builds one feed change caused (a count range only).
+                    AppTelemetry.visits.listBuilt(SignalList.Home, snapshot.revision)
+                    val keys = (ui.rightNow + ui.recent + ui.brief?.rows.orEmpty()).mapTo(hashSetOf()) { it.key }
+                    onShow.value = HomeRows.places(ui) to shown.items.filter { it.identity in keys }
+                    ui
                         .copy(
                             updateReady = update,
                             archivable = archivable(shown),
@@ -407,30 +417,22 @@ public class ChatsViewModel(
         }
         viewModelScope.launch { previews.texts.collect { if (it.isNotEmpty()) home.rememberPreviews(it) } }
         // B-161: the branch port reads the folders the list shows, and only those. A1: the last message of the rows on
-        // show, and only those; the list never waits for it. One build of the list serves both, only when an input
-        // really changed, off the main thread.
+        // show, and only those; the list never waits for it. B-CHAT-180: one build serves the list and what it wants,
+        // made where the list is made (off the main thread), never a second build of the same list.
         viewModelScope.launch {
             var lastPlaces: Set<BranchPlace>? = null
             var lastWanted: List<ChatFeedItem>? = null
-            combine(feed.snapshot, briefs.brief, filters) {
-                    snapshot,
-                    brief,
-                    chosen ->
-                    val ui = build(snapshot, brief, chosen)
-                    val shown = (ui.rightNow + ui.recent + ui.brief?.rows.orEmpty()).mapTo(hashSetOf()) { it.key }
-                    HomeRows.places(ui) to snapshot.items.filter { it.identity in shown }
+            onShow.collect { v ->
+                val (places, wanted) = v ?: return@collect
+                if (places != lastPlaces) {
+                    lastPlaces = places
+                    home.wantBranches(places)
                 }
-                .flowOn(work)
-                .collect { (places, wanted) ->
-                    if (places != lastPlaces) {
-                        lastPlaces = places
-                        home.wantBranches(places)
-                    }
-                    if (wanted != lastWanted) {
-                        lastWanted = wanted
-                        previews.want(wanted)
-                    }
+                if (wanted != lastWanted) {
+                    lastWanted = wanted
+                    previews.want(wanted)
                 }
+            }
         }
     }
 
@@ -925,6 +927,31 @@ public class ChatsViewModel(
                 val now = home.phoneStorage()
                 phoneStorage.value = now
                 if (now != PhoneStorageAccess.Off) return@launch
+            }
+        }
+    }
+
+    private var browsingPhone = false
+
+    /**
+     * Issue 187: the granted row opens This phone's folder browser on the server that owns the storage, read again at
+     * the tap; access revoked or the server gone since the sheet opened shows the row as it is now, and opens nothing.
+     */
+    override fun browsePhoneStorage() {
+        if (browsingPhone || sheet.value != ChatsHomeSheet.Projects) return
+        if (phoneStorage.value != PhoneStorageAccess.On) return
+        browsingPhone = true
+        viewModelScope.launch {
+            try {
+                val owner = home.phoneStorageOwner()
+                if (owner == null) {
+                    phoneStorage.value = home.phoneStorage()
+                } else if (sheet.value == ChatsHomeSheet.Projects) {
+                    sheet.value = null
+                    nav.open(ProjectsRoute.Picker(owner, browsePhone = true))
+                }
+            } finally {
+                browsingPhone = false
             }
         }
     }

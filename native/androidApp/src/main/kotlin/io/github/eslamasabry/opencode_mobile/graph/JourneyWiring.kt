@@ -43,7 +43,8 @@ internal fun setupFailKindOf(error: SetupError?): String =
         null -> "unknown"
         SetupError.NoInternet, is SetupError.Offline -> "network"
         is SetupError.NoSpace, SetupError.PersistenceFailure, SetupError.StatusUnreadable -> "storage"
-        SetupError.HostRefused, SetupError.OwnershipUnknown, SetupError.HostMismatch -> "permission"
+        SetupError.HostRefused, SetupError.OwnershipUnknown, SetupError.HostMismatch,
+        SetupError.LinuxNotRoot -> "permission"
         is SetupError.Checksum -> "checksum"
         SetupError.Interrupted -> "killed_by_system"
         is SetupError.StepTimedOut -> "timeout"

@@ -80,4 +80,7 @@
     <string name="collectOwnLookLead">Aspetto</string>
     <string name="collectOwnUseLead">Riepilogo dell’uso</string>
     <string name="collectOwnInstallLead">ID di installazione</string>
+    <string name="collectAlwaysLabel">Sempre inviati, senza interruttore</string>
+    <string name="collectSignalsLead">Scatti e lavoro bloccato</string>
+    <string name="collectSignals">Solo al nostro server Umami, in intervalli: fluidità delle schermate, tempo degli aggiornamenti dell’agente, ridisegni degli elenchi, dimensioni di contesto errate e lavoro non finito dopo 2 o 5 minuti. Nessuna parola, nome, ID o modello del telefono.</string>
 </resources>

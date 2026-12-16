@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
@@ -15,6 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.ui.design.color.StatusTone
 import io.github.eslamasabry.oc.ui.design.layout.CapRole
@@ -32,6 +35,7 @@ import io.github.eslamasabry.oc.ui.kit.input.KitFieldKind
 import io.github.eslamasabry.oc.ui.kit.motion.KitMotion
 import io.github.eslamasabry.oc.ui.kit.motion.KitReveal
 import io.github.eslamasabry.oc.ui.kit.state.KitNotice
+import io.github.eslamasabry.oc.ui.kit.theme.LocalKitTokens
 import io.github.eslamasabry.oc.ui.words.res.Res
 import io.github.eslamasabry.oc.ui.words.res.widgetV2Accepted
 import io.github.eslamasabry.oc.ui.words.res.widgetV2Busy
@@ -144,7 +148,7 @@ public fun KitSteerBox(
         KitField(
             state,
             hint,
-            modifier = fieldModifier,
+            modifier = fieldModifier.semantics { isTraversalGroup = true },
             kind = KitFieldKind.Multiline,
             placeholder = hint,
             maxLength = KitSteerBoxRules.MAX_LENGTH,
@@ -161,11 +165,12 @@ public fun KitSteerBox(
         }
         Spacer(Modifier.height(Space.S3.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val buttonHeight = LocalKitTokens.current.buttonHeight.dp
             KitIconButton(
                 KitIcons.mic,
                 stringResource(Res.string.widgetV2Dictate),
                 onDictate,
-                modifier = micModifier,
+                modifier = micModifier.heightIn(min = buttonHeight),
                 enabled = if (idle) KitEnabled.Enabled else KitEnabled.Disabled(blockedReason ?: busyWords),
                 working = phase == KitSteerBoxPhase.Dictating,
             )

@@ -49,6 +49,7 @@ import io.github.eslamasabry.oc.ui.kit.KitTextKind
 import io.github.eslamasabry.oc.ui.kit.foundation.KitFrameText
 import io.github.eslamasabry.oc.ui.kit.foundation.KitTappable
 import io.github.eslamasabry.oc.ui.kit.foundation.KitTappableRole
+import io.github.eslamasabry.oc.ui.kit.foundation.kitMayTruncate
 import io.github.eslamasabry.oc.ui.kit.icon.KitIcon
 import io.github.eslamasabry.oc.ui.kit.icon.KitIconSize
 import io.github.eslamasabry.oc.ui.kit.icon.KitIcons
@@ -237,6 +238,7 @@ private fun StepLine(view: KitToolView, opened: Boolean?) {
             if (detail != null) {
                 KitText(
                     redacted(detail),
+                    Modifier.kitMayTruncate("tool-detail"),
                     role = TypeRole.Secondary,
                     tone = TextTone.Secondary,
                     kind = KitTextKind.Frame,

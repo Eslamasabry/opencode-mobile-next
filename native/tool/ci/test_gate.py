@@ -7,7 +7,7 @@ Cases: a test-compile failure is FAIL; a strings drift-check failure is FAIL; a 
 a known test-class failure is PASS; a new test-class failure is FAIL; a drift test failure cannot be absorbed by the
 known list; a green run is PASS.
 """
-import json, os, re, shutil, subprocess, sys, tempfile, unittest
+import fnmatch, json, os, re, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = 'io.github.eslamasabry.oc'
@@ -79,8 +79,10 @@ class Gate(unittest.TestCase):
         log = ("> Task :ui:kit:testAndroidHostTest FAILED\n"
                "Execution failed for task ':ui:kit:testAndroidHostTest'.\n"
                "> There were failing tests. See the report at: file:///x\n")
+        cls = f'{PKG}.ui.kit.rb.o01.KitIconGateTest'
         code, md = run_gate(log, ':ui:kit:verifyRoborazziAndroidHostTest',
-                            [('ui/kit', f'{PKG}.ui.kit.rb.o01.KitIconGateTest', ('kit_icon_default[desktop]',))])
+                            [('ui/kit', cls, ('kit_icon_default[desktop]',))],
+                            known=f'ui/kit :: {cls} > kit_icon_default[desktop] | planted\n')
         self.assertEqual(code, 0, md)
         self.assertIn('known noise', md)
 
@@ -208,7 +210,8 @@ class Gate(unittest.TestCase):
 
     def test_flutter_gate_failure_is_noise(self):
         cls = f'{PKG}.feature.chats.rb.o41.ChatsGateTest'
-        code, md = run_gate(TEST_FAILED_LOG, ':feature:chats:desktopTest', [('feature/chats', cls, ('chats_loaded',))])
+        code, md = run_gate(TEST_FAILED_LOG, ':feature:chats:desktopTest', [('feature/chats', cls, ('chats_loaded',))],
+                            known=f'feature/chats :: {cls} > chats_loaded | planted\n')
         self.assertEqual(code, 0, md)
 
     def test_failed_compile_job_is_fail(self):
@@ -232,8 +235,9 @@ class CustomLane(unittest.TestCase):
 
     def gate(self, log, tasks, xml=(), result_custom='failure'):
         results = dict(self.RESULTS, RESULT_CUSTOM=result_custom)
+        known = ''.join(f'feature/chats :: {self.NOISE} > {t} | planted\n' for t in ('a', 'b', 'c'))
         return run_gate(log, tasks, xml, results=results, jobs=self.JOBS, detekt=None, security=None,
-                        name='custom', lane='custom tasks')
+                        name='custom', lane='custom tasks', known=known)
 
     def test_B_CI_342_custom_run_with_only_known_noise_failures_passes(self):
         xml = [('feature/chats', self.NOISE, ('a', 'b', 'c'))]
@@ -351,9 +355,12 @@ class OneTestAtATime(unittest.TestCase):
 class KnownFailuresCeiling(unittest.TestCase):
     """known_failures.txt only shrinks: a new or wider line fails here. To delete a line, delete it from the file AND
     from CEILING (the ceiling then stays lower for good)."""
-    CEILING = {
-        '* :: *.rb.*GateTest',
-    }
+    # Empty since 2026-12-10: the one pattern line ('* :: *.rb.*GateTest') was replaced by its exact failing tests.
+    CEILING = set()
+
+    # Frozen: the old pattern line, kept only to admit exact lines that narrow it (each must also be on EXACT_CEILING).
+    # It is never a line of known_failures.txt itself, and nothing may be added here.
+    BASE_PATTERNS = frozenset({'* :: *.rb.*GateTest'})
 
     # The classes that had a class-level line on the base of the narrowing work (2026-11-21). Frozen: an exact test line
     # may exist only for one of these, so a class that never had a line can not get one by the back door.
@@ -380,26 +387,39 @@ class KnownFailuresCeiling(unittest.TestCase):
         'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.walkfix.KitStatusLineStackTest',
     }
     # Exact test lines allowed today (they replace class lines; they can only shrink too).
-    EXACT_CEILING = {
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitConsequencesFoldedTest > kit_consequences_default[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitConsequencesFoldedTest > kit_consequences_default_text2[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitConsequencesFoldedTest > kit_consequences_default_text2_1280x800[desktop]',
-        'ui/kit :: io.github.eslamasabry.oc.ui.kit.rb.o09.KitConsequencesFoldedTest > kit_consequences_default_1280x800[desktop]',
-    }
+    EXACT_CEILING = set()
 
     @staticmethod
-    def violations(heads, ceiling, base_classes, exact_ceiling):
+    def violations(heads, ceiling, base_classes, exact_ceiling, base_patterns=()):
         """What in `heads` (the lines of known_failures.txt, reason cut off) the list may not hold. A class-level line must
         be on the ceiling. An exact test line ("<module> :: <Class> > <test>") narrows a class line and is allowed only
-        when its class had a class-level line on the base AND the line itself is on the exact ceiling; any other new
-        line (another class, a wider one, a class that never had a line) is refused."""
+        when its class had a class-level line on the base (or matches a frozen base pattern) AND the line itself is on
+        the exact ceiling; any other new line (another class, a wider one, a class that never had a line) is refused."""
         out = set()
         for head in heads:
             if ' > ' in head:
-                if head.split(' > ', 1)[0] not in base_classes or head not in exact_ceiling:
+                cls = head.split(' > ', 1)[0]
+                narrows = cls in base_classes or any(fnmatch.fnmatchcase(cls, p) for p in base_patterns)
+                if not narrows or head not in exact_ceiling:
                     out.add(head)
             elif head not in ceiling:
                 out.add(head)
+        return sorted(out)
+
+    @staticmethod
+    def pattern_lines(heads):
+        """The heads that are not one exact test (owner 2026-12-10): a head without ' :: ' or ' > ' (a whole class),
+        a class part (before the first ' > ') holding * ? [ or ], a test part that is empty or holds * or ?, and a
+        head listed more than once (returned once). Brackets in a test name ("[desktop]") are allowed."""
+        out, seen = set(), set()
+        for head in heads:
+            cls, sep, test = head.partition(' > ')
+            whole_class = ' :: ' not in head or not sep
+            wild_class = any(c in cls for c in '*?[]')
+            wild_test = not test.strip() or any(c in test for c in '*?')
+            if whole_class or wild_class or wild_test or head in seen:
+                out.add(head)
+            seen.add(head)
         return sorted(out)
 
     @staticmethod
@@ -413,9 +433,31 @@ class KnownFailuresCeiling(unittest.TestCase):
         return out
 
     def test_no_line_was_added_or_widened(self):
-        added = self.violations([h for h, _ in self.entries()], self.CEILING, self.BASE_CLASSES, self.EXACT_CEILING)
+        added = self.violations([h for h, _ in self.entries()], self.CEILING, self.BASE_CLASSES, self.EXACT_CEILING,
+                                self.BASE_PATTERNS)
         self.assertEqual(added, [], 'known_failures.txt may only shrink: fix the failing test instead of listing it. New or '
                                     'changed lines: ' + '; '.join(added))
+
+    def test_B_CI_347_no_line_is_a_pattern_or_a_whole_class(self):
+        bad = self.pattern_lines([h for h, _ in self.entries()])
+        self.assertEqual(bad, [], 'known_failures.txt names exact tests only (owner 2026-12-10): one '
+                                  '"<module> :: <Class> > <test>" per line, no wildcard, no whole class. Refused: '
+                                  + '; '.join(bad))
+
+    def test_B_CI_348_a_wildcard_a_whole_class_or_a_twice_listed_line_is_refused(self):
+        refused = ['* :: *.rb.*GateTest', 'ui/kit :: a.b.KitIconGateTest', 'ui/kit :: a.b.*GateTest > x',
+                   'ui/kit :: a.b.C? > x', 'ui/kit :: a.b.C > x*', 'ui/kit :: a.b.C > x?',
+                   'ui/kit :: a.b.D > y', 'ui/kit :: a.b.D > y']
+        accepted = ['ui/kit :: a.b.C > kit_icon_default[desktop]', 'feature/chats :: a.b.E > chats loaded']
+        self.assertEqual(self.pattern_lines(refused + accepted), sorted(set(refused)))
+
+    def test_B_CI_349_exact_lines_narrowing_the_old_pattern_pass_and_others_do_not(self):
+        p = {'* :: *.rb.*GateTest'}
+        h = 'ui/kit :: x.rb.o01.KitIconGateTest > a[desktop]'
+        self.assertEqual(self.violations([h], set(), set(), {h}, p), [])
+        self.assertEqual(self.violations([h], set(), set(), set(), p), [h])  # not on the exact ceiling
+        other = 'ui/kit :: x.KitIconTest > a'  # its class never matched the old pattern
+        self.assertEqual(self.violations([other], set(), set(), {other}, p), [other])
 
     def test_the_ceiling_follows_every_deletion(self):
         gone = sorted((self.CEILING | self.EXACT_CEILING) - {h for h, _ in self.entries()})
@@ -433,6 +475,26 @@ class KnownFailuresCeiling(unittest.TestCase):
         text = ' '.join(h for h, _ in self.entries())
         self.assertNotIn('ConversationDraftsTest', text)
         self.assertNotIn('E06RequestCardsTest', text)
+
+    def test_ui_kit_has_no_known_failure_lines(self):
+        ui_kit = [h for h, _ in self.entries() if h.startswith('ui/kit :: ')]
+        self.assertEqual(
+            ui_kit,
+            [],
+            f'ui/kit has {len(ui_kit)} line(s) in known_failures.txt; all 68 must be fixed and deleted',
+        )
+
+    def test_ui_kit_chat_and_content_have_no_known_failure_lines(self):
+        left = [
+            h for h, _ in self.entries()
+            if h.startswith('ui/kit-chat :: ') or h.startswith('ui/kit-content :: ')
+        ]
+        self.assertEqual(
+            left,
+            [],
+            f'ui/kit-chat / ui/kit-content has {len(left)} line(s) in known_failures.txt; '
+            'all 78 must be fixed and deleted',
+        )
 
     NARROW_CLASS = 'ui/kit :: io.github.eslamasabry.oc.ui.kit.PartADesktopTest'
     OTHER_CLASS = 'feature/chats :: io.github.eslamasabry.oc.feature.chats.BrandNewTest'

@@ -1,6 +1,10 @@
 package io.github.eslamasabry.oc.engine.analytics.health
 
 import io.github.eslamasabry.oc.core.common.Failure
+import io.github.eslamasabry.oc.engine.analytics.AnalyticsEvent
+import io.github.eslamasabry.oc.engine.analytics.StuckFor
+import io.github.eslamasabry.oc.engine.analytics.StuckWork
+import io.github.eslamasabry.oc.engine.analytics.WorkStuck
 import io.github.eslamasabry.oc.engine.analytics.product.ProductFeature
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -56,6 +60,8 @@ public class ChatJourney(
     private val onReplyDone: () -> Unit = {},
     /** The server says no session of this app is busy any more (after a turn ended, or between two of its steps). */
     private val onQuiet: () -> Unit = {},
+    /** The always-on list (no switch): a send or a reply turn still unsettled at 2 and at 5 minutes. */
+    private val signals: (AnalyticsEvent) -> Unit = AppTelemetry::basic,
 ) {
     private class Turn(val startMs: Long, val onPhone: Boolean, val traits: PromptTraits, val connection: String?) {
         val assistant = HashSet<String>()
@@ -75,10 +81,14 @@ public class ChatJourney(
         var replied = false
         var liveness: Boolean? = null
         var deadStream = false
+        var stuckCounted = 0
     }
 
     /** What the last send of a session carried, until the server's answer to it is known ([settled]). */
-    private class Pending(val serverKind: String, val traits: SendTraits, val steer: Boolean)
+    private class Pending(val serverKind: String, val traits: SendTraits, val steer: Boolean, val sentAtMs: Long) {
+        /** How many `work_stuck` steps this send has been counted for (each once). */
+        var stuckCounted = 0
+    }
 
     private val turns = MutableStateFlow<Map<String, Turn>>(emptyMap())
     private val failedAt = HashMap<String, Long>()
@@ -104,7 +114,8 @@ public class ChatJourney(
         if (traits.hasAttachment) flow.feature(ProductFeature.FileAttach)
         val current = turns.value[sessionId]
         val steer = current != null && current.busy
-        pending[sessionId] = Pending(if (onPhone) "phone" else "computer", SendTraits(traits.agent, input), steer)
+        val serverKind = if (onPhone) "phone" else "computer"
+        pending[sessionId] = Pending(serverKind, SendTraits(traits.agent, input), steer, now())
         if (current != null && steer) {
             steered(current)
             return
@@ -348,6 +359,7 @@ public class ChatJourney(
      */
     public fun checkStalls() {
         val at = now()
+        checkStuck(at)
         for ((connection, drop) in drops.toList()) {
             if (at - drop.atMs < LOST_AFTER_MS) continue
             drops.remove(connection)
@@ -364,6 +376,20 @@ public class ChatJourney(
                 !t.busy -> endIfIdle(id, t, at)
                 else -> reportStall(t, at)
             }
+        }
+    }
+
+    /** Always-on `work_stuck`: a send still waiting for the server's answer, a turn not ended (from its start). */
+    private fun checkStuck(at: Long) {
+        for (p in pending.values) {
+            val reached = StuckFor.reached(at - p.sentAtMs, p.stuckCounted)
+            p.stuckCounted += reached.size
+            reached.forEach { signals(WorkStuck(StuckWork.Send, it)) }
+        }
+        for (t in turns.value.values) {
+            val reached = StuckFor.reached(at - t.startMs, t.stuckCounted)
+            t.stuckCounted += reached.size
+            reached.forEach { signals(WorkStuck(StuckWork.ReplyTurn, it)) }
         }
     }
 

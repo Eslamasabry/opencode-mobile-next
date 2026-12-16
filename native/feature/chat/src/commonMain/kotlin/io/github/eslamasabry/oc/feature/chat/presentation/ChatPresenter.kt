@@ -1553,6 +1553,10 @@ public class ChatPresenter(
         launcher.launch { world.retrySend(localId) }
     }
 
+    override fun cancelSend(localId: Long) {
+        launcher.launch { world.cancelSend(localId) }
+    }
+
     /** Set up at first use: the same set-up terminal the Agents page opens, for this conversation's phone owner. */
     override fun setUpAgent(agentId: String) {
         val owner = outside?.phoneAgentOwner(world.ref) ?: return
@@ -1717,11 +1721,24 @@ public class ChatPresenter(
         local.update { it.copy(reasoningExpanded = !it.reasoningExpanded) }
     }
 
+    private var compacting: Boolean = false
+
+    private fun canCompactNow(): Boolean =
+        !compacting &&
+            !world.transcript.value.run.busy &&
+            world.capabilities.value.sessionCompact &&
+            world.readOnly.value == null
+
     override fun compactAgain() {
-        if (world.transcript.value.run.busy || !world.capabilities.value.sessionCompact) return
+        if (!canCompactNow()) return
+        compacting = true
         launcher.launch {
-            val result = world.compact()
-            if (result is Outcome.Failed) local.update { it.copy(actionFailure = result.failure) }
+            try {
+                val result = world.compact()
+                if (result is Outcome.Failed) local.update { it.copy(actionFailure = result.failure) }
+            } finally {
+                compacting = false
+            }
         }
     }
 
@@ -1771,14 +1788,29 @@ public class ChatPresenter(
     }
 
     override fun compactRequested() {
-        if (world.transcript.value.run.busy || !world.capabilities.value.sessionCompact) return
+        if (!canCompactNow()) return
         local.update { it.copy(confirm = ChatConfirm.Compact) }
     }
 
     override fun confirmCompact() {
-        if (local.value.confirm != ChatConfirm.Compact) return
-        local.update { it.copy(confirm = null) }
-        compactAgain()
+        confirmCompactStarted()
+    }
+
+    override fun confirmCompactStarted(): Boolean {
+        val asked = local.value.confirm == ChatConfirm.Compact
+        if (asked) local.update { it.copy(confirm = null) }
+        val starts = asked && canCompactNow()
+        if (starts) {
+            if (
+                io.github.eslamasabry.oc.feature.chat.composer.presentation.TypedCompact.matches(
+                    world.draft.value.text
+                ) && world.draft.value.attachments.isEmpty()
+            ) {
+                world.draftChanged("")
+            }
+            compactAgain()
+        }
+        return starts
     }
 
     override fun openTimeline() {

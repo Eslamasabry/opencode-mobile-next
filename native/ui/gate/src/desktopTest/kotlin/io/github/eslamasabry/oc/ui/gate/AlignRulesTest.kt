@@ -164,6 +164,36 @@ class AlignRulesTest {
     }
 
     @Test
+    fun `row-height horizontal trailing value shares one line with title and does not group with two-line rows`() {
+        val mixed = rules(screen = false) {
+            val list = add(0, 0f, 100f, 412f, 400f, list = true)
+            val twoLine = add(list, 0f, 100f, 412f, 164f, tap = true, bleed = true)
+            icon(twoLine, 18f, 111f, 24f)
+            add(twoLine, 56f, 112f, 220f, 134f, Kind.Text, "Fix the login bug")
+            add(twoLine, 56f, 136f, 220f, 154f, Kind.Text, "Finished 5h ago")
+            val valueRow = add(list, 0f, 164f, 412f, 220f, tap = true, bleed = true)
+            icon(valueRow, 18f, 180f, 24f)
+            add(valueRow, 56f, 181f, 140f, 203f, Kind.Text, "Model")
+            add(valueRow, 260f, 183f, 380f, 201f, Kind.Text, "Claude Sonnet 4")
+            val chevronRow = add(list, 0f, 220f, 412f, 276f, tap = true, bleed = true)
+            icon(chevronRow, 18f, 236f, 24f)
+            add(chevronRow, 56f, 237f, 200f, 259f, Kind.Text, "Project settings")
+        }
+        assertTrue("row-height" !in mixed)
+        val oddValue = rules(screen = false) {
+            val list = add(0, 0f, 100f, 412f, 400f, list = true)
+            val one = add(list, 0f, 100f, 412f, 156f, tap = true, bleed = true)
+            icon(one, 18f, 116f, 24f)
+            add(one, 56f, 117f, 200f, 139f, Kind.Text, "Project settings")
+            val odd = add(list, 0f, 156f, 412f, 220f, tap = true, bleed = true)
+            icon(odd, 18f, 176f, 24f)
+            add(odd, 56f, 177f, 140f, 199f, Kind.Text, "Model")
+            add(odd, 260f, 179f, 380f, 197f, Kind.Text, "Claude Sonnet 4")
+        }
+        assertTrue("row-height" in oddValue)
+    }
+
+    @Test
     fun `every rule id is listed once`() {
         assertEquals(AlignRules.RULES.toSet().size, AlignRules.RULES.size)
     }

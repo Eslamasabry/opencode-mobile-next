@@ -94,6 +94,12 @@ public class ChatHeaderViewModel(
 
     override fun followParent(): Unit = approvals.followParent()
 
+    override fun chooseOutside(approve: Boolean): Unit = approvals.chooseOutside(approve)
+
+    override fun addAskTool(name: String): Unit = approvals.addAskTool(name)
+
+    override fun removeAskTool(name: String): Unit = approvals.removeAskTool(name)
+
     override fun onCleared() {
         presenter.close()
         worlds.release(world)

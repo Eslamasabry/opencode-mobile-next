@@ -108,8 +108,10 @@ import androidx.compose.ui.window.PopupProperties
 import io.github.eslamasabry.oc.ui.design.type.TextTone
 import io.github.eslamasabry.oc.ui.kit.KitText
 import io.github.eslamasabry.oc.ui.kit.KitTextKind
+import io.github.eslamasabry.oc.ui.kit.foundation.KitEdge
 import io.github.eslamasabry.oc.ui.kit.foundation.KitSurfaceInput
 import io.github.eslamasabry.oc.ui.kit.foundation.KitTappable
+import io.github.eslamasabry.oc.ui.kit.foundation.kitEdge
 import io.github.eslamasabry.oc.ui.kit.foundation.kitFloating
 import io.github.eslamasabry.oc.ui.kit.foundation.kitFloatingFill
 import io.github.eslamasabry.oc.ui.kit.foundation.kitFloatingLevel
@@ -1060,6 +1062,7 @@ public fun KitMarkdownQuote(
     Column(
         modifier
             .fillMaxWidth()
+            .kitEdge(KitEdge.Chrome)
             .drawBehind {
                 val w = kitMdQuoteBarPx(density)
                 drawRect(
@@ -1516,15 +1519,11 @@ private fun MdText(
     }
     // C-015: the block reads in its own direction, from the whole text (not only what is revealed so far), and fills
     // the column so a one-line right-to-left heading or paragraph sits on the right edge.
-    val direction = remember(inlines.text) { kitMdDirectionOf(inlines.text) }
-    val directed =
-        when (direction) {
-            LayoutDirection.Rtl -> style.copy(textDirection = TextDirection.Rtl)
-            LayoutDirection.Ltr -> style.copy(textDirection = TextDirection.Ltr)
-            null -> style
-        }
+    val directed = directedMdStyle(style, inlines.text)
     val inlineSlot = rememberInlineTextSlot(active = !live)
     val placed = if (inlineSlot != null) Modifier.onGloballyPositioned { inlineSlot.coordinates = it } else Modifier
+    // NIGHT-01: the words keep their LinkAnnotations, so Compose lays its own link over each one: a screen reader
+    // finds it as a link, and its tap opens the link once and never reaches the message's tap (the menu) around it.
     Box(m) {
         BasicText(
             text = visible,
@@ -1538,3 +1537,11 @@ private fun MdText(
         )
     }
 }
+
+@Composable
+private fun directedMdStyle(style: TextStyle, text: String): TextStyle =
+    when (remember(text) { kitMdDirectionOf(text) }) {
+        LayoutDirection.Rtl -> style.copy(textDirection = TextDirection.Rtl)
+        LayoutDirection.Ltr -> style.copy(textDirection = TextDirection.Ltr)
+        null -> style
+    }

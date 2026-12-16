@@ -44,7 +44,13 @@ class JourneyWiringTest {
             SetupError.OpenCodeNoProgram, SetupError.OpenCodeWontRun, SetupError.OpenCodeNoStart, SetupError.NodeCannotRun,
             SetupError.Interrupted, SetupError.NoInternet, SetupError.NoSpace("Node"), SetupError.Offline("Node"),
             SetupError.Checksum("Node"), SetupError.Install("Node"), SetupError.StepTimedOut("Node"), SetupError.HostRefused, SetupError.Unexpected,
+            SetupError.LinuxNotRoot,
         ) + StartStepKind.entries.map { SetupError.StartStepFailed(it) }
+
+    @Test
+    fun `B-SETUP-048 a setup shell that is not root is a permission failure`() {
+        assertEquals("permission", setupFailKindOf(SetupError.LinuxNotRoot))
+    }
 
     @Test
     fun `B-SETUP-012 start kinds and busy port map to their closed fail kinds`() {

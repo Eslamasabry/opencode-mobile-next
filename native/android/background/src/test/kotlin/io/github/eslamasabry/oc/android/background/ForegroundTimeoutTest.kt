@@ -104,16 +104,16 @@ class ForegroundTimeoutTest {
         // The only way out before the stop is the widget's own short limit.
         val early = timeout.substring(0, stop)
         assertEquals(1, Regex("""\breturn\b""").findAll(early).count())
-        assertTrue("expireWidget(startId)" in early)
+        assertTrue("expireWidget()" in early)
     }
 
     @Test
     fun `B-633 a widget limit yields only to this service's own promise`() {
-        val expire = method("private fun expireWidget(startId: Int) {")
+        val expire = method("private fun expireWidget() {")
         assertTrue("if (!holdsDataSync())" in expire, "a live signal alone never called startForeground here")
         assertFalse("hasLiveOwner()" in expire)
         assertTrue("ServiceCompat.STOP_FOREGROUND_REMOVE" in expire)
-        assertTrue("stopSelfResult(startId)" in expire)
+        assertTrue("stopSelf()" in expire, "FGS-02: a start-id stop is ignored after a later start")
     }
 
     @Test
