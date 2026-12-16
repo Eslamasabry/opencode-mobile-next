@@ -13,13 +13,16 @@ import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.Redacted
 import io.github.eslamasabry.oc.core.common.ids.ProfileId
 import io.github.eslamasabry.oc.core.data.kv.PrefType
+import io.github.eslamasabry.oc.core.data.kv.PrefValue
 import io.github.eslamasabry.oc.core.data.scope.KeyScope
 import io.github.eslamasabry.oc.core.data.scope.KeyShape
 import io.github.eslamasabry.oc.core.data.scope.ProfileScope
 import io.github.eslamasabry.oc.core.security.Redactor
 import io.github.eslamasabry.oc.engine.agents.AgentId
+import io.github.eslamasabry.oc.engine.agents.AgentKeys
 import io.github.eslamasabry.oc.engine.agents.providers.OwnProviderAgents
 import io.github.eslamasabry.oc.engine.agents.providers.OwnProviderKeys
+import io.github.eslamasabry.oc.engine.agents.providers.OwnProviderProblem
 import io.github.eslamasabry.oc.engine.agents.providers.OwnProviderRules
 import io.github.eslamasabry.oc.engine.agents.providers.OwnProviderScript
 import io.github.eslamasabry.oc.engine.agents.providers.OwnProviderStore
@@ -31,6 +34,7 @@ import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -52,6 +56,11 @@ import kotlinx.coroutines.withContext
  * analytics text can carry it. Endpoint and model are `oc.agentOwnProviders.<owner>`. Both names
  * are swept with the owner's profile (SecurityFeatureBindings), and the agent home that holds the
  * settings file is erased with it.
+ *
+ * AUTH-04: a profile linked to another agent home (`oc.phoneAgentOwner.<owner>` names another profile) runs that
+ * home's Claude Code, which reads that home's settings. Nothing set under the linked profile would reach it, so
+ * [save] and [remove] refuse with [OwnProviderProblem.Linked] before any store or settings write, what the profile
+ * saved earlier is kept as it is, and [state] shows none of it as in use.
  */
 @SingleIn(AppScope::class)
 @Inject
@@ -65,7 +74,7 @@ class AppPhoneOwnProviders @Suppress("LongParameterList") constructor(
     private val phone: AppPhoneAgents,
     private val redactor: Redactor,
     private val providerAuth: ProviderAuthRefresh,
-    appScope: AppCoroutineScope,
+    private val appScope: AppCoroutineScope,
 ) : PhoneOwnProviders {
     private val lane = Mutex()
     private val linux by lazy { BuiltinLinux.get(app) }
@@ -76,21 +85,41 @@ class AppPhoneOwnProviders @Suppress("LongParameterList") constructor(
         OwnProviderStore(KvAgentPrefs(stores.prefs, stores.lanes.forProfile(owner)), StoreSecrets(stores), redactor::registerSecret)
 
     override val state: StateFlow<ImmutableMap<String, OwnProviderView>> =
-        flow {
+        follow(persistentMapOf()) { owner ->
+            owner?.takeIf { linkedTo(it) == null }?.let(::read) ?: persistentMapOf()
+        }
+
+    override val linked: StateFlow<Boolean> = follow(false) { owner -> owner?.let(::linkedTo) != null }
+
+    /** [pick] of this phone's agent owner, again on each change of the owner or of the preferences. */
+    private fun <T> follow(none: T, pick: (ProfileId?) -> T): StateFlow<T> =
+        flow<T> {
                 if (stores.warm() is Outcome.Failed) {
-                    emit(persistentMapOf())
+                    emit(none)
                     return@flow
                 }
-                emitAll(
-                    combine(
-                        phone.state.map { it.owner }.distinctUntilChanged(),
-                        stores.prefs.changes.onStart { emit(emptySet()) },
-                    ) { owner, _ ->
-                        owner?.let(::read) ?: persistentMapOf()
-                    }
-                )
+                emitAll(owned(pick))
             }
-            .stateIn(appScope, SharingStarted.Eagerly, persistentMapOf())
+            .stateIn(appScope, SharingStarted.Eagerly, none)
+
+    private fun <T> owned(pick: (ProfileId?) -> T): Flow<T> =
+        combine(
+            phone.state.map { it.owner }.distinctUntilChanged(),
+            stores.prefs.changes.onStart { emit(emptySet()) },
+        ) { owner, _ ->
+            pick(owner)
+        }
+
+    /**
+     * The other profile whose agent home [owner]'s phone agents run in, or null when they run in its own: the same
+     * rule as [AppPhoneAgents]' agent owner (`oc.phoneAgentOwner.<owner>` when it holds a valid id, else the owner).
+     */
+    private fun linkedTo(owner: ProfileId): ProfileId? =
+        (stores.prefs.get(AgentKeys.phoneAgentOwner(owner)) as? PrefValue.Str)
+            ?.value
+            ?.takeIf { LINK_ID.matches(it) }
+            ?.let(::ProfileId)
+            ?.takeIf { it != owner }
 
     private fun read(owner: ProfileId): ImmutableMap<String, OwnProviderView> =
         store(owner).read(owner).entries.associate { (agent, p) -> agent.raw to OwnProviderView(p.endpoint, p.model) }
@@ -100,6 +129,8 @@ class AppPhoneOwnProviders @Suppress("LongParameterList") constructor(
         lane.withLock {
             if (key.isNotEmpty()) redactor.registerSecret(key)
             val owner = phone.state.value.owner ?: return@withLock Outcome.Failed(Failure.Unexpected())
+            // AUTH-04: before any read or write of a store or the agent's settings.
+            if (linkedTo(owner) != null) return@withLock Outcome.Ok(OwnProviderSave.Refused(OwnProviderProblem.Linked))
             val id = AgentId(agent)
             val store = store(owner)
             // Saving without replacing the key keeps the saved one.
@@ -124,16 +155,21 @@ class AppPhoneOwnProviders @Suppress("LongParameterList") constructor(
             }
         }
 
-    override suspend fun remove(agent: String): Outcome<Unit> =
+    override suspend fun remove(agent: String): Outcome<OwnProviderSave> =
         lane.withLock {
             val owner = phone.state.value.owner ?: return@withLock Outcome.Failed(Failure.Unexpected())
+            // AUTH-04: nothing is cleared or forgotten; the settings the agent reads are another profile's.
+            if (linkedTo(owner) != null) return@withLock Outcome.Ok(OwnProviderSave.Refused(OwnProviderProblem.Linked))
             val id = AgentId(agent)
             // The agent's settings first: a key left there while the app forgot it could never be removed from here.
             when (val cleared = writeSettings(owner, id, OwnProviderScript.clear())) {
                 is Outcome.Failed -> return@withLock cleared
                 is Outcome.Ok -> Unit
             }
-            store(owner).remove(owner, id)
+            when (val removed = store(owner).remove(owner, id)) {
+                is Outcome.Failed -> removed
+                is Outcome.Ok -> Outcome.Ok(OwnProviderSave.Saved)
+            }
         }
 
     /**
@@ -170,6 +206,9 @@ class AppPhoneOwnProviders @Suppress("LongParameterList") constructor(
             }
         }
 }
+
+/** A profile id as [AppPhoneAgents] accepts one in `oc.phoneAgentOwner.<profile>`; anything else is no link. */
+private val LINK_ID = Regex("[A-Za-z0-9_-]{1,80}")
 
 /** The profile deletion finds the own-provider key (secure store) and its endpoint and model (preferences). */
 internal object OwnProviderSweep {

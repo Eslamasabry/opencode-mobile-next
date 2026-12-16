@@ -60,6 +60,7 @@ import io.github.eslamasabry.oc.ui.words.res.agentsOwnProviderEndpointHint
 import io.github.eslamasabry.oc.ui.words.res.agentsOwnProviderFailed
 import io.github.eslamasabry.oc.ui.words.res.agentsOwnProviderKey
 import io.github.eslamasabry.oc.ui.words.res.agentsOwnProviderKeyHint
+import io.github.eslamasabry.oc.ui.words.res.agentsOwnProviderLinked
 import io.github.eslamasabry.oc.ui.words.res.agentsOwnProviderModel
 import io.github.eslamasabry.oc.ui.words.res.agentsOwnProviderModelHint
 import io.github.eslamasabry.oc.ui.words.res.agentsOwnProviderRemove
@@ -68,6 +69,7 @@ import io.github.eslamasabry.oc.ui.words.res.agentsOwnProviderTitle
 import io.github.eslamasabry.oc.ui.words.res.agentsOwnProviderUnsupported
 import io.github.eslamasabry.oc.ui.words.res.kitCopyDetails
 import io.github.eslamasabry.oc.ui.words.res.kitDetails
+import io.github.eslamasabry.oc.ui.words.res.kitSheetClose
 import io.github.eslamasabry.oc.ui.words.res.serversCancel
 import io.github.eslamasabry.oc.ui.words.res.serversWorking
 import org.jetbrains.compose.resources.stringResource
@@ -123,12 +125,17 @@ internal fun HelpPart(title: String, body: String) {
 /**
  * "Your own provider for {agent}": endpoint, key and model. The key field is never prefilled: a saved key shows
  * "Saved · Replace", and saving without replacing it keeps the saved one. The typed key lives only in this field until
- * Save hands it to the port.
+ * Save hands it to the port. AUTH-04: on a profile that shares its phone agents with another profile, the sheet says so
+ * in one sentence instead of the fields, Save and Stop (nothing here would reach the agent), and shows no endpoint.
  */
 @Composable
 internal fun OwnProviderSheet(state: AgentsUi, own: OwnProviderUi, actions: OwnProviderActions) {
     val agent = own.editing
     val name = agent?.let { id -> state.phone.agents.firstOrNull { it.id == id }?.name } ?: ""
+    if (own.linked || own.problem == OwnProviderProblem.Linked) {
+        LinkedProviderSheet(agent != null, name, actions)
+        return
+    }
     val saved = agent?.let { own.saved[it] }
     val endpoint = remember(agent) { TextFieldState(saved?.endpoint.orEmpty()) }
     val model = remember(agent) { TextFieldState(saved?.model.orEmpty()) }
@@ -215,6 +222,20 @@ internal fun OwnProviderSheet(state: AgentsUi, own: OwnProviderUi, actions: OwnP
                 )
             }
         }
+    }
+}
+
+/** AUTH-04: the provider is set on the profile whose agents this one shares; only a way to close is offered. */
+@Composable
+private fun LinkedProviderSheet(visible: Boolean, name: String, actions: OwnProviderActions) {
+    KitSheet(
+        visible = visible,
+        onDismissRequest = actions::closeOwnProvider,
+        title = stringResource(Res.string.agentsOwnProviderTitle, name),
+        icon = KitIcons.cloud,
+        secondary = KitAction(stringResource(Res.string.kitSheetClose), actions::closeOwnProvider),
+    ) {
+        KitText(stringResource(Res.string.agentsOwnProviderLinked))
     }
 }
 

@@ -609,4 +609,5 @@
     <string name="agentsConversationsNotLoaded">Não foi possível carregar as conversas do %1$s</string>
     <string name="agentsPhoneConversationsNotLoaded">Não foi possível carregar as conversas dos agentes do celular</string>
     <string name="agentsUnnamedComputer">Seu computador</string>
+    <string name="agentsOwnProviderLinked">Este perfil compartilha os agentes do celular com outro perfil, então o provedor próprio é definido lá.</string>
 </resources>

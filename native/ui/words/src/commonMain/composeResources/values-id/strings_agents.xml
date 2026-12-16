@@ -592,4 +592,5 @@
     <string name="agentsConversationsNotLoaded">Tidak dapat memuat percakapan %1$s</string>
     <string name="agentsPhoneConversationsNotLoaded">Tidak dapat memuat percakapan agen ponsel</string>
     <string name="agentsUnnamedComputer">Komputer Anda</string>
+    <string name="agentsOwnProviderLinked">Profil ini berbagi agen ponsel dengan profil lain, jadi penyedianya sendiri diatur di sana.</string>
 </resources>
