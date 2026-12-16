@@ -9,7 +9,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
+import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
 import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,6 +24,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.pointer.pointerInput
 import io.github.eslamasabry.oc.ui.kit.foundation.rememberKitClipboard
 import io.github.eslamasabry.oc.ui.kit.foundation.KitClipboardMode
+import io.github.eslamasabry.oc.ui.kit.foundation.KitClipboardScope
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -67,7 +72,7 @@ import io.github.eslamasabry.oc.ui.kitchat.LocalKitRedactor
 import io.github.eslamasabry.oc.ui.kitchat.code.CodeLanguage
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMarkdown
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMarkdownActions
-import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMarkdownSelection
+import io.github.eslamasabry.oc.ui.kitchat.code.ClearSelectionWhenLinesLeave
 import io.github.eslamasabry.oc.ui.kitchat.markdown.KitMdSource
 import io.github.eslamasabry.oc.ui.words.res.*
 import org.jetbrains.compose.resources.pluralStringResource
@@ -572,25 +577,33 @@ private fun DiffLinesFrame(
     val textWidth = if (wraps) null else maxOf(width - gutter, metrics.longestWidth)
     val contentWidth = if (textWidth == null) width else gutter + textWidth
     val g = Geometry(metrics.numberWidth, metrics.glyphWidth, wraps, spec.splitOn, textWidth)
+    // KitMarkdownSelection's clipboard and menu (Copy, Select all), over a selection SEL-01 can end on a scroll.
+    val selection = remember { SelectionState() }
+    if (spec.full) ClearSelectionWhenLinesLeave(selection, ctx.state.list)
+    val copyAndSelectAll = Modifier.filterTextContextMenuComponents {
+        it.key == TextContextMenuKeys.CopyKey || it.key == TextContextMenuKeys.SelectAllKey
+    }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        KitMarkdownSelection {
-            val sideways = if (wraps) {
-                Modifier.fillMaxWidth()
-            } else {
-                Modifier.horizontalScroll(rememberScrollState()).width(contentWidth)
-            }
-            if (spec.full) {
-                val heightMod = if (spec.bounded) Modifier else Modifier.heightIn(max = UNBOUNDED_LINES_MAX)
-                LazyColumn(
-                    frame.then(heightMod).then(sideways),
-                    state = ctx.state.list,
-                    contentPadding = PaddingValues(bottom = Space.S4.dp),
-                ) {
-                    itemsIndexed(spec.display) { i, item -> rowContent(g, i, item) }
+        KitClipboardScope(KitClipboardMode.Public) {
+            SelectionContainer(state = selection, modifier = copyAndSelectAll) {
+                val sideways = if (wraps) {
+                    Modifier.fillMaxWidth()
+                } else {
+                    Modifier.horizontalScroll(rememberScrollState()).width(contentWidth)
                 }
-            } else {
-                Column(frame.then(sideways)) {
-                    spec.display.forEachIndexed { i, item -> rowContent(g, i, item) }
+                if (spec.full) {
+                    val heightMod = if (spec.bounded) Modifier else Modifier.heightIn(max = UNBOUNDED_LINES_MAX)
+                    LazyColumn(
+                        frame.then(heightMod).then(sideways),
+                        state = ctx.state.list,
+                        contentPadding = PaddingValues(bottom = Space.S4.dp),
+                    ) {
+                        itemsIndexed(spec.display) { i, item -> rowContent(g, i, item) }
+                    }
+                } else {
+                    Column(frame.then(sideways)) {
+                        spec.display.forEachIndexed { i, item -> rowContent(g, i, item) }
+                    }
                 }
             }
         }

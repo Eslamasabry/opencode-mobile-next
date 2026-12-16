@@ -8,11 +8,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -56,13 +60,16 @@ public fun KitViewerTextBody(text: String, modifier: Modifier = Modifier, wrap: 
         return
     }
     val partial = if (cut.truncated) stringResource(Res.string.kitViewerPartial) else null
+    val list = kitPageListState()
+    val selection = remember { SelectionState() }
+    ClearSelectionWhenLinesLeave(selection, list)
     Box(modifier.fillMaxSize()) {
-        SelectionContainer {
+        SelectionContainer(state = selection) {
             LazyColumn(
                 Modifier.fillMaxSize().testTag(KIT_VIEWER_LINES_TAG)
                     .then(if (wrap) Modifier else Modifier.horizontalScroll(rememberScrollState())),
                 contentPadding = PaddingValues(horizontal = gutter, vertical = gutter / 2),
-                state = kitPageListState(),
+                state = list,
             ) {
                 if (partial != null) {
                     item(key = "partial", contentType = "notice") {
@@ -72,6 +79,29 @@ public fun KitViewerTextBody(text: String, modifier: Modifier = Modifier, wrap: 
                 itemsIndexed(lines, key = { i, _ -> i }, contentType = { _, _ -> "line" }) { _, line ->
                     KitText(line.ifEmpty { " " }, maxLines = if (wrap) Int.MAX_VALUE else 1)
                 }
+            }
+        }
+    }
+}
+
+/**
+ * One rule for a SelectionContainer around a lazy list of lines, the Text and Code bodies alike (SEL-01, Crashlytics
+ * 470dff39; the chat kit's code views keep the same rule): a selected line the list lets go of left the selection
+ * pointing at a gone line, and the next handle drag looked it up and threw. While words are chosen, every line shown
+ * is noted; once a noted line leaves the list the selection ends, as the person has scrolled away from it. Selecting
+ * across the lines on screen and copying them is unchanged.
+ */
+@Composable
+internal fun ClearSelectionWhenLinesLeave(selection: SelectionState, list: LazyListState) {
+    LaunchedEffect(selection, list) {
+        var noted = emptySet<Int>()
+        snapshotFlow {
+            selection.selectedTexts.isNotEmpty() to list.layoutInfo.visibleItemsInfo.map { it.index }.toSet()
+        }.collect { (chosen, shown) ->
+            noted = when {
+                !chosen -> emptySet()
+                shown.containsAll(noted) -> noted + shown
+                else -> emptySet<Int>().also { selection.clear() }
             }
         }
     }

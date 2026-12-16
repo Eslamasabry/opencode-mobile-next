@@ -16,12 +16,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -31,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -921,6 +924,8 @@ public fun KitCodeFill(
                 }
         val extent = codeLineHeight(mono).dp
         val state = rememberLazyListState()
+        val selection = remember { SelectionState() }
+        ClearSelectionWhenLinesLeave(selection, state)
         LaunchedEffect(activeMark) {
             val at = activeMark?.let { marks.getOrNull(it) }?.first ?: return@LaunchedEffect
             val line = starts.indexOfLast { it <= at }.coerceAtLeast(0)
@@ -934,7 +939,7 @@ public fun KitCodeFill(
             }
         val list =
             @Composable { m: Modifier ->
-                SelectionContainer(m) {
+                SelectionContainer(state = selection, modifier = m) {
                     LazyColumn(Modifier.fillMaxHeight(), state = state) {
                         itemsIndexed(lines) { i, line ->
                             val shown =
@@ -980,6 +985,28 @@ public fun KitCodeFill(
             }
         }
         }
+        }
+    }
+}
+
+/**
+ * One rule for a SelectionContainer around a lazy list of lines (SEL-01, Crashlytics 470dff39): a selected line the
+ * list lets go of left the selection pointing at a gone line, and the next handle drag looked it up and threw. While
+ * words are chosen, every line shown is noted; once a noted line leaves the list the selection ends, as the person has
+ * scrolled away from it. Selecting across the lines on screen and copying them is unchanged.
+ */
+@Composable
+internal fun ClearSelectionWhenLinesLeave(selection: SelectionState, list: LazyListState) {
+    LaunchedEffect(selection, list) {
+        var noted = emptySet<Int>()
+        snapshotFlow {
+            selection.selectedTexts.isNotEmpty() to list.layoutInfo.visibleItemsInfo.map { it.index }.toSet()
+        }.collect { (chosen, shown) ->
+            noted = when {
+                !chosen -> emptySet()
+                shown.containsAll(noted) -> noted + shown
+                else -> emptySet<Int>().also { selection.clear() }
+            }
         }
     }
 }
