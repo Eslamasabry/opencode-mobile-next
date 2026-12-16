@@ -33,10 +33,36 @@ class OwnProviderPresenterTest {
             return answer
         }
 
-        override suspend fun remove(agent: String): Outcome<Unit> {
+        override suspend fun remove(agent: String): Outcome<OwnProviderSave> {
             removed++
             state.value = persistentMapOf()
-            return Unit.ok()
+            return OwnProviderSave.Saved.ok()
+        }
+    }
+
+    /** AUTH-04: a profile linked to another agent home; it still holds a provider it saved before the link. */
+    private class LinkedPort : PhoneOwnProviders {
+        override val state =
+            MutableStateFlow<ImmutableMap<String, OwnProviderView>>(
+                persistentMapOf("claude" to OwnProviderView("https://b.example.test", "b-model")),
+            )
+        override val supported: Set<String> = setOf("claude")
+        override val linked = MutableStateFlow(true)
+        var calls = 0
+
+        override suspend fun save(
+            agent: String,
+            endpoint: String,
+            key: String,
+            model: String,
+        ): Outcome<OwnProviderSave> {
+            calls++
+            return OwnProviderSave.Refused(OwnProviderProblem.Linked).ok()
+        }
+
+        override suspend fun remove(agent: String): Outcome<OwnProviderSave> {
+            calls++
+            return OwnProviderSave.Refused(OwnProviderProblem.Linked).ok()
         }
     }
 
@@ -84,6 +110,35 @@ class OwnProviderPresenterTest {
             assertTrue(presenter.state.value.failure is Failure.Unexpected)
             assertEquals(0, reads)
             assertFalse(presenter.state.value.working)
+        }
+
+    @Test
+    fun `B-AUTH-04-003 a linked profile's sheet reports no saved provider in use and its edits stay refused`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val port = LinkedPort()
+            var reads = 0
+            val presenter = OwnProviderPresenter(backgroundScope, port) { reads++ }
+            assertTrue(presenter.state.value.linked, "the sheet does not know the profile is linked")
+            assertTrue(presenter.state.value.saved.isEmpty(), "B's saved provider reads as the one in use")
+
+            presenter.openOwnProvider("claude")
+            assertEquals("claude", presenter.state.value.editing)
+            presenter.saveOwnProvider("claude", "https://llm.example.test", fakeKey, "")
+            assertEquals(OwnProviderProblem.Linked, presenter.state.value.problem)
+            assertEquals("claude", presenter.state.value.editing)
+            presenter.removeOwnProvider("claude")
+            assertEquals(OwnProviderProblem.Linked, presenter.state.value.problem)
+            assertEquals("claude", presenter.state.value.editing)
+            assertEquals(0, reads)
+            assertEquals(2, port.calls)
+            assertFalse(presenter.state.value.working)
+            assertFalse(presenter.state.value.toString().contains("b.example.test"))
+            assertFalse(presenter.state.value.toString().contains(fakeKey))
+
+            // The link goes away: the profile's own saved provider reads again, as before.
+            port.linked.value = false
+            assertFalse(presenter.state.value.linked)
+            assertEquals(OwnProviderView("https://b.example.test", "b-model"), presenter.state.value.saved["claude"])
         }
 
     @Test

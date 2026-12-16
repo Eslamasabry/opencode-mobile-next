@@ -545,6 +545,7 @@
     <string name="agentsOwnProviderBadKey">Enter the key without spaces.</string>
     <string name="agentsOwnProviderBadModel">Enter the model name without spaces or quotes.</string>
     <string name="agentsOwnProviderFailed">The provider could not be saved on this phone. Try again.</string>
+    <string name="agentsOwnProviderLinked">This profile shares its phone agents with another profile, so its own provider is set there.</string>
     <string name="agentsHelpRow">Your own agent or provider</string>
     <string name="agentsHelpRowBody">What runs on this phone, and how to use your own provider</string>
     <string name="agentsHelpTitle">How agents work on this phone</string>
