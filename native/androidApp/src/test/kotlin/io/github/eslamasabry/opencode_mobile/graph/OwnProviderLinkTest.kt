@@ -34,6 +34,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -129,6 +131,7 @@ class OwnProviderLinkTest {
         val wrote =
             stores.prefs.commit(stores.lanes.forProfile(owner)) { putString(OwnProviderKeys.providers(owner), json) }
         assertIs<Outcome.Ok<*>>(wrote)
+        assertEquals(PrefValue.Str(json), stores.prefs.get(OwnProviderKeys.providers(owner)), "the seed did not land")
         return json
     }
 
@@ -137,6 +140,7 @@ class OwnProviderLinkTest {
         val (phones, providers) = f.build()
         phones.recall()
         advanceUntilIdle()
+        assertEquals(phoneB, phones.state.value.owner, "the recalled rows carry no owner")
         return providers
     }
 
@@ -216,10 +220,11 @@ class OwnProviderLinkTest {
         for (link in listOf(null, phoneB.raw, "../home-a")) {
             f.phoneOwner(phoneB, link)
             val providers = providers(f)
+            val read = withTimeoutOrNull(10_000) { providers.state.first { it.isNotEmpty() } } ?: providers.state.value
 
             assertEquals(
                 mapOf("claude" to OwnProviderView("https://b.example.test", "b-model")),
-                providers.state.value,
+                read,
                 "the unlinked profile's provider no longer reads (link=$link)",
             )
         }
