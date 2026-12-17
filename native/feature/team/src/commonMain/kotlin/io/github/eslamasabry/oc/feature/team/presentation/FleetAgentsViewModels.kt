@@ -203,10 +203,21 @@ public class FleetAgentViewModel(
         combine(engine.state(profile), fleet, feed, local, agedTicks { clock.now().toEpochMilliseconds() }) { team, fleet, feed, mine, now ->
                 FleetAgentState(
                     ui =
-                        if (team.phase == TeamPhase.Computer) {
-                            FleetAgentsPresent.agent(team.config, fleet, agentId, now, redactor::details, mine.sent, mine.busy, feed)
-                        } else {
-                            FleetAgentUi(FleetAgentKind.Missing, id = agentId)
+                        when (team.phase) {
+                            TeamPhase.Computer ->
+                                FleetAgentsPresent.agent(
+                                    team.config,
+                                    fleet,
+                                    agentId,
+                                    now,
+                                    redactor::details,
+                                    mine.sent,
+                                    mine.busy,
+                                    feed,
+                                )
+                            TeamPhase.Loading -> FleetAgentUi(FleetAgentKind.Starting, id = agentId)
+                            TeamPhase.Off, TeamPhase.PhoneOff, TeamPhase.Ready ->
+                                FleetAgentUi(FleetAgentKind.Missing, id = agentId)
                         },
                     nowMs = now,
                     asking = mine.asking,
@@ -365,8 +376,21 @@ public class FleetRunViewModel(
                 val computer = team.phase == TeamPhase.Computer
                 FleetRunState(
                     ui =
-                        if (computer) FleetRunPresent.run(team.config, fleet, route.runId, now, redactor::details, mine.sent, mine.busy)
-                        else FleetRunUi(FleetRunKind.Missing, id = route.runId),
+                        when (team.phase) {
+                            TeamPhase.Computer ->
+                                FleetRunPresent.run(
+                                    team.config,
+                                    fleet,
+                                    route.runId,
+                                    now,
+                                    redactor::details,
+                                    mine.sent,
+                                    mine.busy,
+                                )
+                            TeamPhase.Loading -> FleetRunUi(FleetRunKind.Starting, id = route.runId)
+                            TeamPhase.Off, TeamPhase.PhoneOff, TeamPhase.Ready ->
+                                FleetRunUi(FleetRunKind.Missing, id = route.runId)
+                        },
                     nowMs = now,
                     confirmingStop = mine.confirming,
                     work = mine.step?.takeIf { computer }?.let { FleetRunPresent.work(fleet, it, redactor::details) },
