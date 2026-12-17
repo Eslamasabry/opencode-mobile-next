@@ -5,17 +5,8 @@
       "name": "Live proof fake model",
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
-        "baseURL": "{BASE_URL}"
-      },
-      "models": {
-        "fake-model": {}
-      }
-    },
-    "livefakeb": {
-      "name": "Live proof fake model (AI SDK package name)",
-      "package": "aisdk:@ai-sdk/openai-compatible",
-      "settings": {
-        "baseURL": "{BASE_URL}"
+        "baseURL": "{BASE_URL}",
+        "apiKey": "local-fake-model-no-account"
       },
       "models": {
         "fake-model": {}

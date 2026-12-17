@@ -32,8 +32,6 @@ use std::{
 
 const LINE: &str = "Hello from the live proof";
 const SETTINGS: &str = include_str!("fixtures/oc2-fake-live-opencode.json");
-/// What the fake provider's key method is given: a fixed word, not a secret.
-const PLACEHOLDER_KEY: &str = "local-fake-model-no-account";
 
 /// The fake model: answers in the OpenAI chat-completions format, and keeps
 /// one line per request so a failure shows what the server asked for.
@@ -302,6 +300,8 @@ fn start_server(bin: &std::ffi::OsStr, root: &Path, repo: &Path, base_url: &str)
             "127.0.0.1",
             "--port",
             &port.to_string(),
+            "--log-level",
+            "debug",
         ])
         .current_dir(repo)
         .env_clear()
@@ -387,30 +387,35 @@ async fn raw(
     }
 }
 
-/// Connects the declared fake provider the way the app connects any declared
-/// provider: its key method, with a placeholder the fake model never checks.
-/// It is no credential of any account; the answer is shown without it.
-async fn connect(http: &reqwest::Client, url: &str, password: &str, dir: &str) -> String {
-    let answer = http
-        .post(format!("{url}/api/integration/livefake/connect/key"))
-        .query(&[("location[directory]", dir)])
-        .basic_auth("opencode", Some(password))
-        .json(&json!({"key": PLACEHOLDER_KEY, "label": "live proof"}))
-        .send()
-        .await;
-    match answer {
-        Ok(response) => {
-            let status = response.status();
-            let text = response.text().await.unwrap_or_default();
-            format!(
-                "{status} {}",
-                text.replace(PLACEHOLDER_KEY, "<placeholder>")
-                    .chars()
-                    .take(600)
-                    .collect::<String>()
-            )
+/// Waits until the server's default model is the fake one: 2.5.1 answers its
+/// default only after its model catalog loaded, some seconds after it listens.
+async fn wait_fake_default(http: &reqwest::Client, url: &str, password: &str, dir: &str) -> String {
+    let start = Instant::now();
+    loop {
+        let answer = http
+            .get(format!("{url}/api/model/default"))
+            .query(&[("location[directory]", dir)])
+            .basic_auth("opencode", Some(password))
+            .send()
+            .await;
+        let provider = match answer {
+            Ok(response) => response
+                .json::<Value>()
+                .await
+                .ok()
+                .map(|v| v["data"]["providerID"].clone()),
+            Err(_) => None,
+        };
+        if provider.as_ref().is_some_and(|p| p == "livefake") {
+            return format!(
+                "the fake model is the default after {} s",
+                start.elapsed().as_secs()
+            );
         }
-        Err(e) => format!("no answer: {e}"),
+        if start.elapsed() > Duration::from_secs(90) {
+            return format!("no fake default after 90 s; last provider {provider:?}");
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
     }
 }
 
@@ -494,7 +499,7 @@ fn log_files(root: &Path, password: &str) -> String {
     let mut found = Vec::new();
     walk(root, &mut found);
     found.retain(|path| !path.starts_with(root.join("logs")));
-    let wanted = ["livefake", "provider", "config", "error", "warn", "package"];
+    let wanted = ["livefake", "provider", "model", "error", "warn", "package"];
     found
         .iter()
         .map(|path| {
@@ -679,10 +684,8 @@ async fn team_07_001_driver_runs_on_the_pinned_opencode_2_with_a_local_fake_mode
         Err(e) => Err(e),
         Ok(info) => {
             eprintln!("server /api/info version {}", info["version"]);
-            eprintln!(
-                "connect the fake provider: {}",
-                connect(&http, &url, &server.password, &dir).await
-            );
+            let waited = wait_fake_default(&http, &url, &server.password, &dir).await;
+            eprintln!("{waited}");
             let client = OpenCodeClient::new(&url, "opencode", &server.password).expect("client");
             match client.verify().await {
                 Err(e) => Err(format!(
