@@ -104,6 +104,8 @@ import io.github.eslamasabry.oc.engine.profiles.ProfileResourceCleaner
 import io.github.eslamasabry.oc.engine.profiles.LoadedProfile
 import io.github.eslamasabry.oc.engine.requests.PendingRequest
 import io.github.eslamasabry.oc.engine.team.TeamEngine
+import io.github.eslamasabry.oc.engine.team.TeamPhase
+import io.github.eslamasabry.oc.engine.team.TeamProvider
 import io.github.eslamasabry.oc.engine.updates.AppUpdateState
 import io.github.eslamasabry.oc.engine.updates.AppUpdates
 import io.github.eslamasabry.oc.engine.updates.UpdatePolicy
@@ -2004,8 +2006,25 @@ internal fun teamLinkRoute(link: ParsedLink): TeamRoute? =
         is ParsedLink.Session -> null
     }
 
-/** Where an AI Team link lands. */
-internal suspend fun teamLinkTarget(link: ParsedLink, engine: TeamEngine): TeamRoute? = teamLinkRoute(link)
+/**
+ * Where an AI Team link lands, once its team is read (TEAM-04). A cold link has no team page under it to read the
+ * team, and the Gate and task pages load a computer's team only after that read; so the link reads it first. A
+ * computer team (Gas City) opens the Gate or task page; anything else (no team, an unknown server, the phone's team,
+ * the demo) opens that server's team page, which words each of those states.
+ */
+internal suspend fun teamLinkTarget(link: ParsedLink, engine: TeamEngine): TeamRoute? {
+    val route = teamLinkRoute(link) ?: return null
+    val profile =
+        when (route) {
+            is TeamRoute.Gate -> route.profileId
+            is TeamRoute.FleetRun -> route.profileId
+            else -> return route
+        }
+    engine.refresh(profile.raw)
+    val team = engine.state(profile.raw).value
+    val computer = team.phase == TeamPhase.Computer && team.config?.provider == TeamProvider.GasCity
+    return if (computer) route else TeamRoute.Home(profile)
+}
 
 /** One conversation row of the home-screen widget, already safe to show (B-SEC-181). */
 internal data class WidgetRow(
