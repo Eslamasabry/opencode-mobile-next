@@ -7,6 +7,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import io.github.eslamasabry.oc.core.common.AppDispatchers
+import io.github.eslamasabry.oc.core.common.AppLog
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.attempt
@@ -80,6 +81,7 @@ class AppTeamHost(
     }
 
     private val linux by lazy { BuiltinLinux.get(app) }
+    private val log = AppLog.tagged("Team")
 
     /** Flutter `openPhoneTeamSetup` can run here: this is the phone's own OpenCode and the engine is bundled. */
     override suspend fun canTurnOnPhoneTeam(profileId: String): Boolean {
@@ -224,16 +226,27 @@ class AppTeamHost(
             return try {
                 attempt({ Failure.Unexpected() }) {
                     val health = health(transport, address.baseUrl.trimEnd('/'), address.token, profileId)
+                    val boundaryReason =
+                        when {
+                            !health.boundary -> "boundary_unverified"
+                            !health.protocolVerified -> {
+                                val codes = listOfNotNull(health.readinessReason, health.protocolError).distinct()
+                                log.w {
+                                    if (codes.isEmpty()) {
+                                        "protocolUnverified"
+                                    } else {
+                                        "protocolUnverified (${codes.joinToString(",")})"
+                                    }
+                                }
+                                "protocolUnverified"
+                            }
+                            !health.canExecute -> "notExecutable"
+                            else -> ""
+                        }
                     SetupHealth(
                         boundary = health.boundary,
                         canExecute = health.canExecute,
-                        boundaryReason =
-                            when {
-                                !health.boundary -> "boundary_unverified"
-                                !health.protocolVerified -> "protocolUnverified"
-                                !health.canExecute -> "notExecutable"
-                                else -> ""
-                            },
+                        boundaryReason = boundaryReason,
                         boundaryTier = health.boundaryTier,
                     )
                 }
