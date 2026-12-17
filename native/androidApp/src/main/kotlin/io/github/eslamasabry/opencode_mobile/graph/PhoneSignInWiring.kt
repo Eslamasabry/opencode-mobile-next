@@ -5,6 +5,7 @@ import io.github.eslamasabry.oc.ui.kit.foundation.KitClipboardMode
 import android.app.Application
 import android.content.Context
 import dev.zacsweers.metro.*
+import io.github.eslamasabry.oc.android.background.ForegroundFailure
 import io.github.eslamasabry.oc.android.background.ForegroundLease
 import io.github.eslamasabry.oc.android.background.LeaseAdmission
 import io.github.eslamasabry.oc.core.common.*
@@ -710,7 +711,7 @@ class NativePhoneSignIn(
                 return when (val admission = lease.ready()) {
                     LeaseAdmission.Ready -> SignInAdmission.Ready
                     is LeaseAdmission.Refused ->
-                        if (admission.loss.code == "notifications-blocked")
+                        if (admission.loss.reason == ForegroundFailure.Permission)
                             SignInAdmission.NotificationsBlocked
                         else SignInAdmission.Refused(admission.loss.code ?: "service-refused")
                 }

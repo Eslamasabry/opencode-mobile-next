@@ -1,0 +1,79 @@
+{
+  "exchange": "fetch_agents_request",
+  "protocol": 1,
+  "proves": [
+    "The conversation list: newest first, at most 200 a page, one fixed subscription id.",
+    "Each saved agent carries persistence {provider, sessionId}, the handle the app needs to continue it;",
+    "a saved record has no activeTurn key."
+  ],
+  "frames": [
+    {
+      "from": "client",
+      "frame": {
+        "type": "session",
+        "message": {
+          "type": "fetch_agents_request",
+          "requestId": "{{requestId}}",
+          "sort": [{"key": "updated_at", "direction": "desc"}],
+          "page": {"limit": 200},
+          "subscribe": {"subscriptionId": "opencode-mobile"}
+        }
+      }
+    },
+    {
+      "from": "server",
+      "frame": {
+        "type": "session",
+        "message": {
+          "type": "fetch_agents_response",
+          "payload": {
+            "requestId": "{{requestId}}",
+            "entries": [
+              {
+                "agent": {
+                  "id": "agent-claude-1",
+                  "provider": "claude",
+                  "persistence": {"provider": "claude", "sessionId": "native-session-claude-1"},
+                  "cwd": "/work/project",
+                  "model": "haiku",
+                  "title": "Fixture conversation",
+                  "status": "idle",
+                  "createdAt": "2026-12-01T09:00:00.000Z",
+                  "updatedAt": "2026-12-01T09:01:00.000Z",
+                  "currentModeId": "default",
+                  "availableModes": [{"id": "default", "label": "Always Ask"}],
+                  "thinkingOptionId": null,
+                  "pendingPermissions": [],
+                  "requiresAttention": false,
+                  "labels": {},
+                  "archivedAt": null
+                }
+              },
+              {
+                "agent": {
+                  "id": "agent-acp-1",
+                  "provider": "gemini",
+                  "persistence": {"provider": "gemini", "sessionId": "native-session-acp-1"},
+                  "cwd": "/work/project",
+                  "model": "gemini-model",
+                  "title": "Fixture ACP conversation",
+                  "status": "idle",
+                  "createdAt": "2026-12-01T08:00:00.000Z",
+                  "updatedAt": "2026-12-01T08:01:00.000Z",
+                  "currentModeId": null,
+                  "availableModes": [],
+                  "thinkingOptionId": null,
+                  "pendingPermissions": [],
+                  "requiresAttention": false,
+                  "labels": {},
+                  "archivedAt": null
+                }
+              }
+            ],
+            "pageInfo": {"nextCursor": null, "prevCursor": null, "hasMore": false}
+          }
+        }
+      }
+    }
+  ]
+}

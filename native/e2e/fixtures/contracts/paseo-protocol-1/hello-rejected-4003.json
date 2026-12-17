@@ -1,0 +1,31 @@
+{
+  "exchange": "hello.rejected 4003",
+  "protocol": 1,
+  "proves": [
+    "A daemon that does not speak protocol 1 refuses the hello: hello.rejected incompatible_protocol,",
+    "then close 4003. The app reads it as an incompatible protocol, never as a sign-in fault."
+  ],
+  "frames": [
+    {
+      "from": "client",
+      "frame": {
+        "type": "hello",
+        "clientId": "cid_fixture",
+        "clientType": "mobile",
+        "protocolVersion": 1,
+        "appVersion": "0.8.0",
+        "capabilities": {
+          "all_providers": true,
+          "hello_rejection": true,
+          "provider_subagents": true,
+          "projected_subagent_timeline": true
+        }
+      }
+    },
+    {
+      "from": "server",
+      "frame": {"type": "hello.rejected", "reason": "incompatible_protocol", "accepts": ["password"]}
+    }
+  ],
+  "close": 4003
+}

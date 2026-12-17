@@ -1,0 +1,45 @@
+{
+  "exchange": "agent_permission_request (native)",
+  "protocol": 1,
+  "proves": [
+    "A native Claude/Codex permission has no metadata.options: the app shows its own card and answers",
+    "with a plain behavior (allow once here), no selectedActionId. The answer is a session message",
+    "without a requestId of its own: requestId names the permission."
+  ],
+  "frames": [
+    {
+      "from": "server",
+      "frame": {
+        "type": "session",
+        "message": {
+          "type": "agent_permission_request",
+          "payload": {
+            "agentId": "agent-claude-1",
+            "request": {
+              "id": "perm-native-1",
+              "provider": "claude",
+              "name": "Write",
+              "kind": "tool",
+              "input": {"file_path": "/work/project/hello.txt", "content": "hi"},
+              "detail": {"type": "write", "filePath": "/work/project/hello.txt", "content": "hi"},
+              "suggestions": [{"type": "setMode", "mode": "acceptEdits", "destination": "session"}],
+              "metadata": {"toolUseId": "toolu_fixture_1"}
+            }
+          }
+        }
+      }
+    },
+    {
+      "from": "client",
+      "frame": {
+        "type": "session",
+        "message": {
+          "type": "agent_permission_response",
+          "agentId": "agent-claude-1",
+          "requestId": "perm-native-1",
+          "response": {"behavior": "allow"}
+        }
+      }
+    }
+  ]
+}

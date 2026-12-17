@@ -1,0 +1,42 @@
+{
+  "exchange": "server_info features",
+  "protocol": 1,
+  "proves": [
+    "Capability negotiation: server_info names the daemon (serverId, hostname, version) and its features;",
+    "features.workspaceFileEditing true turns on the app's file writing for this socket only."
+  ],
+  "frames": [
+    {
+      "from": "client",
+      "frame": {
+        "type": "hello",
+        "clientId": "cid_fixture",
+        "clientType": "mobile",
+        "protocolVersion": 1,
+        "appVersion": "0.8.0",
+        "capabilities": {
+          "all_providers": true,
+          "hello_rejection": true,
+          "provider_subagents": true,
+          "projected_subagent_timeline": true
+        }
+      }
+    },
+    {
+      "from": "server",
+      "frame": {
+        "type": "session",
+        "message": {
+          "type": "status",
+          "payload": {
+            "status": "server_info",
+            "serverId": "srv_fixture",
+            "hostname": "fixture-host",
+            "version": "0.18.2",
+            "features": {"workspaceFileEditing": true}
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "exchange": "ping",
+  "protocol": 1,
+  "proves": [
+    "Keep-alive: the app sends a bare top-level ping every 20 s on a ready socket;",
+    "the daemon answers a bare pong, which settles nothing and keeps the socket."
+  ],
+  "frames": [
+    {"from": "client", "frame": {"type": "ping"}},
+    {"from": "server", "frame": {"type": "pong"}}
+  ]
+}
