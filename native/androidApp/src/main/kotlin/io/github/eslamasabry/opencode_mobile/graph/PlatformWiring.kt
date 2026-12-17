@@ -103,6 +103,9 @@ import io.github.eslamasabry.oc.engine.profiles.DeletionStep
 import io.github.eslamasabry.oc.engine.profiles.ProfileResourceCleaner
 import io.github.eslamasabry.oc.engine.profiles.LoadedProfile
 import io.github.eslamasabry.oc.engine.requests.PendingRequest
+import io.github.eslamasabry.oc.engine.team.TeamEngine
+import io.github.eslamasabry.oc.engine.team.TeamPhase
+import io.github.eslamasabry.oc.engine.team.TeamProvider
 import io.github.eslamasabry.oc.engine.updates.AppUpdateState
 import io.github.eslamasabry.oc.engine.updates.AppUpdates
 import io.github.eslamasabry.oc.engine.updates.UpdatePolicy
@@ -379,6 +382,10 @@ class PlatformHub(
     /** One alert pass at a time: a pass waits for its answer records to be acknowledged before posting. */
     private val alertsLane = kotlinx.coroutines.sync.Mutex()
 
+    /** TEAM-04: a team link reads its team before it opens a page. */
+    private val teamEngine: TeamEngine
+        get() = (application.appGraph as TeamLinkAccessors).teamLinkEngine
+
     /** B-AGENT-031: what a posted permission alert may answer after Android closed the app. */
     private val permissionTaps: NotificationPermissionTaps
         get() = (application.appGraph as NotificationPermissionTapAccessors).permissionTaps
@@ -623,9 +630,9 @@ class PlatformHub(
             }
             when (val link = raw?.let(EntryLinkParser::parse)) {
                 is ParsedLink.Session -> openSessionLink(link)
-                // AI Team links open that server's team page (Flutter openTeamPage).
-                is ParsedLink.TeamGate -> navigator.open(TeamRoute.Home(link.profileId))
-                is ParsedLink.TeamRun -> navigator.open(TeamRoute.Home(link.profileId))
+                is ParsedLink.TeamGate,
+                is ParsedLink.TeamRun ->
+                    appScope.launch { teamLinkTarget(link, teamEngine)?.let { navigator.open(it) } }
                 null -> Unit
             }
             return
@@ -1988,6 +1995,43 @@ class PlatformHub(
 
 // ---- Pure rules (unit-tested in PlatformRulesTest; no Android types)
 // ----------------------------------------------
+
+/**
+ * The page an AI Team link opens (TEAM-04): the Gate of the question it names, or the task page of its run, as an
+ * alert's tap does. A gate or run the host no longer lists shows its own calm gone page with Back. Null for a session
+ * link, which keeps its own path (server check, connect, then the chat).
+ */
+internal fun teamLinkRoute(link: ParsedLink): TeamRoute? =
+    when (link) {
+        is ParsedLink.TeamGate -> TeamRoute.Gate(link.profileId, link.gateId)
+        is ParsedLink.TeamRun -> TeamRoute.FleetRun(link.profileId, link.runId)
+        is ParsedLink.Session -> null
+    }
+
+/**
+ * Where an AI Team link lands, once its team is read (TEAM-04). A cold link has no team page under it to read the
+ * team, and the Gate and task pages load a computer's team only after that read; so the link reads it first. A
+ * computer team (Gas City) opens the Gate or task page; anything else (no team, an unknown server, the phone's team,
+ * the demo) opens that server's team page, which words each of those states.
+ */
+internal suspend fun teamLinkTarget(link: ParsedLink, engine: TeamEngine): TeamRoute? {
+    val profile =
+        when (link) {
+            is ParsedLink.TeamGate -> link.profileId
+            is ParsedLink.TeamRun -> link.profileId
+            is ParsedLink.Session -> null
+        }
+    if (profile != null) engine.refresh(profile.raw)
+    val team = profile?.let { engine.state(it.raw).value }
+    val computer = team != null && team.phase == TeamPhase.Computer && team.config?.provider == TeamProvider.GasCity
+    return if (computer || profile == null) teamLinkRoute(link) else TeamRoute.Home(profile)
+}
+
+/** The team engine a team link reads first (TEAM-04); Metro merges it into AndroidAppGraph. */
+@ContributesTo(AppScope::class)
+interface TeamLinkAccessors {
+    val teamLinkEngine: TeamEngine
+}
 
 /** One conversation row of the home-screen widget, already safe to show (B-SEC-181). */
 internal data class WidgetRow(

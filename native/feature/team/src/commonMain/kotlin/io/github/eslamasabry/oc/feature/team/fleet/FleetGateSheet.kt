@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.github.eslamasabry.oc.engine.team.fleet.GateKind
 import io.github.eslamasabry.oc.engine.team.fleet.WorkState
+import io.github.eslamasabry.oc.feature.team.ui.FleetNotFound
 import io.github.eslamasabry.oc.feature.team.ui.ageWords
 import io.github.eslamasabry.oc.ui.design.color.StatusTone
 import io.github.eslamasabry.oc.ui.design.tokens.Space
@@ -106,6 +107,9 @@ public fun FleetGateSheet(ui: FleetGateUi, nowMs: Long, actions: FleetGateAction
             FleetGateView.Gone ->
                 KitStateView(KitStateKind.Calm, stringResource(Res.string.teamUiGateGone), Modifier.testTag("fleet-gate-gone"), icon = KitIcons.checkCircle)
             FleetGateView.Shown -> Body(ui, actions)
+            // The computer could not be reached: the same words, Try again and Team settings as the task page.
+            FleetGateView.Failed ->
+                FleetNotFound(ui.hostFailure, "fleet-gate-failed", actions::refresh, actions::openSettings)
         }
     }
     KitConfirm(spec = confirmSpec(ui), onConfirm = actions::confirm, onCancel = actions::cancelConfirm)

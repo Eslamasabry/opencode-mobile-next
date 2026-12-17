@@ -1,6 +1,8 @@
 package io.github.eslamasabry.oc.feature.team.fleet
 
+import io.github.eslamasabry.oc.engine.team.fleet.FleetFailure
 import io.github.eslamasabry.oc.engine.team.fleet.FleetGate
+import io.github.eslamasabry.oc.engine.team.fleet.FleetPhase
 import io.github.eslamasabry.oc.engine.team.fleet.FleetReceipt
 import io.github.eslamasabry.oc.engine.team.fleet.FleetSnapshot
 import io.github.eslamasabry.oc.engine.team.fleet.FleetState
@@ -119,6 +121,9 @@ public enum class FleetGateView {
     /** Answered or closed on the host meanwhile: a state, not a form. */
     Gone,
     Shown,
+
+    /** The computer could not be reached and nothing was read ([FleetGateUi.hostFailure] says why): no endless wait. */
+    Failed,
 }
 
 public data class FleetGateUi(
@@ -151,6 +156,8 @@ public data class FleetGateUi(
     val receipt: FleetGateReceiptKind? = null,
     /** The host's refusal words: Details only. */
     val refusal: String? = null,
+    /** Why the computer's team could not be found ([FleetGateView.Failed]); worded as the task page words it. */
+    val hostFailure: FleetFailure? = null,
 ) {
     /** Something is on its way, or was settled: the actions rest (an unconfirmed one may have landed). */
     val busy: Boolean
@@ -205,7 +212,12 @@ public object FleetGatePresent {
         }
 
     public fun present(fleet: FleetState, gateId: String, local: FleetGateLocal = FleetGateLocal(), onPhone: Boolean = false): FleetGateUi {
-        if (!fleet.hasData) return FleetGateUi(FleetGateView.Waiting, gateId = gateId, local = local)
+        if (!fleet.hasData) {
+            // TEAM-04: a probe that failed is not a wait; one still looking keeps waiting.
+            val failed = fleet.phase == FleetPhase.Failed
+            val view = if (failed) FleetGateView.Failed else FleetGateView.Waiting
+            return FleetGateUi(view, gateId = gateId, local = local, hostFailure = fleet.failure.takeIf { failed })
+        }
         val snapshot = fleet.snapshot
         val gate = snapshot.gates.firstOrNull { it.id == gateId } ?: return FleetGateUi(FleetGateView.Gone, gateId = gateId, local = local)
         val caps = fleet.capabilities
