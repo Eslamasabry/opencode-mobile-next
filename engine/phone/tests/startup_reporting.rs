@@ -9,9 +9,18 @@ use std::{
     },
     path::PathBuf,
     process::{Child, Command, Stdio},
-    sync::mpsc,
+    sync::{mpsc, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
+/// One test at a time: every test here starts a child, and a child started
+/// while another test holds its deliberately inheritable pipe would keep that
+/// pipe's writer open (EWOULDBLOCK instead of end of file).
+static SERIAL: Mutex<()> = Mutex::new(());
+fn serial() -> MutexGuard<'static, ()> {
+    SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 struct Running(Child);
 impl Drop for Running {
     fn drop(&mut self) {
@@ -68,6 +77,7 @@ fn exited(child: &mut Running) -> std::process::ExitStatus {
 }
 #[test]
 fn missing_server_credentials_reports_typed_failure_without_ready_or_secrets() {
+    let _serial = serial();
     let root = root();
     let private = root.path().join("oc.teamEngine.test");
     fs::create_dir(&private).unwrap();
@@ -89,6 +99,7 @@ fn missing_server_credentials_reports_typed_failure_without_ready_or_secrets() {
 }
 #[test]
 fn malformed_configuration_returns_only_static_bounded_private_frame() {
+    let _serial = serial();
     let root = root();
     let file = root.path().join("config.json");
     fs::write(&file, "providerPassword=must-never-echo-test-secret").unwrap();
@@ -115,6 +126,7 @@ fn fixture_subject(root: &tempfile::TempDir) -> PathBuf {
 }
 #[test]
 fn actual_subject_keeps_private_fd_live_closes_inherited_fds_and_exits_on_eof() {
+    let _serial = serial();
     let root = root();
     let fixture = fixture_subject(&root);
     // Deliberately non-CLOEXEC descriptors; subject must not inherit this pipe.
@@ -149,6 +161,7 @@ fn actual_subject_keeps_private_fd_live_closes_inherited_fds_and_exits_on_eof() 
 }
 #[test]
 fn subject_refuses_symlink_sentinel_and_invalid_fixture_without_echoing_path() {
+    let _serial = serial();
     let root = root();
     let fixture = fixture_subject(&root);
     let outside = root.path().join("outside");
