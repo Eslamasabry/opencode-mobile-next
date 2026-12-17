@@ -44,11 +44,32 @@ object RepositoryHygiene {
         }
     }
 
-    fun trackedFiles(repo: File): List<String> {
+    const val TRACKED_FILES_LIST = ".oc-git-ls-files.z"
+
+    fun trackedFiles(repo: File): List<String> =
+        if (File(repo, ".git").exists()) gitTrackedFiles(repo) else listTrackedFiles(repo)
+
+    private fun gitTrackedFiles(repo: File): List<String> {
         val p = ProcessBuilder("git", "ls-files", "-z").directory(repo).redirectErrorStream(false).start()
-        val out = p.inputStream.bufferedReader().readText()
-        check(p.waitFor() == 0) { "git ls-files failed" }
+        val out = p.inputStream.bufferedReader(Charsets.UTF_8).readText()
+        val err = p.errorStream.bufferedReader(Charsets.UTF_8).readText().trim()
+        val code = p.waitFor()
+        check(code == 0) {
+            if (err.isEmpty()) "git ls-files failed (exit $code)" else "git ls-files failed (exit $code): $err"
+        }
         return out.split('\u0000').filter { it.isNotEmpty() }
+    }
+
+    private fun listTrackedFiles(repo: File): List<String> {
+        val listFile = File(repo, TRACKED_FILES_LIST)
+        check(listFile.isFile) {
+            "Cannot read tracked files in ${repo.path}: neither .git nor $TRACKED_FILES_LIST is present"
+        }
+        val paths = listFile.readText(Charsets.UTF_8).split('\u0000').filter { it.isNotEmpty() }
+        check(paths.isNotEmpty()) {
+            "Cannot read tracked files in ${repo.path}: $TRACKED_FILES_LIST is empty"
+        }
+        return paths
     }
 }
 
