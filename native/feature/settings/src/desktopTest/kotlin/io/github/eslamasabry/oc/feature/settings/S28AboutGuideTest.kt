@@ -1,5 +1,6 @@
 package io.github.eslamasabry.oc.feature.settings
 
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
@@ -21,6 +22,7 @@ import io.github.eslamasabry.oc.feature.settings.presentation.SettingsUi
 import io.github.eslamasabry.oc.feature.settings.presentation.ShortcutDoes
 import io.github.eslamasabry.oc.feature.settings.presentation.ShortcutHelp
 import io.github.eslamasabry.oc.feature.settings.ui.SettingsScreen
+import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -30,6 +32,16 @@ import kotlinx.collections.immutable.persistentListOf
 @OptIn(ExperimentalTestApi::class)
 class S28AboutGuideTest {
     private val android = PlatformCapabilities.android()
+
+    private fun runEnglishUiTest(block: ComposeUiTest.() -> Unit) {
+        val saved = Locale.getDefault()
+        Locale.setDefault(Locale.ENGLISH)
+        try {
+            runComposeUiTest { block() }
+        } finally {
+            Locale.setDefault(saved)
+        }
+    }
 
     @Test
     fun `B-NAV-090 Help Guide opens the setup guide page, not a hidden outside place`() {
@@ -46,7 +58,7 @@ class S28AboutGuideTest {
 
     @Test
     fun `B-NAV-091 Guide shows the three steps, the pair command and opens Add server itself`() =
-        runComposeUiTest {
+        runEnglishUiTest {
             val actions = RecordingActions()
             setContent {
                 SettingsThemed {
@@ -66,6 +78,7 @@ class S28AboutGuideTest {
                     )
                 }
             }
+            waitForIdle()
             onNodeWithText("Setup guide").assertExists()
             onNodeWithText("Three steps to your first conversation", substring = true).assertExists()
             onNodeWithText("opencode2 pair", substring = true).assertExists()
@@ -82,6 +95,7 @@ class S28AboutGuideTest {
                 actions.calls,
             )
             onNodeWithTag("guide-advanced").performScrollTo().performClick()
+            waitForIdle()
             onNodeWithText("opencode2 serve --hostname 127.0.0.1 --port 4096", substring = true, useUnmergedTree = true)
                 .assertExists()
             onNodeWithText("Android Keystore", substring = true, useUnmergedTree = true).assertExists()
@@ -89,7 +103,7 @@ class S28AboutGuideTest {
 
     @Test
     fun `B-NAV-092 Guide without a scanner says paste and leaves out doors that lead nowhere`() =
-        runComposeUiTest {
+        runEnglishUiTest {
             setContent {
                 SettingsThemed {
                     SettingsScreen(
@@ -101,6 +115,7 @@ class S28AboutGuideTest {
                     )
                 }
             }
+            waitForIdle()
             onNodeWithText("Paste the code in this app").assertExists()
             onNodeWithTag("guide-add-server").assertDoesNotExist()
             onNodeWithTag("guide-phone-path").assertDoesNotExist()
@@ -109,7 +124,7 @@ class S28AboutGuideTest {
 
     @Test
     fun `B-NAV-093 About folds the package id and signing certificate under Details`() =
-        runComposeUiTest {
+        runEnglishUiTest {
             val signer = "1DE5BF08146F269BCD9EB5C2FFC94469CE4617D37806285955F978A62494D60C"
             setContent {
                 SettingsThemed {
@@ -128,8 +143,10 @@ class S28AboutGuideTest {
                     )
                 }
             }
+            waitForIdle()
             onNodeWithTag("about-details").assertExists()
             onNodeWithText("Details").performClick()
+            waitForIdle()
             onNodeWithText("Package id", substring = true, useUnmergedTree = true).assertExists()
             onNodeWithText("io.github.eslamasabry.opencode_mobile", substring = true, useUnmergedTree = true).assertExists()
             onNodeWithText("Signing certificate SHA-256", substring = true, useUnmergedTree = true).assertExists()
@@ -138,7 +155,7 @@ class S28AboutGuideTest {
 
     @Test
     fun `B-NAV-094 About without a package id draws no Details and no shortcuts without a keyboard`() =
-        runComposeUiTest {
+        runEnglishUiTest {
             setContent {
                 SettingsThemed {
                     SettingsScreen(
@@ -147,13 +164,14 @@ class S28AboutGuideTest {
                     )
                 }
             }
+            waitForIdle()
             onNodeWithTag("about-details").assertDoesNotExist()
             onNodeWithTag("library-keyboard-shortcuts").assertDoesNotExist()
         }
 
     @Test
     fun `B-NAV-095 with a keyboard About lists the keyboard shortcuts the shell binds`() =
-        runComposeUiTest {
+        runEnglishUiTest {
             val actions = RecordingActions()
             setContent {
                 SettingsThemed {
@@ -166,13 +184,14 @@ class S28AboutGuideTest {
                     )
                 }
             }
+            waitForIdle()
             onNodeWithText("Tips and shortcuts").performScrollTo().assertExists()
             onNodeWithTag("library-keyboard-shortcuts").performScrollTo().performClick()
             assertEquals(listOf("open:${SettingsPage.KeyboardShortcuts}"), actions.calls)
         }
 
     @Test
-    fun `B-NAV-096 the shortcuts page shows each shortcut with its keys`() = runComposeUiTest {
+    fun `B-NAV-096 the shortcuts page shows each shortcut with its keys`() = runEnglishUiTest {
         setContent {
             SettingsThemed {
                 SettingsScreen(
@@ -184,6 +203,7 @@ class S28AboutGuideTest {
                 )
             }
         }
+        waitForIdle()
         onNodeWithText("Keyboard shortcuts").assertExists()
         onNodeWithText("New conversation").assertExists()
         onNodeWithText("Ctrl + N").assertExists()
@@ -198,5 +218,20 @@ class S28AboutGuideTest {
         val plain = setOf(ShortcutDoes.CloseOverlay, ShortcutDoes.RecentModel, ShortcutDoes.FindMatch, ShortcutDoes.PromptHistory)
         assertTrue(mac.filter { it.does !in plain }.all { it.keys.startsWith("⌘ + ") })
         assertEquals(ShortcutDoes.entries.toSet(), mac.map { it.does }.toSet())
+    }
+
+    @Test
+    fun `FLAKE-01 holds English guide and about copy when a prior test left JVM locale in Arabic`() {
+        val saved = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag("ar"))
+        try {
+            `B-NAV-091 Guide shows the three steps, the pair command and opens Add server itself`()
+            `B-NAV-092 Guide without a scanner says paste and leaves out doors that lead nowhere`()
+            `B-NAV-093 About folds the package id and signing certificate under Details`()
+            `B-NAV-095 with a keyboard About lists the keyboard shortcuts the shell binds`()
+            `B-NAV-096 the shortcuts page shows each shortcut with its keys`()
+        } finally {
+            Locale.setDefault(saved)
+        }
     }
 }
