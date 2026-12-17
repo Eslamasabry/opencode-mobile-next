@@ -361,7 +361,14 @@ async fn wait_ready(
 }
 
 /// A raw read for the failure report only (never a key: the fake has none).
-async fn raw(http: &reqwest::Client, url: &str, password: &str, path: &str, dir: &str) -> String {
+async fn raw(
+    http: &reqwest::Client,
+    url: &str,
+    password: &str,
+    path: &str,
+    dir: &str,
+    limit: usize,
+) -> String {
     let answer = http
         .get(format!("{url}{path}"))
         .query(&[("location[directory]", dir)])
@@ -372,10 +379,50 @@ async fn raw(http: &reqwest::Client, url: &str, password: &str, path: &str, dir:
         Ok(response) => {
             let status = response.status();
             let text = response.text().await.unwrap_or_default();
-            format!("{status} {}", text.chars().take(3000).collect::<String>())
+            format!("{status} {}", text.chars().take(limit).collect::<String>())
         }
         Err(e) => format!("no answer: {e}"),
     }
+}
+
+/// What the server knows of settings, providers and models, for the failure report: lists are
+/// cut to their ids and the entries that name the fake provider.
+async fn catalog(http: &reqwest::Client, url: &str, password: &str, dir: &str) -> String {
+    let mut out = String::new();
+    for path in [
+        "/api/model/default",
+        "/api/config",
+        "/api/provider",
+        "/api/model",
+    ] {
+        let answer = raw(http, url, password, path, dir, 200_000).await;
+        let list = answer
+            .find(['{', '['])
+            .and_then(|at| serde_json::from_str::<Value>(&answer[at..]).ok())
+            .and_then(|v| v["data"].as_array().cloned());
+        let shown = match list {
+            Some(items) => {
+                let ids = items
+                    .iter()
+                    .map(|i| i["id"].to_string())
+                    .collect::<Vec<_>>();
+                let ours = items
+                    .iter()
+                    .filter(|i| i.to_string().contains("livefake"))
+                    .map(Value::to_string)
+                    .collect::<Vec<_>>();
+                format!(
+                    "{} entries, ids {}\n  ours: {}",
+                    items.len(),
+                    ids.join(","),
+                    ours.join("\n  ")
+                )
+            }
+            None => answer.chars().take(3000).collect(),
+        };
+        out += &format!("{path}: {shown}\n");
+    }
+    out + "operations:\n" + &operations(http, url, password).await
 }
 
 /// The server's `/api` operations, for the failure report when the schema check fails.
@@ -550,9 +597,9 @@ async fn team_07_001_driver_runs_on_the_pinned_opencode_2_with_a_local_fake_mode
                 )),
                 Ok(verified) => match client.resolve_model(&dir, "").await {
                     Err(e) => Err(format!(
-                        "verify ok ({}); default model: {e}\n/api/model/default: {}",
+                        "verify ok ({}); default model: {e}\n{}",
                         verified["version"],
-                        raw(&http, &url, &server.password, "/api/model/default", &dir).await
+                        catalog(&http, &url, &server.password, &dir).await
                     )),
                     Ok(model) => {
                         eprintln!(
