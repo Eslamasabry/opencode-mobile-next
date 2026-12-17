@@ -376,13 +376,15 @@ class PlatformHub(
     private val teamAlerts: TeamAlertsWatcher,
     // Plan 11 §9.3 (D11-2): a reply watch is a watch, as live mode is (AlertFacts.replyWatchActive).
     private val replyWatch: ReplyWatchFlag,
-    // TEAM-04: a team link reads its team before it opens a page.
-    private val teamEngine: TeamEngine,
 ) {
     private val mainDispatcher = dispatchers.main
 
     /** One alert pass at a time: a pass waits for its answer records to be acknowledged before posting. */
     private val alertsLane = kotlinx.coroutines.sync.Mutex()
+
+    /** TEAM-04: a team link reads its team before it opens a page. */
+    private val teamEngine: TeamEngine
+        get() = (application.appGraph as TeamLinkAccessors).teamLinkEngine
 
     /** B-AGENT-031: what a posted permission alert may answer after Android closed the app. */
     private val permissionTaps: NotificationPermissionTaps
@@ -2013,17 +2015,22 @@ internal fun teamLinkRoute(link: ParsedLink): TeamRoute? =
  * the demo) opens that server's team page, which words each of those states.
  */
 internal suspend fun teamLinkTarget(link: ParsedLink, engine: TeamEngine): TeamRoute? {
-    val route = teamLinkRoute(link) ?: return null
     val profile =
-        when (route) {
-            is TeamRoute.Gate -> route.profileId
-            is TeamRoute.FleetRun -> route.profileId
-            else -> return route
+        when (link) {
+            is ParsedLink.TeamGate -> link.profileId
+            is ParsedLink.TeamRun -> link.profileId
+            is ParsedLink.Session -> null
         }
-    engine.refresh(profile.raw)
-    val team = engine.state(profile.raw).value
-    val computer = team.phase == TeamPhase.Computer && team.config?.provider == TeamProvider.GasCity
-    return if (computer) route else TeamRoute.Home(profile)
+    if (profile != null) engine.refresh(profile.raw)
+    val team = profile?.let { engine.state(it.raw).value }
+    val computer = team != null && team.phase == TeamPhase.Computer && team.config?.provider == TeamProvider.GasCity
+    return if (computer || profile == null) teamLinkRoute(link) else TeamRoute.Home(profile)
+}
+
+/** The team engine a team link reads first (TEAM-04); Metro merges it into AndroidAppGraph. */
+@ContributesTo(AppScope::class)
+interface TeamLinkAccessors {
+    val teamLinkEngine: TeamEngine
 }
 
 /** One conversation row of the home-screen widget, already safe to show (B-SEC-181). */
