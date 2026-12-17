@@ -1,6 +1,7 @@
 package io.github.eslamasabry.opencode_mobile.graph
 
 import android.Manifest
+import android.app.Activity
 import android.app.Application
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
@@ -293,6 +294,12 @@ class NotificationPermissionFirstGrantTest {
 
     @Suppress("DEPRECATION")
     private fun deliverResult(activity: ComponentActivity, requestCode: Int, result: Int) {
+        // Real Android delivers results via Activity.dispatchRequestPermissionsResult, which clears
+        // mHasCurrentPermissionsRequest before calling onRequestPermissionsResult.
+        Activity::class.java
+            .getDeclaredField("mHasCurrentPermissionsRequest")
+            .apply { isAccessible = true }
+            .setBoolean(activity, false)
         activity.onRequestPermissionsResult(
             requestCode,
             arrayOf(Manifest.permission.POST_NOTIFICATIONS),
