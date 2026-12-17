@@ -13,7 +13,16 @@ public data class TeamHealth(
     val commandActions: Set<String>,
     /** Signed confinement kind: `none` (unreported), `landlock` or `proot`. */
     val boundaryTier: String = "none",
+    /**
+     * Why the engine is not ready, as the engine names it: its `protocol.error` code, else its `readinessReason`.
+     * Only a fixed safe word is kept (never free text, which could carry an address or a secret); empty when none.
+     */
+    val readinessCode: String = "",
 ) {
+    /** The one log line for a proven boundary whose OpenCode 2 check failed: it names the engine's code. */
+    public val protocolUnverifiedLog: String
+        get() = "protocolUnverified code=${readinessCode.ifEmpty { "unknown" }}"
+
     /** Dart `protocolVerified`. */
     public val protocolVerified: Boolean
         get() = oc2 && oc2Verified
@@ -59,6 +68,13 @@ public data class TeamHealth(
 
     public companion object {
         private val TIERS = setOf("none", "landlock", "proot")
+        private val SAFE_CODE = Regex("[A-Za-z][A-Za-z_]{0,63}")
+
+        private fun safeCode(value: Any?): String? = (value as? String)?.takeIf { SAFE_CODE.matches(it) }
+
+        /** The engine's own reason code: the protocol's error first, it names the cause behind the summary. */
+        private fun readinessCode(map: Map<*, *>): String =
+            safeCode((map["protocol"] as? Map<*, *>)?.get("error")) ?: safeCode(map["readinessReason"]) ?: ""
 
         /** Dart `PhoneEngineHealth.fromJson`; null where Dart throws. */
         public fun parse(value: Any?, expectedProfile: String): TeamHealth? {
@@ -84,6 +100,7 @@ public data class TeamHealth(
                 oc2Verified = flags["oc2Verified"] == true,
                 commandActions = actions.filterIsInstance<String>().toSet(),
                 boundaryTier = (top ?: inner ?: "none") as String,
+                readinessCode = readinessCode(map),
             )
         }
     }
