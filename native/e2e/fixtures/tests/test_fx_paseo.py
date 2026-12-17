@@ -429,32 +429,51 @@ def substitute(value: Any, mapping: dict[str, str]) -> Any:
     return mapping.get(value, value) if isinstance(value, str) else value
 
 
-def shape_problems(want: Any, got: Any, path: str = "$") -> list[str]:
+# Where the stub may differ from a fixture on purpose: path -> the values it may send there instead. fx_paseo answers
+# create with the new agent still idle and no turn (fx_paseo.py agent(), on_create_agent_request), then starts the
+# turn; Paseo 0.15.3 answers with it running (create-agent.json keeps that).
+STUB_ALLOWED: dict[str, dict[str, set[Any]]] = {
+    "create-agent.json": {"$.agent.status": {"idle"}, "$.agent.activeTurn": {None}},
+}
+
+
+def stub_may_send(allowed: dict[str, set[Any]], path: str, got: Any) -> bool:
+    """Whether ``allowed`` lets the stub send the scalar ``got`` at ``path``."""
+    return path in allowed and (got is None or isinstance(got, (str, bool, int, float))) and got in allowed[path]
+
+
+def shape_problems(want: Any, got: Any, path: str = "$", allowed: dict[str, set[Any]] | None = None) -> list[str]:
     """Where ``got`` (the stub's frame) does not carry ``want`` (the fixture's): every fixture key present with the
-    same JSON type (a fixture null may be absent, a null on either side matches any value), lists by their first
-    element, and EXACT_KEYS equal."""
-    if want is None or got is None:
+    same JSON type, lists by their first element, and EXACT_KEYS equal. Only a fixture null is optional (absent or
+    any value); a stub null where the fixture has a value fails, except where ``allowed`` names that path."""
+    allowed = allowed or {}
+    if stub_may_send(allowed, path, got):
         return []
+    if want is None:
+        return []
+    if got is None:
+        return [f"{path}: null where the fixture has {type(want).__name__}"]
     if isinstance(want, dict):
         if not isinstance(got, dict):
             return [f"{path}: object expected, got {type(got).__name__}"]
         out: list[str] = []
         for key, value in want.items():
+            here = f"{path}.{key}"
             if key not in got:
                 if value is not None:
-                    out.append(f"{path}.{key}: missing")
+                    out.append(f"{here}: missing")
                 continue
-            if key in EXACT_KEYS and value != got[key]:
-                out.append(f"{path}.{key}: {got[key]!r} != {value!r}")
+            if key in EXACT_KEYS and value != got[key] and not stub_may_send(allowed, here, got[key]):
+                out.append(f"{here}: {got[key]!r} != {value!r}")
                 continue
-            out += shape_problems(value, got[key], f"{path}.{key}")
+            out += shape_problems(value, got[key], here, allowed)
         return out
     if isinstance(want, list):
         if not isinstance(got, list):
             return [f"{path}: array expected, got {type(got).__name__}"]
         if want and not got:
             return [f"{path}: empty array"]
-        return shape_problems(want[0], got[0], f"{path}[0]") if want else []
+        return shape_problems(want[0], got[0], f"{path}[0]", allowed) if want else []
     if isinstance(want, bool) or isinstance(got, bool):
         return [] if isinstance(want, bool) and isinstance(got, bool) else [f"{path}: boolean mismatch"]
     if isinstance(want, (int, float)) and isinstance(got, (int, float)):
@@ -490,7 +509,7 @@ class FxPaseoContractTest(FixtureCase):
         return {CONTRACT_DIR: self.project, CONTRACT_AGENT: claude["id"]}
 
     def assert_shape(self, want: Any, got: Any, name: str) -> None:
-        problems = shape_problems(want, got)
+        problems = shape_problems(want, got, allowed=STUB_ALLOWED.get(name))
         self.assertEqual(problems, [], f"{name}: the stub's frame differs from the fixture")
 
     def hello_exchange(self, name: str) -> None:
