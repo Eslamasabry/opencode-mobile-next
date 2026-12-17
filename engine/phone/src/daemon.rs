@@ -3116,6 +3116,90 @@ mod tests {
         assert_eq!(posts.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
+    #[tokio::test]
+    async fn stop_during_in_flight_observe_reports_job_not_active() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let root = tempfile::tempdir().unwrap();
+        let mut e = fixture(root.path());
+        let in_observe = Arc::new(tokio::sync::Notify::new());
+        let release_observe = Arc::new(tokio::sync::Notify::new());
+        let posts = Arc::new(AtomicUsize::new(0));
+        let entered = in_observe.clone();
+        let release = release_observe.clone();
+        let writes = posts.clone();
+        let app = Router::new().fallback(move |request: Request| {
+            let entered = entered.clone();
+            let release = release.clone();
+            let writes = writes.clone();
+            async move {
+                if request.method() != axum::http::Method::GET {
+                    writes.fetch_add(1, Ordering::SeqCst);
+                }
+                let body = match request.uri().path() {
+                    "/api/info" => {
+                        json!({"version":"2.0.29","pid":1,"urls":[],"paths":{"tmp":"/tmp"}})
+                    }
+                    "/openapi.json" => serde_json::from_str(include_str!(
+                        "../tests/fixtures/oc2-2.0.29-driver-openapi.json"
+                    ))
+                    .unwrap(),
+                    "/api/session/ses_test" => json!({
+                        "data": {
+                            "id": "ses_test",
+                            "location": {"directory": "/root/projects/poll"},
+                            "outcome": "succeeded",
+                            "time": {"idle": 3}
+                        }
+                    }),
+                    "/api/session/active" => json!({"data":{}}),
+                    "/api/session/ses_test/message" => {
+                        entered.notify_one();
+                        release.notified().await;
+                        json!({"data":[],"cursor":{}})
+                    }
+                    "/api/session/ses_test/permission" | "/api/session/ses_test/inbox" => {
+                        json!({"data":[]})
+                    }
+                    "/api/form" => json!({"location":{"directory":"/root/projects/poll"},"data":[]}),
+                    _ => json!({}),
+                };
+                Json(body).into_response()
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        Arc::get_mut(&mut e).unwrap().server =
+            OpenCodeClient::new(&url, "opencode", "fixture-only").unwrap();
+        let (project, job) = running_planner(&e);
+        let observation = await_completion(&e, &job, "planner", "/root/projects/poll", "ses_test");
+        let stop = async {
+            in_observe.notified().await;
+            let stopped = {
+                let store = e.store.lock().unwrap();
+                let revision = store.workspace().unwrap()["projects"][0]["revision"].clone();
+                store
+                    .execute(&json!({
+                        "requestId": "stop-in-flight",
+                        "action": "stopProject",
+                        "projectId": project,
+                        "expectedRevision": revision,
+                        "confirmed": true
+                    }))
+                    .unwrap()
+            };
+            release_observe.notify_one();
+            stopped
+        };
+        let (result, stopped) = tokio::join!(observation, stop);
+        server.abort();
+        assert_eq!(stopped["accepted"], true);
+        assert_eq!(result.unwrap_err(), "jobNotActive");
+        assert_eq!(posts.load(Ordering::SeqCst), 0);
+    }
+
     #[test]
     fn fresh_clone_reset_never_reuses_a_dispatched_or_uncertain_checkpoint() {
         let pristine = json!({"stage":"queued","sessionIds":{},"promptDispatch":{}});
