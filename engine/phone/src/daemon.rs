@@ -1846,6 +1846,17 @@ async fn await_completion(
     directory: &str,
     id: &str,
 ) -> Result<Value, &'static str> {
+    await_completion_with(e, job_id, role, directory, id, None).await
+}
+
+async fn await_completion_with(
+    e: &Engine,
+    job_id: &str,
+    role: &str,
+    directory: &str,
+    id: &str,
+    on_grace_wait: Option<&tokio::sync::Notify>,
+) -> Result<Value, &'static str> {
     let accepted_at = tokio::time::Instant::now();
     let mut seen_running = false;
     let mut errors = 0;
@@ -1867,6 +1878,9 @@ async fn await_completion(
             Err(_) => return Err("sessionUnknown"),
         };
         {
+            if e.deleting.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("profileDeleted");
+            }
             let store = e.store.lock().map_err(|_| "storeUnavailable")?;
             let jobs = store.jobs().map_err(|_| "jobChanged")?;
             let current = jobs
@@ -1874,8 +1888,11 @@ async fn await_completion(
                 .find(|job| job["id"] == job_id)
                 .ok_or("jobChanged")?;
             let stage = current["stage"].as_str().ok_or("jobChanged")?;
-            if matches!(stage, "paused" | "stopped" | "interrupted") {
-                return Err("jobChanged");
+            if matches!(
+                stage,
+                "paused" | "stopped" | "interrupted" | "failed" | "completed"
+            ) {
+                return Err("jobNotActive");
             }
             let usage = observed_session_usage(current, role, &observed["usage"], &utc_day());
             if current["sessionUsage"][role] != usage {
@@ -1901,6 +1918,9 @@ async fn await_completion(
             Some("unknown") if !seen_running && accepted_at.elapsed() < Duration::from_secs(30) => {
                 // A 204 may precede both status and turn persistence. Missing
                 // evidence stays pending briefly, never completed or resent.
+                if let Some(notify) = on_grace_wait {
+                    notify.notify_one();
+                }
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
             Some("unknown") => return Err(restart_or(e, job_id, role, "sessionUnknown").await),
@@ -3098,21 +3118,38 @@ mod tests {
     async fn stop_remains_effective_while_unknown_turn_is_in_grace_window() {
         let root = tempfile::tempdir().unwrap();
         let mut e = fixture(root.path());
-        let (url, _, posts, server) = poll_server(false, false).await;
+        let (url, polls, posts, server) = poll_server(false, false).await;
         Arc::get_mut(&mut e).unwrap().server =
             OpenCodeClient::new(&url, "opencode", "fixture-only").unwrap();
         let (project, job) = running_planner(&e);
-        let observation = await_completion(&e, &job, "planner", "/root/projects/poll", "ses_test");
+        let grace_entered = tokio::sync::Notify::new();
+        let observation = await_completion_with(
+            &e,
+            &job,
+            "planner",
+            "/root/projects/poll",
+            "ses_test",
+            Some(&grace_entered),
+        );
         let stop = async {
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            grace_entered.notified().await;
             let store = e.store.lock().unwrap();
             let revision = store.workspace().unwrap()["projects"][0]["revision"].clone();
-            store.execute(&json!({"requestId":"stop-poll","action":"stopProject","projectId":project,"expectedRevision":revision,"confirmed":true})).unwrap()
+            store
+                .execute(&json!({
+                    "requestId": "stop-poll",
+                    "action": "stopProject",
+                    "projectId": project,
+                    "expectedRevision": revision,
+                    "confirmed": true
+                }))
+                .unwrap()
         };
         let (result, stopped) = tokio::join!(observation, stop);
         server.abort();
         assert_eq!(stopped["accepted"], true);
         assert_eq!(result.unwrap_err(), "jobNotActive");
+        assert!(polls.load(std::sync::atomic::Ordering::SeqCst) >= 1);
         assert_eq!(posts.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
