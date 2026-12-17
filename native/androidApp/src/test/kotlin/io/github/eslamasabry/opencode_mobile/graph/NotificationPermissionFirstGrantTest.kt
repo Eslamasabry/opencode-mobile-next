@@ -165,6 +165,7 @@ class NotificationPermissionFirstGrantTest {
                 runCurrent()
 
                 // Second-tap startAgain right after denial must not hit permission_in_progress.
+                assertNotNull(env.activities.current, "activity must be resumed before second tap")
                 val second = env.foreground.reserve()
                 val secondAdmission = async { second.admitted() }
                 runCurrent()
@@ -177,6 +178,15 @@ class NotificationPermissionFirstGrantTest {
                 assertTrue(
                     secondReq !== firstReq,
                     "second tap must launch a fresh permission prompt after guard release",
+                )
+                val beforeDeliver =
+                    if (secondAdmission.isCompleted) secondAdmission.getCompleted() else "pending"
+                assertTrue(
+                    !secondAdmission.isCompleted,
+                    "second tap must wait for prompt result before deliverResult " +
+                        "(admission=$beforeDeliver, rc1=${firstReq.requestCode}, " +
+                        "rc2=${secondReq.requestCode}, " +
+                        "perms=${secondReq.requestedPermissions.toList()})",
                 )
                 activityController.pause()
                 shadowOf(env.app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -192,6 +202,7 @@ class NotificationPermissionFirstGrantTest {
                         "second tap must start service after grant and resume " +
                             "(admission=$secondOutcome, peek=${shadowOf(env.app).peekNextStartedService()}, " +
                             "resumed=${env.activities.current != null}, " +
+                            "appPerm=${env.app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)}, " +
                             "rc1=${firstReq.requestCode}, rc2=${secondReq.requestCode})",
                     )
                 assertEquals(
