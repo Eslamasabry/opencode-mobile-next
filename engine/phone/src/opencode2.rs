@@ -13,11 +13,15 @@ use std::{
     time::{Duration, Instant},
 };
 /// Stable OC2 lines whose wire contract this driver was run against end to
-/// end (`tests/oc2_live.rs`): 2.0.29, 2.1.1 and 2.2.5. A minor line is only
-/// added after that live run; the OpenAPI check in [`validate_openapi`] still
-/// gates every server inside the range. 2.0 releases before 2.0.29 are out:
-/// their `/api/info` and permission contract were never verified.
-const SUPPORTED: &[(u64, u64)] = &[(0, 29), (1, 0), (2, 0)];
+/// end (`tests/oc2_live.rs`): 2.0.29, 2.1.1 and 2.2.5. The 2.5 line from 2.5.1
+/// (the version the phone installs, `ManagedRuntime.kt`) ran the same driver
+/// flow in `tests/oc2_fake_live.rs`, against the pinned program and a local
+/// fake model, on the engine check. A minor line is only added after such a
+/// live run; the OpenAPI check in
+/// [`validate_openapi`] still gates every server inside the range. 2.0 releases
+/// before 2.0.29 and 2.5.0 are out, and so are the 2.3 and 2.4 lines: their
+/// `/api/info` and permission contract were never verified.
+const SUPPORTED: &[(u64, u64)] = &[(0, 29), (1, 0), (2, 0), (5, 1)];
 
 /// `2.<minor>.<patch>` with plain decimal parts, inside [`SUPPORTED`].
 /// Pre-release and build suffixes (betas, local builds) are refused.
@@ -1257,8 +1261,8 @@ mod tests {
     }
     #[test]
     fn installed_stable_lines_are_accepted_and_unproven_versions_refused() {
-        // Setup installs 2.2.5 (this line) and 2.1.1 (the 2.1.0 release);
-        // both ran the live driver proof in tests/oc2_live.rs.
+        // Earlier setups installed 2.2.5 and 2.1.1 (the 2.1.0 release); both
+        // ran the live driver proof in tests/oc2_live.rs; 2.5.1: team_07_003 below.
         for version in [
             "2.0.29", "2.0.30", "2.1.0", "2.1.1", "2.2.0", "2.2.5", "2.2.17",
         ] {
@@ -1290,6 +1294,60 @@ mod tests {
         let mut number = info();
         number["version"] = json!(2.2);
         assert!(validate_info(&number).is_err());
+    }
+    /// The OpenCode 2 version the phone installs, read from `ManagedRuntime.kt`'s
+    /// `OpenCode2("opencode2", "<pin>")` line.
+    fn managed_pin(source: &str) -> Option<&str> {
+        const KEY: &str = "OpenCode2(\"opencode2\", \"";
+        let rest = &source[source.find(KEY)? + KEY.len()..];
+        Some(&rest[..rest.find('"')?])
+    }
+    /// The pin is accepted only through the same gate `/api/info` goes through.
+    fn pin_accepted(pin: &str) -> bool {
+        let mut pinned = info();
+        pinned["version"] = json!(pin);
+        validate_info(&pinned).is_ok()
+    }
+    #[test]
+    fn team_07_002_the_phone_s_pinned_opencode_2_is_inside_supported() {
+        const MANAGED_RUNTIME: &str = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../native/engine/runtime/src/commonMain/kotlin/io/github/eslamasabry/",
+            "oc/engine/runtime/install/ManagedRuntime.kt"
+        );
+        let source =
+            std::fs::read_to_string(MANAGED_RUNTIME).expect("ManagedRuntime.kt is readable");
+        let pin = managed_pin(&source).expect("ManagedRuntime.kt names the OpenCode2 pin");
+        assert!(
+            pin_accepted(pin),
+            "the phone installs OpenCode {pin}, outside SUPPORTED: prove its line live, then add it"
+        );
+        // The same check refuses a pin that leaves SUPPORTED.
+        let moved = source.replace(pin, "2.9.0");
+        assert_eq!(managed_pin(&moved), Some("2.9.0"));
+        assert!(!pin_accepted("2.9.0"));
+    }
+    #[test]
+    fn team_07_003_only_the_proven_2_5_line_is_added() {
+        // 2.5.1 ran the driver flow in tests/oc2_fake_live.rs (the pinned program,
+        // a local fake model); 2.5.0 and the 2.3, 2.4 and 2.6 lines never did.
+        for version in ["2.5.1", "2.5.2", "2.5.17"] {
+            assert!(pin_accepted(version), "{version}");
+        }
+        for version in [
+            "2.5.0",
+            "2.3.0",
+            "2.3.2",
+            "2.4.3",
+            "2.6.0",
+            "3.0.0",
+            "2.5.1-beta.1",
+            "2.5.1+local",
+            "2.5.1.0",
+            "2.5",
+        ] {
+            assert!(!pin_accepted(version), "{version:?}");
+        }
     }
     #[test]
     fn captured_2_2_5_schema_passes_the_driver_contract() {
