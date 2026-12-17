@@ -7,7 +7,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import io.github.eslamasabry.oc.core.common.AppDispatchers
-import io.github.eslamasabry.oc.core.common.AppLog
 import io.github.eslamasabry.oc.core.common.Failure
 import io.github.eslamasabry.oc.core.common.Outcome
 import io.github.eslamasabry.oc.core.common.attempt
@@ -231,11 +230,7 @@ class AppTeamHost(
                         boundaryReason =
                             when {
                                 !health.boundary -> "boundary_unverified"
-                                !health.protocolVerified -> {
-                                    // The engine's own code (a fixed safe word) tells a version gap from the rest.
-                                    AppLog.tagged("TeamSetup").w { health.protocolUnverifiedLog }
-                                    "protocolUnverified"
-                                }
+                                !health.protocolVerified -> "protocolUnverified"
                                 !health.canExecute -> "notExecutable"
                                 else -> ""
                             },
