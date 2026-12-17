@@ -56,6 +56,12 @@ public interface FleetGateActions {
 
     /** Try again after a not-confirmed or refused write: a new write under a new key, only ever after a tap. */
     public fun tryAgain()
+
+    /** Look for the team again after it could not be reached. */
+    public fun refresh(): Unit = Unit
+
+    /** Team settings (where it runs, Turn off), from a team that could not be reached. */
+    public fun openSettings(): Unit = Unit
 }
 
 /** How long "Answered" stays before the sheet closes itself (Dart `gateSheetAnsweredBeat`). */
@@ -86,6 +92,14 @@ public class FleetGateViewModel(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FleetGateUi(gateId = route.gateId))
 
     override fun back(): Unit = nav.back()
+
+    override fun refresh() {
+        viewModelScope.launch { engine.fleet?.refresh(profile) }
+    }
+
+    override fun openSettings() {
+        nav.open(TeamRoute.Settings(route.profileId))
+    }
 
     private fun send(control: FleetControl) {
         if (local.value.sending) return

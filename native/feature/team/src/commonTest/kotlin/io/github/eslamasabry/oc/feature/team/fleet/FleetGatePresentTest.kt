@@ -1,26 +1,54 @@
 package io.github.eslamasabry.oc.feature.team.fleet
 
+import io.github.eslamasabry.oc.core.common.Outcome
+import io.github.eslamasabry.oc.core.common.ids.ProfileId
+import io.github.eslamasabry.oc.engine.team.TeamCommand
+import io.github.eslamasabry.oc.engine.team.TeamCommandResult
+import io.github.eslamasabry.oc.engine.team.TeamConfig
+import io.github.eslamasabry.oc.engine.team.TeamEngine
+import io.github.eslamasabry.oc.engine.team.TeamHost
+import io.github.eslamasabry.oc.engine.team.TeamHostMode
+import io.github.eslamasabry.oc.engine.team.TeamProvider
+import io.github.eslamasabry.oc.engine.team.TeamRead
 import io.github.eslamasabry.oc.engine.team.fleet.FleetAgent
 import io.github.eslamasabry.oc.engine.team.fleet.FleetCapabilities
 import io.github.eslamasabry.oc.engine.team.fleet.FleetFailure
+import io.github.eslamasabry.oc.engine.team.fleet.FleetEngine
+import io.github.eslamasabry.oc.engine.team.fleet.FleetFrame
 import io.github.eslamasabry.oc.engine.team.fleet.FleetGate
 import io.github.eslamasabry.oc.engine.team.fleet.FleetPhase
 import io.github.eslamasabry.oc.engine.team.fleet.FleetReceipt
+import io.github.eslamasabry.oc.engine.team.fleet.FleetReply
 import io.github.eslamasabry.oc.engine.team.fleet.FleetRun
 import io.github.eslamasabry.oc.engine.team.fleet.FleetSnapshot
 import io.github.eslamasabry.oc.engine.team.fleet.FleetState
+import io.github.eslamasabry.oc.engine.team.fleet.FleetStreamEnd
+import io.github.eslamasabry.oc.engine.team.fleet.FleetTransport
+import io.github.eslamasabry.oc.engine.team.fleet.FleetTransports
 import io.github.eslamasabry.oc.engine.team.fleet.FleetWork
 import io.github.eslamasabry.oc.engine.team.fleet.GateKind
 import io.github.eslamasabry.oc.engine.team.fleet.ReceiptStatus
 import io.github.eslamasabry.oc.engine.team.fleet.RunState
 import io.github.eslamasabry.oc.engine.team.fleet.WorkState
 import io.github.eslamasabry.oc.engine.team.fleet.AgentState
+import io.github.eslamasabry.oc.feature.team.FIXED_CLOCK
+import io.github.eslamasabry.oc.feature.team.FakeNav
+import io.github.eslamasabry.oc.ui.routes.AppRoute
+import io.github.eslamasabry.oc.ui.routes.TeamRoute
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 
 class FleetGatePresentTest {
     private fun fleet(snapshot: FleetSnapshot, caps: FleetCapabilities = FleetCapabilities.FRONT) =
@@ -71,6 +99,79 @@ class FleetGatePresentTest {
         // Still looking for the team: waiting is not failing.
         assertEquals(FleetGateView.Waiting, FleetGatePresent.present(FleetState(phase = FleetPhase.Probing), "g").view)
         assertEquals(FleetGateView.Waiting, FleetGatePresent.present(FleetState(phase = FleetPhase.Idle), "g").view)
+    }
+
+    /** A computer that never answers; counts each time the app looks for it. */
+    private class Silent : FleetTransports {
+        var opened = 0
+
+        override fun open(baseUrl: String): FleetTransport {
+            opened++
+            return object : FleetTransport {
+                override suspend fun get(path: String, query: List<Pair<String, String>>, timeoutMs: Long): FleetReply =
+                    FleetReply.Unreachable()
+
+                override suspend fun send(
+                    method: String,
+                    path: String,
+                    body: Map<String, Any?>?,
+                    requestId: String,
+                    idempotencyKey: String?,
+                ): FleetReply = FleetReply.Unreachable()
+
+                override suspend fun stream(
+                    path: String,
+                    lastEventId: String?,
+                    stallMs: Long,
+                    onFrame: suspend (FleetFrame) -> Unit,
+                ): FleetStreamEnd = FleetStreamEnd.Ended
+
+                override fun close() = Unit
+            }
+        }
+    }
+
+    /** A server whose team runs on a computer (Gas City). */
+    private class ComputerHost : TeamHost {
+        override suspend fun config(profileId: String): TeamConfig =
+            TeamConfig(TeamProvider.GasCity, "http://team.example:8372", "main", TeamHostMode.Computer)
+
+        override suspend fun workspace(profileId: String, config: TeamConfig): Outcome<TeamRead> =
+            error("not read here")
+
+        override suspend fun command(
+            profileId: String,
+            config: TeamConfig,
+            command: TeamCommand,
+            body: Map<String, Any?>,
+        ): Outcome<TeamCommandResult> = error("no command")
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `TEAM-04-007 an unreachable computer's Gate offers Try again and Team settings as the task page does`() {
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            runTest(dispatcher) {
+                val net = Silent()
+                val engine = TeamEngine(ComputerHost(), fleet = FleetEngine(net, FIXED_CLOCK))
+                val nav = FakeNav()
+                engine.refresh("p1")
+                val vm = FleetGateViewModel(TeamRoute.Gate(ProfileId("p1"), "g"), engine, nav)
+                backgroundScope.launch { vm.state.collect {} }
+                advanceUntilIdle()
+                assertEquals(FleetGateView.Failed, vm.state.value.view)
+                val looked = net.opened
+                vm.refresh()
+                advanceUntilIdle()
+                assertTrue(net.opened > looked, "Try again looks for the team again, as FleetRunViewModel.refresh")
+                vm.openSettings()
+                assertEquals(listOf<AppRoute>(TeamRoute.Settings(ProfileId("p1"))), nav.opened)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test
