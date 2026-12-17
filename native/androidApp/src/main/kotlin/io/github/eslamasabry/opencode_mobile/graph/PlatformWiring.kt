@@ -1989,13 +1989,14 @@ class PlatformHub(
 // ----------------------------------------------
 
 /**
- * The page an AI Team link opens: that server's team page (Flutter openTeamPage). Null for a session link, which keeps
- * its own path (server check, connect, then the chat).
+ * The page an AI Team link opens (TEAM-04): the Gate of the question it names, or the task page of its run, as an
+ * alert's tap does. A gate or run the host no longer lists shows its own calm gone page with Back. Null for a session
+ * link, which keeps its own path (server check, connect, then the chat).
  */
 internal fun teamLinkRoute(link: ParsedLink): TeamRoute? =
     when (link) {
-        is ParsedLink.TeamGate -> TeamRoute.Home(link.profileId)
-        is ParsedLink.TeamRun -> TeamRoute.Home(link.profileId)
+        is ParsedLink.TeamGate -> TeamRoute.Gate(link.profileId, link.gateId)
+        is ParsedLink.TeamRun -> TeamRoute.FleetRun(link.profileId, link.runId)
         is ParsedLink.Session -> null
     }
 
