@@ -91,6 +91,33 @@ class BuiltinLinux(private val context: Context) {
         pruneExitedProcesses()
     }
 
+    /**
+     * Issue #192: stop the app's own live confined children the protected engine replaces, as a phone restart
+     * would. A service other than the engine, live agent work and the running phone task are a person's: kept.
+     */
+    private fun stopOwnReplacedChildren() {
+        val kept = services.filterKeys { it != PHONE_ENGINE }.values.map { it.process }
+        val replaced =
+            PhoneEngineGate.replacedToStop(
+                processes.toList(),
+                { it.isAlive },
+                { processConfinement[it] },
+                { child -> child === installerProcess || kept.any { it === child } },
+                { agentWorkAdmissions.containsKey(it) },
+            )
+        if (replaced.isEmpty()) return
+        appLog.w { "phone engine: stopping ${replaced.size} confined child(ren) this app started" }
+        for (child in replaced) {
+            // An agent program stops the agents' way; one that will not stop stays a blocker at the gate.
+            try {
+                if (agentProcessProfiles.containsKey(child)) stopAgentProcess(child) else stopTree(child)
+            } catch (_: Exception) {
+                appLog.w { "phone engine: a confined child did not stop" }
+            }
+        }
+        pruneExitedProcesses()
+    }
+
     @Synchronized
     internal fun pruneExitedProcesses() {
         processes.removeAll { !it.isAlive }
@@ -233,10 +260,12 @@ class BuiltinLinux(private val context: Context) {
     private fun phoneEngineBlocker(): String? {
         pruneExitedProcesses()
         return unconfinedChild()
-            ?: "server".takeIf { serverRunning }
-            ?: "process".takeIf { processes.any { it.isAlive } }
-            ?: "service".takeIf { services.any { it.key != PHONE_ENGINE && it.value.process.isAlive } }
-            ?: "terminal".takeIf { LocalTerminal.get(context).hasLiveSessions() }
+            ?: PhoneEngineGate.ownBlocker(
+                { serverRunning },
+                { processes.any { it.isAlive } },
+                { services.any { it.key != PHONE_ENGINE && it.value.process.isAlive } },
+                { LocalTerminal.get(context).hasLiveSessions() },
+            )
     }
 
     val installed: Boolean
@@ -2647,6 +2676,10 @@ class BuiltinLinux(private val context: Context) {
         // away for good ("unconfined_process"), and only a phone restart cleared it. It is the app's own: stop it
         // here, as a restart would, and the engine can start; the protection itself is unchanged.
         stopOwnUnconfinedChildren()
+        // Issue #192: after a phone restart the protection marker makes every new child confined, so the step above
+        // found none, yet any live child kept the engine away for good ("process"). The app's own children the
+        // engine replaces stop here the same way; a person's kept service, terminal or agent work still blocks.
+        stopOwnReplacedChildren()
         // PRoot proc bindings are fixed at launch. Even a prior protected
         // generation must stop before its replacement daemon changes PID.
         // Issue #176: what the setup just stopped may still be exiting, so
@@ -7532,7 +7565,7 @@ object SharedStorageBinds {
  * Whether the protected phone engine may start (issue #176): what /proc says of a process, and a bounded wait for
  * a server or terminal that was just stopped to finish exiting. Pure, so JVM tests can hold it.
  */
-internal object PhoneEngineGate {
+object PhoneEngineGate {
     /** The state letter of a /proc/<pid>/stat line; comm may hold spaces and parens, so it follows the last one. */
     fun procState(stat: String): Char? {
         val close = stat.lastIndexOf(')')
@@ -7573,6 +7606,37 @@ internal object PhoneEngineGate {
      */
     fun <T> unconfinedToStop(children: List<T>, alive: (T) -> Boolean, confined: (T) -> Boolean?): List<T> =
         children.filter { alive(it) && confined(it) != true }
+
+    /**
+     * Issue #192: the app's own live confined children the protected engine replaces, stopped before it starts as a
+     * phone restart would. A [kept] one (a service other than the engine, the running phone task) and one holding
+     * live [admitted] agent work are a person's and are never chosen; unconfined ones are [unconfinedToStop]'s.
+     */
+    fun <T> replacedToStop(
+        children: List<T>,
+        alive: (T) -> Boolean,
+        confined: (T) -> Boolean?,
+        kept: (T) -> Boolean,
+        admitted: (T) -> Boolean,
+    ): List<T> = children.filter { alive(it) && confined(it) == true && !kept(it) && !admitted(it) }
+
+    /**
+     * After the unconfined, stray and untracked checks: what still keeps the engine away, by name only (never a pid,
+     * path or argument), or null. Each fact is read only when the ones before it are false.
+     */
+    fun ownBlocker(
+        server: () -> Boolean,
+        liveChild: () -> Boolean,
+        liveService: () -> Boolean,
+        liveTerminal: () -> Boolean,
+    ): String? =
+        when {
+            server() -> "server"
+            liveChild() -> "process"
+            liveService() -> "service"
+            liveTerminal() -> "terminal"
+            else -> null
+        }
 
     /**
      * Asks [blocker] until it names nothing, pausing [stepMs] between asks, for at most [timeoutMs]. Returns null
