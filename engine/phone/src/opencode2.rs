@@ -1291,6 +1291,59 @@ mod tests {
         number["version"] = json!(2.2);
         assert!(validate_info(&number).is_err());
     }
+    /// The OpenCode 2 version the phone installs, read from `ManagedRuntime.kt`'s
+    /// `OpenCode2("opencode2", "<pin>")` line.
+    fn managed_pin(source: &str) -> Option<&str> {
+        const KEY: &str = "OpenCode2(\"opencode2\", \"";
+        let rest = &source[source.find(KEY)? + KEY.len()..];
+        Some(&rest[..rest.find('"')?])
+    }
+    /// The pin is accepted only through the same gate `/api/info` goes through.
+    fn pin_accepted(pin: &str) -> bool {
+        let mut pinned = info();
+        pinned["version"] = json!(pin);
+        validate_info(&pinned).is_ok()
+    }
+    #[test]
+    fn team_07_002_the_phone_s_pinned_opencode_2_is_inside_supported() {
+        const MANAGED_RUNTIME: &str = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../native/engine/runtime/src/commonMain/kotlin/io/github/eslamasabry/",
+            "oc/engine/runtime/install/ManagedRuntime.kt"
+        );
+        let source =
+            std::fs::read_to_string(MANAGED_RUNTIME).expect("ManagedRuntime.kt is readable");
+        let pin = managed_pin(&source).expect("ManagedRuntime.kt names the OpenCode2 pin");
+        assert!(
+            pin_accepted(pin),
+            "the phone installs OpenCode {pin}, outside SUPPORTED: prove its line live, then add it"
+        );
+        // The same check refuses a pin that leaves SUPPORTED.
+        let moved = source.replace(pin, "2.9.0");
+        assert_eq!(managed_pin(&moved), Some("2.9.0"));
+        assert!(!pin_accepted("2.9.0"));
+    }
+    #[test]
+    fn team_07_003_only_the_proven_2_5_line_is_added() {
+        // 2.5.1 ran tests/oc2_live.rs; 2.5.0 and the 2.3, 2.4 and 2.6 lines never did.
+        for version in ["2.5.1", "2.5.2", "2.5.17"] {
+            assert!(pin_accepted(version), "{version}");
+        }
+        for version in [
+            "2.5.0",
+            "2.3.0",
+            "2.3.2",
+            "2.4.3",
+            "2.6.0",
+            "3.0.0",
+            "2.5.1-beta.1",
+            "2.5.1+local",
+            "2.5.1.0",
+            "2.5",
+        ] {
+            assert!(!pin_accepted(version), "{version:?}");
+        }
+    }
     #[test]
     fn captured_2_2_5_schema_passes_the_driver_contract() {
         let doc: Value = serde_json::from_str(include_str!(
