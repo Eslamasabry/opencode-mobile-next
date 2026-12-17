@@ -103,6 +103,7 @@ import io.github.eslamasabry.oc.engine.profiles.DeletionStep
 import io.github.eslamasabry.oc.engine.profiles.ProfileResourceCleaner
 import io.github.eslamasabry.oc.engine.profiles.LoadedProfile
 import io.github.eslamasabry.oc.engine.requests.PendingRequest
+import io.github.eslamasabry.oc.engine.team.TeamEngine
 import io.github.eslamasabry.oc.engine.updates.AppUpdateState
 import io.github.eslamasabry.oc.engine.updates.AppUpdates
 import io.github.eslamasabry.oc.engine.updates.UpdatePolicy
@@ -373,6 +374,8 @@ class PlatformHub(
     private val teamAlerts: TeamAlertsWatcher,
     // Plan 11 §9.3 (D11-2): a reply watch is a watch, as live mode is (AlertFacts.replyWatchActive).
     private val replyWatch: ReplyWatchFlag,
+    // TEAM-04: a team link reads its team before it opens a page.
+    private val teamEngine: TeamEngine,
 ) {
     private val mainDispatcher = dispatchers.main
 
@@ -624,7 +627,8 @@ class PlatformHub(
             when (val link = raw?.let(EntryLinkParser::parse)) {
                 is ParsedLink.Session -> openSessionLink(link)
                 is ParsedLink.TeamGate,
-                is ParsedLink.TeamRun -> teamLinkRoute(link)?.let { navigator.open(it) }
+                is ParsedLink.TeamRun ->
+                    appScope.launch { teamLinkTarget(link, teamEngine)?.let { navigator.open(it) } }
                 null -> Unit
             }
             return
@@ -1999,6 +2003,9 @@ internal fun teamLinkRoute(link: ParsedLink): TeamRoute? =
         is ParsedLink.TeamRun -> TeamRoute.FleetRun(link.profileId, link.runId)
         is ParsedLink.Session -> null
     }
+
+/** Where an AI Team link lands. */
+internal suspend fun teamLinkTarget(link: ParsedLink, engine: TeamEngine): TeamRoute? = teamLinkRoute(link)
 
 /** One conversation row of the home-screen widget, already safe to show (B-SEC-181). */
 internal data class WidgetRow(
