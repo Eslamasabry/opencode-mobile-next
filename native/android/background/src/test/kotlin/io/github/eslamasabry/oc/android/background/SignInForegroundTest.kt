@@ -169,7 +169,7 @@ class SignInForegroundTest {
         w = world()
         w.enableError = ServiceRefusal.PERMISSION_IN_PROGRESS
         lease = w.controller.reserve()
-        assertRefused(lease, ForegroundFailure.Unavailable, "service-permission_in_progress")
+        assertRefused(lease, ForegroundFailure.Unavailable, "service-permission-in-progress")
         lease.release()
 
         w = world()
@@ -177,6 +177,34 @@ class SignInForegroundTest {
         lease = w.controller.reserve()
         assertRefused(lease, ForegroundFailure.Unavailable, "service-platform")
         lease.release()
+    }
+
+    @Test
+    fun `AUTH-07-003 every SignInForeground refusal code matches kebab-case admission pattern`() = runTest {
+        val pattern = Regex("^[a-z0-9-]{1,40}$")
+        val cases =
+            listOf(
+                ServiceRefusal.NOTIFICATION_DENIED to "service-notification-denied",
+                ServiceRefusal.PERMISSION_IN_PROGRESS to "service-permission-in-progress",
+                ServiceRefusal.FOREGROUND_SERVICE_FAILED to "service-foreground-service-failed",
+                ServiceRefusal.UNKNOWN to "service-error",
+                ServiceRefusal.NO_HOST to "service-error",
+                "a".repeat(35) to "service-platform",
+                "Private /data/path" to "service-platform",
+            )
+        for ((nativeCode, expected) in cases) {
+            val w = world()
+            w.enableError = nativeCode
+            val lease = w.controller.reserve()
+            val refused = assertIs<LeaseAdmission.Refused>(lease.ready())
+            val code = refused.loss.code
+            assertTrue(
+                code != null && pattern.matches(code),
+                "code '$code' for '$nativeCode' must match $pattern",
+            )
+            assertEquals(expected, code, "native refusal '$nativeCode'")
+            lease.release()
+        }
     }
 
     @Test

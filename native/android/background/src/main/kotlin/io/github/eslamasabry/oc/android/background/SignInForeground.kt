@@ -167,7 +167,7 @@ internal class SignInForegroundState(private val controller: LiveModeController)
             val code =
                 when {
                     refusal.code == ServiceRefusal.UNKNOWN || refusal.code == ServiceRefusal.NO_HOST -> "service-error"
-                    NATIVE_CODE.matches(refusal.code) -> "service-${refusal.code}"
+                    NATIVE_CODE.matches(refusal.code) -> "service-${refusal.code.replace('_', '-')}"
                     else -> "service-platform"
                 }
             invalidate(
@@ -308,7 +308,7 @@ internal class SignInForegroundState(private val controller: LiveModeController)
 
     private companion object {
         /** Native refusal codes are fixed identifiers (`permission_in_progress`, `foreground_service_failed`). */
-        val NATIVE_CODE = Regex("^[a-z_]{1,40}$")
+        val NATIVE_CODE = Regex("^[a-z0-9_-]{1,32}$")
 
         /** Why Android did not start the service, from the service's fixed words; anything else is not repeated. */
         fun notStartedCode(reason: String?): String =
