@@ -623,9 +623,8 @@ class PlatformHub(
             }
             when (val link = raw?.let(EntryLinkParser::parse)) {
                 is ParsedLink.Session -> openSessionLink(link)
-                // AI Team links open that server's team page (Flutter openTeamPage).
-                is ParsedLink.TeamGate -> navigator.open(TeamRoute.Home(link.profileId))
-                is ParsedLink.TeamRun -> navigator.open(TeamRoute.Home(link.profileId))
+                is ParsedLink.TeamGate,
+                is ParsedLink.TeamRun -> teamLinkRoute(link)?.let { navigator.open(it) }
                 null -> Unit
             }
             return
@@ -1988,6 +1987,17 @@ class PlatformHub(
 
 // ---- Pure rules (unit-tested in PlatformRulesTest; no Android types)
 // ----------------------------------------------
+
+/**
+ * The page an AI Team link opens: that server's team page (Flutter openTeamPage). Null for a session link, which keeps
+ * its own path (server check, connect, then the chat).
+ */
+internal fun teamLinkRoute(link: ParsedLink): TeamRoute? =
+    when (link) {
+        is ParsedLink.TeamGate -> TeamRoute.Home(link.profileId)
+        is ParsedLink.TeamRun -> TeamRoute.Home(link.profileId)
+        is ParsedLink.Session -> null
+    }
 
 /** One conversation row of the home-screen widget, already safe to show (B-SEC-181). */
 internal data class WidgetRow(
