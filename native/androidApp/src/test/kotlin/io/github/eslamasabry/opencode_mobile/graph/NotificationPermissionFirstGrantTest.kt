@@ -105,7 +105,11 @@ class NotificationPermissionFirstGrantTest {
                 assertEquals(activity, env.activities.current)
                 runCurrent()
 
-                val started = assertNotNull(shadowOf(env.app).nextStartedService)
+                val started =
+                    assertNotNull(
+                        shadowOf(env.app).nextStartedService,
+                        "grant and resume must start service",
+                    )
                 assertEquals(
                     ComponentLiveServiceStarter.SERVICE_FQCN,
                     started.component?.className,
@@ -140,7 +144,11 @@ class NotificationPermissionFirstGrantTest {
                 val firstAdmission = async { first.admitted() }
                 runCurrent()
 
-                val firstReq = assertNotNull(shadowOf(activity).lastRequestedPermission)
+                val firstReq =
+                    assertNotNull(
+                        shadowOf(activity).lastRequestedPermission,
+                        "first tap must request POST_NOTIFICATIONS",
+                    )
                 activityController.pause()
                 deliverResult(activity, firstReq.requestCode, PackageManager.PERMISSION_DENIED)
                 activityController.resume()
@@ -161,7 +169,11 @@ class NotificationPermissionFirstGrantTest {
                 val secondAdmission = async { second.admitted() }
                 runCurrent()
 
-                val secondReq = assertNotNull(shadowOf(activity).lastRequestedPermission)
+                val secondReq =
+                    assertNotNull(
+                        shadowOf(activity).lastRequestedPermission,
+                        "second tap must request POST_NOTIFICATIONS",
+                    )
                 assertTrue(
                     secondReq !== firstReq,
                     "second tap must launch a fresh permission prompt after guard release",
@@ -172,7 +184,12 @@ class NotificationPermissionFirstGrantTest {
                 activityController.resume()
                 runCurrent()
 
-                val started = assertNotNull(shadowOf(env.app).nextStartedService)
+                val started =
+                    assertNotNull(
+                        shadowOf(env.app).nextStartedService,
+                        "second tap must start service after grant and resume " +
+                            "(done=${secondAdmission.isCompleted}, resumed=${env.activities.current != null})",
+                    )
                 assertEquals(
                     ComponentLiveServiceStarter.SERVICE_FQCN,
                     started.component?.className,

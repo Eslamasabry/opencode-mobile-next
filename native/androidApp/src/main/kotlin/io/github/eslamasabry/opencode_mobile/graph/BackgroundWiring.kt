@@ -319,10 +319,15 @@ private class NotificationPermission(
     private val activities: ResumedActivities,
 ) : PermissionGate {
     private var answer: CompletableDeferred<Boolean>? = null
+    private var activeKey: String? = null
     private var launcher: ActivityResultLauncher<String>? = null
+    private var requestSeq = 0L
 
     init {
-        activities.onCreated { activity -> if (answer != null) register(activity) }
+        activities.onCreated { activity ->
+            val key = activeKey
+            if (answer != null && key != null) register(activity, key)
+        }
     }
 
     override suspend fun status(permission: AppPermission): PermissionStatus =
@@ -357,12 +362,12 @@ private class NotificationPermission(
         app.startActivity(intent)
     }
 
-    private fun register(activity: ComponentActivity) {
+    private fun register(activity: ComponentActivity, key: String) {
         launcher?.unregister()
         val pending = answer
         launcher =
             activity.activityResultRegistry.register(
-                REQUEST_KEY,
+                key,
                 ActivityResultContracts.RequestPermission(),
             ) { granted ->
                 pending?.complete(granted)
@@ -373,14 +378,17 @@ private class NotificationPermission(
         val existing = answer
         if (existing != null) return withTimeoutOrNull(PROMPT_WAIT) { existing.await() } == true
         val pending = CompletableDeferred<Boolean>()
+        val key = "$REQUEST_KEY.${requestSeq++}"
         answer = pending
+        activeKey = key
         return try {
-            register(activity)
+            register(activity, key)
             launcher?.launch(Manifest.permission.POST_NOTIFICATIONS)
             withTimeoutOrNull(PROMPT_WAIT) { pending.await() } == true
         } finally {
             if (answer === pending) {
                 answer = null
+                activeKey = null
                 launcher?.unregister()
                 launcher = null
             }
