@@ -131,10 +131,10 @@ class FleetGatePresentTest {
         }
     }
 
-    /** A server whose team runs on a computer (Gas City). */
+    /** A computer team (Gas City) at a tailnet name, so the probe opens it (other plain http is refused unopened). */
     private class ComputerHost : TeamHost {
         override suspend fun config(profileId: String): TeamConfig =
-            TeamConfig(TeamProvider.GasCity, "http://team.example:8372", "main", TeamHostMode.Computer)
+            TeamConfig(TeamProvider.GasCity, "http://name.ts.net:8372", "main", TeamHostMode.Computer)
 
         override suspend fun workspace(profileId: String, config: TeamConfig): Outcome<TeamRead> =
             error("not read here")
