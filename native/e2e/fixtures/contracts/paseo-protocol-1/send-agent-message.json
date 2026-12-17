@@ -1,0 +1,34 @@
+{
+  "exchange": "send_agent_message_request",
+  "protocol": 1,
+  "proves": [
+    "A message to an existing agent carries the app's messageId (the daemon drops a repeated id: dedup)",
+    "and joins a running turn (activeTurnBehavior steer). The daemon answers accepted."
+  ],
+  "frames": [
+    {
+      "from": "client",
+      "frame": {
+        "type": "session",
+        "message": {
+          "type": "send_agent_message_request",
+          "requestId": "{{requestId}}",
+          "agentId": "agent-claude-1",
+          "text": "Continue from the fixture",
+          "messageId": "msg-fixture-send-1",
+          "activeTurnBehavior": "steer"
+        }
+      }
+    },
+    {
+      "from": "server",
+      "frame": {
+        "type": "session",
+        "message": {
+          "type": "send_agent_message_response",
+          "payload": {"requestId": "{{requestId}}", "agentId": "agent-claude-1", "accepted": true, "error": null}
+        }
+      }
+    }
+  ]
+}

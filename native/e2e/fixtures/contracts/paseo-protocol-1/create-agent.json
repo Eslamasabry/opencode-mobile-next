@@ -1,0 +1,58 @@
+{
+  "exchange": "create_agent_request",
+  "protocol": 1,
+  "proves": [
+    "A new conversation's first message starts the agent: config {provider, cwd, model}, the prompt,",
+    "and clientMessageId, the id that lets the daemon drop a repeated create (dedup).",
+    "The daemon answers with a status agent_created carrying the new agent."
+  ],
+  "frames": [
+    {
+      "from": "client",
+      "frame": {
+        "type": "session",
+        "message": {
+          "type": "create_agent_request",
+          "requestId": "{{requestId}}",
+          "config": {"provider": "claude", "cwd": "/work/project", "model": "haiku"},
+          "initialPrompt": "Hello from the fixture",
+          "clientMessageId": "msg-fixture-create-1",
+          "labels": {}
+        }
+      }
+    },
+    {
+      "from": "server",
+      "frame": {
+        "type": "session",
+        "message": {
+          "type": "status",
+          "payload": {
+            "requestId": "{{requestId}}",
+            "status": "agent_created",
+            "agentId": "agent-claude-2",
+            "agent": {
+              "id": "agent-claude-2",
+              "provider": "claude",
+              "persistence": {"provider": "claude", "sessionId": "native-session-claude-2"},
+              "cwd": "/work/project",
+              "model": "haiku",
+              "title": "Hello from the fixture",
+              "status": "running",
+              "createdAt": "2026-12-01T10:00:00.000Z",
+              "updatedAt": "2026-12-01T10:00:00.000Z",
+              "activeTurn": {"turnId": "turn-fixture-1", "startedAt": "2026-12-01T10:00:00.000Z"},
+              "currentModeId": "default",
+              "availableModes": [{"id": "default", "label": "Always Ask"}],
+              "thinkingOptionId": null,
+              "pendingPermissions": [],
+              "requiresAttention": false,
+              "labels": {},
+              "archivedAt": null
+            }
+          }
+        }
+      }
+    }
+  ]
+}
