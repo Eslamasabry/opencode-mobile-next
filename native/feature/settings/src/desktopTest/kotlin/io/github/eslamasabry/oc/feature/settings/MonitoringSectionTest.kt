@@ -10,6 +10,7 @@ import io.github.eslamasabry.oc.feature.settings.monitor.MonitoringSection
 import io.github.eslamasabry.oc.feature.settings.monitor.MonitoringServer
 import io.github.eslamasabry.oc.feature.settings.monitor.MonitoringState
 import io.github.eslamasabry.oc.feature.settings.monitor.MonitoringUi
+import java.util.Locale
 import kotlin.test.Test
 import kotlinx.collections.immutable.persistentListOf
 
@@ -38,5 +39,16 @@ class MonitoringSectionTest {
         }
         onNodeWithText("This phone").assertExists()
         onNodeWithText("No servers to watch").assertDoesNotExist()
+    }
+
+    @Test
+    fun `FLAKE-01 holds English empty-servers copy when a prior test left JVM locale in Arabic`() {
+        val saved = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag("ar"))
+        try {
+            `an empty list says there are no servers to watch`()
+        } finally {
+            Locale.setDefault(saved)
+        }
     }
 }

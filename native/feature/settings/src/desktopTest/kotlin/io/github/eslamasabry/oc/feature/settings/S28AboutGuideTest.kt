@@ -21,6 +21,7 @@ import io.github.eslamasabry.oc.feature.settings.presentation.SettingsUi
 import io.github.eslamasabry.oc.feature.settings.presentation.ShortcutDoes
 import io.github.eslamasabry.oc.feature.settings.presentation.ShortcutHelp
 import io.github.eslamasabry.oc.feature.settings.ui.SettingsScreen
+import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -198,5 +199,20 @@ class S28AboutGuideTest {
         val plain = setOf(ShortcutDoes.CloseOverlay, ShortcutDoes.RecentModel, ShortcutDoes.FindMatch, ShortcutDoes.PromptHistory)
         assertTrue(mac.filter { it.does !in plain }.all { it.keys.startsWith("⌘ + ") })
         assertEquals(ShortcutDoes.entries.toSet(), mac.map { it.does }.toSet())
+    }
+
+    @Test
+    fun `FLAKE-01 holds English guide and about copy when a prior test left JVM locale in Arabic`() {
+        val saved = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag("ar"))
+        try {
+            `B-NAV-091 Guide shows the three steps, the pair command and opens Add server itself`()
+            `B-NAV-092 Guide without a scanner says paste and leaves out doors that lead nowhere`()
+            `B-NAV-093 About folds the package id and signing certificate under Details`()
+            `B-NAV-095 with a keyboard About lists the keyboard shortcuts the shell binds`()
+            `B-NAV-096 the shortcuts page shows each shortcut with its keys`()
+        } finally {
+            Locale.setDefault(saved)
+        }
     }
 }

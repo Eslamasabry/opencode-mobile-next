@@ -7,6 +7,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.eslamasabry.oc.feature.settings.presentation.LocalModelStorageFacts
 import io.github.eslamasabry.oc.feature.settings.ui.LocalModelsBody
+import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -43,6 +44,18 @@ class LocalModelsEmptyTest {
             onNodeWithText("1.2 GB").assertExists()
             onNodeWithText("Delete model").assertExists()
             onNodeWithText("Clear this app's storage").assertExists()
+        }
+    }
+
+    @Test
+    fun `FLAKE-01 holds English storage copy when a prior test left JVM locale in Arabic`() {
+        val saved = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag("ar"))
+        try {
+            `ST1 no assistant model still shows the app's storage and never an empty headline`()
+            `ST1 with an assistant model stored the page adds its row and Delete beside the app's storage`()
+        } finally {
+            Locale.setDefault(saved)
         }
     }
 }
