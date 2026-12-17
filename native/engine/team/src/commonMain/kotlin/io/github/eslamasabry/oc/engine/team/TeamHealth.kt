@@ -13,6 +13,10 @@ public data class TeamHealth(
     val commandActions: Set<String>,
     /** Signed confinement kind: `none` (unreported), `landlock` or `proot`. */
     val boundaryTier: String = "none",
+    /** Safe lower-case engine readiness code from `readinessReason`, or null when absent or unsafe. */
+    val readinessReason: String? = null,
+    /** Safe lower-case engine protocol error code from `protocol.error`, or null when absent or unsafe. */
+    val protocolError: String? = null,
 ) {
     /** Dart `protocolVerified`. */
     public val protocolVerified: Boolean
@@ -59,6 +63,13 @@ public data class TeamHealth(
 
     public companion object {
         private val TIERS = setOf("none", "landlock", "proot")
+        private val SAFE_CODE = Regex("^[a-z][a-z0-9_]{0,63}$")
+
+        private fun safeCode(value: Any?): String? =
+            (value as? String)?.takeIf { SAFE_CODE.matches(it) }
+
+        private fun protocolError(map: Map<*, *>): String? =
+            safeCode((map["protocol"] as? Map<*, *>)?.get("error"))
 
         /** Dart `PhoneEngineHealth.fromJson`; null where Dart throws. */
         public fun parse(value: Any?, expectedProfile: String): TeamHealth? {
@@ -84,6 +95,8 @@ public data class TeamHealth(
                 oc2Verified = flags["oc2Verified"] == true,
                 commandActions = actions.filterIsInstance<String>().toSet(),
                 boundaryTier = (top ?: inner ?: "none") as String,
+                readinessReason = safeCode(map["readinessReason"]),
+                protocolError = protocolError(map),
             )
         }
     }
