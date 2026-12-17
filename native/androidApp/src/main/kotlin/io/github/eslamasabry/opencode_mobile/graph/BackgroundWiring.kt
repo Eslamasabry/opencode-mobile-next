@@ -1,13 +1,18 @@
 package io.github.eslamasabry.opencode_mobile.graph
 
 import android.Manifest
+import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.ContributesTo
@@ -55,11 +60,9 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -307,14 +310,21 @@ class AndroidBackgroundLive(private val hub: BackgroundHub) : BackgroundLive {
 }
 
 /**
- * The notification permission (API 33+): a request shows Android's prompt on the resumed activity
- * and waits a bounded time for the person's answer; the switch is tried again by the person, never
- * automatically.
+ * The notification permission (API 33+): a request shows Android's prompt through the activity
+ * result registry, returns at once on denial, and on grant waits until the activity resumes so a
+ * foreground service starts from the foreground on Android 15.
  */
 private class NotificationPermission(
     private val app: Application,
     private val activities: ResumedActivities,
 ) : PermissionGate {
+    private var answer: CompletableDeferred<Boolean>? = null
+    private var launcher: ActivityResultLauncher<String>? = null
+
+    init {
+        activities.onCreated { activity -> if (answer != null) register(activity) }
+    }
+
     override suspend fun status(permission: AppPermission): PermissionStatus =
         when {
             permission != AppPermission.Notifications -> PermissionStatus.NotApplicable
@@ -325,13 +335,17 @@ private class NotificationPermission(
         }
 
     override suspend fun request(permission: AppPermission): PermissionStatus {
-        if (status(permission) == PermissionStatus.Granted) return PermissionStatus.Granted
-        val activity = activities.current ?: return PermissionStatus.Denied
-        activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_CODE)
-        return withTimeoutOrNull(PROMPT_WAIT) {
-            while (status(permission) != PermissionStatus.Granted) delay(POLL)
-            PermissionStatus.Granted
-        } ?: PermissionStatus.Denied
+        val current = status(permission)
+        val activity = if (current == PermissionStatus.Denied) activities.current else null
+        return when {
+            current != PermissionStatus.Denied -> current
+            activity == null -> PermissionStatus.Denied
+            !awaitPermissionResult(activity) -> PermissionStatus.Denied
+            else -> {
+                awaitResumed()
+                PermissionStatus.Granted
+            }
+        }
     }
 
     override fun openSettings(permission: AppPermission) {
@@ -343,10 +357,71 @@ private class NotificationPermission(
         app.startActivity(intent)
     }
 
+    private fun register(activity: ComponentActivity) {
+        launcher?.unregister()
+        val pending = answer
+        launcher =
+            activity.activityResultRegistry.register(
+                REQUEST_KEY,
+                ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                pending?.complete(granted)
+            }
+    }
+
+    private suspend fun awaitPermissionResult(activity: ComponentActivity): Boolean {
+        val existing = answer
+        if (existing != null) return withTimeoutOrNull(PROMPT_WAIT) { existing.await() } == true
+        val pending = CompletableDeferred<Boolean>()
+        answer = pending
+        return try {
+            register(activity)
+            launcher?.launch(Manifest.permission.POST_NOTIFICATIONS)
+            withTimeoutOrNull(PROMPT_WAIT) { pending.await() } == true
+        } finally {
+            if (answer === pending) {
+                answer = null
+                launcher?.unregister()
+                launcher = null
+            }
+        }
+    }
+
+    private suspend fun awaitResumed() {
+        if (activities.current != null) return
+        val resumed = CompletableDeferred<Unit>()
+        val callback =
+            object : Application.ActivityLifecycleCallbacks {
+                override fun onActivityResumed(activity: Activity) {
+                    if (activity is ComponentActivity) resumed.complete(Unit)
+                }
+
+                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) =
+                    Unit
+
+                override fun onActivityStarted(activity: Activity) = Unit
+
+                override fun onActivityPaused(activity: Activity) = Unit
+
+                override fun onActivityStopped(activity: Activity) = Unit
+
+                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) =
+                    Unit
+
+                override fun onActivityDestroyed(activity: Activity) = Unit
+            }
+        app.registerActivityLifecycleCallbacks(callback)
+        try {
+            if (activities.current == null) withTimeoutOrNull(RESUME_WAIT) { resumed.await() }
+        } finally {
+            app.unregisterActivityLifecycleCallbacks(callback)
+        }
+    }
+
     private companion object {
-        const val REQUEST_CODE = 0x4B47
+        const val REQUEST_KEY = "oc.background.notifications"
         val PROMPT_WAIT = 30.seconds
-        val POLL = 200.milliseconds
+        val RESUME_WAIT = 2.seconds
     }
 }
 

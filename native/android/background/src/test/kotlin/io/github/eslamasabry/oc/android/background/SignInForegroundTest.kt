@@ -169,7 +169,7 @@ class SignInForegroundTest {
         w = world()
         w.enableError = ServiceRefusal.PERMISSION_IN_PROGRESS
         lease = w.controller.reserve()
-        assertRefused(lease, ForegroundFailure.Unavailable, "service-permission_in_progress")
+        assertRefused(lease, ForegroundFailure.Unavailable, "service-permission-in-progress")
         lease.release()
 
         w = world()
