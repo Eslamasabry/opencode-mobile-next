@@ -5,8 +5,7 @@
       "name": "Live proof fake model",
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
-        "baseURL": "{BASE_URL}",
-        "apiKey": "unused"
+        "baseURL": "{BASE_URL}"
       },
       "models": {
         "fake-model": {}

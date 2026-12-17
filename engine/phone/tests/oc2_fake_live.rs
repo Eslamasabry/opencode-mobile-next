@@ -32,6 +32,8 @@ use std::{
 
 const LINE: &str = "Hello from the live proof";
 const SETTINGS: &str = include_str!("fixtures/oc2-fake-live-opencode.json");
+/// What the fake provider's key method is given: a fixed word, not a secret.
+const PLACEHOLDER_KEY: &str = "local-fake-model-no-account";
 
 /// The fake model: answers in the OpenAI chat-completions format, and keeps
 /// one line per request so a failure shows what the server asked for.
@@ -385,6 +387,33 @@ async fn raw(
     }
 }
 
+/// Connects the declared fake provider the way the app connects any declared
+/// provider: its key method, with a placeholder the fake model never checks.
+/// It is no credential of any account; the answer is shown without it.
+async fn connect(http: &reqwest::Client, url: &str, password: &str, dir: &str) -> String {
+    let answer = http
+        .post(format!("{url}/api/integration/livefake/connect/key"))
+        .query(&[("location[directory]", dir)])
+        .basic_auth("opencode", Some(password))
+        .json(&json!({"key": PLACEHOLDER_KEY, "label": "live proof"}))
+        .send()
+        .await;
+    match answer {
+        Ok(response) => {
+            let status = response.status();
+            let text = response.text().await.unwrap_or_default();
+            format!(
+                "{status} {}",
+                text.replace(PLACEHOLDER_KEY, "<placeholder>")
+                    .chars()
+                    .take(600)
+                    .collect::<String>()
+            )
+        }
+        Err(e) => format!("no answer: {e}"),
+    }
+}
+
 /// What the server knows of settings, providers and models, for the failure report: lists are
 /// cut to their ids and the entries that name the fake provider.
 async fn catalog(http: &reqwest::Client, url: &str, password: &str, dir: &str) -> String {
@@ -589,6 +618,10 @@ async fn team_07_001_driver_runs_on_the_pinned_opencode_2_with_a_local_fake_mode
         Err(e) => Err(e),
         Ok(info) => {
             eprintln!("server /api/info version {}", info["version"]);
+            eprintln!(
+                "connect the fake provider: {}",
+                connect(&http, &url, &server.password, &dir).await
+            );
             let client = OpenCodeClient::new(&url, "opencode", &server.password).expect("client");
             match client.verify().await {
                 Err(e) => Err(format!(
