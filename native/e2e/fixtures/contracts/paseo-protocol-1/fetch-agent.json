@@ -1,0 +1,49 @@
+{
+  "exchange": "fetch_agent_request",
+  "protocol": 1,
+  "support": true,
+  "proves": [
+    "Support exchange the send and timeline paths read first:",
+    "one saved agent record, which starts nothing on the daemon."
+  ],
+  "frames": [
+    {
+      "from": "client",
+      "frame": {
+        "type": "session",
+        "message": {"type": "fetch_agent_request", "requestId": "{{requestId}}", "agentId": "agent-claude-1"}
+      }
+    },
+    {
+      "from": "server",
+      "frame": {
+        "type": "session",
+        "message": {
+          "type": "fetch_agent_response",
+          "payload": {
+            "requestId": "{{requestId}}",
+            "agent": {
+              "id": "agent-claude-1",
+              "provider": "claude",
+              "persistence": {"provider": "claude", "sessionId": "native-session-claude-1"},
+              "cwd": "/work/project",
+              "model": "haiku",
+              "title": "Fixture conversation",
+              "status": "idle",
+              "createdAt": "2026-12-01T09:00:00.000Z",
+              "updatedAt": "2026-12-01T09:01:00.000Z",
+              "currentModeId": "default",
+              "availableModes": [{"id": "default", "label": "Always Ask"}],
+              "thinkingOptionId": null,
+              "pendingPermissions": [],
+              "requiresAttention": false,
+              "labels": {},
+              "archivedAt": null
+            },
+            "error": null
+          }
+        }
+      }
+    }
+  ]
+}

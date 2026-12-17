@@ -1,0 +1,42 @@
+{
+  "exchange": "hello",
+  "protocol": 1,
+  "proves": [
+    "The app opens with hello (protocol 1, its capabilities, no auth without a password);",
+    "the daemon answers with a server_info status inside a session envelope."
+  ],
+  "frames": [
+    {
+      "from": "client",
+      "frame": {
+        "type": "hello",
+        "clientId": "cid_fixture",
+        "clientType": "mobile",
+        "protocolVersion": 1,
+        "appVersion": "0.8.0",
+        "capabilities": {
+          "all_providers": true,
+          "hello_rejection": true,
+          "provider_subagents": true,
+          "projected_subagent_timeline": true
+        }
+      }
+    },
+    {
+      "from": "server",
+      "frame": {
+        "type": "session",
+        "message": {
+          "type": "status",
+          "payload": {
+            "status": "server_info",
+            "serverId": "srv_fixture",
+            "hostname": "fixture-host",
+            "version": "0.18.2",
+            "features": {"workspaceFileEditing": false}
+          }
+        }
+      }
+    }
+  ]
+}

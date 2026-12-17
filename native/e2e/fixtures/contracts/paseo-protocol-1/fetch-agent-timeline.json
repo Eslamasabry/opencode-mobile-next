@@ -1,0 +1,65 @@
+{
+  "exchange": "fetch_agent_timeline_request",
+  "protocol": 1,
+  "proves": [
+    "History of a conversation the person opened: tail, whole projected timeline (limit 0).",
+    "The answer names its epoch and the startCursor/endCursor {epoch, seq} the live stream continues from.",
+    "A saved agent nobody opened is never asked for its timeline (no wake): the app reads fetch_agent_request only."
+  ],
+  "frames": [
+    {
+      "from": "client",
+      "frame": {
+        "type": "session",
+        "message": {
+          "type": "fetch_agent_timeline_request",
+          "requestId": "{{requestId}}",
+          "agentId": "agent-claude-1",
+          "direction": "tail",
+          "limit": 0,
+          "projection": "projected"
+        }
+      }
+    },
+    {
+      "from": "server",
+      "frame": {
+        "type": "session",
+        "message": {
+          "type": "fetch_agent_timeline_response",
+          "payload": {
+            "requestId": "{{requestId}}",
+            "agentId": "agent-claude-1",
+            "direction": "tail",
+            "projection": "projected",
+            "epoch": "epoch-fixture-1",
+            "startCursor": {"epoch": "epoch-fixture-1", "seq": 1},
+            "endCursor": {"epoch": "epoch-fixture-1", "seq": 2},
+            "hasOlder": false,
+            "hasNewer": false,
+            "entries": [
+              {
+                "provider": "claude",
+                "item": {"type": "user_message", "text": "What is in this project?", "messageId": "msg-fixture-u1"},
+                "timestamp": "2026-12-01T09:00:00.000Z",
+                "seqStart": 1,
+                "seqEnd": 1
+              },
+              {
+                "provider": "claude",
+                "item": {
+                  "type": "assistant_message",
+                  "text": "A small fixture project.",
+                  "messageId": "msg-fixture-a1"
+                },
+                "timestamp": "2026-12-01T09:01:00.000Z",
+                "seqStart": 2,
+                "seqEnd": 2
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

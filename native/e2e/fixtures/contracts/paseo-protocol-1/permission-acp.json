@@ -1,0 +1,58 @@
+{
+  "exchange": "agent_permission_request (ACP)",
+  "protocol": 1,
+  "proves": [
+    "An ACP host permission carries metadata.options and matching actions.",
+    "Only the one-call options (allow_once, reject_once) become choices; standing ones never do.",
+    "The app echoes the exact offered action id as selectedActionId."
+  ],
+  "frames": [
+    {
+      "from": "server",
+      "frame": {
+        "type": "session",
+        "message": {
+          "type": "agent_permission_request",
+          "payload": {
+            "agentId": "agent-acp-1",
+            "request": {
+              "id": "perm-acp-1",
+              "provider": "gemini",
+              "name": "Write",
+              "kind": "tool",
+              "title": "Write project file",
+              "detail": {"type": "write", "filePath": "/work/project/result.txt", "content": "hello"},
+              "actions": [
+                {"id": "allow-this-call", "label": "Allow once", "behavior": "allow"},
+                {"id": "allow-future-calls", "label": "Always allow", "behavior": "allow"},
+                {"id": "reject-this-call", "label": "Reject once", "behavior": "deny"},
+                {"id": "reject-future-calls", "label": "Always reject", "behavior": "deny"}
+              ],
+              "metadata": {
+                "toolCallId": "tool-call-fixture-1",
+                "options": [
+                  {"optionId": "allow-this-call", "name": "Allow once", "kind": "allow_once"},
+                  {"optionId": "allow-future-calls", "name": "Always allow", "kind": "allow_always"},
+                  {"optionId": "reject-this-call", "name": "Reject once", "kind": "reject_once"},
+                  {"optionId": "reject-future-calls", "name": "Always reject", "kind": "reject_always"}
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "from": "client",
+      "frame": {
+        "type": "session",
+        "message": {
+          "type": "agent_permission_response",
+          "agentId": "agent-acp-1",
+          "requestId": "perm-acp-1",
+          "response": {"behavior": "allow", "selectedActionId": "allow-this-call"}
+        }
+      }
+    }
+  ]
+}

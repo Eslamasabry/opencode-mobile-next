@@ -1,0 +1,55 @@
+{
+  "exchange": "get_providers_snapshot_request",
+  "protocol": 1,
+  "support": true,
+  "proves": [
+    "Support exchange the create and send paths read first:",
+    "which agent runtimes are ready in the project folder."
+  ],
+  "frames": [
+    {
+      "from": "client",
+      "frame": {
+        "type": "session",
+        "message": {"type": "get_providers_snapshot_request", "requestId": "{{requestId}}", "cwd": "/work/project"}
+      }
+    },
+    {
+      "from": "server",
+      "frame": {
+        "type": "session",
+        "message": {
+          "type": "get_providers_snapshot_response",
+          "payload": {
+            "requestId": "{{requestId}}",
+            "entries": [
+              {
+                "provider": "claude",
+                "label": "Claude Code",
+                "status": "ready",
+                "enabled": true,
+                "models": [
+                  {"provider": "claude", "id": "haiku", "label": "Haiku", "isDefault": true},
+                  {"provider": "claude", "id": "opus", "label": "Opus"}
+                ],
+                "modes": [{"id": "default", "label": "Always Ask"}, {"id": "plan", "label": "Plan Mode"}],
+                "defaultModeId": "default"
+              },
+              {
+                "provider": "gemini",
+                "label": "Gemini",
+                "status": "ready",
+                "enabled": true,
+                "source": "custom",
+                "models": [{"provider": "gemini", "id": "gemini-model", "label": "Gemini model", "isDefault": true}],
+                "modes": [],
+                "defaultModeId": null
+              }
+            ],
+            "generatedAt": "2026-12-01T09:00:00.000Z"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -403,9 +403,166 @@ class FxPaseoStubTest(FixtureCase):
         self.assert_no_secret_in_run_dir(marker)
 
 
+# -- protocol-1 wire contract (B-MIG-007) ---------------------------------------
+
+CONTRACT = Path(__file__).resolve().parent.parent / "contracts" / "paseo-protocol-1"
+CONTRACT_DIR = "/work/project"
+CONTRACT_AGENT = "agent-claude-1"
+# Fields whose values the contract fixes; everything else is compared by shape (the stub's ids, times and folders
+# are its own).
+EXACT_KEYS = {"type", "status", "reason", "accepted", "accepts", "protocolVersion", "direction", "projection"}
+
+
+def contract(name: str) -> dict[str, Any]:
+    return json.loads((CONTRACT / name).read_text(encoding="utf-8"))
+
+
+def frames(exchange: dict[str, Any], side: str) -> list[dict[str, Any]]:
+    return [f["frame"] for f in exchange["frames"] if f["from"] == side]
+
+
+def substitute(value: Any, mapping: dict[str, str]) -> Any:
+    if isinstance(value, dict):
+        return {k: substitute(v, mapping) for k, v in value.items()}
+    if isinstance(value, list):
+        return [substitute(v, mapping) for v in value]
+    return mapping.get(value, value) if isinstance(value, str) else value
+
+
+def shape_problems(want: Any, got: Any, path: str = "$") -> list[str]:
+    """Where ``got`` (the stub's frame) does not carry ``want`` (the fixture's): every fixture key present with the
+    same JSON type (a fixture null may be absent, a null on either side matches any value), lists by their first
+    element, and EXACT_KEYS equal."""
+    if want is None or got is None:
+        return []
+    if isinstance(want, dict):
+        if not isinstance(got, dict):
+            return [f"{path}: object expected, got {type(got).__name__}"]
+        out: list[str] = []
+        for key, value in want.items():
+            if key not in got:
+                if value is not None:
+                    out.append(f"{path}.{key}: missing")
+                continue
+            if key in EXACT_KEYS and value != got[key]:
+                out.append(f"{path}.{key}: {got[key]!r} != {value!r}")
+                continue
+            out += shape_problems(value, got[key], f"{path}.{key}")
+        return out
+    if isinstance(want, list):
+        if not isinstance(got, list):
+            return [f"{path}: array expected, got {type(got).__name__}"]
+        if want and not got:
+            return [f"{path}: empty array"]
+        return shape_problems(want[0], got[0], f"{path}[0]") if want else []
+    if isinstance(want, bool) or isinstance(got, bool):
+        return [] if isinstance(want, bool) and isinstance(got, bool) else [f"{path}: boolean mismatch"]
+    if isinstance(want, (int, float)) and isinstance(got, (int, float)):
+        return []
+    return [] if type(want) is type(got) else [f"{path}: {type(got).__name__} != {type(want).__name__}"]
+
+
+class FxPaseoContractTest(FixtureCase):
+    """B-MIG-007: fx_paseo answers each fixture client frame with frames of the fixture's shape.
+
+    The stub cannot push permission requests and only refuses a hello of another protocol version, so the two
+    permission exchanges and the 4003 refusal of a protocol-1 hello are checked by the app's
+    PaseoContractFixtureTest only (they skip here, naming why).
+    """
+
+    FIXTURE = "FX-PASEO"
+    EXTRA_ENV = {"FX_PASEO_MODE": "stub"}
+
+    def setUp(self) -> None:
+        self.ctl("reset")
+        self.project = self.ready["project"]
+
+    def client(self) -> Paseo:
+        c = Paseo(self.port("daemon"))
+        self.addCleanup(c.close)
+        self.assertEqual(c.status, 101)
+        return c
+
+    def mapping(self, c: Paseo) -> dict[str, str]:
+        _, reply = c.request("fetch_agents_request", {"page": {"limit": 200}})
+        claude = next(e["agent"] for e in reply["entries"]
+                      if e["agent"]["provider"] == "claude" and e["agent"]["cwd"] == self.project)
+        return {CONTRACT_DIR: self.project, CONTRACT_AGENT: claude["id"]}
+
+    def assert_shape(self, want: Any, got: Any, name: str) -> None:
+        problems = shape_problems(want, got)
+        self.assertEqual(problems, [], f"{name}: the stub's frame differs from the fixture")
+
+    def hello_exchange(self, name: str) -> None:
+        exchange = contract(name)
+        c = Paseo(self.port("daemon"), hello=False)
+        self.addCleanup(c.close)
+        c.send(frames(exchange, "client")[0])
+        self.assert_shape(frames(exchange, "server")[0], c.recv(), name)
+
+    def test_b_mig_007_hello_answers_server_info(self) -> None:
+        self.hello_exchange("hello.json")
+
+    def test_b_mig_007_server_info_names_its_features(self) -> None:
+        self.hello_exchange("server-info-features.json")
+
+    def test_b_mig_007_ping_answers_pong(self) -> None:
+        exchange = contract("ping-pong.json")
+        c = self.client()
+        c.send(frames(exchange, "client")[0])
+        self.assertEqual(c.recv(), frames(exchange, "server")[0])
+
+    def request_exchange(self, name: str) -> None:
+        exchange = contract(name)
+        c = self.client()
+        mapping = self.mapping(c)
+        message = substitute(frames(exchange, "client")[0]["message"], mapping)
+        body = {k: v for k, v in message.items() if k not in ("type", "requestId")}
+        kind, payload = c.request(message["type"], body)
+        want = frames(exchange, "server")[0]["message"]
+        self.assertEqual(kind, want["type"], name)
+        self.assert_shape(substitute(want["payload"], mapping), payload, name)
+
+    def test_b_mig_007_fetch_agents_carries_persistence(self) -> None:
+        self.request_exchange("fetch-agents.json")
+
+    def test_b_mig_007_fetch_agent(self) -> None:
+        self.request_exchange("fetch-agent.json")
+
+    def test_b_mig_007_providers_snapshot(self) -> None:
+        self.request_exchange("providers-snapshot.json")
+
+    def test_b_mig_007_timeline_names_epoch_and_cursors(self) -> None:
+        self.request_exchange("fetch-agent-timeline.json")
+
+    def test_b_mig_007_create_with_client_message_id(self) -> None:
+        self.request_exchange("create-agent.json")
+
+    def test_b_mig_007_send_with_message_id(self) -> None:
+        self.request_exchange("send-agent-message.json")
+
+    def test_b_mig_007_hello_rejected_4003(self) -> None:
+        self.skipTest("fx_paseo refuses only a hello of another protocol version; the app's hello is protocol 1")
+
+    def test_b_mig_007_permissions(self) -> None:
+        for name in ("permission-native.json", "permission-acp.json"):
+            self.assertEqual(frames(contract(name), "server")[0]["message"]["type"], "agent_permission_request")
+        self.skipTest("fx_paseo never pushes agent_permission_request; PaseoContractFixtureTest covers both")
+
+
 class FxPaseoPasswordTest(FixtureCase):
     FIXTURE = "FX-PASEO"
     EXTRA_ENV = {"FX_PASEO_MODE": "stub", "FX_PASEO_PASSWORD": PASSWORD}
+
+    def test_b_mig_007_hello_rejected_4401(self) -> None:
+        exchange = contract("hello-rejected-4401.json")
+        c = Paseo(self.port("daemon"), hello=False)
+        self.addCleanup(c.close)
+        c.send(frames(exchange, "client")[0])
+        self.assertEqual(c.recv(), frames(exchange, "server")[0])
+        with self.assertRaises(WsClosed) as closed:
+            c.recv()
+        self.assertEqual(closed.exception.args[0], exchange["close"])
 
     def test_password_required_and_never_written(self) -> None:
         self.assertTrue(self.ready["password_required"])
