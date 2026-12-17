@@ -81,62 +81,19 @@ class PhoneSignInRulesTest {
                     )
             app.appGraph = graph
             try {
-                val closers =
-                    PreviewRuntime::class.java
-                        .getDeclaredField("profileClosers")
-                        .apply { isAccessible = true }
-                        .get(graph.previewRuntime) as Set<*>
-                val phoneSignIn = closers.filterIsInstance<NativePhoneSignIn>().single()
-                val fgClass =
-                    Class.forName(
-                        "io.github.eslamasabry.opencode_mobile.graph.NativePhoneSignIn\$PhoneForeground"
-                    )
-                val foreground =
-                    fgClass
-                        .getDeclaredConstructor(
-                            NativePhoneSignIn::class.java,
-                            CoroutineScope::class.java,
-                        )
-                        .apply { isAccessible = true }
-                        .newInstance(phoneSignIn, CoroutineScope(dispatcher)) as SignInForeground
-
-                suspend fun admit(answer: LeaseAdmission): SignInAdmission {
-                    val lease = foreground.reserve()
-                    val opening =
-                        lease.javaClass
-                            .getDeclaredField("opening")
-                            .apply { isAccessible = true }
-                            .get(lease) as Job
-                    opening.cancel()
-                    @Suppress("UNCHECKED_CAST")
-                    val ready =
-                        lease.javaClass
-                            .getDeclaredField("ready")
-                            .apply { isAccessible = true }
-                            .get(lease) as CompletableDeferred<ForegroundLease?>
-                    ready.complete(
-                        object : ForegroundLease {
-                            override val active: Boolean = answer == LeaseAdmission.Ready
-                            override val lost: Flow<ForegroundLoss> = emptyFlow()
-
-                            override suspend fun ready(): LeaseAdmission = answer
-
-                            override suspend fun release(): Outcome<Unit> = Unit.ok()
-                        }
-                    )
-                    return lease.admitted()
-                }
-
+                val foreground = phoneForeground(graph, CoroutineScope(dispatcher))
                 for (code in listOf("service-notification-denied", "service-notification_denied", null)) {
                     assertEquals(
                         SignInAdmission.NotificationsBlocked,
-                        admit(LeaseAdmission.Refused(ForegroundLoss(ForegroundFailure.Permission, code))),
+                        foreground.admitAnswer(
+                            LeaseAdmission.Refused(ForegroundLoss(ForegroundFailure.Permission, code))
+                        ),
                         "permission loss with code=$code must map to NotificationsBlocked",
                     )
                 }
                 assertEquals(
                     SignInAdmission.Refused("service-foreground-service-failed"),
-                    admit(
+                    foreground.admitAnswer(
                         LeaseAdmission.Refused(
                             ForegroundLoss(
                                 ForegroundFailure.Unavailable,
@@ -147,12 +104,54 @@ class PhoneSignInRulesTest {
                 )
                 assertEquals(
                     SignInAdmission.Refused("service-refused"),
-                    admit(LeaseAdmission.Refused(ForegroundLoss(ForegroundFailure.Unavailable, null))),
+                    foreground.admitAnswer(
+                        LeaseAdmission.Refused(ForegroundLoss(ForegroundFailure.Unavailable, null))
+                    ),
                 )
-                assertEquals(SignInAdmission.Ready, admit(LeaseAdmission.Ready))
+                assertEquals(SignInAdmission.Ready, foreground.admitAnswer(LeaseAdmission.Ready))
             } finally {
                 graph.appScope.coroutineContext[Job]?.cancel()
                 Dispatchers.resetMain()
             }
         }
+
+    private fun phoneForeground(graph: AndroidAppGraph, scope: CoroutineScope): SignInForeground {
+        val closers =
+            PreviewRuntime::class.java
+                .getDeclaredField("profileClosers")
+                .apply { isAccessible = true }
+                .get(graph.previewRuntime) as Set<*>
+        val phoneSignIn = closers.filterIsInstance<NativePhoneSignIn>().single()
+        val fgClass =
+            Class.forName(
+                "io.github.eslamasabry.opencode_mobile.graph.NativePhoneSignIn\$PhoneForeground"
+            )
+        return fgClass
+            .getDeclaredConstructor(NativePhoneSignIn::class.java, CoroutineScope::class.java)
+            .apply { isAccessible = true }
+            .newInstance(phoneSignIn, scope) as SignInForeground
+    }
+
+    private suspend fun SignInForeground.admitAnswer(answer: LeaseAdmission): SignInAdmission {
+        val lease = reserve()
+        val opening =
+            lease.javaClass.getDeclaredField("opening").apply { isAccessible = true }.get(lease)
+                as Job
+        opening.cancel()
+        @Suppress("UNCHECKED_CAST")
+        val ready =
+            lease.javaClass.getDeclaredField("ready").apply { isAccessible = true }.get(lease)
+                as CompletableDeferred<ForegroundLease?>
+        ready.complete(
+            object : ForegroundLease {
+                override val active: Boolean = answer == LeaseAdmission.Ready
+                override val lost: Flow<ForegroundLoss> = emptyFlow()
+
+                override suspend fun ready(): LeaseAdmission = answer
+
+                override suspend fun release(): Outcome<Unit> = Unit.ok()
+            }
+        )
+        return lease.admitted()
+    }
 }

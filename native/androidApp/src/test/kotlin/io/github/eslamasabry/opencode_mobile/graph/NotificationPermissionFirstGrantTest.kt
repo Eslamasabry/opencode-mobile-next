@@ -55,172 +55,138 @@ class NotificationPermissionFirstGrantTest {
 
     @Test
     fun `AUTH-07-001 grant path starts the service only after permission result and activity resume`() =
-        runTest {
-            val env = environment()
-            try {
-                shadowOf(env.app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
-                val activityController =
-                    Robolectric.buildActivity(ComponentActivity::class.java)
-                        .create()
-                        .start()
-                        .resume()
-                val activity = activityController.get()
-                assertEquals(activity, env.activities.current)
+        withEnv { env ->
+            val activityController = resumedActivity(env)
+            val activity = activityController.get()
 
-                val controller = env.hub.controller()
-                val lease = controller.reserve()
-                val admission = async { lease.ready() }
-                runCurrent()
+            val controller = env.hub.controller()
+            val lease = controller.reserve()
+            val admission = async { lease.ready() }
+            runCurrent()
 
-                val request = assertNotNull(shadowOf(activity).lastRequestedPermission)
-                assertTrue(
-                    Manifest.permission.POST_NOTIFICATIONS in request.requestedPermissions,
-                    "must request POST_NOTIFICATIONS",
-                )
-                assertNull(shadowOf(env.app).peekNextStartedService())
+            val request = assertNotNull(shadowOf(activity).lastRequestedPermission)
+            assertTrue(
+                Manifest.permission.POST_NOTIFICATIONS in request.requestedPermissions,
+                "must request POST_NOTIFICATIONS",
+            )
+            assertNull(shadowOf(env.app).peekNextStartedService())
 
-                // Android 15 pauses our activity while the system permission prompt is in front.
-                activityController.pause()
-                assertNull(env.activities.current)
+            // Android 15 pauses our activity while the system permission prompt is in front.
+            activityController.pause()
+            assertNull(env.activities.current)
 
-                // Grant becomes visible to checkSelfPermission before the result arrives or resume runs.
-                shadowOf(env.app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-                advanceTimeBy(600.milliseconds)
-                runCurrent()
-                assertNull(
-                    shadowOf(env.app).peekNextStartedService(),
-                    "must not start foreground service by polling checkSelfPermission while paused",
-                )
+            // Grant becomes visible to checkSelfPermission before the result arrives or resume runs.
+            shadowOf(env.app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+            advanceTimeBy(600.milliseconds)
+            runCurrent()
+            assertNull(
+                shadowOf(env.app).peekNextStartedService(),
+                "must not start foreground service by polling checkSelfPermission while paused",
+            )
 
-                // Android delivers onRequestPermissionsResult before onResume.
-                deliverResult(activity, request.requestCode, PackageManager.PERMISSION_GRANTED)
-                advanceTimeBy(200.milliseconds)
-                runCurrent()
-                assertNull(
-                    shadowOf(env.app).peekNextStartedService(),
-                    "must wait for activity resume after permission result before starting service",
-                )
+            // Android delivers onRequestPermissionsResult before onResume.
+            deliverResult(activity, request.requestCode, PackageManager.PERMISSION_GRANTED)
+            advanceTimeBy(200.milliseconds)
+            runCurrent()
+            assertNull(
+                shadowOf(env.app).peekNextStartedService(),
+                "must wait for activity resume after permission result before starting service",
+            )
 
-                // Activity resumes: now Android 15 permits starting the foreground service.
-                activityController.resume()
-                assertEquals(activity, env.activities.current)
-                runCurrent()
+            // Activity resumes: now Android 15 permits starting the foreground service.
+            activityController.resume()
+            assertEquals(activity, env.activities.current)
+            runCurrent()
 
-                val started =
-                    assertNotNull(
-                        shadowOf(env.app).nextStartedService,
-                        "grant and resume must start service",
-                    )
-                assertEquals(
-                    ComponentLiveServiceStarter.SERVICE_FQCN,
-                    started.component?.className,
-                )
-                assertTrue(env.hub.serviceBody.onForegroundResult(promised = true))
-                advanceTimeBy(100.milliseconds)
-                runCurrent()
-
-                assertEquals(LeaseAdmission.Ready, admission.await())
-                assertTrue(lease.active)
-                lease.release()
-                runCurrent()
-            } finally {
-                env.close()
-            }
+            confirmStartedService(env, "grant and resume must start service")
+            assertEquals(LeaseAdmission.Ready, admission.await())
+            assertTrue(lease.active)
+            lease.release()
+            runCurrent()
         }
 
     @Test
     fun `AUTH-07-001 denied permission shows NotificationsBlocked within 1 s and releases start guard`() =
-        runTest {
-            val env = environment()
-            try {
-                shadowOf(env.app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
-                val activityController =
-                    Robolectric.buildActivity(ComponentActivity::class.java)
-                        .create()
-                        .start()
-                        .resume()
-                val activity = activityController.get()
+        withEnv { env ->
+            val activityController = resumedActivity(env)
+            val activity = activityController.get()
 
-                val first = env.foreground.reserve()
-                val firstAdmission = async { first.admitted() }
-                runCurrent()
+            val first = env.foreground.reserve()
+            val firstAdmission = async { first.admitted() }
+            runCurrent()
 
-                val firstReq =
-                    assertNotNull(
-                        shadowOf(activity).lastRequestedPermission,
-                        "first tap must request POST_NOTIFICATIONS",
-                    )
-                activityController.pause()
-                deliverResult(activity, firstReq.requestCode, PackageManager.PERMISSION_DENIED)
-                activityController.resume()
-
-                advanceTimeBy(1.seconds)
-                runCurrent()
-                assertTrue(
-                    firstAdmission.isCompleted,
-                    "explicit denial must return within 1 s instead of spinning 30 s PROMPT_WAIT",
+            val firstReq =
+                assertNotNull(
+                    shadowOf(activity).lastRequestedPermission,
+                    "first tap must request POST_NOTIFICATIONS",
                 )
-                assertEquals(SignInAdmission.NotificationsBlocked, firstAdmission.await())
-                assertNull(shadowOf(env.app).peekNextStartedService())
-                first.release()
-                runCurrent()
+            activityController.pause()
+            deliverResult(activity, firstReq.requestCode, PackageManager.PERMISSION_DENIED)
+            activityController.resume()
 
-                // Second-tap startAgain right after denial must not hit permission_in_progress.
-                assertNotNull(env.activities.current, "activity must be resumed before second tap")
-                val second = env.foreground.reserve()
-                val secondAdmission = async { second.admitted() }
-                runCurrent()
+            advanceTimeBy(1.seconds)
+            runCurrent()
+            assertTrue(
+                firstAdmission.isCompleted,
+                "explicit denial must return within 1 s instead of spinning 30 s PROMPT_WAIT",
+            )
+            assertEquals(SignInAdmission.NotificationsBlocked, firstAdmission.await())
+            assertNull(shadowOf(env.app).peekNextStartedService())
+            first.release()
+            runCurrent()
 
-                val secondReq =
-                    assertNotNull(
-                        shadowOf(activity).lastRequestedPermission,
-                        "second tap must request POST_NOTIFICATIONS",
-                    )
-                assertTrue(
-                    secondReq !== firstReq,
-                    "second tap must launch a fresh permission prompt after guard release",
+            // Second-tap startAgain right after denial must not hit permission_in_progress.
+            assertNotNull(env.activities.current, "activity must be resumed before second tap")
+            val second = env.foreground.reserve()
+            val secondAdmission = async { second.admitted() }
+            runCurrent()
+
+            val secondReq =
+                assertNotNull(
+                    shadowOf(activity).lastRequestedPermission,
+                    "second tap must request POST_NOTIFICATIONS",
                 )
-                val beforeDeliver =
-                    if (secondAdmission.isCompleted) secondAdmission.getCompleted() else "pending"
-                assertTrue(
-                    !secondAdmission.isCompleted,
-                    "second tap must wait for prompt result before deliverResult " +
-                        "(admission=$beforeDeliver, rc1=${firstReq.requestCode}, " +
-                        "rc2=${secondReq.requestCode}, " +
-                        "perms=${secondReq.requestedPermissions.toList()})",
-                )
-                activityController.pause()
-                shadowOf(env.app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-                deliverResult(activity, secondReq.requestCode, PackageManager.PERMISSION_GRANTED)
-                activityController.resume()
-                runCurrent()
+            assertTrue(
+                secondReq !== firstReq,
+                "second tap must launch a fresh permission prompt after guard release",
+            )
+            assertTrue(!secondAdmission.isCompleted, "second tap must wait for prompt result")
+            activityController.pause()
+            shadowOf(env.app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+            deliverResult(activity, secondReq.requestCode, PackageManager.PERMISSION_GRANTED)
+            activityController.resume()
+            runCurrent()
 
-                val secondOutcome =
-                    if (secondAdmission.isCompleted) secondAdmission.getCompleted() else "pending"
-                val started =
-                    assertNotNull(
-                        shadowOf(env.app).nextStartedService,
-                        "second tap must start service after grant and resume " +
-                            "(admission=$secondOutcome, peek=${shadowOf(env.app).peekNextStartedService()}, " +
-                            "resumed=${env.activities.current != null}, " +
-                            "appPerm=${env.app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)}, " +
-                            "rc1=${firstReq.requestCode}, rc2=${secondReq.requestCode})",
-                    )
-                assertEquals(
-                    ComponentLiveServiceStarter.SERVICE_FQCN,
-                    started.component?.className,
-                )
-                assertTrue(env.hub.serviceBody.onForegroundResult(promised = true))
-                advanceTimeBy(100.milliseconds)
-                runCurrent()
-
-                assertEquals(SignInAdmission.Ready, secondAdmission.await())
-                second.release()
-                runCurrent()
-            } finally {
-                env.close()
-            }
+            confirmStartedService(env, "second tap must start service after grant and resume")
+            assertEquals(SignInAdmission.Ready, secondAdmission.await())
+            second.release()
+            runCurrent()
         }
+
+    private fun withEnv(block: suspend TestScope.(Env) -> Unit) = runTest {
+        val env = environment()
+        try {
+            block(env)
+        } finally {
+            env.close()
+        }
+    }
+
+    private fun resumedActivity(env: Env) =
+        Robolectric.buildActivity(ComponentActivity::class.java)
+            .also { shadowOf(env.app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS) }
+            .create()
+            .start()
+            .resume()
+            .also { assertEquals(it.get(), env.activities.current) }
+
+    private suspend fun TestScope.confirmStartedService(env: Env, message: String) {
+        val started = assertNotNull(shadowOf(env.app).nextStartedService, message)
+        assertEquals(ComponentLiveServiceStarter.SERVICE_FQCN, started.component?.className)
+        assertTrue(env.hub.serviceBody.onForegroundResult(promised = true))
+        advanceTimeBy(100.milliseconds)
+        runCurrent()
+    }
 
     private class Env(
         val app: TestApplication,
