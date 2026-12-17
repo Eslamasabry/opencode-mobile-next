@@ -1846,6 +1846,17 @@ async fn await_completion(
     directory: &str,
     id: &str,
 ) -> Result<Value, &'static str> {
+    await_completion_with(e, job_id, role, directory, id, None).await
+}
+
+async fn await_completion_with(
+    e: &Engine,
+    job_id: &str,
+    role: &str,
+    directory: &str,
+    id: &str,
+    on_grace_wait: Option<&tokio::sync::Notify>,
+) -> Result<Value, &'static str> {
     let accepted_at = tokio::time::Instant::now();
     let mut seen_running = false;
     let mut errors = 0;
@@ -1867,6 +1878,9 @@ async fn await_completion(
             Err(_) => return Err("sessionUnknown"),
         };
         {
+            if e.deleting.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("profileDeleted");
+            }
             let store = e.store.lock().map_err(|_| "storeUnavailable")?;
             let jobs = store.jobs().map_err(|_| "jobChanged")?;
             let current = jobs
@@ -1874,8 +1888,11 @@ async fn await_completion(
                 .find(|job| job["id"] == job_id)
                 .ok_or("jobChanged")?;
             let stage = current["stage"].as_str().ok_or("jobChanged")?;
-            if matches!(stage, "paused" | "stopped" | "interrupted") {
-                return Err("jobChanged");
+            if matches!(
+                stage,
+                "paused" | "stopped" | "interrupted" | "failed" | "completed"
+            ) {
+                return Err("jobNotActive");
             }
             let usage = observed_session_usage(current, role, &observed["usage"], &utc_day());
             if current["sessionUsage"][role] != usage {
@@ -1901,6 +1918,9 @@ async fn await_completion(
             Some("unknown") if !seen_running && accepted_at.elapsed() < Duration::from_secs(30) => {
                 // A 204 may precede both status and turn persistence. Missing
                 // evidence stays pending briefly, never completed or resent.
+                if let Some(notify) = on_grace_wait {
+                    notify.notify_one();
+                }
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
             Some("unknown") => return Err(restart_or(e, job_id, role, "sessionUnknown").await),
@@ -3098,22 +3118,123 @@ mod tests {
     async fn stop_remains_effective_while_unknown_turn_is_in_grace_window() {
         let root = tempfile::tempdir().unwrap();
         let mut e = fixture(root.path());
-        let (url, _, posts, server) = poll_server(false, false).await;
+        let (url, polls, posts, server) = poll_server(false, false).await;
         Arc::get_mut(&mut e).unwrap().server =
             OpenCodeClient::new(&url, "opencode", "fixture-only").unwrap();
         let (project, job) = running_planner(&e);
-        let observation = await_completion(&e, &job, "planner", "/root/projects/poll", "ses_test");
+        let grace_entered = tokio::sync::Notify::new();
+        let observation = await_completion_with(
+            &e,
+            &job,
+            "planner",
+            "/root/projects/poll",
+            "ses_test",
+            Some(&grace_entered),
+        );
         let stop = async {
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            grace_entered.notified().await;
             let store = e.store.lock().unwrap();
             let revision = store.workspace().unwrap()["projects"][0]["revision"].clone();
-            store.execute(&json!({"requestId":"stop-poll","action":"stopProject","projectId":project,"expectedRevision":revision,"confirmed":true})).unwrap()
+            store
+                .execute(&json!({
+                    "requestId": "stop-poll",
+                    "action": "stopProject",
+                    "projectId": project,
+                    "expectedRevision": revision,
+                    "confirmed": true
+                }))
+                .unwrap()
         };
         let (result, stopped) = tokio::join!(observation, stop);
         server.abort();
         assert_eq!(stopped["accepted"], true);
         assert_eq!(result.unwrap_err(), "jobNotActive");
+        assert!(polls.load(std::sync::atomic::Ordering::SeqCst) >= 1);
         assert_eq!(posts.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn stop_during_in_flight_observe_reports_job_not_active() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let root = tempfile::tempdir().unwrap();
+        let mut e = fixture(root.path());
+        let in_observe = Arc::new(tokio::sync::Notify::new());
+        let release_observe = Arc::new(tokio::sync::Notify::new());
+        let posts = Arc::new(AtomicUsize::new(0));
+        let entered = in_observe.clone();
+        let release = release_observe.clone();
+        let writes = posts.clone();
+        let app = Router::new().fallback(move |request: Request| {
+            let entered = entered.clone();
+            let release = release.clone();
+            let writes = writes.clone();
+            async move {
+                if request.method() != axum::http::Method::GET {
+                    writes.fetch_add(1, Ordering::SeqCst);
+                }
+                let body = match request.uri().path() {
+                    "/api/info" => {
+                        json!({"version":"2.0.29","pid":1,"urls":[],"paths":{"tmp":"/tmp"}})
+                    }
+                    "/openapi.json" => serde_json::from_str(include_str!(
+                        "../tests/fixtures/oc2-2.0.29-driver-openapi.json"
+                    ))
+                    .unwrap(),
+                    "/api/session/ses_test" => json!({
+                        "data": {
+                            "id": "ses_test",
+                            "location": {"directory": "/root/projects/poll"},
+                            "outcome": "succeeded",
+                            "time": {"idle": 3}
+                        }
+                    }),
+                    "/api/session/active" => json!({"data":{}}),
+                    "/api/session/ses_test/message" => {
+                        entered.notify_one();
+                        release.notified().await;
+                        json!({"data":[],"cursor":{}})
+                    }
+                    "/api/session/ses_test/permission" | "/api/session/ses_test/inbox" => {
+                        json!({"data":[]})
+                    }
+                    "/api/form" => json!({"location":{"directory":"/root/projects/poll"},"data":[]}),
+                    _ => json!({}),
+                };
+                Json(body).into_response()
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        Arc::get_mut(&mut e).unwrap().server =
+            OpenCodeClient::new(&url, "opencode", "fixture-only").unwrap();
+        let (project, job) = running_planner(&e);
+        let observation = await_completion(&e, &job, "planner", "/root/projects/poll", "ses_test");
+        let stop = async {
+            in_observe.notified().await;
+            let stopped = {
+                let store = e.store.lock().unwrap();
+                let revision = store.workspace().unwrap()["projects"][0]["revision"].clone();
+                store
+                    .execute(&json!({
+                        "requestId": "stop-in-flight",
+                        "action": "stopProject",
+                        "projectId": project,
+                        "expectedRevision": revision,
+                        "confirmed": true
+                    }))
+                    .unwrap()
+            };
+            release_observe.notify_one();
+            stopped
+        };
+        let (result, stopped) = tokio::join!(observation, stop);
+        server.abort();
+        assert_eq!(stopped["accepted"], true);
+        assert_eq!(result.unwrap_err(), "jobNotActive");
+        assert_eq!(posts.load(Ordering::SeqCst), 0);
     }
 
     #[test]
