@@ -3,6 +3,7 @@
 package io.github.eslamasabry.oc.feature.settings
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runComposeUiTest
 import io.github.eslamasabry.oc.feature.settings.monitor.MonitoringActions
@@ -23,20 +24,32 @@ class MonitoringSectionTest {
             override fun checkIn(id: String, minutes: Int?) = Unit
         }
 
+    private fun runEnglishUiTest(block: ComposeUiTest.() -> Unit) {
+        val saved = Locale.getDefault()
+        Locale.setDefault(Locale.ENGLISH)
+        try {
+            runComposeUiTest { block() }
+        } finally {
+            Locale.setDefault(saved)
+        }
+    }
+
     @Test
-    fun `an empty list says there are no servers to watch`() = runComposeUiTest {
+    fun `an empty list says there are no servers to watch`() = runEnglishUiTest {
         setContent { SettingsThemed { Column { MonitoringSection(MonitoringUi(), actions) } } }
+        waitForIdle()
         onNodeWithText("No servers to watch").assertExists()
     }
 
     @Test
-    fun `a saved server is listed and the empty words are gone`() = runComposeUiTest {
+    fun `a saved server is listed and the empty words are gone`() = runEnglishUiTest {
         val server = MonitoringServer("p1", "This phone", false, null, MonitoringState.Off, null)
         setContent {
             SettingsThemed {
                 Column { MonitoringSection(MonitoringUi(servers = persistentListOf(server)), actions) }
             }
         }
+        waitForIdle()
         onNodeWithText("This phone").assertExists()
         onNodeWithText("No servers to watch").assertDoesNotExist()
     }

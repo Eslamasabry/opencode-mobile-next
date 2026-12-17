@@ -2,6 +2,7 @@
 
 package io.github.eslamasabry.oc.feature.settings
 
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -13,15 +14,26 @@ import kotlin.test.assertTrue
 
 /** ST1: This app > Storage is the app's storage; the assistant model is one row in it, only when stored. */
 class LocalModelsEmptyTest {
+    private fun runEnglishUiTest(block: ComposeUiTest.() -> Unit) {
+        val saved = Locale.getDefault()
+        Locale.setDefault(Locale.ENGLISH)
+        try {
+            runComposeUiTest { block() }
+        } finally {
+            Locale.setDefault(saved)
+        }
+    }
+
     @Test
     fun `ST1 no assistant model still shows the app's storage and never an empty headline`() {
         val actions = RecordingActions()
-        runComposeUiTest {
+        runEnglishUiTest {
             setContent {
                 SettingsThemed {
                     LocalModelsBody(LocalModelStorageFacts(loading = false), actions)
                 }
             }
+            waitForIdle()
             onNodeWithText("No assistant model is stored on this phone").assertDoesNotExist()
             onNodeWithText("Assistant model on this phone").assertDoesNotExist()
             onNodeWithText("Clear this app's storage").performClick()
@@ -32,7 +44,7 @@ class LocalModelsEmptyTest {
     @Test
     fun `ST1 with an assistant model stored the page adds its row and Delete beside the app's storage`() {
         val actions = RecordingActions()
-        runComposeUiTest {
+        runEnglishUiTest {
             setContent {
                 SettingsThemed {
                     LocalModelsBody(
@@ -41,6 +53,7 @@ class LocalModelsEmptyTest {
                     )
                 }
             }
+            waitForIdle()
             onNodeWithText("1.2 GB").assertExists()
             onNodeWithText("Delete model").assertExists()
             onNodeWithText("Clear this app's storage").assertExists()
