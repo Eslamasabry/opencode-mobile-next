@@ -299,13 +299,15 @@ class PaseoContractFixtureTest {
         private fun answer(message: JsonObject) {
             val requestId = message.str("requestId") ?: return
             val exchange = byType[message.str("type")]
-            if (exchange == null) {
-                val error = jsonOf("requestId" to requestId, "error" to "not in the contract fixture")
-                push(jsonOf("type" to "session", "message" to jsonOf("type" to "rpc_error", "payload" to error)))
-                return
+            // A reply that names its own requestId (a permission answer) expects nothing back.
+            val asksForAnswer = exchange?.client()?.first()?.obj("message")?.str("requestId") == PLACEHOLDER
+            when {
+                exchange == null -> {
+                    val error = jsonOf("requestId" to requestId, "error" to "not in the contract fixture")
+                    push(jsonOf("type" to "session", "message" to jsonOf("type" to "rpc_error", "payload" to error)))
+                }
+                asksForAnswer -> exchange?.server()?.forEach { reply(it.replacing(PLACEHOLDER, requestId)) }
             }
-            if (exchange.client().first().obj("message")?.str("requestId") != PLACEHOLDER) return
-            exchange.server().forEach { reply(it.replacing(PLACEHOLDER, requestId)) }
         }
 
         fun push(frame: JsonObject) {
