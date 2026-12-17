@@ -1,0 +1,16 @@
+{
+  "model": "livefake/fake-model",
+  "providers": {
+    "livefake": {
+      "name": "Live proof fake model",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "{BASE_URL}",
+        "apiKey": "unused"
+      },
+      "models": {
+        "fake-model": {}
+      }
+    }
+  }
+}

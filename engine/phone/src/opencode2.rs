@@ -13,12 +13,13 @@ use std::{
     time::{Duration, Instant},
 };
 /// Stable OC2 lines whose wire contract this driver was run against end to
-/// end (`tests/oc2_live.rs`): 2.0.29, 2.1.1, 2.2.5 and 2.5.1 (the version the
-/// phone installs, `ManagedRuntime.kt`). A minor line is only added after that
-/// live run; the OpenAPI check in [`validate_openapi`] still gates every server
-/// inside the range. 2.0 releases before 2.0.29 and 2.5.0 are out, and so are
-/// the 2.3 and 2.4 lines: their `/api/info` and permission contract were never
-/// verified.
+/// end (`tests/oc2_live.rs`): 2.0.29, 2.1.1 and 2.2.5. The 2.5 line from 2.5.1
+/// (the version the phone installs, `ManagedRuntime.kt`) waits for the same
+/// driver flow in `tests/oc2_fake_live.rs` against the pinned program. A minor
+/// line is only added after such a live run; the OpenAPI check in
+/// [`validate_openapi`] still gates every server inside the range. 2.0 releases
+/// before 2.0.29 and 2.5.0 are out, and so are the 2.3 and 2.4 lines: their
+/// `/api/info` and permission contract were never verified.
 const SUPPORTED: &[(u64, u64)] = &[(0, 29), (1, 0), (2, 0), (5, 1)];
 
 /// `2.<minor>.<patch>` with plain decimal parts, inside [`SUPPORTED`].
@@ -1260,7 +1261,7 @@ mod tests {
     #[test]
     fn installed_stable_lines_are_accepted_and_unproven_versions_refused() {
         // Earlier setups installed 2.2.5 and 2.1.1 (the 2.1.0 release); both
-        // ran the live driver proof in tests/oc2_live.rs. Today's 2.5.1: below.
+        // ran the live driver proof in tests/oc2_live.rs. The 2.5 line: below.
         for version in [
             "2.0.29", "2.0.30", "2.1.0", "2.1.1", "2.2.0", "2.2.5", "2.2.17",
         ] {
@@ -1327,7 +1328,8 @@ mod tests {
     }
     #[test]
     fn team_07_003_only_the_proven_2_5_line_is_added() {
-        // 2.5.1 ran tests/oc2_live.rs; 2.5.0 and the 2.3, 2.4 and 2.6 lines never did.
+        // 2.5.1 is the pinned version tests/oc2_fake_live.rs drives; 2.5.0 and the
+        // 2.3, 2.4 and 2.6 lines never ran a live driver flow.
         for version in ["2.5.1", "2.5.2", "2.5.17"] {
             assert!(pin_accepted(version), "{version}");
         }
