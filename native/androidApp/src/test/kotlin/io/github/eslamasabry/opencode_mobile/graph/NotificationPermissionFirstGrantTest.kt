@@ -184,11 +184,15 @@ class NotificationPermissionFirstGrantTest {
                 activityController.resume()
                 runCurrent()
 
+                val secondOutcome =
+                    if (secondAdmission.isCompleted) secondAdmission.getCompleted() else "pending"
                 val started =
                     assertNotNull(
                         shadowOf(env.app).nextStartedService,
                         "second tap must start service after grant and resume " +
-                            "(done=${secondAdmission.isCompleted}, resumed=${env.activities.current != null})",
+                            "(admission=$secondOutcome, peek=${shadowOf(env.app).peekNextStartedService()}, " +
+                            "resumed=${env.activities.current != null}, " +
+                            "rc1=${firstReq.requestCode}, rc2=${secondReq.requestCode})",
                     )
                 assertEquals(
                     ComponentLiveServiceStarter.SERVICE_FQCN,
