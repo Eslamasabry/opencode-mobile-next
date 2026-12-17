@@ -2,6 +2,7 @@ package io.github.eslamasabry.opencode_mobile.graph
 
 import android.app.Application
 import io.github.eslamasabry.opencode_mobile.BuiltinLinux
+import io.github.eslamasabry.opencode_mobile.PhoneEngineGate
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -14,6 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -73,6 +75,51 @@ class PhoneEngineStartBlockerTest {
         assertEquals(0, work.destroyed, "an agent at work gets no stop signal")
         assertNotNull(error, "admitted agent work still keeps the engine from starting")
     }
+
+    @Test
+    fun `TEAM-02-004 a person's work keeps its blocker word and only own replaced children are chosen`() {
+        val children = listOf("setup", "kept", "work", "unconfined", "ended")
+        val chosen =
+            PhoneEngineGate.replacedToStop(
+                children,
+                { it != "ended" },
+                { it != "unconfined" },
+                { it == "kept" },
+                { it == "work" },
+            )
+        assertEquals(listOf("setup"), chosen)
+
+        // What is left after the stop: a kept service's child or an agent at work still reads "process".
+        val left = children.filter { it != "ended" && it !in chosen && it != "unconfined" }
+        assertEquals(listOf("kept", "work"), left)
+        assertEquals("process", blocker(liveChild = left.isNotEmpty(), liveService = true))
+        // A live terminal session still reads "terminal"; a server still running reads "server".
+        assertEquals("terminal", blocker(liveTerminal = true))
+        assertEquals("server", blocker(server = true, liveChild = true, liveTerminal = true))
+        assertEquals("service", blocker(liveService = true, liveTerminal = true))
+        assertNull(blocker())
+    }
+
+    @Test
+    fun `TEAM-02-005 a blocker word names a kind only, never a pid, path or argument`() {
+        val words =
+            listOf(
+                    blocker(server = true),
+                    blocker(liveChild = true),
+                    blocker(liveService = true),
+                    blocker(liveTerminal = true),
+                )
+                .map { assertNotNull(it) }
+        assertEquals(listOf("server", "process", "service", "terminal"), words)
+        assertTrue(words.all { Regex("^[a-z_]+$").matches(it) })
+    }
+
+    private fun blocker(
+        server: Boolean = false,
+        liveChild: Boolean = false,
+        liveService: Boolean = false,
+        liveTerminal: Boolean = false,
+    ): String? = PhoneEngineGate.ownBlocker({ server }, { liveChild }, { liveService }, { liveTerminal })
 
     /** The phone after a restart: the protection marker is on disk, so every new child is recorded confined. */
     private fun protectedLinux(): BuiltinLinux {
