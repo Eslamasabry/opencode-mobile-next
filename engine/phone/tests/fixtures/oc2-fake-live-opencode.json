@@ -10,6 +10,16 @@
       "models": {
         "fake-model": {}
       }
+    },
+    "livefakeb": {
+      "name": "Live proof fake model (AI SDK package name)",
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": {
+        "baseURL": "{BASE_URL}"
+      },
+      "models": {
+        "fake-model": {}
+      }
     }
   }
 }

@@ -421,6 +421,8 @@ async fn catalog(http: &reqwest::Client, url: &str, password: &str, dir: &str) -
     for path in [
         "/api/model/default",
         "/api/config",
+        "/api/integration",
+        "/api/credential",
         "/api/provider",
         "/api/model",
     ] {
@@ -474,6 +476,65 @@ async fn operations(http: &reqwest::Client, url: &str, password: &str) -> String
         }
     }
     lines.join("\n")
+}
+
+/// The lines of the server's own log files (under its XDG folders) that speak of
+/// providers, settings or errors, with the password blanked.
+fn log_files(root: &Path, password: &str) -> String {
+    fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, found);
+            } else if path.extension().is_some_and(|e| e == "log") {
+                found.push(path);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(root, &mut found);
+    found.retain(|path| !path.starts_with(root.join("logs")));
+    let wanted = ["livefake", "provider", "config", "error", "warn", "package"];
+    found
+        .iter()
+        .map(|path| {
+            let text = fs::read_to_string(path).unwrap_or_default();
+            let lines = text
+                .lines()
+                .filter(|l| wanted.iter().any(|w| l.to_lowercase().contains(w)))
+                .map(|l| l.chars().take(400).collect::<String>())
+                .collect::<Vec<_>>();
+            let tail = lines[lines.len().saturating_sub(40)..].join("\n");
+            format!(
+                "{}:\n{}",
+                path.display(),
+                tail.replace(password, "<password>")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `OC2_BIN serve --help`, run with the same cleared environment.
+fn help(bin: &std::ffi::OsStr, root: &Path) -> String {
+    let output = Command::new(bin)
+        .args(["serve", "--help"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("HOME", root.join("home"))
+        .env("XDG_CONFIG_HOME", root.join("config"))
+        .env("XDG_DATA_HOME", root.join("data"))
+        .env("XDG_CACHE_HOME", root.join("cache"))
+        .env("XDG_STATE_HOME", root.join("state"))
+        .stdin(Stdio::null())
+        .output();
+    match output {
+        Ok(out) => {
+            let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+            text.chars().take(4000).collect()
+        }
+        Err(e) => format!("did not run: {e}"),
+    }
 }
 
 /// Polls the driver's own observation until the turn settles.
@@ -648,8 +709,10 @@ async fn team_07_001_driver_runs_on_the_pinned_opencode_2_with_a_local_fake_mode
     let report = result.err().map(|error| {
         let requests = fake.log.lock().map(|l| l.join("\n")).unwrap_or_default();
         format!(
-            "{error}\n--- fake model requests\n{requests}\n{}",
-            server.tail()
+            "{error}\n--- fake model requests\n{requests}\n{}\n--- server log files\n{}\n--- serve --help\n{}",
+            server.tail(),
+            log_files(root.path(), &server.password),
+            help(&bin, root.path())
         )
     });
     drop(server);
