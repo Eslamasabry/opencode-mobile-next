@@ -2,6 +2,7 @@ package io.github.eslamasabry.oc.feature.team.fleet
 
 import io.github.eslamasabry.oc.engine.team.fleet.FleetAgent
 import io.github.eslamasabry.oc.engine.team.fleet.FleetCapabilities
+import io.github.eslamasabry.oc.engine.team.fleet.FleetFailure
 import io.github.eslamasabry.oc.engine.team.fleet.FleetGate
 import io.github.eslamasabry.oc.engine.team.fleet.FleetPhase
 import io.github.eslamasabry.oc.engine.team.fleet.FleetReceipt
@@ -17,6 +18,7 @@ import io.github.eslamasabry.oc.engine.team.fleet.AgentState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -59,6 +61,16 @@ class FleetGatePresentTest {
     fun nothing_read_yet_waits_and_a_gate_answered_elsewhere_is_gone() {
         assertEquals(FleetGateView.Waiting, FleetGatePresent.present(FleetState(), "g").view)
         assertEquals(FleetGateView.Gone, FleetGatePresent.present(fleet(FleetSnapshot()), "g").view)
+    }
+
+    @Test
+    fun `TEAM-04-006 a computer that cannot be reached is a failed state, while one still loading waits`() {
+        // A gate link or alert tap to an unreachable computer: the probe failed and nothing was ever read.
+        val unreachable = FleetState(phase = FleetPhase.Failed, failure = FleetFailure.Unreachable)
+        assertNotEquals(FleetGateView.Waiting, FleetGatePresent.present(unreachable, "g").view, "no endless wait")
+        // Still looking for the team: waiting is not failing.
+        assertEquals(FleetGateView.Waiting, FleetGatePresent.present(FleetState(phase = FleetPhase.Probing), "g").view)
+        assertEquals(FleetGateView.Waiting, FleetGatePresent.present(FleetState(phase = FleetPhase.Idle), "g").view)
     }
 
     @Test
