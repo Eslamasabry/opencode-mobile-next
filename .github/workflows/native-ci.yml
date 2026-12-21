@@ -960,7 +960,7 @@ jobs:
           echo "source_sha=$sha" >> "$GITHUB_OUTPUT"
           echo "Seeding cache from $ref @ $sha (cache scope ref: $GITHUB_REF)"
       - name: Set up JDK 17 and 21 (build 17, host-test launcher 21)
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: |
